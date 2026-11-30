@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from config import resolve_paper_book_size_unit
+from config import FINAM_TRADE_LOT_SIZES, resolve_paper_book_size_unit
 from execution_layer import BaseExecutionEngine
 
 
@@ -115,6 +115,19 @@ class PaperDepthAndPartialExitTests(unittest.TestCase):
         self.assertEqual(result["filled_shares"], 50)
         self.assertEqual(result["filled_lots"], 5)
         self.assertEqual(result["levels_used"], 2)
+
+    def test_depth_partial_exit_fails_closed_without_saved_or_confirmed_lot_size(self) -> None:
+        engine = _engine("lots")
+        trade = _trade("BUY")
+        trade.pop("lot_size", None)
+        old_lot = FINAM_TRADE_LOT_SIZES.pop("SBER", None)
+        try:
+            self.assertIsNone(
+                engine._paper_profit_partial_fill("SBER", trade, _bbo("BUY"), 0.5)
+            )
+        finally:
+            if old_lot is not None:
+                FINAM_TRADE_LOT_SIZES["SBER"] = old_lot
 
     def test_unknown_unit_keeps_bbo_partial_assumption_disabled_by_default(self) -> None:
         engine = _engine("unknown")

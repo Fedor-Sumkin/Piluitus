@@ -624,7 +624,7 @@ class BaseExecutionEngine:
         lot_size = int(_finite_or_default(
             trade.get("lot_size", confirmed_lot), float(confirmed_lot or 0)
         ))
-        return max(0, lots * max(1, lot_size))
+        return max(0, lots * lot_size) if lot_size > 0 else 0
 
     def _gross_exposure(self, positions: object) -> float:
         """Calculate acquisition-cost exposure; malformed OPEN rows fail closed."""
@@ -1296,6 +1296,17 @@ class BaseExecutionEngine:
             return max(int(FINAM_TRADE_LOT_SIZES.get(symbol, 0) or 0), 0)
         except (TypeError, ValueError, OverflowError):
             return 0
+
+    @staticmethod
+    def _lot_size_for_trade(ticker: str, trade: Mapping[str, object]) -> int:
+        """Use a persisted position lot snapshot or confirmed Finam metadata; never guess."""
+        raw = trade.get("lot_size")
+        if raw in (None, ""):
+            raw = FINAM_TRADE_LOT_SIZES.get(str(ticker).strip().upper().split("@")[0], 0)
+        value = _finite_or_default(raw, 0.0)
+        if value <= 0.0 or not float(value).is_integer():
+            return 0
+        return int(value)
 
     @staticmethod
     def _calculate_paper_pnl(
@@ -2769,7 +2780,7 @@ class BaseExecutionEngine:
                 journal_audit = audit_open_paper_position(
                     audit_trade,
                     expected_order_id=str(order_id),
-                    fallback_lot_size=LOT_SIZES.get(ticker, 1),
+                    fallback_lot_size=self._lot_size_for_trade(ticker, trade),
                 )
                 trade["journal_position_audit"] = journal_audit
                 levels_valid = bool(levels_valid and journal_audit.get("valid"))
@@ -2893,9 +2904,9 @@ class BaseExecutionEngine:
         side = str(trade.get("side", "BUY")).upper()
         if side not in {"BUY", "SELL"}:
             return None
-        lot_size = max(1, int(_finite_or_default(
-            trade.get("lot_size", self._lot_multiplier_for(ticker)), 1.0
-        )))
+        lot_size = self._lot_size_for_trade(ticker, trade)
+        if lot_size <= 0:
+            return None
         share_qty = self._share_quantity(ticker, trade)
         if share_qty <= 0 or share_qty % lot_size:
             return None
@@ -2940,9 +2951,9 @@ class BaseExecutionEngine:
         side = str(trade.get("side", "")).strip().upper()
         if side not in {"BUY", "SELL"}:
             return None
-        lot_size = max(1, int(_finite_or_default(
-            trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
-        )))
+        lot_size = self._lot_size_for_trade(ticker, trade)
+        if lot_size <= 0:
+            return None
         share_qty = self._share_quantity(ticker, trade)
         if share_qty <= 0 or share_qty % lot_size:
             return None
@@ -3021,9 +3032,9 @@ class BaseExecutionEngine:
         ):
             return None
 
-        lot_size = max(1, int(_finite_or_default(
-            trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
-        )))
+        lot_size = self._lot_size_for_trade(ticker, trade)
+        if lot_size <= 0:
+            return None
         share_qty = self._share_quantity(ticker, trade)
         if share_qty <= 0 or share_qty % lot_size:
             return None
@@ -3073,9 +3084,9 @@ class BaseExecutionEngine:
         entry_price = _finite_or_default(trade.get("entry_price"), 0.0)
         current_shares = self._share_quantity(ticker, trade)
         filled_shares = int(_finite_or_default(depth_fill.get("filled_shares"), 0.0))
-        lot_size = max(1, int(_finite_or_default(
-            trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
-        )))
+        lot_size = self._lot_size_for_trade(ticker, trade)
+        if lot_size <= 0:
+            raise ValueError("Не подтверждён размер биржевого лота для PAPER-позиции.")
         if (
             not order_id or side not in {"BUY", "SELL"} or entry_price <= 0.0
             or filled_shares <= 0 or filled_shares >= current_shares
@@ -3332,9 +3343,9 @@ class BaseExecutionEngine:
         depth_fill = self._paper_exit_depth_fill(ticker, trade, bbo)
         depth_confirmed = self.paper_book_size_unit in {"shares", "lots"}
         if depth_confirmed:
-            lot_size = max(1, int(_finite_or_default(
-                trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
-            )))
+            lot_size = self._lot_size_for_trade(ticker, trade)
+            if lot_size <= 0:
+                raise ValueError("Не подтверждён размер биржевого лота для PAPER-позиции.")
             requested_lots = share_qty // lot_size
             filled_lots = int(depth_fill.get("filled_lots", 0)) if isinstance(depth_fill, Mapping) else 0
             if depth_fill is None or filled_lots <= 0:
@@ -3764,11 +3775,9 @@ class BaseExecutionEngine:
                 return
 
             sign = 1 if side == "BUY" else -1
-            saved_lot_size = int(_finite_or_default(
-                trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
-            ))
+            saved_lot_size = self._lot_size_for_trade(ticker, trade)
             share_qty = int(trade.get("volume") or (
-                int(trade.get("lots", 1)) * max(saved_lot_size, 1)
+                int(trade.get("lots", 1)) * saved_lot_size
             ))
             if share_qty <= 0:
                 logger.error("Некорректный объём позиции %s: %s", order_id, share_qty)
