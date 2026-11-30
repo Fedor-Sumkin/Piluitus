@@ -84,7 +84,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(captured["params"], {"account_id": "READONLY-ACCOUNT-1234"})
         self.assertEqual(client.account_id, "")
 
-    def test_paper_static_lot_is_available_without_read_only_metadata_context(self):
+    def test_paper_blocks_entries_without_read_only_finam_lot_metadata(self):
         class _NoMetadataContext:
             metadata_account_id = ""
             calls = 0
@@ -108,7 +108,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
             self.assertEqual(stub.calls, 0)
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 1)
+            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
         finally:
             if old_lot is None:
                 LOT_SIZES.pop("TESTMETA", None)
@@ -227,10 +227,10 @@ class FinamAssetMetadataTests(unittest.TestCase):
 
             self.assertTrue(stub.metadata_account_ids)
             self.assertEqual(set(stub.metadata_account_ids), {"READONLY-ACCOUNT-1234"})
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 1)
+            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 7)
             self.assertEqual(ASSET_METADATA["TESTMETA"]["metadata_source"], "FINAM_GET_ASSET")
             self.assertEqual(ASSET_METADATA["TESTMETA"]["price_tick"], 0.05)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 1)
+            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 7)
         finally:
             if old_lot is None:
                 LOT_SIZES.pop("TESTMETA", None)
@@ -308,7 +308,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIn("ConnectTimeout", output)
         self.assertIn("connection timed out", output)
 
-    def test_paper_static_lot_remains_available_when_finam_metadata_is_unavailable(self):
+    def test_paper_does_not_fall_back_to_static_lot_when_finam_metadata_is_unavailable(self):
         class _FinamUnavailable:
             metadata_account_id = "READONLY-ACCOUNT-1234"
 
@@ -328,7 +328,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(_FinamUnavailable(), paper_mode=True))
 
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 1)
+            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
             self.assertNotIn("TESTMETA", ASSET_METADATA)
         finally:
             if old_lot is None:
@@ -374,7 +374,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             else:
                 FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
 
-    def test_paper_mode_uses_local_lot_without_borrowing_execution_account(self):
+    def test_paper_mode_blocks_when_metadata_account_is_unavailable(self):
         class _NoAccount(_FinamMetadataStub):
             calls = 0
             asset_calls = 0
@@ -412,7 +412,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             self.assertEqual(stub.calls, 0)
             self.assertEqual(stub.discovery_calls, 1)
             self.assertEqual(stub.asset_calls, 0)
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 1)
+            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
         finally:
             if old_lot is None:
                 LOT_SIZES.pop("TESTMETA", None)
@@ -486,9 +486,9 @@ class FinamAssetMetadataTests(unittest.TestCase):
             ASSET_METADATA.pop("TESTMETA", None)
             with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(_ObjectPayload(), paper_mode=True))
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 1)
+            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
             self.assertEqual(ASSET_METADATA["TESTMETA"]["price_tick"], 0.05)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 1)
+            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 0)
             self.assertEqual(ASSET_METADATA["TESTMETA"]["metadata_source"], "FINAM_GET_ASSET")
         finally:
             if old_lot is None:

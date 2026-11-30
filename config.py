@@ -15,10 +15,14 @@ def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object
     """Fail closed unless a supported external source accompanies an explicit unit."""
     requested = str(requested_unit or "unknown").strip().lower()
     evidence = str(evidence_source or "").strip().upper()
-    if requested in {"shares", "lots"} and evidence in {
+    if requested == "lots" and evidence in {
         "FINAM_SUPPORT", "BROKER_EXPORT", "CONTROLLED_RECONCILIATION"
     }:
-        return requested
+        return "lots"
+    if requested == "shares" and evidence in {
+        "BROKER_EXPORT", "CONTROLLED_RECONCILIATION"
+    }:
+        return "shares"
     return "unknown"
 
 
@@ -191,7 +195,7 @@ class Settings:
         "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE", ""
     ).strip().upper()
     PAPER_BOOK_SIZE_UNIT: str = resolve_paper_book_size_unit(
-        os.getenv("PILUITUS_PAPER_BOOK_SIZE_UNIT", "unknown"),
+        os.getenv("PILUITUS_PAPER_BOOK_SIZE_UNIT", "lots"),
         PAPER_BOOK_SIZE_UNIT_EVIDENCE,
     )
     PAPER_MAX_BOOK_PARTICIPATION_PCT: float = float(

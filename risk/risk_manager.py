@@ -3,6 +3,7 @@ import json
 import random
 import logging
 import math
+from decimal import Decimal, InvalidOperation
 import os
 import time
 from datetime import datetime, date, timedelta, timezone
@@ -268,8 +269,7 @@ class RiskManager:
                 "Finam session; LIVE GetAssetParams is skipped and LIVE entries remain blocked."
             )
 
-        # LOTSIZE in PAPER remains sourced exclusively from LOT_SIZES.
-        # The metadata request context is independent from order routing.
+        # PAPER and LIVE both use Finam GetAssetParams for the authoritative share multiplier.
         metadata_request_account_id = metadata_account_id if is_paper else account_id
         metadata_source_label = "FINAM_GET_ASSET"
         if not is_paper and not callable(params_method):
@@ -342,7 +342,7 @@ class RiskManager:
                             normalized, type(exc).__name__,
                         )
                         asset_payload = None
-                if not is_paper and callable(params_method) and account_id:
+                if callable(params_method) and metadata_request_account_id:
                     try:
                         params_payload = await call_limited(params_method, normalized)
                     except Exception as exc:
@@ -366,6 +366,23 @@ class RiskManager:
                         if candidate is not None:
                             return candidate
                 return None
+
+            confirmed_trade_lot = 0
+            params_data = field(params_payload, "asset_params", "params", "data") or params_payload
+            if isinstance(params_data, dict):
+                raw_trade_lot = field(params_data, "trade_lot_size", "tradeLotSize")
+                tradable_raw = field(params_data, "is_tradable", "isTradable", "tradeable")
+                if isinstance(tradable_raw, dict):
+                    tradable_raw = field(tradable_raw, "value")
+                is_tradable = tradable_raw is True or (isinstance(tradable_raw, str) and tradable_raw.strip().lower() in {"true", "1", "yes"})
+                if isinstance(raw_trade_lot, dict):
+                    raw_trade_lot = field(raw_trade_lot, "value")
+                try:
+                    parsed_lot = Decimal(str(raw_trade_lot))
+                    if parsed_lot.is_finite() and parsed_lot > 0 and parsed_lot == parsed_lot.to_integral_value() and is_tradable:
+                        confirmed_trade_lot = int(parsed_lot)
+                except (InvalidOperation, TypeError, ValueError, OverflowError):
+                    confirmed_trade_lot = 0
 
             asset_data = field(asset_payload, "asset", "data") or asset_payload
             if not isinstance(asset_data, dict):
@@ -448,7 +465,7 @@ class RiskManager:
                             "min_step": min_step,
                             "price_tick": fixed_tick,
                             "price_step": dynamic_rule,
-                            "lot_size": static_lot,
+                            "lot_size": confirmed_trade_lot,
                             "quote_currency": str(scalar(field(asset_data, "quote_currency", "quoteCurrency")) or ""),
                             "metadata_source": metadata_source_label,
                         }
@@ -460,53 +477,19 @@ class RiskManager:
             elif callable(asset_method):
                 failed_metadata += 1
 
-            if is_paper:
-                # PAPER exchange lots are maintained in LOT_SIZES.
-                # Finam GetAsset is used only for instrument price-step metadata.
-                if static_lot > 0:
-                    FINAM_TRADE_LOT_SIZES[normalized] = static_lot
-                    updated_lots += 1
-                else:
-                    FINAM_TRADE_LOT_SIZES.pop(normalized, None)
-                    failed_lots += 1
-                    if len(paper_lot_failure_examples) < 8:
-                        paper_lot_failure_examples.append(
-                            f"{normalized}:LOT_SIZES dictionary has no valid exchange lot"
-                        )
-            elif isinstance(params_payload, dict):
-                raw = params_payload.get("trade_lot_size")
-                tradable_raw = params_payload.get("is_tradable")
-                if tradable_raw is None:
-                    tradable_raw = params_payload.get("tradeable")
-                if isinstance(tradable_raw, dict):
-                    tradable_raw = tradable_raw.get("value")
-                is_tradable = (
-                    tradable_raw is True
-                    or (isinstance(tradable_raw, str) and tradable_raw.strip().lower() in {"true", "1", "yes"})
-                )
-                try:
-                    value_float = float(raw)
-                    value = int(value_float)
-                    if not math.isfinite(value_float) or value_float != value:
-                        value = 0
-                except (TypeError, ValueError, OverflowError):
-                    value = 0
-                if value > 0 and is_tradable:
-                    FINAM_TRADE_LOT_SIZES[normalized] = value
-                    updated_lots += 1
-                else:
-                    # A positive lot size is insufficient if Finam says the instrument
-                    # is not tradable (or does not explicitly confirm tradability).
-                    FINAM_TRADE_LOT_SIZES.pop(normalized, None)
-                    failed_lots += 1
-                    if not is_tradable:
-                        blocked_not_tradable += 1
-            elif callable(params_method):
+            if confirmed_trade_lot > 0:
+                FINAM_TRADE_LOT_SIZES[normalized] = confirmed_trade_lot
+                updated_lots += 1
+            elif params_payload is None and FINAM_TRADE_LOT_SIZES.get(normalized, 0) > 0:
+                # Keep a previously confirmed session value through transient REST outages.
+                updated_lots += 1
+            else:
                 FINAM_TRADE_LOT_SIZES.pop(normalized, None)
                 failed_lots += 1
-            elif not is_paper:
-                FINAM_TRADE_LOT_SIZES.pop(normalized, None)
-                failed_lots += 1
+                if is_paper and len(paper_lot_failure_examples) < 8:
+                    paper_lot_failure_examples.append(normalized + ': Finam GetAssetParams.trade_lot_size unavailable or not tradable')
+                elif not is_paper:
+                    blocked_not_tradable += 1
 
         symbols_to_refresh = list(dict.fromkeys(list(LOT_SIZES) + list(TICKERS_TO_TRADE)))
         await asyncio.gather(*(refresh_one(ticker) for ticker in symbols_to_refresh))

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote as url_quote
 from collections.abc import Callable, Iterable
@@ -1163,6 +1164,21 @@ class FinamBrokerClient:
         return number if math.isfinite(number) else default
 
     @staticmethod
+    def _book_size_lots(value: Any) -> int | None:
+        """Parse order-book quantity as a non-negative integer number of exchange lots."""
+        if isinstance(value, dict):
+            value = value.get("value")
+        if isinstance(value, bool) or value is None:
+            return None
+        try:
+            amount = Decimal(str(value).strip())
+        except (InvalidOperation, TypeError, ValueError, AttributeError):
+            return None
+        if not amount.is_finite() or amount < 0 or amount != amount.to_integral_value():
+            return None
+        return int(amount)
+
+    @staticmethod
     def _redact_for_log(value: Any) -> Any:
         """Recursively redact credentials before logging a server message."""
         secret_words = ("token", "secret", "authorization", "password", "api_key", "access_key")
@@ -1644,10 +1660,10 @@ class FinamBrokerClient:
                     if not isinstance(level, dict):
                         continue
                     level_price = self._decimal(level.get("price"))
-                    level_size = self._decimal(
+                    level_size = self._book_size_lots(
                         level.get("buy_size", level.get("buySize", level.get("bid_size", level.get("bidSize", level.get("size", level.get("quantity", level.get("volume")))))))
                     )
-                    if level_price > 0 and level_size > 0:
+                    if level_price > 0 and level_size is not None and level_size > 0:
                         bids[level_price] = level_size
                         level_timestamp = level.get("timestamp") or book.get("timestamp") or envelope.get("timestamp")
                         if level_timestamp is not None and level_timestamp != "":
@@ -1660,10 +1676,10 @@ class FinamBrokerClient:
                     if not isinstance(level, dict):
                         continue
                     level_price = self._decimal(level.get("price"))
-                    level_size = self._decimal(
+                    level_size = self._book_size_lots(
                         level.get("sell_size", level.get("sellSize", level.get("ask_size", level.get("askSize", level.get("size", level.get("quantity", level.get("volume")))))))
                     )
-                    if level_price > 0 and level_size > 0:
+                    if level_price > 0 and level_size is not None and level_size > 0:
                         asks[level_price] = level_size
                         level_timestamp = level.get("timestamp") or book.get("timestamp") or envelope.get("timestamp")
                         if level_timestamp is not None and level_timestamp != "":
@@ -1692,8 +1708,10 @@ class FinamBrokerClient:
                 if has_bid_size:
                     bid_rows_touched[level_price] = row_timestamp
                     raw_size = next(row[key] for key in bid_keys if key in row and row.get(key) not in (None, ""))
-                    level_size = self._decimal(raw_size)
-                    if is_remove or level_size <= 0:
+                    level_size = self._book_size_lots(raw_size)
+                    if level_size is None:
+                        continue
+                    if is_remove or level_size == 0:
                         bids.pop(level_price, None)
                         bid_timestamps.pop(level_price, None)
                     else:
@@ -1708,8 +1726,10 @@ class FinamBrokerClient:
                 if has_ask_size:
                     ask_rows_touched[level_price] = row_timestamp
                     raw_size = next(row[key] for key in ask_keys if key in row and row.get(key) not in (None, ""))
-                    level_size = self._decimal(raw_size)
-                    if is_remove or level_size <= 0:
+                    level_size = self._book_size_lots(raw_size)
+                    if level_size is None:
+                        continue
+                    if is_remove or level_size == 0:
                         asks.pop(level_price, None)
                         ask_timestamps.pop(level_price, None)
                     else:
@@ -3270,10 +3290,10 @@ class FinamBrokerClient:
                 if not isinstance(row, dict):
                     continue
                 price = self._decimal(row.get("price"))
-                buy = self._decimal(row.get("buy_size", row.get("buySize")))
-                sell = self._decimal(row.get("sell_size", row.get("sellSize")))
-                if price > 0 and buy > 0: bids.append({"price": price, "volume": buy})
-                if price > 0 and sell > 0: asks.append({"price": price, "volume": sell})
+                buy = self._book_size_lots(row.get("buy_size", row.get("buySize")))
+                sell = self._book_size_lots(row.get("sell_size", row.get("sellSize")))
+                if price > 0 and buy is not None and buy > 0: bids.append({"price": price, "volume": buy})
+                if price > 0 and sell is not None and sell > 0: asks.append({"price": price, "volume": sell})
             if not bids or not asks:
                 raise ValueError(f"incomplete orderbook sides: bids={len(bids)} asks={len(asks)}")
             self._order_book_http_backoff.pop(symbol, None)

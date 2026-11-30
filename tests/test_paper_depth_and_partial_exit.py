@@ -87,8 +87,9 @@ class PaperDepthAndPartialExitTests(unittest.TestCase):
         self.assertEqual(resolve_paper_book_size_unit("lots", "INFERRED_FROM_LOT_SIZE"), "unknown")
 
     def test_book_unit_accepts_explicit_supported_evidence_source(self) -> None:
-        self.assertEqual(resolve_paper_book_size_unit("shares", "FINAM_SUPPORT"), "shares")
+        self.assertEqual(resolve_paper_book_size_unit("shares", "FINAM_SUPPORT"), "unknown")
         self.assertEqual(resolve_paper_book_size_unit("lots", "BROKER_EXPORT"), "lots")
+        self.assertEqual(resolve_paper_book_size_unit("lots", "FINAM_SUPPORT"), "lots")
 
     def test_depth_fill_converts_share_sizes_into_lot_aligned_fills(self) -> None:
         result = BaseExecutionEngine._simulate_paper_depth_fill(

@@ -620,12 +620,10 @@ class BaseExecutionEngine:
         if volume > 0:
             return volume
         lots = int(_finite_or_default(trade.get("lots", 0), 0.0))
-        lot_size = int(
-            _finite_or_default(
-                trade.get("lot_size", LOT_SIZES.get(ticker, 1)),
-                float(LOT_SIZES.get(ticker, 1) or 1),
-            )
-        )
+        confirmed_lot = FINAM_TRADE_LOT_SIZES.get(ticker, 0)
+        lot_size = int(_finite_or_default(
+            trade.get("lot_size", confirmed_lot), float(confirmed_lot or 0)
+        ))
         return max(0, lots * max(1, lot_size))
 
     def _gross_exposure(self, positions: object) -> float:
@@ -1757,8 +1755,7 @@ class BaseExecutionEngine:
     ) -> dict[str, Any] | None:
         """Simulate a conservative top-to-deeper-book fill when size units are known.
 
-        Finam's published OrderBook schema does not document whether row sizes are
-        shares or lots. Callers must therefore opt in with an explicit unit.
+        Finam support confirms row sizes are integer exchange lots; convert each level to shares once.
         """
         unit = str(size_unit or "").strip().lower()
         if unit not in {"shares", "lots"}:
@@ -1783,10 +1780,14 @@ class BaseExecutionEngine:
             else:
                 continue
             level_price = _finite_or_default(raw_price, 0.0)
-            level_size = _finite_or_default(raw_size, 0.0)
-            if level_price <= 0.0 or level_size <= 0.0:
+            level_size = _finite_or_default(raw_size, -1.0)
+            if (
+                level_price <= 0.0 or level_size <= 0.0
+                or not math.isfinite(level_size)
+                or not float(level_size).is_integer()
+            ):
                 continue
-            available_shares = level_size * lot if unit == "lots" else level_size
+            available_shares = int(level_size) * lot if unit == "lots" else int(level_size)
             participation_shares = int(math.floor(available_shares * participation / 100.0))
             fillable_lots = participation_shares // lot
             level_fill_shares = min(remaining_shares, fillable_lots * lot)
@@ -2893,7 +2894,7 @@ class BaseExecutionEngine:
         if side not in {"BUY", "SELL"}:
             return None
         lot_size = max(1, int(_finite_or_default(
-            trade.get("lot_size", LOT_SIZES.get(ticker, 1)), 1.0
+            trade.get("lot_size", self._lot_multiplier_for(ticker)), 1.0
         )))
         share_qty = self._share_quantity(ticker, trade)
         if share_qty <= 0 or share_qty % lot_size:

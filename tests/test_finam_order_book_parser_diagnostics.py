@@ -24,6 +24,28 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             envelope["_received_monotonic"] = received_monotonic
         return envelope
 
+    def test_order_book_size_parser_accepts_integer_decimal_strings_and_rejects_fractional_values(self) -> None:
+        parse = self.client._book_size_lots
+        self.assertEqual(parse("1100.0"), 1100)
+        self.assertEqual(parse({"value": "905.000"}), 905)
+        self.assertEqual(parse(0), 0)
+        for invalid in ("1100.5", "-1", "NaN", "Infinity", "bad", True, None):
+            self.assertIsNone(parse(invalid))
+
+    def test_fractional_book_delta_is_ignored_without_deleting_valid_level(self) -> None:
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": "1100.0"}],
+            "asks": [{"price": 101.0, "sellSize": "1200.0"}],
+        }
+        self.client._extract_order_book_updates(self.envelope(self.now, snapshot))
+        delta = {"symbol": "SBER@MISX", "rows": [{"price": 100.0, "buySize": "1100.5"}]}
+        update = self.client._extract_order_book_updates(self.envelope(self.now + timedelta(seconds=1), delta))
+        self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 1100)
+        self.assertEqual(len(update), 1)
+        self.assertTrue(update[0]["book_valid"])
+
     def test_out_of_order_delta_is_classified_by_ticker_and_not_applied(self) -> None:
         snapshot = {
             "symbol": "SBER@MISX",
