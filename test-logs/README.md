@@ -21,8 +21,15 @@ If convenient, create a subdirectory per run using its run ID, for example:
 
 All files in one run folder should belong to the same run ID.
 
-## Notes
+## Lifecycle and cleanup
+
+- Test logs are temporary debugging artifacts, not permanent repository content.
+- After analysis is complete, remove every uploaded `.log` file from Git in the same working branch. Keep this README.
+- Do not remove logs from an active run before its analysis has been completed.
+- The repository should normally contain no session, diagnostic, market, execution, shadow, verdict, or vLLM log files.
+
+# Notes
 
 - Upload only logs needed for debugging; redact API tokens, account identifiers, and other secrets.
 - Do not upload virtual environments, caches, databases, or private key files.
-- Keep source code and test logs separate.
+- Keep source code and temporary test logs separate.

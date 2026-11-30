@@ -1,1 +1,0 @@
-2026-11-30 14:58:10,263 [ERROR] [RUN=20261130_114648_14632_7097ba8f] Piluitus.FinamGateway: Finam WebSocket отключён/не подключён (close_code=1006): sent 1011 (internal error) keepalive ping timeout; no close frame received. Повтор через 1 сек.
