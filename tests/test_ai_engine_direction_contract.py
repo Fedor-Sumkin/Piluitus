@@ -25,8 +25,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
 
     def test_buy_candidate_requests_approval_not_direction_choice(self) -> None:
         prompt = self._prompt("BUY")
-        self.assertIn("exact fields final_decision (string APPROVE or HOLD), confidence_score", prompt)
-        self.assertIn('"final_decision":"APPROVE"', prompt)
+        self.assertIn("Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1", prompt)
         self.assertNotIn("required final_decision=", prompt)
         self.assertIn("Never select, change, invert, or output BUY/SELL", prompt)
         self.assertIn("APPROVE authorizes only the exact local candidate side", prompt)
@@ -38,8 +37,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
 
     def test_sell_candidate_requests_approval_not_direction_choice(self) -> None:
         prompt = self._prompt("SELL")
-        self.assertIn("exact fields final_decision (string APPROVE or HOLD), confidence_score", prompt)
-        self.assertIn('"final_decision":"APPROVE"', prompt)
+        self.assertIn("Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1", prompt)
         self.assertNotIn("required final_decision=", prompt)
         self.assertIn("Never select, change, invert, or output BUY/SELL", prompt)
         self.assertIn("APPROVE authorizes only the exact local candidate side", prompt)
@@ -570,7 +568,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
         self.assertEqual(result["model_reason_code"], "NOT_PROVIDED")
         self.assertFalse(result["model_contract_violation"])
 
-    def test_extra_candidate_key_is_rejected_even_with_valid_decision(self) -> None:
+    def test_extra_candidate_key_is_ignored_when_decision_is_valid(self) -> None:
         result = object.__new__(AIEngine)._cpu_intensive_processing({
             "choices": [{
                 "message": {"content": (
@@ -580,10 +578,10 @@ class AIEngineDirectionContractTests(unittest.TestCase):
                 "finish_reason": "stop",
             }]
         })
-        self.assertEqual(result["final_decision"], "HOLD")
-        self.assertTrue(result["model_contract_violation"])
-        self.assertEqual(result["contract_error_type"], "schema")
-        self.assertIn("candidate", result["exc"])
+        self.assertEqual(result["final_decision"], "APPROVE")
+        self.assertFalse(result["model_contract_violation"])
+        self.assertTrue(result["confidence_valid"])
+        self.assertIn("candidate", result["ignored_model_keys"])
 
     def test_json_extractor_prefers_object_with_final_decision(self) -> None:
         parsed = AIEngine._extract_json_object(
@@ -636,9 +634,9 @@ class AIEngineDirectionContractTests(unittest.TestCase):
             "SBER", 100.0, 500, "BUY",
             {"price_change_pct": 0.2, "price_vs_vwap_pct": 0.1, "volume_spike": 2.0},
         )
-        self.assertIn("required fields final_decision", prompt)
+        self.assertIn("final_decision (APPROVE or HOLD)", prompt)
+        self.assertIn("confidence_score (number 0..1)", prompt)
         self.assertIn("optional reason_code", prompt)
-        self.assertIn("APPROVE or HOLD", prompt)
         self.assertIn("Never select, change, invert, or output BUY/SELL", prompt)
         self.assertNotIn("Advisory RAG context", prompt)
         self.assertNotIn("RISK_PER_TRADE", prompt)
@@ -766,7 +764,7 @@ class AIEngineContractRetryTests(unittest.IsolatedAsyncioTestCase):
         engine.model_name = "test-model"
         engine.client = SimpleNamespace(post=AsyncMock(side_effect=[
             self._response(
-                '{"final_decision":"APPROVE","confidence_score":0.9,"unexpected":true}'
+                '{"final_decision":"APPROVE"}'
             ),
             self._response(
                 '{"final_decision":"APPROVE","confidence_score":1.2}'

@@ -1072,14 +1072,11 @@ class AIEngine:
         spread_to_atr_limit = cls._max_spread_to_atr_ratio()
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
-            "Return exactly one compact JSON object; no analysis, Markdown, or explanation. "
-            "Use the exact fields final_decision (string APPROVE or HOLD), confidence_score "
-            "(JSON number 0..1), and optional reason_code from this enum: "
+            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1; "
+            "optional reason_code from: "
             "APPROVED|NO_LOCAL_CANDIDATE|HOLD_WEAK_DIRECTION|HOLD_M1_CONTRADICTION|"
             "HOLD_STALE_BBO|HOLD_WEAK_VOLUME|HOLD_WIDE_SPREAD|HOLD_INSUFFICIENT_SUPPORT|"
-            "HOLD_RISK_REWARD|HOLD_ENTRY_COST|HOLD_UNCLEAR. "
-            "Example: {\"final_decision\":\"APPROVE\",\"confidence_score\":0.8,\"reason_code\":\"APPROVED\"}. "
-            "Do not echo candidate, ticker, price, metrics, status, or any other input fields. "
+            "HOLD_RISK_REWARD|HOLD_ENTRY_COST|HOLD_UNCLEAR. No text or extra/input fields. "
             "Never select, change, invert, or output BUY/SELL: APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
@@ -1159,10 +1156,8 @@ class AIEngine:
             include_rule_text=False,
         )
         return (
-            "Re-evaluate the exact candidate and return only one compact JSON object. "
-            "Use exactly final_decision (APPROVE or HOLD), confidence_score (JSON number 0.0..1.0), "
-            "and optional reason_code from the enum below. No analysis, Markdown, extra fields, or echoed market data. "
-            "Do not choose or change BUY/SELL. "
+            "Return JSON only: final_decision (APPROVE or HOLD), confidence_score (number 0..1), "
+            "optional reason_code. No text or extra fields. Do not change BUY/SELL. "
             + shared_rules
         )
 
