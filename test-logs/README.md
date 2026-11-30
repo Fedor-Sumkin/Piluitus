@@ -1,14 +1,15 @@
 # PILUITUS — PAPER test logs
 
-This directory is reserved for diagnostic files from local PAPER-mode test runs.
+This directory is reserved for temporary diagnostic artifacts from local PAPER-mode test runs.
 
 ## What to upload
 
-For each run, add the following files when available:
+Upload only the files needed to diagnose the same run or data capture:
 
-- `run_*.log` or `session_*.log` — full session log; long session logs are split into `*_part02.log`, `*_part03.log`, etc.;
-- `diagnostic_*.log` — diagnostic counters and periodic status;
-- `errors_log_*.log` — errors and tracebacks;
+- `run_*.log`, `session_*.log` and their split parts;
+- `diagnostic_*.log`, `errors_log_*.log`, market, execution, shadow, verdict and vLLM logs;
+- structured diagnostic captures such as `.jsonl` or `.json`;
+- screenshots that are directly paired with a structured market-data capture;
 - optional trade/export reports for the same run.
 
 ## Naming and grouping
@@ -19,17 +20,17 @@ If convenient, create a subdirectory per run using its run ID, for example:
 
 `test-logs/20261106_130617_12360_8ff4975c/`
 
-All files in one run folder should belong to the same run ID.
+All files in one run folder should belong to the same run ID or capture.
 
 ## Lifecycle and cleanup
 
-- Test logs are temporary debugging artifacts, not permanent repository content.
-- After analysis is complete, remove every uploaded `.log` file from Git in the same working branch. Keep this README.
-- Do not remove logs from an active run before its analysis has been completed.
-- The repository should normally contain no session, diagnostic, market, execution, shadow, verdict, or vLLM log files.
+- Test logs and calibration captures are temporary debugging artifacts, not permanent repository content.
+- After analysis is complete, remove every uploaded diagnostic artifact used for that analysis from Git in the same working branch. This includes `.log`, `.jsonl`, `.json`, screenshots/images and temporary exports.
+- Keep this README; do not remove files from an active run before its analysis has been completed.
+- The repository should normally contain no session, diagnostic, market, execution, shadow, verdict, vLLM, calibration or screenshot artifacts.
 
-# Notes
+## Notes
 
-- Upload only logs needed for debugging; redact API tokens, account identifiers, and other secrets.
-- Do not upload virtual environments, caches, databases, or private key files.
-- Keep source code and temporary test logs separate.
+- Upload only files needed for debugging; redact API tokens, account identifiers and other secrets.
+- Do not upload virtual environments, caches, databases or private key files.
+- Keep source code and temporary test artifacts separate.
