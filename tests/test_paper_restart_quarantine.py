@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import AsyncMock
 
+from config import FINAM_TRADE_LOT_SIZES
 from execution_layer import BaseExecutionEngine
 
 
@@ -119,7 +120,15 @@ class PaperRestartQuarantineTests(unittest.IsolatedAsyncioTestCase):
             "get_all_daily_trades": AsyncMock(return_value={"PAPER_RESTORED": restored}),
             "set_json": AsyncMock(),
         })()
-        quarantined = await self.engine.quarantine_unreconciled_paper_positions(db)
+        previous_lot = FINAM_TRADE_LOT_SIZES.get("SBER")
+        FINAM_TRADE_LOT_SIZES["SBER"] = 10
+        try:
+            quarantined = await self.engine.quarantine_unreconciled_paper_positions(db)
+        finally:
+            if previous_lot is None:
+                FINAM_TRADE_LOT_SIZES.pop("SBER", None)
+            else:
+                FINAM_TRADE_LOT_SIZES["SBER"] = previous_lot
         self.assertEqual(quarantined, 0)
         self.assertFalse(self.engine._unreconciled_paper_positions)
         self.assertEqual(self.engine.paper_positions["SBER"]["id"], "PAPER_RESTORED")
