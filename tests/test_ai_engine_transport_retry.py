@@ -264,13 +264,13 @@ class AIEngineTransportRetryTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Settings, "VLLM_MAX_CONCURRENCY", 99):
             self.assertEqual(AIEngine._effective_max_concurrency(), 16)
 
-    def test_effective_generation_budget_is_clamped_to_short_contract_range(self) -> None:
+    def test_effective_generation_budget_preserves_deepseek_reasoning_budget(self) -> None:
         with patch.object(Settings, "VLLM_MAX_TOKENS", 1280):
-            self.assertEqual(AIEngine._effective_max_tokens(), 768)
+            self.assertEqual(AIEngine._effective_max_tokens(), 1280)
         with patch.object(Settings, "VLLM_MAX_TOKENS", 512):
-            self.assertEqual(AIEngine._effective_max_tokens(), 512)
-        with patch.object(Settings, "VLLM_MAX_TOKENS", 128):
-            self.assertEqual(AIEngine._effective_max_tokens(), 384)
+            self.assertEqual(AIEngine._effective_max_tokens(), 1024)
+        with patch.object(Settings, "VLLM_MAX_TOKENS", 4096):
+            self.assertEqual(AIEngine._effective_max_tokens(), 1536)
 
     async def test_contract_repair_and_compatibility_fallback_are_single_attempts(self) -> None:
         malformed = self._response("not-json")

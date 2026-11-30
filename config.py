@@ -171,7 +171,7 @@ class Settings:
     # Таймаут одной попытки vLLM; AIEngine выполняет один ограниченный сетевой повтор.
     VLLM_TIMEOUT: int = int(os.getenv("VLLM_TIMEOUT", "30"))
     # Короткий JSON-контракт: эффективный max_tokens ограничен диапазоном 384..768.
-    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "768"))
+    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "1024"))
     # Bound simultaneous inference requests; queueing is measured by AIEngine.
     VLLM_MAX_CONCURRENCY: int = max(
         1, min(16, int(os.getenv("PILUITUS_VLLM_MAX_CONCURRENCY", "4")))

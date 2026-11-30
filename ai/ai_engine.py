@@ -44,9 +44,9 @@ class AIEngine:
     def _effective_max_tokens() -> int:
         """Keep the short APPROVE/HOLD response within a bounded generation budget."""
         try:
-            return max(384, min(768, int(getattr(Settings, "VLLM_MAX_TOKENS", 768))))
+            return max(1024, min(1536, int(getattr(Settings, "VLLM_MAX_TOKENS", 1024))))
         except (TypeError, ValueError, OverflowError):
-            return 768
+            return 1024
 
     @staticmethod
     def _effective_max_concurrency() -> int:
@@ -1320,7 +1320,7 @@ class AIEngine:
                                 ticker, price, volume, candidate_direction, metrics_dict, rag_str
                             ),
                         }]
-                        compact_body["max_tokens"] = min(configured_max_tokens, 320)
+                        compact_body["max_tokens"] = min(configured_max_tokens, 1024)
                         active_body = compact_body
                         user_prompt = compact_body["messages"][0]["content"]
                         prompt_fingerprint = hashlib.sha256(user_prompt.encode("utf-8")).hexdigest()[:16]
@@ -1482,7 +1482,7 @@ class AIEngine:
                 "messages": [{"role": "user", "content": retry_prompt}],
                 "response_format": {"type": "json_object"},
                 "temperature": 0.0,
-                "max_tokens": min(configured_max_tokens, 384),
+                "max_tokens": min(configured_max_tokens, 1024),
             }
             log.warning(
                 "[LLM CONTRACT RETRY] ticker=%s candidate=%s error_type=%s finish_reason=%s "
