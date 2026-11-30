@@ -43,6 +43,23 @@ def _websocket_disconnect_log_level(exc: BaseException) -> int:
     )
 
 
+def _websocket_keepalive_settings() -> tuple[float, float]:
+    """Return bounded Finam WebSocket heartbeat settings from the environment."""
+    def _read_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
+        try:
+            value = float(os.getenv(name, str(default)))
+        except (TypeError, ValueError, OverflowError):
+            return default
+        if not math.isfinite(value) or value <= 0.0:
+            return default
+        return min(maximum, max(minimum, value))
+
+    return (
+        _read_seconds("FINAM_WS_PING_INTERVAL_SEC", 20.0, 5.0, 120.0),
+        _read_seconds("FINAM_WS_PING_TIMEOUT_SEC", 30.0, 5.0, 180.0),
+    )
+
+
 def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -> bool:
     """Replace an older queued snapshot for the same symbol without changing queue accounting.
 
@@ -1998,12 +2015,17 @@ class FinamBrokerClient:
                     header_argument: {"Authorization": self.jwt_token}
                 }
                 connect_fn: Any = websockets.connect
+                ping_interval, ping_timeout = _websocket_keepalive_settings()
+                logger.info(
+                    "[FINAM WS KEEPALIVE] ping_interval=%.1fs ping_timeout=%.1fs",
+                    ping_interval, ping_timeout,
+                )
                 self._order_book_state.clear()
                 async with connect_fn(
                     self.ws_endpoint,
                     **header_kwargs,
-                    ping_interval=20,
-                    ping_timeout=10,
+                    ping_interval=ping_interval,
+                    ping_timeout=ping_timeout,
                     open_timeout=10,
                 ) as ws:
                     logger.info(

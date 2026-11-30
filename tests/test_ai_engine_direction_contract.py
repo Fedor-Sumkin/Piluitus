@@ -25,7 +25,9 @@ class AIEngineDirectionContractTests(unittest.TestCase):
 
     def test_buy_candidate_requests_approval_not_direction_choice(self) -> None:
         prompt = self._prompt("BUY")
-        self.assertIn("required final_decision=APPROVE|HOLD and confidence_score=0..1", prompt)
+        self.assertIn("exact fields final_decision (string APPROVE or HOLD), confidence_score", prompt)
+        self.assertIn('"final_decision":"APPROVE"', prompt)
+        self.assertNotIn("required final_decision=", prompt)
         self.assertIn("Never select, change, invert, or output BUY/SELL", prompt)
         self.assertIn("APPROVE authorizes only the exact local candidate side", prompt)
         self.assertIn("Ask depletion is supporting evidence, not mandatory for BUY", prompt)
@@ -36,7 +38,9 @@ class AIEngineDirectionContractTests(unittest.TestCase):
 
     def test_sell_candidate_requests_approval_not_direction_choice(self) -> None:
         prompt = self._prompt("SELL")
-        self.assertIn("required final_decision=APPROVE|HOLD and confidence_score=0..1", prompt)
+        self.assertIn("exact fields final_decision (string APPROVE or HOLD), confidence_score", prompt)
+        self.assertIn('"final_decision":"APPROVE"', prompt)
+        self.assertNotIn("required final_decision=", prompt)
         self.assertIn("Never select, change, invert, or output BUY/SELL", prompt)
         self.assertIn("APPROVE authorizes only the exact local candidate side", prompt)
         self.assertIn("Bid depletion is supporting evidence, not mandatory for SELL", prompt)
@@ -324,6 +328,57 @@ class AIEngineDirectionContractTests(unittest.TestCase):
         self.assertTrue(result["model_contract_violation"])
         self.assertEqual(result["contract_error_type"], "schema")
         self.assertFalse(result["confidence_valid"])
+
+    def test_legacy_decision_key_and_echoed_market_fields_are_sanitized(self) -> None:
+        result = object.__new__(AIEngine)._cpu_intensive_processing({
+            "choices": [{
+                "message": {"content": (
+                    '{"required_final_decision":"APPROVE","confidence_score":0.95,'
+                    '"reason_code":"BUY","candidate":"BUY","ticker":"NVTK",'
+                    '"price":"1010","metrics":{"trade_data_ready":1},"status":"READY"}'
+                )},
+                "finish_reason": "stop",
+            }]
+        })
+
+        self.assertEqual(result["final_decision"], "APPROVE")
+        self.assertEqual(result["model_decision"], "APPROVE")
+        self.assertFalse(result["model_contract_violation"])
+        self.assertTrue(result["confidence_valid"])
+        self.assertTrue(result["decision_key_alias_used"])
+        self.assertIn("candidate", result["ignored_model_keys"])
+        self.assertIn("metrics", result["ignored_model_keys"])
+        self.assertEqual(result["model_reason_code"], "NOT_PROVIDED")
+
+    def test_conflicting_decision_aliases_fail_closed(self) -> None:
+        result = object.__new__(AIEngine)._cpu_intensive_processing({
+            "choices": [{
+                "message": {"content": (
+                    '{"final_decision":"APPROVE","required_final_decision":"HOLD",'
+                    '"confidence_score":0.9}'
+                )},
+                "finish_reason": "stop",
+            }]
+        })
+
+        self.assertEqual(result["final_decision"], "HOLD")
+        self.assertTrue(result["model_contract_violation"])
+        self.assertEqual(result["contract_error_type"], "schema")
+
+    def test_model_cannot_use_candidate_side_as_the_decision_alias(self) -> None:
+        result = object.__new__(AIEngine)._cpu_intensive_processing({
+            "choices": [{
+                "message": {"content": (
+                    '{"required_final_decision":"BUY","confidence_score":0.99,'
+                    '"candidate":"BUY","reason_code":"APPROVED"}'
+                )},
+                "finish_reason": "stop",
+            }]
+        })
+
+        self.assertEqual(result["final_decision"], "HOLD")
+        self.assertTrue(result["model_contract_violation"])
+        self.assertEqual(result["contract_error_type"], "invalid_decision")
 
     def test_truncated_json_is_flagged_as_contract_violation(self) -> None:
         result = object.__new__(AIEngine)._cpu_intensive_processing({

@@ -537,15 +537,37 @@ class AIEngine:
                 )
 
             parsed = self._extract_json_object(generated_text)
+            # DeepSeek-R1 may copy the word "required" from older prompts into
+            # the JSON key. Recover only this exact historical alias; never
+            # infer a decision from candidate/side/direction or any other field.
+            legacy_decision_key_used = False
+            if "final_decision" not in parsed and "required_final_decision" in parsed:
+                parsed["final_decision"] = parsed["required_final_decision"]
+                legacy_decision_key_used = True
+            elif "final_decision" in parsed and "required_final_decision" in parsed:
+                canonical = parsed.get("final_decision")
+                legacy = parsed.get("required_final_decision")
+                canonical_value = canonical.strip().upper() if isinstance(canonical, str) else canonical
+                legacy_value = legacy.strip().upper() if isinstance(legacy, str) else legacy
+                if canonical_value != legacy_value:
+                    raise ValueError(
+                        "Нарушена схема JSON: конфликт final_decision и required_final_decision"
+                    )
+
             required = {"final_decision", "confidence_score"}
             optional = {"reason_code"}
             actual = set(parsed)
             missing = sorted(required - actual)
-            extra = sorted(actual - required - optional)
-            if missing or extra:
+            if missing:
                 raise ValueError(
-                    f"Нарушена схема JSON: missing={missing or '-'}; extra={extra or '-'}"
+                    f"Нарушена схема JSON: missing={missing}; extra=-"
                 )
+            # Some reasoning models echo their input context (ticker, metrics,
+            # candidate, status) into otherwise valid JSON. These fields are
+            # never consumed; retain only their names for bounded diagnostics.
+            ignored_model_keys = sorted(
+                actual - required - optional - {"required_final_decision"}
+            )[:16]
 
             raw_decision_value = parsed.get("final_decision")
             if not isinstance(raw_decision_value, str):
@@ -597,6 +619,8 @@ class AIEngine:
                 "confidence_score": confidence,
                 "confidence_valid": True,
                 "confidence_raw": raw_confidence,
+                "decision_key_alias_used": legacy_decision_key_used,
+                "ignored_model_keys": ignored_model_keys,
                 "finish_reason": choice.get("finish_reason", "не указан"),
                 "usage": usage if isinstance(usage, dict) else {},
             }
@@ -1048,10 +1072,14 @@ class AIEngine:
         spread_to_atr_limit = cls._max_spread_to_atr_ratio()
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
-            "JSON only: required final_decision=APPROVE|HOLD and confidence_score=0..1; "
-            "optional reason_code=APPROVED|NO_LOCAL_CANDIDATE|HOLD_WEAK_DIRECTION|HOLD_M1_CONTRADICTION|"
+            "Return exactly one compact JSON object; no analysis, Markdown, or explanation. "
+            "Use the exact fields final_decision (string APPROVE or HOLD), confidence_score "
+            "(JSON number 0..1), and optional reason_code from this enum: "
+            "APPROVED|NO_LOCAL_CANDIDATE|HOLD_WEAK_DIRECTION|HOLD_M1_CONTRADICTION|"
             "HOLD_STALE_BBO|HOLD_WEAK_VOLUME|HOLD_WIDE_SPREAD|HOLD_INSUFFICIENT_SUPPORT|"
-            "HOLD_RISK_REWARD|HOLD_ENTRY_COST|HOLD_UNCLEAR. No extra keys/text. "
+            "HOLD_RISK_REWARD|HOLD_ENTRY_COST|HOLD_UNCLEAR. "
+            "Example: {\"final_decision\":\"APPROVE\",\"confidence_score\":0.8,\"reason_code\":\"APPROVED\"}. "
+            "Do not echo candidate, ticker, price, metrics, status, or any other input fields. "
             "Never select, change, invert, or output BUY/SELL: APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
@@ -1131,9 +1159,10 @@ class AIEngine:
             include_rule_text=False,
         )
         return (
-            "Repair the previous response. Return JSON only with required fields final_decision "
-            "(APPROVE or HOLD), confidence_score (0.0..1.0), and optional reason_code from the enum "
-            "in the rules below. Do not add fields or text. Do not choose or change BUY/SELL. "
+            "Re-evaluate the exact candidate and return only one compact JSON object. "
+            "Use exactly final_decision (APPROVE or HOLD), confidence_score (JSON number 0.0..1.0), "
+            "and optional reason_code from the enum below. No analysis, Markdown, extra fields, or echoed market data. "
+            "Do not choose or change BUY/SELL. "
             + shared_rules
         )
 
