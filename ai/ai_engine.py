@@ -1049,53 +1049,57 @@ class AIEngine:
         direction = candidate_direction if candidate_direction in {"BUY", "SELL"} else "NONE"
         # Keep the most useful directional and trade-quality measurements first:
         # prompt overflow may trim later context, never the core 30s flow metrics.
+        # Prompt overflow removes metrics from the tail. Put all mandatory
+        # directional and pattern evidence before optional microstructure details.
         common_keys = (
-            # The prompt is character-bounded. Keep decision-critical trade flow
-            # and M1 state first so optional diagnostics cannot crowd them out.
-            "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec", "trade_history_coverage_sec",
-            "trade_volume_5s", "trade_volume_baseline_5s", "trade_count_60s",
-            "trade_flow_imbalance_30s", "trade_flow_ready",
-            "trade_flow_known_trade_count_30s", "trade_flow_unknown_trade_count_30s",
-            "trade_flow_known_volume_share_30s", "trade_flow_known_volume_30s",
-            "trade_flow_total_volume_30s", "trade_flow_min_known_trades_30s",
-            "trade_flow_min_known_volume_share", "trade_price_change_30s_pct",
-            "trade_realized_volatility_60s_pct",
-            "order_book_valid", "order_book_age_sec",
-            "queue_imbalance_5s", "queue_imbalance_5s_available",
-            "queue_imbalance_5s_coverage_sec", "queue_imbalance_5s_age_sec",
-            "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
-            "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit", "entry_cost_evaluation_limit",
-            "entry_minimum_favorable_move_pct", "entry_cost_model_status",
-            "entry_risk_reward_available", "entry_planned_reward_to_risk",
-            "entry_net_reward_to_risk", "entry_min_net_reward_to_risk",
-            "entry_stop_distance_pct", "entry_target_move_pct", "entry_net_reward_pct",
-            "entry_strategy_eligible", "entry_strategy_score", "entry_strategy_score_min",
-            "market_regime", "directional_regime", "strategy_variant", "entry_strategy_blocks",
+            "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec",
+            "trade_history_coverage_sec", "trade_flow_imbalance_30s",
+            "trade_flow_ready", "trade_flow_known_trade_count_30s",
+            "trade_flow_unknown_trade_count_30s", "trade_flow_known_volume_share_30s",
+            "trade_flow_known_volume_30s", "trade_flow_total_volume_30s",
+            "trade_flow_min_known_trades_30s", "trade_flow_min_known_volume_share",
+            "trade_price_change_30s_pct", "trade_volume_5s",
+            "trade_volume_baseline_5s", "trade_count_60s",
             "bar_count", "bar_atr_periods", "bar_atr_age_sec", "m1_evidence_state",
-            "bar_trend_up", "bar_trend_down",
-            "price_change_pct", "price_vs_vwap_pct", "volume_spike", "volume_spike_raw",
+            "bar_trend_up", "bar_trend_down", "bar_pattern_confirmed",
+            "bar_pattern_direction_code", "bar_breakout_up", "bar_breakout_down",
+            "bar_pullback_buy", "bar_pullback_sell", "bar_pattern_name",
+            "bar_signal_gap_atr", "price_change_pct", "price_vs_vwap_pct",
+            "volume_spike", "volume_spike_raw",
+            "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
+            "entry_cost_evaluation_limit", "entry_minimum_favorable_move_pct",
+            "entry_cost_model_status", "entry_risk_reward_available",
+            "entry_planned_reward_to_risk", "entry_net_reward_to_risk",
+            "entry_min_net_reward_to_risk", "entry_stop_distance_pct",
+            "entry_target_move_pct", "entry_net_reward_pct",
             "spread_pct", "spread_to_atr_ratio", "spread_to_atr_limit",
             "bid_ask_available", "spread_available", "bid_quote_age_sec",
             "ask_quote_age_sec", "bbo_max_age_sec",
-            "trade_count_5s", "trade_baseline_bucket_count",
-            "trade_baseline_trade_count", "trade_baseline_min_bucket_count",
-            "trade_buy_volume_30s", "trade_sell_volume_30s", "trade_vwap_60s",
-            "bid", "ask", "queue_imbalance", "queue_imbalance_available",
-            "bar_atr_pct", "bar_body_ratio", "bar_close_position",
+            "trade_realized_volatility_60s_pct", "trade_count_5s",
+            "trade_baseline_bucket_count", "trade_baseline_trade_count",
+            "trade_baseline_min_bucket_count", "trade_buy_volume_30s",
+            "trade_sell_volume_30s", "trade_vwap_60s",
+            "entry_strategy_eligible", "entry_strategy_score",
+            "entry_strategy_score_min", "market_regime", "directional_regime",
+            "strategy_variant", "entry_strategy_blocks",
+            "order_book_valid", "order_book_age_sec", "queue_imbalance_5s",
+            "queue_imbalance_5s_available", "queue_imbalance_5s_coverage_sec",
+            "queue_imbalance_5s_age_sec", "ofi_5s", "ofi_5s_available",
+            "ofi_5s_coverage_sec", "ofi_5s_age_sec", "bid", "ask",
+            "queue_imbalance", "queue_imbalance_available", "bar_atr_pct",
+            "bar_body_ratio", "bar_close_position",
         )
         if direction == "SELL":
             directional_keys = (
-                "bar_pattern_confirmed", "bar_pattern_direction_code", "bar_breakout_down",
-                "bar_pullback_sell", "bid_size_drop_pct", "top_bid_history_samples",
+                "bid_size_drop_pct", "top_bid_history_samples",
                 "bid_size_drop_age_sec",
             )
         else:
             directional_keys = (
-                "bar_pattern_confirmed", "bar_pattern_direction_code", "bar_breakout_up",
-                "bar_pullback_buy", "ask_size_drop_pct", "top_ask_history_samples",
+                "ask_size_drop_pct", "top_ask_history_samples",
                 "ask_size_drop_age_sec",
             )
-        metric_keys = common_keys + directional_keys + ("bar_pattern_name", "bar_signal_gap_atr")
+        metric_keys = common_keys + directional_keys
         prompt_metrics = cls._prepare_prompt_metrics(metrics, direction)
         metric_parts: list[str] = []
         if prompt_metrics:
