@@ -91,6 +91,13 @@ _NUMERIC_FIELDS = {
     "estimated_round_trip_slippage_cost_pct": "estimated_round_trip_slippage_cost_pct",
     "entry_cost_to_atr_limit": "entry_cost_to_atr_limit",
     "entry_minimum_favorable_move_pct": "entry_minimum_favorable_move_pct",
+    "entry_risk_reward_available": "entry_risk_reward_available",
+    "entry_planned_reward_to_risk": "entry_planned_reward_to_risk",
+    "entry_net_reward_to_risk": "entry_net_reward_to_risk",
+    "entry_min_net_reward_to_risk": "entry_min_net_reward_to_risk",
+    "entry_stop_distance_pct": "entry_stop_distance_pct",
+    "entry_target_move_pct": "entry_target_move_pct",
+    "entry_net_reward_pct": "entry_net_reward_pct",
     "bid_quote_age_sec": "bid_quote_age_sec",
     "ask_quote_age_sec": "ask_quote_age_sec",
 }
