@@ -54,6 +54,51 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertGreater(row["net_executable_return_pct"], 0.0)
         self.assertEqual(tracker.pending_count(), 0)
 
+    def test_atr_regime_history_counts_unique_closed_minutes_and_is_shared_with_paper_gate(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics.update({
+            "bar_atr_pct": 0.20,
+            "bar_atr_age_sec": 0.1,
+            "spread_pct": 0.02,
+            "price_change_pct": 0.20,
+            "price_vs_vwap_pct": 0.10,
+            "bar_trend_up": 1.0,
+            "bar_trend_down": 0.0,
+            "trade_data_ready": 1.0,
+            "trade_metrics_age_sec": 0.2,
+            "trade_history_coverage_sec": 60.0,
+            "trade_flow_imbalance_30s": 0.25,
+        })
+        # Two candidates in the same closed M1 bar are one volatility observation.
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=[60.1, 60.9]):
+            tracker.record_candidate("SBER", "BUY", metrics, {"score": 90.0, "eligible": True})
+            duplicate = dict(metrics)
+            duplicate["bar_atr_pct"] = 0.25
+            tracker.record_candidate("SBER", "BUY", duplicate, {"score": 90.0, "eligible": True})
+        self.assertEqual(len(tracker._atr_history["SBER"]), 1)
+        self.assertEqual(duplicate["atr_reference_samples"], 1)
+        self.assertEqual(duplicate["market_regime"], "TREND")
+
+        # The next 19 distinct minutes complete the 20-sample reference.
+        stamps = [120.1 + (index * 60.0) for index in range(19)]
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=stamps):
+            for stamp in stamps:
+                sample = dict(metrics)
+                sample["bar_atr_age_sec"] = 0.1
+                tracker.record_candidate("SBER", "BUY", sample, {"score": 90.0, "eligible": True})
+        self.assertEqual(len(tracker._atr_history["SBER"]), 20)
+
+        # The 21st minute uses only the prior 20 median values to flag a volatility shock.
+        shock = dict(metrics)
+        shock["bar_atr_pct"] = 0.40
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=1320.1):
+            tracker.record_candidate("SBER", "BUY", shock, {"score": 90.0, "eligible": True})
+        self.assertEqual(shock["atr_reference_samples"], 20)
+        self.assertAlmostEqual(shock["atr_reference_pct"], 0.20)
+        self.assertEqual(shock["volatility_regime"], "HIGH_VOLATILITY")
+        self.assertEqual(shock["market_regime"], "HIGH_VOLATILITY")
+
     def test_mfe_mae_capture_executable_extrema_times_and_quote_coverage(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with (
