@@ -1,9 +1,8 @@
-"""Shadow-only, deterministic microstructure strategy hypothesis for PILUITUS.
+"""Deterministic microstructure candidate scorer for PILUITUS.
 
-The evaluator deliberately does not place orders. Its score is an auditable
-research feature set, not a calibrated probability of profit. Thresholds are
-starting hypotheses for MOEX PAPER observation and must be validated
-out-of-sample before they can influence execution.
+The evaluator never places orders and its score is not a calibrated probability.
+Its regime-specific eligibility is consumed only by the explicit PAPER entry
+quality gate; it must not authorize LIVE execution.
 """
 from __future__ import annotations
 
@@ -361,6 +360,9 @@ def evaluate_scalping_candidate(
     if market_regime == "LOW_LIQUIDITY":
         regime_blocks.append("regime_low_liquidity")
     elif market_regime == "HIGH_VOLATILITY":
+        expected_directional_regime = "TREND_UP" if side == "BUY" else "TREND_DOWN"
+        if directional_regime != expected_directional_regime:
+            regime_blocks.append("high_volatility_direction_not_aligned")
         if not matching_pattern or not volume_impulse_confirmed or not flow_support or signed_flow < 0.20:
             regime_blocks.append("high_volatility_needs_m1_volume_and_strong_flow")
     elif market_regime == "TREND":
