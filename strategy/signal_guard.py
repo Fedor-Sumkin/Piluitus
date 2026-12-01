@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 from strategy.market_context import estimate_planned_trade_risk_reward, validate_entry_economics
+from strategy.scalping_strategy import evaluate_scalping_candidate
 
 MIN_VOLUME_SPIKE = 1.5
 MIN_TOP_SIZE_DROP_PCT = 50.0
@@ -730,6 +731,52 @@ def validate_paper_market_quality(
         f"модель издержек={economics.get('cost_model_status', 'UNKNOWN')}."
     )
 
+def validate_paper_strategy_quality(
+    direction: str,
+    metrics: dict[str, Any],
+) -> tuple[bool, str]:
+    """Apply the regime-aware deterministic PAPER entry-quality gate."""
+    side = str(direction or "").strip().upper()
+    if side not in {"BUY", "SELL"} or not isinstance(metrics, dict):
+        return False, "PAPER strategy gate requires a BUY/SELL candidate and measured metrics."
+    try:
+        result = evaluate_scalping_candidate(side, metrics)
+    except Exception as exc:
+        metrics["entry_strategy_eligible"] = 0.0
+        metrics["entry_strategy_blocks"] = "STRATEGY_EVALUATION_ERROR"
+        return False, f"PAPER strategy gate failed closed: {type(exc).__name__}."
+
+    score = _num(result, "strategy_score", 0.0)
+    threshold = _num(result, "strategy_score_min", 80.0)
+    eligible = bool(result.get("strategy_eligible"))
+    blocks = list(result.get("strategy_hard_blocks") or [])
+    if not eligible and not blocks:
+        blocks = ["strategy_score_below_minimum"]
+    regime = str(result.get("market_regime") or "UNKNOWN")
+    directional_regime = str(result.get("directional_regime") or "UNKNOWN")
+    variant = str(result.get("strategy_variant") or "UNAVAILABLE")
+    metrics.update({
+        "entry_strategy_eligible": float(eligible),
+        "entry_strategy_score": score,
+        "entry_strategy_score_min": threshold,
+        "entry_strategy_blocks": "|".join(str(item) for item in blocks),
+        "market_regime": regime,
+        "directional_regime": directional_regime,
+        "strategy_variant": variant,
+    })
+
+    if not eligible:
+        block_text = ",".join(str(item) for item in blocks[:4]) or "score_below_minimum"
+        return False, (
+            f"PAPER strategy gate BLOCK: score={score:.1f}/{threshold:.0f}, "
+            f"regime={regime}, variant={variant}, blocks={block_text}."
+        )
+    return True, (
+        f"PAPER strategy gate PASS: score={score:.1f}/{threshold:.0f}, "
+        f"regime={regime}, variant={variant}."
+    )
+
+
 def validate_entry_evidence(
     decision: str,
     metrics: dict[str, Any],
@@ -737,6 +784,7 @@ def validate_entry_evidence(
     paper_mode: bool = False,
     require_complete_cost_model: bool = True,
     pre_llm_evaluation: bool = False,
+    require_strategy_quality: bool = False,
 ) -> tuple[bool, str]:
     """Validate common evidence, then enforce PAPER-only market-quality and SELL gates.
 
@@ -761,7 +809,13 @@ def validate_entry_evidence(
         )
         if not directional_ok:
             return False, directional_reason
-        return True, f"{reason} {directional_reason}".strip()
+        reason = f"{reason} {directional_reason}".strip()
+        if require_strategy_quality:
+            strategy_ok, strategy_reason = validate_paper_strategy_quality(decision, metrics)
+            if not strategy_ok:
+                return False, strategy_reason
+            reason = f"{reason} {strategy_reason}".strip()
+        return True, reason
     return True, reason
 
 

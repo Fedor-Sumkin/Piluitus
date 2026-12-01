@@ -1054,6 +1054,8 @@ class AIEngine:
             "queue_imbalance_5s", "queue_imbalance_5s_available",
             "queue_imbalance_5s_coverage_sec", "queue_imbalance_5s_age_sec",
             "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
+            "entry_strategy_eligible", "entry_strategy_score", "entry_strategy_score_min",
+            "market_regime", "directional_regime", "strategy_variant", "entry_strategy_blocks",
             "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit", "entry_cost_evaluation_limit",
             "entry_minimum_favorable_move_pct", "entry_cost_model_status",
             "entry_risk_reward_available", "entry_planned_reward_to_risk",
@@ -1093,6 +1095,18 @@ class AIEngine:
                     continue
                 metric_parts.append(f"{key}={cls._prompt_value(value, 18)}")
         metrics_text = ";".join(metric_parts)
+        strategy_gate_passed = cls._metric_number(prompt_metrics, "entry_strategy_eligible", 0.0) >= 0.5
+        strategy_score = cls._metric_number(prompt_metrics, "entry_strategy_score", 0.0)
+        strategy_score_min = cls._metric_number(prompt_metrics, "entry_strategy_score_min", 80.0)
+        strategy_regime = str(prompt_metrics.get("market_regime") or "UNKNOWN")
+        strategy_variant = str(prompt_metrics.get("strategy_variant") or "UNAVAILABLE")
+        strategy_instruction = (
+            f" Deterministic PAPER entry strategy gate PASSED: score={strategy_score:.1f}/{strategy_score_min:.0f}, "
+            f"regime={strategy_regime}, variant={strategy_variant}. Do not answer HOLD_UNCLEAR merely because "
+            "optional queue/OFI/quote-depletion evidence is neutral or unavailable; HOLD only for a concrete "
+            "fresh contradiction or a failed mandatory condition."
+            if strategy_gate_passed else ""
+        )
 
         momentum_neutral_band_pct = cls._direction_momentum_neutral_band_pct()
         vwap_neutral_band_pct = cls._direction_vwap_neutral_band_pct()
@@ -1130,6 +1144,7 @@ class AIEngine:
             "APPROVE only if cost_model=CONFIGURED, full cost/ATR is present and <= execution limit "
             "(evaluation limit allows analysis only), risk_reward_available=1 and net_RR>=minimum. "
             "Missing/incomplete/failed economics => HOLD. Trade flow is aggressor BUY-minus-SELL. Trade volumes are raw provider volume units; do not convert to shares/lots. "
+            f"{strategy_instruction}"
             "Queue imbalance is time-weighted best Bid-vs-Ask size; OFI is depth-normalized best-quote order-flow pressure. "
             f"Use queue/OFI only when available=1, coverage>=1s, age<=2s. {quote_depletion_rule} RAG is advisory only. "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"

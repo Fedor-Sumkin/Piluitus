@@ -1386,6 +1386,14 @@ def _log_prefilter_blocked(ticker: str, reason: str, *, interval_sec: float = 15
     )
 
 
+def _paper_strategy_quality_gate_enabled() -> bool:
+    if not bool(getattr(execution_engine, "paper_mode", False)):
+        return False
+    return os.getenv("PILUITUS_PAPER_STRATEGY_QUALITY_GATE", "true").strip().lower() not in {
+        "0", "false", "no", "off", "disabled",
+    }
+
+
 def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -> dict[str, Any]:
     """Log a research-only strategy score; it never changes the baseline order path."""
     result = evaluate_scalping_candidate(direction, metrics)
@@ -1758,6 +1766,7 @@ async def _resume_pending_bbo_candidate(
         # The post-LLM guard and ExecutionLayer still require a complete cost model.
         require_complete_cost_model=False,
         pre_llm_evaluation=True,
+        require_strategy_quality=_paper_strategy_quality_gate_enabled(),
     )
     if not evidence_ok:
         if _guard_reason_bucket(evidence_reason) == "quotes":
@@ -2407,6 +2416,7 @@ async def process_market_event(event: Union[SimpleNamespace, dict]):
                             # Cost calibration is an execution gate, not a reason to hide an AI verdict.
                             require_complete_cost_model=False,
                             pre_llm_evaluation=True,
+                            require_strategy_quality=_paper_strategy_quality_gate_enabled(),
                         )
                     if not evidence_ok:
                         if _guard_reason_bucket(evidence_reason) == "quotes":
@@ -3244,6 +3254,7 @@ class MarketWorker:
                         valid_evidence, block_reason = validate_entry_evidence(
                             decision, evidence,
                             paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
+                            require_strategy_quality=_paper_strategy_quality_gate_enabled(),
                         )
                 post_llm_features = build_llm_feature_snapshot(evidence)
                 post_llm_evidence_validation = (

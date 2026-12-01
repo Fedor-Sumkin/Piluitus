@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from strategy.signal_guard import validate_entry_evidence
+
+
+def strong_paper_metrics() -> dict[str, float]:
+    return {
+        "price_change_pct": 0.20,
+        "price_vs_vwap_pct": 0.12,
+        "volume_spike": 2.4,
+        "spread_pct": 0.08,
+        "spread_available": 1.0,
+        "bid_ask_available": 1.0,
+        "bid_quote_age_sec": 0.2,
+        "ask_quote_age_sec": 0.2,
+        "bid": 99.9,
+        "ask": 100.0,
+        "order_book_valid": 1.0,
+        "order_book_age_sec": 0.2,
+        "bbo_max_age_sec": 2.0,
+        "bar_atr": 0.3998,
+        "bar_atr_pct": 0.40,
+        "bar_atr_periods": 14.0,
+        "bar_atr_age_sec": 1.0,
+        "bar_trend_up": 1.0,
+        "bar_trend_down": 0.0,
+        "trade_data_ready": 1.0,
+        "trade_metrics_age_sec": 0.2,
+        "trade_history_coverage_sec": 120.0,
+        "trade_count_60s": 100.0,
+        "trade_flow_imbalance_30s": 0.35,
+        "trade_baseline_bucket_count": 8.0,
+        "trade_baseline_min_bucket_count": 4.0,
+        "queue_imbalance_available": 1.0,
+        "queue_imbalance_5s_available": 1.0,
+        "queue_imbalance_5s": 0.32,
+        "queue_imbalance_5s_age_sec": 0.2,
+        "queue_imbalance_5s_coverage_sec": 4.0,
+        "queue_imbalance_5s_samples": 12.0,
+    }
+
+
+class PaperEntryStrategyGateTests(unittest.TestCase):
+    def _validate(self, metrics: dict[str, float], *, require_strategy: bool = True):
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
+        }, clear=False):
+            return validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
+                pre_llm_evaluation=True, require_strategy_quality=require_strategy,
+            )
+
+    def test_strong_trend_entry_passes_regime_score_and_full_cost_gate(self):
+        metrics = strong_paper_metrics()
+        valid, reason = self._validate(metrics)
+        self.assertTrue(valid, reason)
+        self.assertTrue(metrics["entry_strategy_eligible"])
+        self.assertGreaterEqual(metrics["entry_strategy_score"], 80.0)
+        self.assertEqual(metrics["market_regime"], "TREND")
+        self.assertIn("strategy gate PASS", reason)
+
+    def test_missing_m1_confirmation_is_blocked_before_llm(self):
+        metrics = strong_paper_metrics()
+        metrics["bar_trend_up"] = 0.0
+        metrics["bar_trend_down"] = 0.0
+        metrics["price_vs_vwap_pct"] = 0.01
+        valid, reason = self._validate(metrics)
+        self.assertFalse(valid)
+        self.assertIn("strategy gate BLOCK", reason)
+        self.assertIn("trend_needs_m1_volume_and_flow_confirmation", reason)
+
+    def test_strategy_gate_is_opt_in_for_non_pipeline_compatibility_callers(self):
+        metrics = strong_paper_metrics()
+        metrics["bar_trend_up"] = 0.0
+        metrics["bar_trend_down"] = 0.0
+        metrics["price_vs_vwap_pct"] = 0.01
+        valid, reason = self._validate(metrics, require_strategy=False)
+        self.assertTrue(valid, reason)
+        self.assertNotIn("entry_strategy_eligible", metrics)
+
+
+if __name__ == "__main__":
+    unittest.main()

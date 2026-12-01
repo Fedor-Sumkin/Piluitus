@@ -388,7 +388,8 @@ def evaluate_scalping_candidate(
         + (15.0 if queue_support else 0.0)
         + (25.0 if economic_edge_available and planned_target_move > minimum_favorable_move else 0.0), 2
     )
-    strategy_eligible = not strategy_hard_blocks and strategy_score >= 80.0
+    strategy_score_min = 80.0
+    strategy_eligible = not strategy_hard_blocks and strategy_score >= strategy_score_min
     return {
         "schema_version": 1,
         "side": side,
@@ -428,6 +429,7 @@ def evaluate_scalping_candidate(
         "directional_regime": directional_regime,
         "strategy_variant": strategy_variant,
         "strategy_score": strategy_score,
+        "strategy_score_min": strategy_score_min,
         "strategy_eligible": strategy_eligible,
         "strategy_hard_blocks": strategy_hard_blocks,
         "volume_impulse_confirmed": volume_impulse_confirmed,
