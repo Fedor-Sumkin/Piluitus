@@ -8,6 +8,8 @@ def test_book_depth_unit_stays_unknown_without_explicit_evidence():
 
 def test_book_depth_unit_accepts_only_allowlisted_evidence_sources():
     assert resolve_paper_book_size_unit("shares", "FINAM_SUPPORT") == "unknown"
+    assert resolve_paper_book_size_unit("lots", "FINAM_SUPPORT") == "lots"
+    assert resolve_paper_book_size_unit("lots", "finam_support") == "lots"
     assert resolve_paper_book_size_unit("lots", "BROKER_EXPORT") == "lots"
     assert resolve_paper_book_size_unit("shares", "CONTROLLED_RECONCILIATION") == "shares"
 

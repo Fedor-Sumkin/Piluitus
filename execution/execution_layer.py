@@ -431,11 +431,16 @@ class BaseExecutionEngine:
         self.paper_slippage_bps = min(
             100.0, max(0.0, _finite_or_default(os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"), 0.0))
         )
-        # Depth-based partial fills stay disabled until the Finam ORDER_BOOK size
-        # unit is explicitly confirmed. The official schema exposes Decimal sizes
-        # but does not define shares-vs-lots semantics.
+        # Depth-based PAPER fills require an allowlisted evidence source.
+        # Finam support confirmed buy_size/sell_size are integer exchange lots;
+        # each level is converted to shares once using that instrument's lot_size.
         configured_book_unit = str(getattr(Settings, "PAPER_BOOK_SIZE_UNIT", "unknown")).strip().lower()
-        self.paper_book_size_unit = configured_book_unit if configured_book_unit in {"shares", "lots"} else "unknown"
+        self.paper_book_size_unit_evidence = str(
+            getattr(Settings, "PAPER_BOOK_SIZE_UNIT_EVIDENCE", "") or ""
+        ).strip().upper()
+        self.paper_book_size_unit = (
+            configured_book_unit if configured_book_unit in {"shares", "lots"} else "unknown"
+        )
         self.paper_bbo_partial_exit_assumption_enabled = bool(getattr(
             Settings, "PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION", False
         ))
@@ -447,9 +452,10 @@ class BaseExecutionEngine:
         )
 
         logger.info(
-            "[PAPER DEPTH MODEL] book_size_unit=%s max_participation=%.1f%% "
+            "[PAPER DEPTH MODEL] book_size_unit=%s evidence=%s max_participation=%.1f%% "
             "depth_partial_exit=%s; bbo_partial_assumption_opt_in=%s",
             self.paper_book_size_unit,
+            self.paper_book_size_unit_evidence or "NONE",
             self.paper_max_book_participation_pct,
             self.paper_book_size_unit in {"shares", "lots"},
             self.paper_bbo_partial_exit_assumption_enabled,
@@ -542,9 +548,10 @@ class BaseExecutionEngine:
                 )
             else:
                 logger.warning(
-                    "⚠️ [PAPER DEPTH MODEL DISABLED] Единицы buy_size/sell_size Finam не подтверждены; "
-                    "для входов и выходов сохраняется допущение полного fill по top-of-book. "
-                    "Не устанавливайте unit=shares/lots без проверки данных."
+                    "⚠️ [PAPER DEPTH MODEL DISABLED] effective unit=unknown; "
+                    "не задана допустимая пара unit/evidence. Для входов и выходов действует "
+                    "top-of-book fallback; проверьте PILUITUS_PAPER_BOOK_SIZE_UNIT и "
+                    "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE."
                 )
             if self.paper_commission_pct <= 0.0 or self.paper_slippage_bps <= 0.0:
                 logger.warning(

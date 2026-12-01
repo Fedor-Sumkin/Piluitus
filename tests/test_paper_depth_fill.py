@@ -32,6 +32,20 @@ class PaperDepthFillTests(unittest.TestCase):
         self.assertEqual(result["filled_shares"], 20)
         self.assertAlmostEqual(result["average_price"], 100.5)
 
+    def test_lots_unit_uses_instrument_specific_lot_multiplier_once(self):
+        result = BaseExecutionEngine._simulate_paper_depth_fill(
+            [[10.0, 3.0]],
+            requested_lots=2,
+            lot_size=10000,
+            size_unit="lots",
+            max_participation_pct=50.0,
+        )
+
+        self.assertEqual(result["requested_shares"], 20000)
+        self.assertEqual(result["filled_lots"], 1)
+        self.assertEqual(result["filled_shares"], 10000)
+        self.assertEqual(result["fill_ratio"], 0.5)
+
     def test_unknown_unit_keeps_depth_model_disabled(self):
         result = BaseExecutionEngine._simulate_paper_depth_fill(
             [[100.0, 1000.0]],
