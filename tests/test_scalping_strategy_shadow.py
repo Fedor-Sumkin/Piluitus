@@ -228,6 +228,24 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertGreater(result["planned_move_cost_coverage_ratio"], 1.0)
         self.assertIsInstance(result["eligible"], bool)
 
+    def test_high_volatility_regime_rejects_candidate_against_directional_regime(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "atr_reference_pct": 0.10,
+            "atr_reference_samples": 20,
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+        })
+        result = evaluate_scalping_candidate("SELL", metrics)
+        self.assertEqual(result["market_regime"], "HIGH_VOLATILITY")
+        self.assertEqual(result["directional_regime"], "TREND_UP")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertIn("high_volatility_direction_not_aligned", result["strategy_hard_blocks"])
+
     def test_regime_research_track_fails_closed_when_cost_or_volume_history_missing(self) -> None:
         result = evaluate_scalping_candidate("BUY", strong_buy_metrics())
         self.assertFalse(result["volume_impulse_confirmed"])
