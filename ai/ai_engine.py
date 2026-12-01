@@ -1116,10 +1116,9 @@ class AIEngine:
         strategy_regime = str(prompt_metrics.get("market_regime") or "UNKNOWN")
         strategy_variant = str(prompt_metrics.get("strategy_variant") or "UNAVAILABLE")
         strategy_instruction = (
-            f" Deterministic PAPER entry strategy gate PASSED: score={strategy_score:.1f}/{strategy_score_min:.0f}, "
-            f"regime={strategy_regime}, variant={strategy_variant}. Do not answer HOLD_UNCLEAR merely because "
-            "optional queue/OFI/quote-depletion evidence is neutral or unavailable; HOLD only for a concrete "
-            "fresh contradiction or a failed mandatory condition. "
+            f" PAPER strategy gate passed ({strategy_score:.0f}/{strategy_score_min:.0f}, "
+            f"{strategy_regime}/{strategy_variant}); ignore neutral optional evidence; "
+            "HOLD only for fresh contradiction or failed mandatory checks. "
             if strategy_gate_passed else ""
         )
 
@@ -1150,19 +1149,17 @@ class AIEngine:
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
             "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            f"reason_code enum: {','.join(sorted(MODEL_REASON_CODES))}. "
-            "No reasoning, narrative, text or extra/input fields. "
-            "Never select, change, invert, or output BUY/SELL: APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
-            f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
-            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
-            f"Entry evidence: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
-            "When trade_data_mode=1, also require trade_flow_ready=1, trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s "
-            "and trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; missing or failed flow-quality evidence => HOLD_INSUFFICIENT_SUPPORT. "
-            "trade_flow_imbalance_30s is signed BUY-minus-SELL in [-1,+1]: positive supports BUY, negative supports SELL; never invert its sign. "
-            "The execution gate enforces the configured side-specific minimum flow threshold. "
-            "APPROVE only if cost_model=CONFIGURED, full cost/ATR is present and <= execution limit "
-            "(evaluation limit allows analysis only), risk_reward_available=1 and net_RR>=minimum. "
-            "Missing/incomplete/failed economics => HOLD. Trade volumes are raw provider volume units; do not convert to shares/lots. "
+            f"reason_code enum: {','.join(sorted(MODEL_REASON_CODES))}. No prose/extra keys. "
+            "Never select, change, invert, or output BUY/SELL; APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
+            f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
+            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
+            f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
+            "When trade_data_mode=1 require trade_flow_ready=1, trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s "
+            "and trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; else HOLD_INSUFFICIENT_SUPPORT. "
+            "trade_flow_imbalance_30s=BUY-minus-SELL: positive supports BUY, negative supports SELL; never invert. "
+            "Execution gate enforces the side-specific flow threshold. "
+            "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1 and net_RR>=minimum; otherwise HOLD. "
+            "Trade volumes are raw provider volume units; do not convert to shares/lots. "
             f"{strategy_instruction}"
             "Queue imbalance is time-weighted best Bid-vs-Ask size; OFI is depth-normalized best-quote order-flow pressure. "
             f"Use queue/OFI only when available=1, coverage>=1s, age<=2s. {quote_depletion_rule} RAG is advisory only. "
