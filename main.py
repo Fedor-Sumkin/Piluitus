@@ -3159,7 +3159,7 @@ class MarketWorker:
                     llm_input_features.get("trade_flow_known_trade_count_30s"),
                     llm_input_features.get("trade_flow_known_volume_share_30s"),
                     llm_input_features.get("trade_flow_imbalance_30s"),
-                    ai_analysis.get("m1_evidence_state"),
+                    llm_input_features.get("m1_evidence_state"),
                     llm_input_features.get("direction_evidence_state"),
                     llm_input_features.get("entry_cost_to_atr_ratio"),
                     llm_input_features.get("entry_cost_to_atr_limit"),
