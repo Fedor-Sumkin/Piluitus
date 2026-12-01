@@ -205,6 +205,7 @@ def evaluate_scalping_candidate(
     queue_age = _number(metrics, "queue_imbalance_5s_age_sec", math.inf)
     queue_imbalance = _number(metrics, "queue_imbalance_5s", math.nan)
     queue_coverage = _number(metrics, "queue_imbalance_5s_coverage_sec")
+    queue_samples = int(max(0.0, _number(metrics, "queue_imbalance_5s_samples")))
     flow_age = _number(metrics, "trade_metrics_age_sec", math.inf)
     flow_ready = _number(metrics, "trade_data_ready") >= 0.5 and 0.0 <= flow_age <= 5.0
     flow_imbalance = _number(metrics, "trade_flow_imbalance_30s", math.nan)
@@ -335,12 +336,16 @@ def evaluate_scalping_candidate(
     signed_momentum = price_change if side == "BUY" else -price_change
     matching_pattern = bool(pattern_confirmed and pattern_side == side)
     m1_direction_confirmed = bool(matching_pattern or trend_aligned)
-    queue_support = bool(
+    signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
+    queue_history_ready = bool(
         queue_available and math.isfinite(queue_imbalance)
-        and (queue_imbalance if side == "BUY" else -queue_imbalance) >= 0.10
-        and queue_age <= max_age and queue_coverage >= 1.0
+        and 0.0 <= queue_age <= max_age
+        and queue_coverage >= 3.0 and queue_samples >= 5
     )
-    flow_support = bool(math.isfinite(signed_flow) and signed_flow >= 0.10)
+    queue_support = bool(queue_history_ready and signed_queue >= 0.10)
+    queue_opposes = bool(queue_history_ready and signed_queue <= -0.10)
+    minimum_flow_support = 0.20 if market_regime in {"TREND", "HIGH_VOLATILITY"} else 0.10
+    flow_support = bool(math.isfinite(signed_flow) and signed_flow >= minimum_flow_support)
     try:
         minimum_favorable_move = float(metrics.get("entry_minimum_favorable_move_pct"))
         planned_target_move = float(metrics.get("entry_target_move_pct"))
@@ -362,7 +367,9 @@ def evaluate_scalping_candidate(
         if directional_regime != ("TREND_UP" if side == "BUY" else "TREND_DOWN"):
             regime_blocks.append("trend_direction_not_aligned")
         if not m1_direction_confirmed or not volume_impulse_confirmed or not flow_support:
-            regime_blocks.append("trend_needs_m1_volume_and_flow_confirmation")
+            regime_blocks.append("trend_needs_m1_volume_and_strong_flow_confirmation")
+        if queue_opposes:
+            regime_blocks.append("trend_queue_opposes_candidate")
     elif market_regime == "RANGE_OR_MIXED":
         if not matching_pattern or not queue_support or not flow_support:
             regime_blocks.append("range_needs_fresh_breakout_queue_and_flow")
@@ -430,6 +437,9 @@ def evaluate_scalping_candidate(
         "strategy_variant": strategy_variant,
         "strategy_score": strategy_score,
         "strategy_score_min": strategy_score_min,
+        "strategy_flow_minimum": minimum_flow_support,
+        "strategy_queue_support": queue_support,
+        "strategy_queue_opposes": queue_opposes,
         "strategy_eligible": strategy_eligible,
         "strategy_hard_blocks": strategy_hard_blocks,
         "volume_impulse_confirmed": volume_impulse_confirmed,

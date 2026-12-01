@@ -236,5 +236,47 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertIn("planned_move_vs_full_cost_unavailable", result["strategy_hard_blocks"])
 
 
+
+    def test_trend_regime_rejects_flow_below_strong_confirmation_floor(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+            "trade_flow_imbalance_30s": 0.15,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["market_regime"], "TREND")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertEqual(result["strategy_flow_minimum"], 0.20)
+        self.assertIn(
+            "trend_needs_m1_volume_and_strong_flow_confirmation",
+            result["strategy_hard_blocks"],
+        )
+
+    def test_trend_regime_blocks_persistent_opposing_queue_even_with_strong_flow(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+            "trade_flow_imbalance_30s": 0.35,
+            "queue_imbalance": -0.15,
+            "queue_imbalance_5s": -0.15,
+            "queue_imbalance_5s_coverage_sec": 4.0,
+            "queue_imbalance_5s_samples": 12,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["market_regime"], "TREND")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertTrue(result["strategy_queue_opposes"])
+        self.assertIn("trend_queue_opposes_candidate", result["strategy_hard_blocks"])
+
 if __name__ == "__main__":
     unittest.main()

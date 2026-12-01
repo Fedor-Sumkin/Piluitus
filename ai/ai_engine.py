@@ -1054,13 +1054,13 @@ class AIEngine:
             "queue_imbalance_5s", "queue_imbalance_5s_available",
             "queue_imbalance_5s_coverage_sec", "queue_imbalance_5s_age_sec",
             "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
-            "entry_strategy_eligible", "entry_strategy_score", "entry_strategy_score_min",
-            "market_regime", "directional_regime", "strategy_variant", "entry_strategy_blocks",
             "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit", "entry_cost_evaluation_limit",
             "entry_minimum_favorable_move_pct", "entry_cost_model_status",
             "entry_risk_reward_available", "entry_planned_reward_to_risk",
             "entry_net_reward_to_risk", "entry_min_net_reward_to_risk",
             "entry_stop_distance_pct", "entry_target_move_pct", "entry_net_reward_pct",
+            "entry_strategy_eligible", "entry_strategy_score", "entry_strategy_score_min",
+            "market_regime", "directional_regime", "strategy_variant", "entry_strategy_blocks",
             "bar_count", "bar_atr_periods", "bar_atr_age_sec", "m1_evidence_state",
             "bar_trend_up", "bar_trend_down",
             "price_change_pct", "price_vs_vwap_pct", "volume_spike", "volume_spike_raw",
@@ -1104,7 +1104,7 @@ class AIEngine:
             f" Deterministic PAPER entry strategy gate PASSED: score={strategy_score:.1f}/{strategy_score_min:.0f}, "
             f"regime={strategy_regime}, variant={strategy_variant}. Do not answer HOLD_UNCLEAR merely because "
             "optional queue/OFI/quote-depletion evidence is neutral or unavailable; HOLD only for a concrete "
-            "fresh contradiction or a failed mandatory condition."
+            "fresh contradiction or a failed mandatory condition. "
             if strategy_gate_passed else ""
         )
 
