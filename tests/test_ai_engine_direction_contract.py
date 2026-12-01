@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -125,6 +125,17 @@ class AIEngineDirectionContractTests(unittest.TestCase):
         self.assertIn("time-weighted best Bid-vs-Ask size", prompt)
         self.assertIn("depth-normalized best-quote order-flow pressure", prompt)
         self.assertLessEqual(len(prompt), 2100)
+
+    def test_m1_evidence_uses_same_120_second_atr_freshness_limit_as_entry_guard(self) -> None:
+        metrics = {
+            "bar_count": 30,
+            "bar_atr_periods": 14,
+            "bar_atr_age_sec": 121.0,
+            "bar_trend_up": 0.0,
+            "bar_trend_down": 1.0,
+        }
+        with patch.dict("os.environ", {"PILUITUS_ATR_MAX_AGE_SEC": "120"}):
+            self.assertEqual(AIEngine._m1_evidence_state(metrics, "SELL"), "UNAVAILABLE")
 
     def test_prompt_distinguishes_neutral_m1_from_opposite_m1(self) -> None:
         prompt = AIEngine._build_live_prompt(
