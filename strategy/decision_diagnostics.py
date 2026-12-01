@@ -124,6 +124,7 @@ def build_llm_feature_snapshot(metrics: object) -> dict[str, Any]:
     snapshot["direction_evidence_state"] = str(
         metrics.get("direction_evidence_state") or "UNAVAILABLE"
     )
+    snapshot["m1_evidence_state"] = str(metrics.get("m1_evidence_state") or "UNAVAILABLE")
     snapshot["m1_pattern"] = str(metrics.get("bar_pattern_name") or "")
     snapshot["entry_cost_model_status"] = str(
         metrics.get("entry_cost_model_status") or "UNAVAILABLE"
