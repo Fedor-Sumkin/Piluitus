@@ -1670,7 +1670,22 @@ class BaseExecutionEngine:
             trade_ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
             trade_side = str(trade.get("side") or "").strip().upper()
             reason = str(trade.get("exit_reason") or trade.get("close_reason") or "").strip().upper()
-            if trade_ticker != symbol or trade_side != direction or reason != "STOP_LOSS":
+            if trade_ticker != symbol or trade_side != direction:
+                continue
+            is_adverse_exit = reason == "STOP_LOSS"
+            if reason == "SIGNAL_REVERSAL":
+                raw_net = trade.get("pnl", trade.get("net_pnl"))
+                try:
+                    reversal_net = float(raw_net)
+                except (TypeError, ValueError, OverflowError):
+                    reversal_net = math.nan
+                if not math.isfinite(reversal_net):
+                    raise RuntimeError(
+                        f"SIGNAL_REVERSAL {order_id} по {symbol}/{direction} не содержит "
+                        "достоверный net PnL; повторный вход заблокирован до проверки журнала."
+                    )
+                is_adverse_exit = reversal_net < 0.0
+            if not is_adverse_exit:
                 continue
 
             raw_timestamp = (
@@ -1679,7 +1694,7 @@ class BaseExecutionEngine:
             )
             if not raw_timestamp:
                 raise RuntimeError(
-                    f"STOP_LOSS {order_id} по {symbol}/{direction} не содержит времени закрытия; "
+                    f"Убыточное закрытие {order_id} по {symbol}/{direction} не содержит времени; "
                     "повторный вход заблокирован до проверки журнала."
                 )
             try:
@@ -1693,12 +1708,12 @@ class BaseExecutionEngine:
                 age = (session_now - parsed).total_seconds()
             except (TypeError, ValueError, OverflowError) as exc:
                 raise RuntimeError(
-                    f"Некорректное время STOP_LOSS {order_id} по {symbol}/{direction}; "
+                    f"Некорректное время убыточного закрытия {order_id} по {symbol}/{direction}; "
                     "повторный вход заблокирован до проверки журнала."
                 ) from exc
             if age < -2.0:
                 raise RuntimeError(
-                    f"Время STOP_LOSS {order_id} по {symbol}/{direction} находится в будущем; "
+                    f"Время убыточного закрытия {order_id} по {symbol}/{direction} находится в будущем; "
                     "повторный вход заблокирован."
                 )
             if 0.0 <= age <= self.repeat_stop_window_sec:
@@ -1746,7 +1761,7 @@ class BaseExecutionEngine:
             self._ticker_cooldowns.pop(key, None)
         self._hydrated_stop_loss_keys.add(key)
         logger.info(
-            "[STOP COOLDOWN HYDRATION] ticker=%s side=%s mode=%s recent_stops=%d window=%.0fs "
+            "[REENTRY LOSS COOLDOWN HYDRATION] ticker=%s side=%s mode=%s recent_loss_exits=%d window=%.0fs "
             "cooldown=%.0fs remaining=%.1fs source=closed_trade_journal+memory",
             symbol, direction, expected_mode, recent_count,
             self.repeat_stop_window_sec, cooldown, remaining,
@@ -1756,7 +1771,7 @@ class BaseExecutionEngine:
     def _register_stop_loss_cooldown(
         self, ticker: str, side: str, *, now: float | None = None
     ) -> tuple[float, int]:
-        """Apply a short first-stop pause and a longer pause after repeated same-side stops."""
+        """Apply a short pause after a same-side loss and a longer repeated-loss pause."""
         current = time.monotonic() if now is None else float(now)
         key = (str(ticker).strip().upper().split("@")[0], str(side).strip().upper())
         history = self._recent_stop_losses.setdefault(key, deque())
@@ -3600,19 +3615,29 @@ class BaseExecutionEngine:
             ),
         })
 
-        if exit_reason == "STOP_LOSS":
+        adverse_exit_for_reentry = bool(
+            exit_reason == "STOP_LOSS"
+            or (exit_reason == "SIGNAL_REVERSAL" and net_pnl < 0.0)
+        )
+        if adverse_exit_for_reentry:
             cooldown, recent_count = self._register_stop_loss_cooldown(ticker, side)
-            closed_trade["same_side_stop_losses_in_window"] = recent_count
+            closed_trade["same_side_stop_losses_in_window"] = (
+                recent_count if exit_reason == "STOP_LOSS" else None
+            )
+            closed_trade["same_side_loss_exits_in_window"] = recent_count
             closed_trade["same_side_stop_window_sec"] = self.repeat_stop_window_sec
             closed_trade["reentry_cooldown_sec"] = cooldown
+            closed_trade["reentry_cooldown_reason"] = exit_reason
             logger.warning(
-                "🧊 [STOP COOLDOWN] %s %s: стопов=%d за %.0f сек.; повторный вход этой стороной "
-                "заблокирован на %.0f сек.",
-                ticker, side, recent_count, self.repeat_stop_window_sec, cooldown,
+                "🧊 [REENTRY LOSS COOLDOWN] %s %s: reason=%s adverse_exits=%d за %.0f сек.; "
+                "повторный вход этой стороной заблокирован на %.0f сек.",
+                ticker, side, exit_reason, recent_count, self.repeat_stop_window_sec, cooldown,
             )
         else:
             closed_trade["same_side_stop_losses_in_window"] = None
+            closed_trade["same_side_loss_exits_in_window"] = None
             closed_trade["reentry_cooldown_sec"] = 0.0
+            closed_trade["reentry_cooldown_reason"] = None
         closed_trade["shadow_be_outcome"] = (
             "TRIGGERED" if bool(trade.get("shadow_be_triggered"))
             else "ARMED_NOT_TRIGGERED" if bool(trade.get("shadow_be_armed"))
