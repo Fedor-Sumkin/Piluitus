@@ -50,6 +50,23 @@ class DecisionDiagnosticsTests(unittest.TestCase):
         self.assertEqual(snapshot["entry_cost_to_atr_ratio"], 0.31)
         self.assertEqual(snapshot["entry_cost_model_status"], "INCOMPLETE_OR_ZERO_ASSUMPTION")
 
+    def test_aggressor_flow_quality_is_preserved_in_llm_snapshot(self):
+        snapshot = build_llm_feature_snapshot({
+            "trade_flow_ready": 1.0,
+            "trade_flow_known_trade_count_30s": 8,
+            "trade_flow_unknown_trade_count_30s": 2,
+            "trade_flow_known_volume_share_30s": 0.85,
+            "trade_flow_known_volume_30s": 850.0,
+            "trade_flow_total_volume_30s": 1000.0,
+            "trade_flow_min_known_trades_30s": 3,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        self.assertEqual(snapshot["trade_flow_ready"], 1.0)
+        self.assertEqual(snapshot["trade_flow_known_trade_count_30s"], 8)
+        self.assertEqual(snapshot["trade_flow_known_volume_share_30s"], 0.85)
+        self.assertEqual(snapshot["trade_flow_min_known_trades_30s"], 3)
+        self.assertEqual(snapshot["trade_flow_min_known_volume_share"], 0.50)
+
     def test_invalid_metrics_are_json_safe(self):
         snapshot = build_llm_feature_snapshot({
             "volume_spike": float("nan"),
