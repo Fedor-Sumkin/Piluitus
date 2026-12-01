@@ -42,6 +42,18 @@ class RagPromptTests(unittest.TestCase):
         self.assertIn(buy, selected)
         self.assertNotIn("...", selected)
 
+    def test_directional_m1_rule_has_priority_when_prompt_budget_is_tight(self):
+        risk = "[RISK / RISK_PER_TRADE]: risk <=0.5%."
+        flow = "[SELL / SELL_TRADE_FLOW_MOMENTUM]: signed flow <= -0.10."
+        m1 = "[SELL / SELL_M1_TREND_CONTINUATION]: EMA9 < EMA21 and fresh bearish M1 close."
+        selected = select_prompt_rules(
+            "SELL", "\n".join((risk, flow, m1)),
+            max_chars=len(risk) + len(m1) + 1,
+        )
+        self.assertIn(risk, selected)
+        self.assertIn(m1, selected)
+        self.assertNotIn(flow, selected)
+
 
 if __name__ == "__main__":
     unittest.main()
