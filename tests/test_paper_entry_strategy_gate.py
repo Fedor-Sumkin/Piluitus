@@ -76,7 +76,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         valid, reason = self._validate(metrics)
         self.assertFalse(valid)
         self.assertIn("strategy gate BLOCK", reason)
-        self.assertIn("trend_needs_m1_volume_and_flow_confirmation", reason)
+        self.assertIn("trend_needs_m1_volume_and_strong_flow_confirmation", reason)
 
     def test_strategy_gate_is_opt_in_for_non_pipeline_compatibility_callers(self):
         metrics = strong_paper_metrics()
