@@ -6,11 +6,9 @@ __pycache__/
 *.py[cod]
 trading_logs/
 live_market_logs/
-# Runtime logs stay ignored by default; PAPER analysis logs under test-logs/ are the explicit exception.
+# Session logs are runtime artifacts and must not be committed.
 *.log
-!test-logs/*.log
-!test-logs/**/*.log
-test-logs/piluitus_session_*.txt
+/test-logs/
 /import_knowledge/
 /data/knowledge/sources/
 /data/historical_trades/
