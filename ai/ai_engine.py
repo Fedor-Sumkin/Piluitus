@@ -1127,13 +1127,11 @@ class AIEngine:
         direction_rules = {
             "BUY": (
                 f"BUY requires positive 15s trade momentum beyond +{momentum_neutral_band_pct:.3f}%. "
-                "A fresh bullish M1 pattern may support BUY if VWAP is not materially opposite; "
-                "positive 30s flow supports BUY."
+                "A fresh bullish M1 pattern may support BUY if VWAP is not materially opposite."
             ),
             "SELL": (
                 f"SELL requires negative 15s trade momentum beyond -{momentum_neutral_band_pct:.3f}%. "
-                "A fresh bearish M1 pattern may support SELL if VWAP is not materially opposite; "
-                "negative 30s flow supports SELL."
+                "A fresh bearish M1 pattern may support SELL if VWAP is not materially opposite."
             ),
             "NONE": "No local direction: MUST HOLD.",
         }[direction]
@@ -1149,20 +1147,22 @@ class AIEngine:
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
             "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            f"reason_code enum: {','.join(sorted(MODEL_REASON_CODES))}. No prose/extra keys. "
-            "Never select, change, invert, or output BUY/SELL; APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
-            f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
+            "reason_code enum: APPROVED,HOLD_ENTRY_COST,HOLD_INSUFFICIENT_SUPPORT,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION; "
+            "remaining valid values are schema-defined. "
+            "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
+            f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
             f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
-            "When trade_data_mode=1 require trade_flow_ready=1, trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s "
-            "and trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; else HOLD_INSUFFICIENT_SUPPORT. "
-            "trade_flow_imbalance_30s=BUY-minus-SELL: positive supports BUY, negative supports SELL; never invert. "
-            "Execution gate enforces the side-specific flow threshold. "
-            "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1 and net_RR>=minimum; otherwise HOLD. "
-            "Trade volumes are raw provider volume units; do not convert to shares/lots. "
+            "trade_data_mode=1 => trade_flow_ready=1; "
+            "trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s; "
+            "trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; else HOLD_INSUFFICIENT_SUPPORT. "
+            "trade_flow_imbalance_30s=BUY-minus-SELL: + supports BUY, - supports SELL; never invert. "
+            "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; else HOLD. "
+            "Trade volumes are raw provider volume units. "
             f"{strategy_instruction}"
             "Queue imbalance is time-weighted best Bid-vs-Ask size; OFI is depth-normalized best-quote order-flow pressure. "
-            f"Use queue/OFI only when available=1, coverage>=1s, age<=2s. {quote_depletion_rule} RAG is advisory only. "
+            "Ignore stale queue/OFI. "
+            f"{quote_depletion_rule} "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"
             f"{direction_rules}"
         )
