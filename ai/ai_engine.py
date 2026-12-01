@@ -1084,9 +1084,9 @@ class AIEngine:
             "entry_strategy_score_min", "market_regime", "directional_regime",
             "strategy_variant", "entry_strategy_blocks",
             "order_book_valid", "order_book_age_sec", "queue_imbalance_5s",
+            "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
             "queue_imbalance_5s_available", "queue_imbalance_5s_coverage_sec",
-            "queue_imbalance_5s_age_sec", "ofi_5s", "ofi_5s_available",
-            "ofi_5s_coverage_sec", "ofi_5s_age_sec", "bid", "ask",
+            "queue_imbalance_5s_age_sec", "bid", "ask",
             "queue_imbalance", "queue_imbalance_available", "bar_atr_pct",
             "bar_body_ratio", "bar_close_position",
         )
@@ -1108,7 +1108,8 @@ class AIEngine:
                 value = prompt_metrics.get(key)
                 if value is None:
                     continue
-                metric_parts.append(f"{key}={cls._prompt_value(value, 18)}")
+                value_limit = 40 if key == "bar_pattern_name" else 18
+                metric_parts.append(f"{key}={cls._prompt_value(value, value_limit)}")
         metrics_text = ";".join(metric_parts)
         strategy_gate_passed = cls._metric_number(prompt_metrics, "entry_strategy_eligible", 0.0) >= 0.5
         strategy_score = cls._metric_number(prompt_metrics, "entry_strategy_score", 0.0)
