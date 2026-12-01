@@ -805,7 +805,13 @@ class AIEngine:
         bar_count = cls._metric_number(metrics, "bar_count", 0.0)
         atr_periods = cls._metric_number(metrics, "bar_atr_periods", 0.0)
         atr_age = cls._metric_number(metrics, "bar_atr_age_sec", math.nan)
-        if not math.isfinite(atr_age) or atr_age < 0.0 or atr_age > 180.0 or atr_periods < 5.0:
+        try:
+            max_atr_age = max(1.0, float(os.getenv("PILUITUS_ATR_MAX_AGE_SEC", "120")))
+        except (TypeError, ValueError, OverflowError):
+            max_atr_age = 120.0
+        if not math.isfinite(max_atr_age):
+            max_atr_age = 120.0
+        if not math.isfinite(atr_age) or atr_age < 0.0 or atr_age > max_atr_age or atr_periods < 5.0:
             return "UNAVAILABLE"
         pattern_confirmed = cls._metric_number(metrics, "bar_pattern_confirmed", 0.0) >= 0.5
         pattern_direction = cls._metric_number(metrics, "bar_pattern_direction_code", 0.0)
@@ -1048,7 +1054,11 @@ class AIEngine:
             # and M1 state first so optional diagnostics cannot crowd them out.
             "trade_data_ready", "trade_metrics_age_sec", "trade_history_coverage_sec",
             "trade_volume_5s", "trade_volume_baseline_5s", "trade_count_60s",
-            "trade_flow_imbalance_30s", "trade_price_change_30s_pct",
+            "trade_flow_imbalance_30s", "trade_flow_ready",
+            "trade_flow_known_trade_count_30s", "trade_flow_unknown_trade_count_30s",
+            "trade_flow_known_volume_share_30s", "trade_flow_known_volume_30s",
+            "trade_flow_total_volume_30s", "trade_flow_min_known_trades_30s",
+            "trade_flow_min_known_volume_share", "trade_price_change_30s_pct",
             "trade_realized_volatility_60s_pct",
             "order_book_valid", "order_book_age_sec",
             "queue_imbalance_5s", "queue_imbalance_5s_available",
@@ -1141,9 +1151,12 @@ class AIEngine:
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
             f"Entry evidence: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
+            "When trade_data_mode=1, also require trade_flow_ready=1, known_trade_count>=trade_flow_min_known_trades_30s "
+            "and known_volume_share>=trade_flow_min_known_volume_share; missing or failed flow-quality evidence => HOLD_INSUFFICIENT_SUPPORT. "
+            "Trade_flow_imbalance_30s is signed BUY-minus-SELL in [-1,+1]: positive supports BUY, negative supports SELL; never invert its sign. "
             "APPROVE only if cost_model=CONFIGURED, full cost/ATR is present and <= execution limit "
             "(evaluation limit allows analysis only), risk_reward_available=1 and net_RR>=minimum. "
-            "Missing/incomplete/failed economics => HOLD. Trade flow is aggressor BUY-minus-SELL. Trade volumes are raw provider volume units; do not convert to shares/lots. "
+            "Missing/incomplete/failed economics => HOLD. Trade volumes are raw provider volume units; do not convert to shares/lots. "
             f"{strategy_instruction}"
             "Queue imbalance is time-weighted best Bid-vs-Ask size; OFI is depth-normalized best-quote order-flow pressure. "
             f"Use queue/OFI only when available=1, coverage>=1s, age<=2s. {quote_depletion_rule} RAG is advisory only. "
