@@ -2341,16 +2341,20 @@ class BaseExecutionEngine:
                     entry_bbo.get("bid_size") if side == "BUY" else entry_bbo.get("ask_size"),
                     0.0,
                 ) if entry_bbo is not None else 0.0,
-                "entry_exit_top_size_unit": "RELATIVE_RAW_UNSPECIFIED",
+                "entry_exit_top_size_unit": (
+                    self.paper_book_size_unit
+                    if self.paper_mode and self.paper_book_size_unit in {"shares", "lots"}
+                    else "FINAM_UNCONFIRMED"
+                ),
                 "entry_top_size_unit": (
                     self.paper_book_size_unit
                     if self.paper_mode and self.paper_book_size_unit in {"shares", "lots"}
                     else "FINAM_UNCONFIRMED"
                 ),
                 "entry_depth_units_note": (
-                    "Configured by operator; depth participation is capped and applied to entry fills."
+                    "Finam support confirms MOEX ORDER_BOOK sizes are exchange lots; execution converts lots to shares with instrument lot_size."
                     if self.paper_mode and self.paper_book_size_unit in {"shares", "lots"}
-                    else "Finam ORDER_BOOK size unit not confirmed; raw quantity is informational only."
+                    else "Finam ORDER_BOOK size unit is not confirmed; raw quantity is informational only."
                 ),
                 "stop_loss": stop_loss,
                 "initial_stop_loss": stop_loss,
@@ -3647,13 +3651,13 @@ class BaseExecutionEngine:
                     last_exit_logs.pop(log_key, None)
         logger.warning(
             "💾 [PAPER JOURNAL] Сделка %s (%s) закрыта. Gross=%+.2f₽, commission=%.2f₽, Net=%+.2f₽; "
-            "qty=%d; entry=%.4f; exit=%.4f; source=%s; reason=%s; top_size_raw=%.2f (unit unconfirmed); "
-            "fill_model=%s depth_unit=%s; BBO_gap=%d episodes total=%.1fs max=%.1fs; "
+            "qty=%d; entry=%.4f; exit=%.4f; source=%s; reason=%s; top_size_raw=%.2f raw_unit=%s; "
+            "fill_model=%s; BBO_gap=%d episodes total=%.1fs max=%.1fs; "
             "trigger_to_fresh_BBO=%.3fs; MFE=%.4f%%; MAE=%.4f%%; held=%.1fs",
             order_id, ticker, gross_pnl, total_commission, net_pnl, share_qty,
             entry_price, exit_price, closed_trade["exit_price_source"], exit_reason,
-            exit_size, closed_trade.get("exit_fill_model", "UNKNOWN"),
-            closed_trade.get("exit_top_size_unit", "UNKNOWN"),
+            exit_size, closed_trade.get("exit_top_size_unit", "UNKNOWN"),
+            closed_trade.get("exit_fill_model", "UNKNOWN"),
             int(closed_trade.get("exit_bbo_gap_count", 0) or 0),
             _finite_or_default(closed_trade.get("total_exit_bbo_gap_sec"), 0.0),
             _finite_or_default(closed_trade.get("max_exit_bbo_gap_sec"), 0.0),

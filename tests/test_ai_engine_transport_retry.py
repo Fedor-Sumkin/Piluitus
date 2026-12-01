@@ -264,19 +264,19 @@ class AIEngineTransportRetryTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Settings, "VLLM_MAX_CONCURRENCY", 99):
             self.assertEqual(AIEngine._effective_max_concurrency(), 16)
 
-    def test_effective_generation_budget_preserves_deepseek_reasoning_budget(self) -> None:
-        with patch.object(Settings, "VLLM_MAX_TOKENS", 1280):
-            self.assertEqual(AIEngine._effective_max_tokens(), 1280)
+    def test_effective_generation_budget_respects_compact_json_contract(self) -> None:
         with patch.object(Settings, "VLLM_MAX_TOKENS", 512):
-            self.assertEqual(AIEngine._effective_max_tokens(), 1024)
-        with patch.object(Settings, "VLLM_MAX_TOKENS", 4096):
-            self.assertEqual(AIEngine._effective_max_tokens(), 1536)
+            self.assertEqual(AIEngine._effective_max_tokens(), 512)
+        with patch.object(Settings, "VLLM_MAX_TOKENS", 128):
+            self.assertEqual(AIEngine._effective_max_tokens(), 384)
+        with patch.object(Settings, "VLLM_MAX_TOKENS", 1024):
+            self.assertEqual(AIEngine._effective_max_tokens(), 768)
 
     async def test_contract_repair_and_compatibility_fallback_are_single_attempts(self) -> None:
         malformed = self._response("not-json")
         unsupported = httpx.Response(
             400,
-            json={"error": {"message": "response_format json_object is not supported"}},
+            json={"error": {"message": "response_format json_schema is not supported"}},
             request=httpx.Request("POST", "http://localhost/v1/chat/completions"),
         )
         recovered = self._response(
@@ -317,14 +317,21 @@ class AIEngineTransportRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["final_decision"], "HOLD")
         self.assertTrue(result["contract_retry_recovered"])
 
-    async def test_response_format_compatibility_retry_uses_bounded_transport(self) -> None:
-        unsupported = httpx.Response(
+    async def test_response_format_compatibility_retries_are_bounded(self) -> None:
+        unsupported_schema = httpx.Response(
+            400,
+            json={"error": {"message": "response_format json_schema is not supported"}},
+            request=httpx.Request("POST", "http://localhost/v1/chat/completions"),
+        )
+        unsupported_json_mode = httpx.Response(
             400,
             json={"error": {"message": "response_format json_object is not supported"}},
             request=httpx.Request("POST", "http://localhost/v1/chat/completions"),
         )
         engine = self._engine([])
-        engine._post_with_retry = AsyncMock(side_effect=[unsupported, self._response()])
+        engine._post_with_retry = AsyncMock(
+            side_effect=[unsupported_schema, unsupported_json_mode, self._response()]
+        )
         payload = {
             "ticker": "SBER",
             "price": 100.0,
@@ -335,11 +342,19 @@ class AIEngineTransportRetryTests(unittest.IsolatedAsyncioTestCase):
 
         result = await engine.analyze_market_anomaly(payload)
 
-        self.assertEqual(engine._post_with_retry.await_count, 2)
-        # The initial request keeps its bounded transport retry; a compatibility
-        # fallback is a single attempt so it cannot multiply candidate latency.
-        self.assertNotIn("retries", engine._post_with_retry.await_args_list[0].kwargs)
-        self.assertEqual(engine._post_with_retry.await_args_list[1].kwargs["retries"], 0)
+        self.assertEqual(engine._post_with_retry.await_count, 3)
+        primary = engine._post_with_retry.await_args_list[0]
+        json_mode = engine._post_with_retry.await_args_list[1]
+        prompt_only = engine._post_with_retry.await_args_list[2]
+        self.assertNotIn("retries", primary.kwargs)
+        self.assertEqual(primary.kwargs["json"]["response_format"]["type"], "json_schema")
+        self.assertEqual(json_mode.kwargs["retries"], 0)
+        self.assertEqual(
+            json_mode.kwargs["json"]["response_format"], {"type": "json_object"}
+        )
+        self.assertEqual(prompt_only.kwargs["retries"], 0)
+        self.assertNotIn("response_format", prompt_only.kwargs["json"])
+        self.assertFalse(prompt_only.kwargs["retry_timeouts"])
         self.assertEqual(engine.client.post.await_count, 0)
         self.assertEqual(result["final_decision"], "HOLD")
         self.assertFalse(result["model_contract_violation"])

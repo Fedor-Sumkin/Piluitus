@@ -170,8 +170,8 @@ class Settings:
     )
     # Таймаут одной попытки vLLM; AIEngine выполняет один ограниченный сетевой повтор.
     VLLM_TIMEOUT: int = int(os.getenv("VLLM_TIMEOUT", "30"))
-    # Короткий JSON-контракт: эффективный max_tokens ограничен диапазоном 384..768.
-    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "1024"))
+    # Compact structured verdict; AIEngine clamps this to 384..768 tokens.
+    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "768"))
     # Bound simultaneous inference requests; queueing is measured by AIEngine.
     VLLM_MAX_CONCURRENCY: int = max(
         1, min(16, int(os.getenv("PILUITUS_VLLM_MAX_CONCURRENCY", "4")))
@@ -189,8 +189,8 @@ class Settings:
         2.0, max(0.05, float(os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")))
     )
 
-    # Finam's public ORDER_BOOK schema omits the buy_size/sell_size unit.
-    # Require explicit provenance; never infer shares/lots from trade_lot_size or order.quantity.
+    # Finam support confirmed MOEX ORDER_BOOK buy_size/sell_size are exchange lots.
+    # Keep explicit evidence provenance; do not infer units from trade_lot_size or order.quantity.
     PAPER_BOOK_SIZE_UNIT_EVIDENCE: str = os.getenv(
         "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE", ""
     ).strip().upper()

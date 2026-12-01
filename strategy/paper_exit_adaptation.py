@@ -1,8 +1,8 @@
 """Adaptive PAPER trailing calculations using comparable market observables.
 
-Liquidity is deliberately treated as a *relative raw-size ratio*. Finam's public
-ORDER_BOOK schema does not define whether buy_size/sell_size are shares or lots,
-so this module never converts those values into executable quantities.
+Finam support confirmed MOEX ORDER_BOOK buy_size/sell_size are exchange lots.
+This helper only compares entry and current raw sizes from the same feed, so the
+liquidity ratio is unitless; lot-to-share conversion belongs to execution.
 """
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def calculate_adaptive_trailing_gap(
     )
     if liquidity_available:
         liquidity_ratio = min(1.0, max(0.0, current_size / entry_size))
-    # Relative only: no shares/lots conversion or size-unit assumption.
+    # Relative only: the ratio is unitless; use comparable observations from one feed.
     liquidity_factor = (
         0.85 + 0.15 * liquidity_ratio if liquidity_available else 1.0
     )

@@ -823,6 +823,43 @@ class AIEngineContractRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["contract_retry_recovered"])
         self.assertFalse(result["contract_retry_failed"])
 
+    
+    def test_model_response_format_is_strict_and_direction_is_not_a_model_field(self) -> None:
+        response_format = AIEngine._structured_output_response_format()
+        self.assertEqual(response_format["type"], "json_schema")
+        schema = response_format["json_schema"]["schema"]
+        self.assertEqual(
+            schema["properties"]["final_decision"]["enum"], ["APPROVE", "HOLD"]
+        )
+        reason_codes = schema["properties"]["reason_code"]["enum"]
+        self.assertIn("APPROVED", reason_codes)
+        self.assertIn("HOLD_UNCLEAR", reason_codes)
+        self.assertNotIn("BUY", reason_codes)
+        self.assertNotIn("SELL", reason_codes)
+        self.assertEqual(
+            schema["required"],
+            ["final_decision", "confidence_score", "reason_code"],
+        )
+        self.assertFalse(schema["additionalProperties"])
+        self.assertNotIn("candidate", schema["properties"])
+        self.assertNotIn("side", schema["properties"])
+
+    def test_response_format_compatibility_fallback_is_bounded(self) -> None:
+        original = {
+            "response_format": AIEngine._structured_output_response_format(),
+            "max_tokens": 768,
+        }
+        json_mode, mode = AIEngine._next_response_format_fallback(original)
+        self.assertEqual(mode, "JSON_OBJECT")
+        self.assertEqual(json_mode["response_format"], {"type": "json_object"})
+        prompt_only, mode = AIEngine._next_response_format_fallback(json_mode)
+        self.assertEqual(mode, "PROMPT_ONLY")
+        self.assertNotIn("response_format", prompt_only)
+        self.assertEqual(
+            AIEngine._next_response_format_fallback(prompt_only),
+            (None, "UNAVAILABLE"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

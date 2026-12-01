@@ -42,11 +42,58 @@ MODEL_REASON_CODES = {
 class AIEngine:
     @staticmethod
     def _effective_max_tokens() -> int:
-        """Keep the short APPROVE/HOLD response within a bounded generation budget."""
+        """Honor the compact JSON budget configured for the binary approval contract."""
         try:
-            return max(1024, min(1536, int(getattr(Settings, "VLLM_MAX_TOKENS", 1024))))
+            configured = int(getattr(Settings, "VLLM_MAX_TOKENS", 768))
         except (TypeError, ValueError, OverflowError):
-            return 1024
+            configured = 768
+        return max(384, min(768, configured))
+
+    @staticmethod
+    def _structured_output_response_format() -> dict:
+        """Return a constrained, three-field vLLM JSON schema for the approval verdict."""
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "piluitus_trade_approval",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "final_decision": {
+                            "type": "string",
+                            "enum": ["APPROVE", "HOLD"],
+                        },
+                        "confidence_score": {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "maximum": 1.0,
+                        },
+                        "reason_code": {
+                            "type": "string",
+                            "enum": sorted(MODEL_REASON_CODES),
+                        },
+                    },
+                    "required": ["final_decision", "confidence_score", "reason_code"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+
+    @staticmethod
+    def _next_response_format_fallback(body: dict) -> tuple[dict | None, str]:
+        """Downgrade JSON Schema -> JSON mode -> no response_format, never retry indefinitely."""
+        fallback = dict(body)
+        response_format = fallback.get("response_format")
+        if not isinstance(response_format, dict):
+            return None, "UNAVAILABLE"
+        format_type = str(response_format.get("type") or "").strip().lower()
+        if format_type == "json_schema":
+            fallback["response_format"] = {"type": "json_object"}
+            return fallback, "JSON_OBJECT"
+        if format_type == "json_object":
+            fallback.pop("response_format", None)
+            return fallback, "PROMPT_ONLY"
+        return None, "UNAVAILABLE"
 
     @staticmethod
     def _effective_max_concurrency() -> int:
@@ -696,8 +743,9 @@ class AIEngine:
     def _is_response_format_error(detail: str) -> bool:
         lower = detail.lower()
         return any(marker in lower for marker in (
-            "response_format", "json_object", "structured output",
-            "structured_outputs", "guided_json", "guided decoding",
+            "response_format", "json_schema", "json schema", "json_object",
+            "structured output", "structured_outputs", "guided_json",
+            "guided decoding",
         ))
 
     @staticmethod
@@ -1072,11 +1120,8 @@ class AIEngine:
         spread_to_atr_limit = cls._max_spread_to_atr_ratio()
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
-            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1; "
-            "optional reason_code from: "
-            "APPROVED|NO_LOCAL_CANDIDATE|HOLD_WEAK_DIRECTION|HOLD_M1_CONTRADICTION|"
-            "HOLD_STALE_BBO|HOLD_WEAK_VOLUME|HOLD_WIDE_SPREAD|HOLD_INSUFFICIENT_SUPPORT|"
-            "HOLD_RISK_REWARD|HOLD_ENTRY_COST|HOLD_UNCLEAR. No text or extra/input fields. "
+            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
+            "reason_code=one allowed enum value. No reasoning, narrative, text or extra/input fields. "
             "Never select, change, invert, or output BUY/SELL: APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
@@ -1251,6 +1296,36 @@ class AIEngine:
                 transport_samples.append(dict(sample))
             return response
 
+        async def _post_with_format_compatibility(
+            body: dict,
+            *,
+            stage: str,
+            retries: int = 1,
+            retry_timeouts: bool = True,
+        ) -> tuple[httpx.Response, dict]:
+            active = dict(body)
+            response = await _post_candidate(
+                active, retries=retries, retry_timeouts=retry_timeouts, stage=stage
+            )
+            fallback_count = 0
+            while response.status_code in (400, 422) and fallback_count < 2:
+                detail = self._http_error_detail(response)
+                if not self._is_response_format_error(detail):
+                    break
+                fallback, fallback_mode = self._next_response_format_fallback(active)
+                if fallback is None:
+                    break
+                log.warning(
+                    "[vLLM STRUCTURED OUTPUT COMPAT] ticker=%s stage=%s fallback=%s detail=%s",
+                    ticker, stage, fallback_mode, detail,
+                )
+                active = fallback
+                response = await _post_candidate(
+                    active, retries=0, retry_timeouts=False, stage=stage
+                )
+                fallback_count += 1
+            return response, active
+
         def _transport_summary() -> dict:
             return {
                 "candidate_id": candidate_id, "request_id": request_id,
@@ -1292,23 +1367,16 @@ class AIEngine:
                 request_body = {
                     "model": self.model_name,
                     "messages": [{"role": "user", "content": user_prompt}],
-                    "response_format": {"type": "json_object"},
+                    "response_format": self._structured_output_response_format(),
                     "temperature": 0.1,
                     "max_tokens": configured_max_tokens,
                 }
                 active_body = dict(request_body)
-                resp = await _post_candidate(active_body)
+                resp, active_body = await _post_with_format_compatibility(
+                    active_body, stage="PRIMARY"
+                )
 
                 # Сначала обрабатываем только известные причины отказа API.
-                if resp.status_code in (400, 422):
-                    error_detail = self._http_error_detail(resp)
-                    if self._is_response_format_error(error_detail) and "response_format" in request_body:
-                        log.warning(
-                            "[vLLM COMPAT] Сервер отклонил response_format; повторяем без JSON-mode. Причина: %s",
-                            error_detail,
-                        )
-                        active_body.pop("response_format", None)
-                        resp = await _post_candidate(active_body, retries=0)
 
                 if resp.status_code in (400, 422):
                     error_detail = self._http_error_detail(resp)
@@ -1480,7 +1548,7 @@ class AIEngine:
             retry_body = {
                 "model": self.model_name,
                 "messages": [{"role": "user", "content": retry_prompt}],
-                "response_format": {"type": "json_object"},
+                "response_format": self._structured_output_response_format(),
                 "temperature": 0.0,
                 "max_tokens": min(configured_max_tokens, 1024),
             }
@@ -1496,16 +1564,12 @@ class AIEngine:
             retry_started = time.perf_counter()
             try:
                 async with asyncio.timeout(request_timeout + 0.5):
-                    retry_resp = await _post_candidate(
-                        retry_body, retries=0, retry_timeouts=False, stage="CONTRACT_RETRY"
+                    retry_resp, retry_body = await _post_with_format_compatibility(
+                        retry_body,
+                        stage="CONTRACT_RETRY",
+                        retries=0,
+                        retry_timeouts=False,
                     )
-                    if retry_resp.status_code in (400, 422):
-                        retry_detail = self._http_error_detail(retry_resp)
-                        if self._is_response_format_error(retry_detail):
-                            retry_body.pop("response_format", None)
-                            retry_resp = await _post_candidate(
-                                retry_body, retries=0, retry_timeouts=False, stage="CONTRACT_RETRY"
-                            )
                     if retry_resp.status_code in (400, 422):
                         retry_detail = self._http_error_detail(retry_resp)
                         if self._is_sampling_parameter_error(retry_detail) and "temperature" in retry_body:
