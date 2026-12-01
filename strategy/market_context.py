@@ -57,6 +57,12 @@ def classify_market_regime(
 
     volatility = "VOLATILITY_UNCLASSIFIED"
     atr_ratio = None
+    if atr_reference_pct is None:
+        atr_reference_pct = _finite(metrics, "atr_reference_pct")
+    if atr_reference_samples <= 0:
+        observed_samples = _finite(metrics, "atr_reference_samples")
+        if observed_samples is not None and observed_samples >= 0.0:
+            atr_reference_samples = int(observed_samples)
     reference = (
         float(atr_reference_pct)
         if atr_reference_pct is not None and math.isfinite(float(atr_reference_pct))
