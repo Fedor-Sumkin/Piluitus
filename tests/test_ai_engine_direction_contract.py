@@ -82,6 +82,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
             volume=10,
             candidate_direction="BUY",
             metrics={
+                "trade_data_mode": 1.0,
                 "trade_data_ready": 1.0,
                 "trade_metrics_age_sec": 0.2,
                 "trade_flow_imbalance_30s": 0.25,
@@ -114,6 +115,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
             "queue_imbalance_5s=0.35",
             "ofi_5s=0.18",
             "entry_cost_to_atr_ratio=0.31",
+            "trade_data_mode=1",
             "trade_flow_ready=1",
             "trade_flow_known_trade_count_30s=8",
             "trade_flow_known_volume_share_30s=0.85",
