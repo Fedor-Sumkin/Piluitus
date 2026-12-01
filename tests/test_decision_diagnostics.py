@@ -15,6 +15,7 @@ class DecisionDiagnosticsTests(unittest.TestCase):
             "trade_data_ready": 1,
             "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
             "bar_atr": 1.25,
+            "m1_evidence_state": "ALIGNED",
             "direction_evidence_state": "ALIGNED",
         })
         post = build_llm_feature_snapshot({
@@ -27,6 +28,7 @@ class DecisionDiagnosticsTests(unittest.TestCase):
         self.assertEqual(pre["volume_spike"], 92.8)
         self.assertEqual(post["volume_spike"], 0.07)
         self.assertEqual(pre["m1_pattern"], "M1_RANGE_BREAKOUT_BUY")
+        self.assertEqual(pre["m1_evidence_state"], "ALIGNED")
         self.assertEqual(post["m1_atr"], 1.25)
 
     def test_llm_snapshot_keeps_queue_ofi_and_entry_cost_metrics(self):
