@@ -15,7 +15,10 @@ import asyncio
 from uuid import uuid4
 
 # Единый справочник лотности хранится в config.py.
-from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, Settings, PAPER_TRADING
+from config import (
+    ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, Settings, PAPER_TRADING,
+    resolve_paper_book_size_unit,
+)
 from strategy.signal_guard import validate_spread_to_atr
 from strategy.market_context import validate_entry_economics
 from strategy.paper_performance import (
@@ -56,8 +59,8 @@ class ScreenerProtocol(Protocol):
 class BBOExitQuote(TypedDict):
     bid: float
     ask: float
-    bid_size: float
-    ask_size: float
+    bid_size: float | None
+    ask_size: float | None
     bid_levels: list[list[float]]
     ask_levels: list[list[float]]
     bid_age_sec: float
@@ -438,8 +441,8 @@ class BaseExecutionEngine:
         self.paper_book_size_unit_evidence = str(
             getattr(Settings, "PAPER_BOOK_SIZE_UNIT_EVIDENCE", "") or ""
         ).strip().upper()
-        self.paper_book_size_unit = (
-            configured_book_unit if configured_book_unit in {"shares", "lots"} else "unknown"
+        self.paper_book_size_unit = resolve_paper_book_size_unit(
+            configured_book_unit, self.paper_book_size_unit_evidence
         )
         self.paper_bbo_partial_exit_assumption_enabled = bool(getattr(
             Settings, "PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION", False
@@ -1094,11 +1097,15 @@ class BaseExecutionEngine:
             ask_levels_obj = quote.get("ask_levels", [])
             bid_levels = bid_levels_obj if isinstance(bid_levels_obj, list) else []
             ask_levels = ask_levels_obj if isinstance(ask_levels_obj, list) else []
+            raw_bid_size = quote.get("bid_size")
+            raw_ask_size = quote.get("ask_size")
+            bid_size = _finite_or_default(raw_bid_size, math.nan)
+            ask_size = _finite_or_default(raw_ask_size, math.nan)
             return {
                 "bid": bid,
                 "ask": ask,
-                "bid_size": _finite_or_default(quote.get("bid_size", 0.0), 0.0),
-                "ask_size": _finite_or_default(quote.get("ask_size", 0.0), 0.0),
+                "bid_size": bid_size if math.isfinite(bid_size) and bid_size >= 0.0 else None,
+                "ask_size": ask_size if math.isfinite(ask_size) and ask_size >= 0.0 else None,
                 "bid_levels": cast(list[list[float]], bid_levels),
                 "ask_levels": cast(list[list[float]], ask_levels),
                 "bid_age_sec": bid_age,
@@ -4253,9 +4260,16 @@ class BaseExecutionEngine:
                 _finite_or_default(bbo.get("ask"), 0.0)
                 - _finite_or_default(bbo.get("bid"), 0.0),
             )
-            current_exit_top_size = _finite_or_default(
-                bbo.get("bid_size") if side == "BUY" else bbo.get("ask_size"),
-                0.0,
+            raw_current_exit_top_size = (
+                bbo.get("bid_size") if side == "BUY" else bbo.get("ask_size")
+            )
+            parsed_current_exit_top_size = _finite_or_default(
+                raw_current_exit_top_size, math.nan
+            )
+            current_exit_top_size = (
+                parsed_current_exit_top_size
+                if math.isfinite(parsed_current_exit_top_size) and parsed_current_exit_top_size >= 0.0
+                else None
             )
             trailing_market_context = {
                 "entry_atr": _finite_or_default(trade.get("atr_at_entry"), 0.0),
