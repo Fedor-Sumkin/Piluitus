@@ -56,6 +56,16 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
                 "exit_reason": "STOP_LOSS",
                 "exit_timestamp": (now_wall - timedelta(seconds=120)).isoformat(),
             },
+            "reversal-loss": {
+                "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "SELL",
+                "exit_reason": "SIGNAL_REVERSAL", "pnl": -1.25,
+                "exit_timestamp": (now_wall - timedelta(seconds=60)).isoformat(),
+            },
+            "reversal-profit": {
+                "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "SELL",
+                "exit_reason": "SIGNAL_REVERSAL", "pnl": 2.50,
+                "exit_timestamp": (now_wall - timedelta(seconds=30)).isoformat(),
+            },
             "other-side": {
                 "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "BUY",
                 "exit_reason": "STOP_LOSS",
@@ -68,10 +78,10 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
             db, "ALRS", "SELL", now_monotonic=mono_now
         )
 
-        self.assertEqual(count, 2)
-        self.assertAlmostEqual(remaining, 780.0, places=2)
-        self.assertAlmostEqual(self.engine._ticker_cooldowns[("ALRS", "SELL")], mono_now + 780.0, places=2)
-        self.assertEqual(len(self.engine._recent_stop_losses[("ALRS", "SELL")]), 2)
+        self.assertEqual(count, 3)
+        self.assertAlmostEqual(remaining, 840.0, places=2)
+        self.assertAlmostEqual(self.engine._ticker_cooldowns[("ALRS", "SELL")], mono_now + 840.0, places=2)
+        self.assertEqual(len(self.engine._recent_stop_losses[("ALRS", "SELL")]), 3)
         self.assertNotIn(("ALRS", "BUY"), self.engine._ticker_cooldowns)
 
         await self.engine._hydrate_stop_loss_cooldown(
@@ -107,6 +117,20 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(count, 1)
         self.assertEqual(remaining, 180.0)
         self.assertEqual(self.engine._ticker_cooldowns[("ALRS", "BUY")], 1180.0)
+
+    async def test_signal_reversal_without_net_pnl_fails_closed(self) -> None:
+        now_wall = datetime.now(timezone(timedelta(hours=3)))
+        db = SimpleNamespace(get_all_daily_trades=AsyncMock(return_value={
+            "unknown-reversal": {
+                "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "SELL",
+                "exit_reason": "SIGNAL_REVERSAL",
+                "exit_timestamp": (now_wall - timedelta(seconds=30)).isoformat(),
+            },
+        }))
+        with self.assertRaises(RuntimeError):
+            await self.engine._hydrate_stop_loss_cooldown(
+                db, "ALRS", "SELL", now_monotonic=10.0, now_wall=now_wall
+            )
 
     async def test_invalid_stop_timestamp_fails_closed(self) -> None:
         db = SimpleNamespace(get_all_daily_trades=AsyncMock(return_value={
