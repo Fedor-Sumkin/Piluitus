@@ -1121,7 +1121,8 @@ class AIEngine:
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
             "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            "reason_code=one allowed enum value. No reasoning, narrative, text or extra/input fields. "
+            f"reason_code enum: {','.join(sorted(MODEL_REASON_CODES))}. "
+            "No reasoning, narrative, text or extra/input fields. "
             "Never select, change, invert, or output BUY/SELL: APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
