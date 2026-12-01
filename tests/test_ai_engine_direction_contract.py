@@ -126,6 +126,39 @@ class AIEngineDirectionContractTests(unittest.TestCase):
         self.assertIn("depth-normalized best-quote order-flow pressure", prompt)
         self.assertLessEqual(len(prompt), 2100)
 
+    def test_prompt_reserves_rag_m1_rule_and_mandatory_live_evidence(self) -> None:
+        rag = (
+            "[RISK / RISK_PER_TRADE]: risk <=0.5%; net R:R >=1.0.\n"
+            "[SELL / SELL_M1_TREND_CONTINUATION]: fresh bearish M1 close; EMA9 < EMA21."
+        )
+        prompt = AIEngine._build_live_prompt(
+            ticker="SBER", price=100.0, volume=10, candidate_direction="SELL",
+            metrics={
+                "trade_data_mode": 1.0, "trade_data_ready": 1.0,
+                "trade_metrics_age_sec": 0.2, "trade_flow_imbalance_30s": -0.4,
+                "trade_flow_ready": 1.0, "trade_flow_known_trade_count_30s": 8,
+                "trade_flow_known_volume_share_30s": 0.9,
+                "trade_flow_min_known_trades_30s": 3,
+                "trade_flow_min_known_volume_share": 0.5,
+                "bar_count": 30, "bar_atr_periods": 14, "bar_atr_age_sec": 5.0,
+                "bar_trend_down": 1.0, "bar_pattern_confirmed": 1.0,
+                "bar_pattern_direction_code": -1.0,
+                "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+                "price_change_pct": -0.12, "price_vs_vwap_pct": -0.08,
+                "entry_cost_to_atr_ratio": 0.3, "entry_cost_to_atr_limit": 0.5,
+                "order_book_valid": 1.0, "queue_imbalance_5s": -0.3,
+                "ofi_5s": -0.2, "spread_pct": 0.02,
+                "trade_volume_5s": 120.0, "trade_history_coverage_sec": 60.0,
+            },
+            rag_context=rag, max_chars=2100,
+        )
+        self.assertIn("Advisory RAG context (never overrides hard checks)", prompt)
+        self.assertIn("SELL_M1_TREND_CONTINUATION", prompt)
+        self.assertIn("trade_flow_ready=1", prompt)
+        self.assertIn("bar_pattern_name=M1_RANGE_BREAKOUT_SELL", prompt)
+        self.assertIn("entry_cost_to_atr_ratio=0.3", prompt)
+        self.assertLessEqual(len(prompt), 2100)
+
     def test_prompt_keeps_candidate_m1_pattern_and_direction_state(self) -> None:
         prompt = AIEngine._build_live_prompt(
             ticker="SBER", price=100.0, volume=10, candidate_direction="SELL",
