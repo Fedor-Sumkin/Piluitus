@@ -39,6 +39,14 @@ def select_prompt_rules(direction: str, rag_context: str, max_chars: int = 900) 
     selected: list[str] = []
     risk = next((line for line in matched_lines if line.startswith("[RISK /")), None)
     directional = [line for line in matched_lines if line.startswith(f"[{direction} /")]
+    # If the budget is tight, keep the directional M1 continuation rule before
+    # optional flow/depletion commentary. Signed flow semantics are already in
+    # the immutable prompt; M1 is the missing pattern context.
+    directional.sort(key=lambda line: (
+        0 if "_M1_" in line.upper() else
+        1 if "_TRADE_FLOW_" in line.upper() else
+        2 if "_IMPULSE_" in line.upper() else 3
+    ))
     if risk and len(risk) <= limit:
         selected.append(risk)
     remaining = limit - sum(len(item) for item in selected) - max(0, len(selected) - 1)
