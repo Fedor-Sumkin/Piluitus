@@ -23,6 +23,8 @@ _NUMERIC_FIELDS = {
     "trade_flow_known_volume_share_30s": "trade_flow_known_volume_share_30s",
     "trade_flow_known_volume_30s": "trade_flow_known_volume_30s",
     "trade_flow_total_volume_30s": "trade_flow_total_volume_30s",
+    "trade_flow_min_known_trades_30s": "trade_flow_min_known_trades_30s",
+    "trade_flow_min_known_volume_share": "trade_flow_min_known_volume_share",
     "trade_buy_volume_30s": "trade_buy_volume_30s",
     "trade_sell_volume_30s": "trade_sell_volume_30s",
     "trade_count_60s": "trade_count_60s",
