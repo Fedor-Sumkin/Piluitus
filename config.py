@@ -199,9 +199,12 @@ class Settings:
 
     # Finam support confirmed MOEX ORDER_BOOK buy_size/sell_size are exchange lots.
     # Keep explicit evidence provenance; do not infer units from trade_lot_size or order.quantity.
-    PAPER_BOOK_SIZE_UNIT_EVIDENCE: str = os.getenv(
-        "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE", PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT
-    ).strip().upper()
+    PAPER_BOOK_SIZE_UNIT_EVIDENCE: str = (
+        os.getenv(
+            "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE", PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT
+        ).strip().upper()
+        or PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT
+    )
     PAPER_BOOK_SIZE_UNIT: str = resolve_paper_book_size_unit(
         os.getenv("PILUITUS_PAPER_BOOK_SIZE_UNIT", "lots"),
         PAPER_BOOK_SIZE_UNIT_EVIDENCE,
