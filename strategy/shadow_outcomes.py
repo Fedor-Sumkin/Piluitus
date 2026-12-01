@@ -156,8 +156,9 @@ class ShadowForwardTracker:
         # Bounded cross-sections let PAPER research compare direction, ticker,
         # market regime, score band, horizon and Moscow trading hour.
         self._segment_stats: dict[str, dict[str, float | int]] = {}
-        # Per-ticker ATR reference uses only earlier candidate snapshots.
+        # Per-ticker ATR reference uses only earlier, distinct closed-M1 buckets.
         self._atr_history: dict[str, deque[float]] = {}
+        self._atr_history_last_bucket: dict[str, int] = {}
 
     def clear(self) -> int:
         """Drop pending labels and all in-memory aggregates for a clean session."""
@@ -170,6 +171,7 @@ class ShadowForwardTracker:
         }
         self._segment_stats.clear()
         self._atr_history.clear()
+        self._atr_history_last_bucket.clear()
         return discarded_pending
 
     @staticmethod
@@ -274,6 +276,7 @@ class ShadowForwardTracker:
         entry_fill = _apply_adverse_slippage(
             entry_price, "BUY" if side == "BUY" else "SELL", slippage_bps
         )
+        now_mono = time.monotonic()
         atr_pct = _number(metrics, "bar_atr_pct", math.nan)
         atr_history = self._atr_history.setdefault(symbol, deque(maxlen=300))
         prior_atr = list(atr_history)
@@ -283,6 +286,28 @@ class ShadowForwardTracker:
             atr_reference_pct=atr_reference,
             atr_reference_samples=len(prior_atr),
         )
+        # ATR history is an M1 baseline, not a quote/candidate counter. Multiple
+        # candidates inside one closed minute cannot manufacture independent samples.
+        atr_age_sec = _number(metrics, "bar_atr_age_sec", math.nan)
+        atr_observation_time = (
+            now_mono - atr_age_sec
+            if math.isfinite(atr_age_sec) and atr_age_sec >= 0.0
+            else now_mono
+        )
+        atr_minute_bucket = int(atr_observation_time // 60.0)
+        if math.isfinite(atr_pct) and atr_pct > 0.0:
+            if self._atr_history_last_bucket.get(symbol) != atr_minute_bucket:
+                atr_history.append(atr_pct)
+                self._atr_history_last_bucket[symbol] = atr_minute_bucket
+        # This tracker runs immediately before the active PAPER entry gate. Feed
+        # the same point-in-time regime label/reference into that gate without
+        # leaking future observations or sharing an absolute ATR threshold.
+        if isinstance(metrics, dict):
+            metrics.update({
+                "atr_reference_pct": atr_reference,
+                "atr_reference_samples": len(prior_atr),
+                **market_context,
+            })
         entry_economics = estimate_entry_economics(
             side=side, bid=entry_bid, ask=entry_ask,
             commission_pct_per_side=commission_pct,
@@ -299,9 +324,6 @@ class ShadowForwardTracker:
             if math.isfinite(spread_value) and math.isfinite(atr_pct) and atr_pct > 0.0:
                 spread_ratio = spread_value / atr_pct
         spread_limit = _ratio_limit_env("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", 0.50)
-        if math.isfinite(atr_pct) and atr_pct > 0.0:
-            atr_history.append(atr_pct)
-        now_mono = time.monotonic()
         created_at_utc = datetime.now(timezone.utc)
         created_at_msk = created_at_utc.astimezone(_MOSCOW_TZ)
         candidate_id = uuid4().hex[:16]
