@@ -85,6 +85,11 @@ class AIEngineDirectionContractTests(unittest.TestCase):
                 "trade_data_ready": 1.0,
                 "trade_metrics_age_sec": 0.2,
                 "trade_flow_imbalance_30s": 0.25,
+                "trade_flow_ready": 1.0,
+                "trade_flow_known_trade_count_30s": 8,
+                "trade_flow_known_volume_share_30s": 0.85,
+                "trade_flow_min_known_trades_30s": 3,
+                "trade_flow_min_known_volume_share": 0.50,
                 "order_book_valid": 1.0,
                 "order_book_age_sec": 0.3,
                 "queue_imbalance_5s": 0.35,
@@ -109,6 +114,9 @@ class AIEngineDirectionContractTests(unittest.TestCase):
             "queue_imbalance_5s=0.35",
             "ofi_5s=0.18",
             "entry_cost_to_atr_ratio=0.31",
+            "trade_flow_ready=1",
+            "trade_flow_known_trade_count_30s=8",
+            "trade_flow_known_volume_share_30s=0.85",
             "entry_minimum_favorable_move_pct=0.12",
         ):
             self.assertIn(expected, prompt)
