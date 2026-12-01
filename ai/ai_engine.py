@@ -1052,7 +1052,7 @@ class AIEngine:
         common_keys = (
             # The prompt is character-bounded. Keep decision-critical trade flow
             # and M1 state first so optional diagnostics cannot crowd them out.
-            "trade_data_ready", "trade_metrics_age_sec", "trade_history_coverage_sec",
+            "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec", "trade_history_coverage_sec",
             "trade_volume_5s", "trade_volume_baseline_5s", "trade_count_60s",
             "trade_flow_imbalance_30s", "trade_flow_ready",
             "trade_flow_known_trade_count_30s", "trade_flow_unknown_trade_count_30s",
@@ -1151,9 +1151,10 @@ class AIEngine:
             f"BUY needs positive 15s momentum, SELL negative; VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; materially opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason; they are not contradictions. "
             f"Entry evidence: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
-            "When trade_data_mode=1, also require trade_flow_ready=1, known_trade_count>=trade_flow_min_known_trades_30s "
-            "and known_volume_share>=trade_flow_min_known_volume_share; missing or failed flow-quality evidence => HOLD_INSUFFICIENT_SUPPORT. "
-            "Trade_flow_imbalance_30s is signed BUY-minus-SELL in [-1,+1]: positive supports BUY, negative supports SELL; never invert its sign. "
+            "When trade_data_mode=1, also require trade_flow_ready=1, trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s "
+            "and trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; missing or failed flow-quality evidence => HOLD_INSUFFICIENT_SUPPORT. "
+            "trade_flow_imbalance_30s is signed BUY-minus-SELL in [-1,+1]: positive supports BUY, negative supports SELL; never invert its sign. "
+            "The execution gate enforces the configured side-specific minimum flow threshold. "
             "APPROVE only if cost_model=CONFIGURED, full cost/ATR is present and <= execution limit "
             "(evaluation limit allows analysis only), risk_reward_available=1 and net_RR>=minimum. "
             "Missing/incomplete/failed economics => HOLD. Trade volumes are raw provider volume units; do not convert to shares/lots. "
