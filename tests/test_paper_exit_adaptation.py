@@ -48,6 +48,18 @@ def test_thinning_same_side_top_liquidity_tightens_gap_without_unit_conversion()
     assert thin["liquidity_basis"] == "RELATIVE_RAW_TOP_SIZE_NO_UNIT_CONVERSION"
 
 
+def test_missing_current_top_size_does_not_assume_zero_liquidity():
+    result = calculate_adaptive_trailing_gap(
+        initial_risk_distance=1.0,
+        base_gap_r=0.75,
+        entry_exit_top_size_raw=100.0,
+        current_exit_top_size_raw=None,
+    )
+    assert result["available"] is True
+    assert result["liquidity_ratio"] is None
+    assert result["liquidity_factor"] == 1.0
+
+
 def test_invalid_risk_returns_unavailable_without_guessing():
     result = calculate_adaptive_trailing_gap(
         initial_risk_distance=0, base_gap_r=0.75
