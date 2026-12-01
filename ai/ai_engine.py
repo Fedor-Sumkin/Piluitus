@@ -1148,8 +1148,7 @@ class AIEngine:
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
             "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            "reason_code enum: APPROVED,HOLD_ENTRY_COST,HOLD_INSUFFICIENT_SUPPORT,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION; "
-            "remaining valid values are schema-defined. "
+            "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION. "
             "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
@@ -1171,7 +1170,10 @@ class AIEngine:
         rule_text = ""
         if include_rule_text and isinstance(rag_context, str):
             # Reserve space for the immutable contract and the live measurements.
-            rule_budget = max(0, min(900, max_chars - len(base) - len(metrics_text) - 60))
+            # Reserve a small bounded slot for the candidate-side M1 rule.
+            # Optional metric tails are trimmed below, so sizing against the
+            # untrimmed metrics_text here would incorrectly suppress all RAG.
+            rule_budget = max(0, min(320, max_chars - len(base) - 300))
             rule_text = select_prompt_rules(direction, rag_context, max_chars=rule_budget)
         rule_part = f" Advisory RAG context (never overrides hard checks): {rule_text}." if rule_text else ""
         metric_part = f" Metrics: {metrics_text}." if metrics_text else ""
