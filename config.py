@@ -15,9 +15,14 @@ def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object
     """Fail closed unless a supported external source accompanies an explicit unit."""
     requested = str(requested_unit or "unknown").strip().lower()
     evidence = str(evidence_source or "").strip().upper()
-    if requested == "lots" and evidence in {
-        "FINAM_SUPPORT", "BROKER_EXPORT", "CONTROLLED_RECONCILIATION"
-    }:
+    # Finam support explicitly confirmed that MOEX ORDER_BOOK sizes are
+    # exchange lots. Treat a legacy "unknown"/blank unit as auto in that case;
+    # an explicit DISABLED evidence marker remains fail-closed.
+    if evidence == "DISABLED":
+        return "unknown"
+    if requested in {"lots", "unknown", "auto", ""} and evidence == "FINAM_SUPPORT":
+        return "lots"
+    if requested == "lots" and evidence in {"BROKER_EXPORT", "CONTROLLED_RECONCILIATION"}:
         return "lots"
     if requested == "shares" and evidence in {
         "BROKER_EXPORT", "CONTROLLED_RECONCILIATION"
