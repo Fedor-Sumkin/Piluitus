@@ -1,4 +1,9 @@
-from config import resolve_paper_book_size_unit
+from config import PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT, resolve_paper_book_size_unit
+
+
+def test_confirmed_finam_support_is_the_default_book_unit_evidence():
+    assert PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT == "FINAM_SUPPORT"
+    assert resolve_paper_book_size_unit("lots", PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT) == "lots"
 
 
 def test_book_depth_unit_stays_unknown_without_explicit_evidence():
