@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from strategy.signal_guard import (
-    validate_entry_evidence, validate_paper_sell_quality, validate_signal_evidence,
+    validate_entry_evidence, validate_paper_directional_quality,
+    validate_paper_sell_quality, validate_signal_evidence,
 )
 
 
@@ -83,6 +84,25 @@ class PaperSellQualityGateTests(unittest.TestCase):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
         self.assertIn("агрессивного потока продавцов", reason)
+
+    def test_incomplete_aggressor_classification_blocks_paper_sell(self) -> None:
+        metrics = sell_metrics()
+        metrics.update({
+            "trade_flow_ready": 0.0,
+            "trade_flow_known_trade_count_30s": 2,
+            "trade_flow_min_known_trades_30s": 3,
+            "trade_flow_known_volume_share_30s": 0.25,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+        }, clear=False):
+            valid, reason = validate_paper_directional_quality(
+                "SELL", metrics, paper_mode=True
+            )
+        self.assertFalse(valid)
+        self.assertIn("недостаточно данных о стороне агрессора", reason)
 
     def test_stale_trade_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()
