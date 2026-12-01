@@ -1,0 +1,104 @@
+2026-12-01 08:02:57,876 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 08:04:48,539 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 08:16:55,645 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 08:20:46,440 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] SMLT: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 08:21:40,417 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 08:27:52,390 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 08:48:42,225 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:09:49,335 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [vLLM TIMEOUT] Запрос не завершился за 30.0s; attempts=1/1; retry_timeouts=False
+2026-12-01 09:09:49,340 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [LLM CONTRACT RESULT] ticker=PLZL status=FAILED first_error=truncated retry_error=
+2026-12-01 09:09:49,345 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] PLZL: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:11:42,483 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:13:34,830 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM REQUEST ERROR] CHMF: запрос к vLLM не завершён; type=worker_timeout candidate=SELL; вход запрещён.
+2026-12-01 09:13:39,458 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [vLLM TIMEOUT] Запрос не завершился за 30.0s; attempts=2/2; retry_timeouts=True
+2026-12-01 09:13:39,465 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [AIEngine v34] Тайм-аут запроса к vLLM (/v1/chat/completions) после ограниченного повтора: ReadTimeout('')
+Traceback (most recent call last):
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_transports\default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_transports\default.py", line 394, in handle_async_request
+    resp = await self._pool.handle_async_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\connection_pool.py", line 256, in handle_async_request
+    raise exc from None
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\connection_pool.py", line 236, in handle_async_request
+    response = await connection.handle_async_request(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\connection.py", line 103, in handle_async_request
+    return await self._connection.handle_async_request(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\http11.py", line 136, in handle_async_request
+    raise exc
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\http11.py", line 106, in handle_async_request
+    ) = await self._receive_response_headers(**kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\http11.py", line 177, in _receive_response_headers
+    event = await self._receive_event(timeout=timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_async\http11.py", line 217, in _receive_event
+    data = await self._network_stream.read(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_backends\anyio.py", line 32, in read
+    with map_exceptions(exc_map):
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Sumkin\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpcore\_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ReadTimeout
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<PROJECT_ROOT>\ai\ai_engine.py", line 1300, in analyze_market_anomaly
+    resp = await _post_candidate(active_body)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\ai\ai_engine.py", line 1243, in _post_candidate
+    response = await self._post_with_retry(self.api_path, json=body, **options)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\ai\ai_engine.py", line 214, in _post_with_retry
+    response = await self.client.post(
+               ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1859, in post
+    return await self.request(
+           ^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1540, in request
+    return await self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1629, in send
+    response = await self._send_handling_auth(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1657, in _send_handling_auth
+    response = await self._send_handling_redirects(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1694, in _send_handling_redirects
+    response = await self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_client.py", line 1730, in _send_single_request
+    response = await transport.handle_async_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_transports\default.py", line 393, in handle_async_request
+    with map_httpcore_exceptions():
+         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Sumkin\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "<PROJECT_ROOT>\.venv\Lib\site-packages\httpx\_transports\default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout
+2026-12-01 09:13:39,526 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM REQUEST ERROR] VTBR: запрос к vLLM не завершён; type=timeout candidate=SELL; вход запрещён.
+2026-12-01 09:14:44,836 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [vLLM TIMEOUT] Запрос не завершился за 30.0s; attempts=1/1; retry_timeouts=False
+2026-12-01 09:14:44,841 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.AIEngine: [LLM CONTRACT RESULT] ticker=VTBR status=FAILED first_error=truncated retry_error=
+2026-12-01 09:14:44,846 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VTBR: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:15:34,916 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM REQUEST ERROR] VKCO: запрос к vLLM не завершён; type=worker_timeout candidate=SELL; вход запрещён.
+2026-12-01 09:18:51,097 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] IRAO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:26:39,456 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] VKCO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:29:26,473 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] AFKS: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 09:30:27,094 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] GAZP: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:33:39,501 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] IRAO: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:35:17,819 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] AFKS: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 09:36:25,957 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] SMLT: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 09:44:22,535 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] ROSN: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:45:47,489 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] GAZP: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 09:49:51,663 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] ROSN: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=SELL; вход запрещён.
+2026-12-01 09:51:30,566 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] SMLT: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
+2026-12-01 10:01:52,429 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.FinamGateway: Finam WebSocket отключён/не подключён (close_code=1006): sent 1011 (internal error) keepalive ping timeout; no close frame received. Повтор через 1 сек.
+2026-12-01 10:04:00,417 [ERROR] [RUN=20261201_075607_20976_bf3e9370] Piluitus.Main: 🛑 [LLM CONTRACT] SMLT: ответ не прошёл контракт APPROVE/HOLD; raw=INVALID_RESPONSE error_type=truncated retry_attempted=True retry_failed=True candidate=BUY; вход запрещён.
