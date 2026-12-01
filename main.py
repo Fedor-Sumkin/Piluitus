@@ -3148,6 +3148,24 @@ class MarketWorker:
                     ai_analysis.get("model_reason_code")
                     or ("NO_LOCAL_CANDIDATE" if candidate_direction not in {"BUY", "SELL"} else "NOT_PROVIDED")
                 ).strip().upper()
+                logger.info(
+                    "[VLLM CANDIDATE AUDIT] ticker=%s candidate=%s model_decision=%s model_reason=%s "
+                    "confidence=%s contract_violation=%s flow_ready=%s known_flow_trades=%s "
+                    "known_flow_share=%s flow_imbalance=%s m1_state=%s direction_state=%s "
+                    "cost_atr=%s cost_limit=%s net_rr=%s min_net_rr=%s",
+                    ticker, candidate_direction or "NONE", model_decision, model_reason_code,
+                    ai_analysis.get("confidence_score"), ai_analysis.get("model_contract_violation", False),
+                    llm_input_features.get("trade_flow_ready"),
+                    llm_input_features.get("trade_flow_known_trade_count_30s"),
+                    llm_input_features.get("trade_flow_known_volume_share_30s"),
+                    llm_input_features.get("trade_flow_imbalance_30s"),
+                    ai_analysis.get("m1_evidence_state"),
+                    llm_input_features.get("direction_evidence_state"),
+                    llm_input_features.get("entry_cost_to_atr_ratio"),
+                    llm_input_features.get("entry_cost_to_atr_limit"),
+                    llm_input_features.get("entry_net_reward_to_risk"),
+                    llm_input_features.get("entry_min_net_reward_to_risk"),
+                )
                 if model_decision == "HOLD" and candidate_direction in {"BUY", "SELL"} and not request_error:
                     hold_bucket = classify_hold_reason_bucket(model_reason_code)
                     _trade_flow_inc(f"llm_hold_{candidate_direction.lower()}_{hold_bucket}")
