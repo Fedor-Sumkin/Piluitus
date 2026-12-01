@@ -126,6 +126,37 @@ class AIEngineDirectionContractTests(unittest.TestCase):
         self.assertIn("depth-normalized best-quote order-flow pressure", prompt)
         self.assertLessEqual(len(prompt), 2100)
 
+    def test_prompt_keeps_candidate_m1_pattern_and_direction_state(self) -> None:
+        prompt = AIEngine._build_live_prompt(
+            ticker="SBER", price=100.0, volume=10, candidate_direction="SELL",
+            metrics={
+                "trade_data_mode": 1.0, "trade_data_ready": 1.0,
+                "trade_metrics_age_sec": 0.2, "trade_flow_imbalance_30s": -0.4,
+                "trade_flow_ready": 1.0, "trade_flow_known_trade_count_30s": 8,
+                "trade_flow_known_volume_share_30s": 0.9,
+                "trade_flow_min_known_trades_30s": 3,
+                "trade_flow_min_known_volume_share": 0.5,
+                "bar_count": 30, "bar_atr_periods": 14, "bar_atr_age_sec": 5.0,
+                "bar_trend_down": 1.0, "bar_trend_up": 0.0,
+                "bar_pattern_confirmed": 1.0, "bar_pattern_direction_code": -1.0,
+                "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+                "bar_breakout_down": 1.0, "bar_pullback_sell": 0.0,
+                "bar_signal_gap_atr": 0.2, "price_change_pct": -0.12,
+                "price_vs_vwap_pct": -0.08, "volume_spike": 3.0,
+                "entry_cost_to_atr_ratio": 0.3, "entry_cost_to_atr_limit": 0.5,
+                "entry_risk_reward_available": 1.0, "entry_net_reward_to_risk": 1.2,
+                "order_book_valid": 1.0, "order_book_age_sec": 0.2,
+                "queue_imbalance_5s": -0.3, "queue_imbalance_5s_available": 1.0,
+                "queue_imbalance_5s_coverage_sec": 4.0, "ofi_5s": -0.2,
+                "ofi_5s_available": 1.0, "spread_pct": 0.02,
+            },
+            rag_context="", max_chars=2100, include_rule_text=False,
+        )
+        self.assertIn("direction_evidence_state=", prompt)
+        self.assertIn("bar_pattern_name=M1_RANGE_BREAKOUT_SELL", prompt)
+        self.assertIn("bar_pattern_direction_code=-1", prompt)
+        self.assertIn("bar_trend_down=1", prompt)
+
     def test_m1_evidence_uses_same_120_second_atr_freshness_limit_as_entry_guard(self) -> None:
         metrics = {
             "bar_count": 30,
