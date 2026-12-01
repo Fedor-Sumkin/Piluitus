@@ -45,6 +45,8 @@ _THEMATIC_RULES = {
             "[vLLM", "[AIEngine", "[LLM REQUEST]", "[LLM RESPONSE]",
             "[LLM DECISION]", "[LLM REASON MISMATCH]", "[LLM CONTRACT",
             "[PRE-LLM FILTER]", "[PRE-LLM WAIT]",
+            "[LLM INPUT]", "[LLM CONTEXT]", "[AI PIPELINE TIMING]",
+            "[VLLM CANDIDATE AUDIT]",
         ),
     },
     "market": {
