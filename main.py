@@ -2927,7 +2927,11 @@ class MarketWorker:
                 if not isinstance(metrics, dict):
                     metrics = {}
                 candidate_direction_for_diag = str(event_payload.get("candidate_direction") or "").upper()
-                llm_input_features = build_llm_feature_snapshot(metrics)
+                llm_input_metrics = dict(metrics)
+                llm_input_metrics["m1_evidence_state"] = AIEngine._m1_evidence_state(
+                    metrics, candidate_direction_for_diag
+                )
+                llm_input_features = build_llm_feature_snapshot(llm_input_metrics)
                 volume_spike = _parse_finite_float(metrics.get("volume_spike"))
                 volume_5s = _parse_finite_float(metrics.get("trade_volume_5s"))
                 volume_baseline_5s = _parse_finite_float(metrics.get("trade_volume_baseline_5s"))
