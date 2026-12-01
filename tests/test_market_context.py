@@ -40,6 +40,24 @@ class MarketContextTests(unittest.TestCase):
         self.assertEqual(low["volatility_regime"], "LOW_VOLATILITY")
         self.assertAlmostEqual(low["atr_vs_reference_ratio"], 0.65)
 
+    def test_market_regime_uses_point_in_time_atr_reference_in_metrics(self) -> None:
+        result = classify_market_regime({
+            "bar_atr_pct": 0.40,
+            "atr_reference_pct": 0.20,
+            "atr_reference_samples": 20,
+            "spread_pct": 0.02,
+            "price_change_pct": 0.20,
+            "price_vs_vwap_pct": 0.10,
+            "bar_trend_up": 1.0,
+            "bar_trend_down": 0.0,
+            "trade_data_ready": 1.0,
+            "trade_metrics_age_sec": 0.2,
+            "trade_history_coverage_sec": 60.0,
+        })
+        self.assertEqual(result["volatility_regime"], "HIGH_VOLATILITY")
+        self.assertEqual(result["market_regime"], "HIGH_VOLATILITY")
+        self.assertEqual(result["atr_reference_samples"], 20)
+
     def test_low_liquidity_takes_precedence_over_directional_trend(self) -> None:
         result = classify_market_regime({
             "bar_atr_pct": 0.20,
