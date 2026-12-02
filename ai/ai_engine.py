@@ -1233,9 +1233,6 @@ class AIEngine:
         )
 
         rule_text = ""
-        )
-
-        rule_text = ""
         if include_rule_text and isinstance(rag_context, str):
             # Reserve space for the immutable contract and the live measurements.
             # Reserve a small bounded slot for the candidate-side M1 rule.
