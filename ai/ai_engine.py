@@ -1111,16 +1111,21 @@ class AIEngine:
         # Prompt overflow removes metrics from the tail. Put all mandatory
         # directional and pattern evidence before optional microstructure details.
         common_keys = (
-            # Keep directional, M1, execution-cost, book and core trade-flow fields
-            # before optional diagnostics: prompt overflow trims only the tail.
+            # Highest priority: local direction, closed-M1 setup, executable book,
+            # and the values needed to verify costs. Optional diagnostics follow.
             "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
             "candidate_signed_trade_flow_imbalance_30s",
             "candidate_signed_queue_imbalance_5s", "candidate_signed_ofi_5s",
+            "bar_pattern_name", "bar_pattern_direction_code", "bar_pattern_confirmed",
             "m1_evidence_state", "direction_evidence_state",
-            "bar_pattern_confirmed", "bar_pattern_direction_code", "bar_pattern_name",
             "bar_trend_up", "bar_trend_down", "bar_breakout_up", "bar_breakout_down",
             "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
             "bar_count", "bar_atr_periods", "bar_atr_age_sec",
+            "order_book_valid", "order_book_age_sec",
+            "queue_imbalance_5s", "ofi_5s",
+            "queue_imbalance_5s_available", "queue_imbalance_5s_coverage_sec",
+            "queue_imbalance_5s_age_sec", "ofi_5s_available",
+            "ofi_5s_coverage_sec", "ofi_5s_age_sec",
             "price_change_pct", "price_vs_vwap_pct",
             "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec",
             "trade_flow_imbalance_30s", "trade_flow_ready",
@@ -1133,10 +1138,6 @@ class AIEngine:
             "entry_min_net_reward_to_risk", "entry_stop_distance_pct",
             "entry_target_move_pct", "entry_net_reward_pct",
             "spread_pct", "spread_to_atr_ratio", "spread_to_atr_limit",
-            "order_book_valid", "order_book_age_sec",
-            "queue_imbalance_5s", "queue_imbalance_5s_available",
-            "queue_imbalance_5s_coverage_sec", "queue_imbalance_5s_age_sec",
-            "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
             "bid_ask_available", "spread_available", "bid_quote_age_sec",
             "ask_quote_age_sec", "bbo_max_age_sec", "bid", "ask",
             "queue_imbalance", "queue_imbalance_available",
@@ -1216,7 +1217,7 @@ class AIEngine:
             "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
             "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
             "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never select, change, invert, or output BUY/SELL. APPROVE applies only to the exact local candidate; candidate=NONE => HOLD. "
+            "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
             "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
