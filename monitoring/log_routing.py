@@ -4,6 +4,21 @@ from __future__ import annotations
 import logging
 
 
+def _record_message(record: logging.LogRecord) -> str | None:
+    """Format a record once while several thematic handlers inspect it."""
+    cached = record.__dict__.get("_piluitus_message_cache")
+    if cached is not None or "_piluitus_message_cache" in record.__dict__:
+        return cached
+    try:
+        message = record.getMessage()
+    except Exception:
+        message = None
+    # The same LogRecord is synchronously offered to all root handlers. Keep the
+    # rendered text only for its short dispatch lifetime; do not cache globally.
+    record.__dict__["_piluitus_message_cache"] = message
+    return message
+
+
 DIAGNOSTIC_MARKERS = (
     # Strategy quality diagnostics retained in diagnostic_*.log.
     "[CANDIDATE TTL]",
@@ -23,9 +38,8 @@ class DiagnosticLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if record.levelno >= logging.ERROR or record.name == "Piluitus.Verdicts":
             return False
-        try:
-            message = record.getMessage()
-        except Exception:
+        message = _record_message(record)
+        if message is None:
             return False
         return any(marker in message for marker in DIAGNOSTIC_MARKERS)
 
@@ -88,9 +102,8 @@ class ThematicLogFilter(logging.Filter):
             return False
         if self.diagnostic_filter and self.diagnostic_filter.filter(record):
             return False
-        try:
-            message = record.getMessage()
-        except Exception:
+        message = _record_message(record)
+        if message is None:
             return False
         # A shadow break-even event may originate in ExecutionLayer, but belongs
         # exclusively to shadow_*.log rather than execution_*.log.

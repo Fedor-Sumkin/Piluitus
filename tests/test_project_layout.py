@@ -71,6 +71,23 @@ def test_gitignore_covers_virtualenv_bytecode_and_runtime_logs() -> None:
         assert pattern in ignore
 
 
+def test_legacy_clean_rag_command_is_disabled_without_touching_runtime_knowledge(tmp_path: Path) -> None:
+    knowledge_path = PROJECT_ROOT / "data" / "knowledge" / "ai_market_knowledge.json"
+    before = knowledge_path.read_bytes()
+    result = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "clean_rag.py")],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "DISABLED:" in result.stdout
+    assert knowledge_path.read_bytes() == before
+
+
 def test_fallback_aof_path_is_anchored_to_project_root() -> None:
     db_source = (PROJECT_ROOT / "storage" / "db_manager.py").read_text(encoding="utf-8")
     assert "AOF_FILE = str(PROJECT_ROOT / \"piluitus_fallback_aof.jsonl\")" in db_source

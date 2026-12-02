@@ -338,6 +338,7 @@ class MinuteBarPatternEngine:
             return 0
         ordered = sorted(merged.values(), key=lambda bar: bar.bucket)[-self.history_bars:]
         state["bars"] = deque(ordered, maxlen=self.history_bars)
+        state.pop("_closed_summary_cache", None)
         # A partial live candle is retained only when it belongs to the exchange
         # clock domain and is at or after the last imported closed bar.
         current = state.get("current")
@@ -369,26 +370,45 @@ class MinuteBarPatternEngine:
 
     def _summarize(self, state: dict[str, Any], price: float, now: float) -> dict[str, Any]:
         result = self._empty()
-        bars = list(state["bars"])
-        result["bar_count"] = float(len(bars))
-        if not bars:
+        bars = state["bars"]
+        bar_count = len(bars)
+        result["bar_count"] = float(bar_count)
+        if not bar_count:
             return result
-        closes = [bar.close for bar in bars]
-        result["bar_ema9"] = self._ema(closes[-min(len(closes), 36):], 9)
-        result["bar_ema21"] = self._ema(closes[-min(len(closes), 63):], 21) if len(closes) >= 21 else 0.0
-        atr_snapshot = self.get_atr_snapshot_from_bars(bars)
-        atr = float(atr_snapshot["atr"])
-        result["bar_atr"] = atr
+
+        # Closed M1 bars are immutable after insertion. Their EMA/ATR summary
+        # changes only when a bar closes or historical data is merged, not on
+        # every quote tick. Cache these derived values by the last closed bar.
+        last_bar = bars[-1]
+        cache_key = (bar_count, int(last_bar.bucket), id(last_bar))
+        cache = state.get("_closed_summary_cache")
+        if not isinstance(cache, tuple) or len(cache) != 2 or cache[0] != cache_key:
+            closed_bars = list(bars)
+            closes = [bar.close for bar in closed_bars]
+            ema9 = self._ema(closes[-min(bar_count, 36):], 9)
+            ema21 = self._ema(closes[-min(bar_count, 63):], 21) if bar_count >= 21 else 0.0
+            atr_snapshot = self.get_atr_snapshot_from_bars(closed_bars)
+            cached_summary = {
+                "bar_count": float(bar_count),
+                "bar_ema9": ema9,
+                "bar_ema21": ema21,
+                "bar_atr": float(atr_snapshot["atr"]),
+                "bar_atr_periods": float(atr_snapshot["periods"]),
+                "bar_trend_up": float(ema9 > ema21) if bar_count >= 21 else 0.0,
+                "bar_trend_down": float(ema9 < ema21) if bar_count >= 21 else 0.0,
+            }
+            state["_closed_summary_cache"] = (cache_key, cached_summary)
+        else:
+            cached_summary = cache[1]
+
+        result.update(cached_summary)
+        atr = float(cached_summary["bar_atr"])
         result["bar_atr_pct"] = (atr / price * 100.0) if price > 0 else 0.0
-        result["bar_atr_periods"] = float(atr_snapshot["periods"])
         last_closed_monotonic = float(state.get("last_closed_bar_monotonic", 0.0) or 0.0)
         result["bar_atr_age_sec"] = (
             max(0.0, now - last_closed_monotonic)
             if last_closed_monotonic > 0.0 else -1.0
         )
-        if len(closes) >= 21:
-            result["bar_trend_up"] = float(result["bar_ema9"] > result["bar_ema21"])
-            result["bar_trend_down"] = float(result["bar_ema9"] < result["bar_ema21"])
         return result
 
     @staticmethod
@@ -583,6 +603,7 @@ class MinuteBarPatternEngine:
             # Monotonic-relative and epoch buckets are incomparable. Only this
             # true clock-domain transition invalidates completed-bar continuity.
             state["bars"].clear()
+            state.pop("_closed_summary_cache", None)
             state["current"] = None
             state["last_closed_bar_monotonic"] = 0.0
         state["clock_source"] = clock_source
@@ -605,6 +626,7 @@ class MinuteBarPatternEngine:
         if gap_minutes >= 5:
             # Do not carry EMA/ATR regime across a long data outage or overnight.
             state["bars"].clear()
+            state.pop("_closed_summary_cache", None)
             state["last_closed_bar_monotonic"] = 0.0
             state["current"] = MinuteBar(bucket, value, value, value, value)
             return self._summarize(state, value, stamp)

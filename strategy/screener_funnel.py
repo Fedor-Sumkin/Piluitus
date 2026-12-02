@@ -136,26 +136,68 @@ def _best_quote_ofi_delta(
     return float(bid_flow + ask_flow)
 
 
-def _ofi_window(history, now, window_sec=5.0, min_samples=3, min_coverage_sec=1.0, max_age_sec=2.0):
-    """Return depth-normalized event OFI; no fabricated zero during warmup."""
+def _ofi_window(
+    history,
+    now,
+    window_sec=5.0,
+    min_samples=3,
+    min_coverage_sec=1.0,
+    max_age_sec=2.0,
+    *,
+    assume_ordered: bool = False,
+):
+    """Return depth-normalized event OFI; no fabricated zero during warmup.
+
+    The production OFI deque is appended only for strictly increasing accepted
+    ORDER_BOOK event times. Its hot-path caller can therefore scan backwards
+    and stop as soon as the 5-second window is left, without sorting thousands
+    of historical samples on every quote tick.
+    """
     rows = []
-    try:
-        source = list(history or ())
-    except (TypeError, ValueError):
-        source = []
-    for item in source:
-        if not isinstance(item, (tuple, list)) or len(item) < 3:
-            continue
+    reverse_source = None
+    if assume_ordered:
         try:
-            ts, delta, depth = float(item[0]), float(item[1]), float(item[2])
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if (
-            math.isfinite(ts) and math.isfinite(delta) and math.isfinite(depth)
-            and ts <= now and now - ts <= window_sec and depth > 0.0
-        ):
-            rows.append((ts, delta, depth))
-    rows.sort(key=lambda item: item[0])
+            reverse_source = reversed(history)
+        except TypeError:
+            assume_ordered = False
+
+    if assume_ordered:
+        reverse_rows = []
+        for item in reverse_source:
+            if not isinstance(item, (tuple, list)) or len(item) < 3:
+                continue
+            try:
+                ts, delta, depth = float(item[0]), float(item[1]), float(item[2])
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not (math.isfinite(ts) and math.isfinite(delta) and math.isfinite(depth)):
+                continue
+            if ts > now:
+                continue
+            if now - ts > window_sec:
+                break
+            if depth > 0.0:
+                reverse_rows.append((ts, delta, depth))
+        rows = list(reversed(reverse_rows))
+    else:
+        try:
+            source = list(history or ())
+        except (TypeError, ValueError):
+            source = []
+        for item in source:
+            if not isinstance(item, (tuple, list)) or len(item) < 3:
+                continue
+            try:
+                ts, delta, depth = float(item[0]), float(item[1]), float(item[2])
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if (
+                math.isfinite(ts) and math.isfinite(delta) and math.isfinite(depth)
+                and ts <= now and now - ts <= window_sec and depth > 0.0
+            ):
+                rows.append((ts, delta, depth))
+        rows.sort(key=lambda item: item[0])
+
     if not rows:
         return {
             "value": 0.0, "raw": 0.0, "available": 0.0,
@@ -186,24 +228,63 @@ def _ofi_window(history, now, window_sec=5.0, min_samples=3, min_coverage_sec=1.
         "age_sec": float(age),
     }
 
+def _queue_imbalance_window(
+    history,
+    now,
+    window_sec=5.0,
+    min_samples=3,
+    min_coverage_sec=1.0,
+    *,
+    assume_ordered: bool = False,
+):
+    """Time-weighted average of accepted best-queue imbalance observations.
 
-def _queue_imbalance_window(history, now, window_sec=5.0, min_samples=3, min_coverage_sec=1.0):
-    """Time-weighted average of accepted best-queue imbalance observations."""
+    The production queue-history deque is monotonically ordered. On that path,
+    scan only the newest in-window observations rather than copying and sorting
+    up to 1,024 samples for every incoming quote.
+    """
     rows = []
-    try:
-        source = list(history or ())
-    except (TypeError, ValueError):
-        source = []
-    for item in source:
-        if not isinstance(item, (tuple, list)) or len(item) < 2:
-            continue
+    reverse_source = None
+    if assume_ordered:
         try:
-            ts, value = float(item[0]), float(item[1])
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if math.isfinite(ts) and math.isfinite(value) and ts <= now and now - ts <= window_sec and -1.0 <= value <= 1.0:
-            rows.append((ts, value))
-    rows.sort(key=lambda item: item[0])
+            reverse_source = reversed(history)
+        except TypeError:
+            assume_ordered = False
+
+    if assume_ordered:
+        reverse_rows = []
+        for item in reverse_source:
+            if not isinstance(item, (tuple, list)) or len(item) < 2:
+                continue
+            try:
+                ts, value = float(item[0]), float(item[1])
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not (math.isfinite(ts) and math.isfinite(value)):
+                continue
+            if ts > now:
+                continue
+            if now - ts > window_sec:
+                break
+            if -1.0 <= value <= 1.0:
+                reverse_rows.append((ts, value))
+        rows = list(reversed(reverse_rows))
+    else:
+        try:
+            source = list(history or ())
+        except (TypeError, ValueError):
+            source = []
+        for item in source:
+            if not isinstance(item, (tuple, list)) or len(item) < 2:
+                continue
+            try:
+                ts, value = float(item[0]), float(item[1])
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(ts) and math.isfinite(value) and ts <= now and now - ts <= window_sec and -1.0 <= value <= 1.0:
+                rows.append((ts, value))
+        rows.sort(key=lambda item: item[0])
+
     if not rows:
         return {"value": 0.0, "available": 0.0, "coverage_sec": 0.0, "samples": 0, "age_sec": -1.0, "positive_time_pct": 0.0}
     collapsed = []
@@ -478,58 +559,80 @@ class HFTMemoryScreener:
             volatility_pct = 0.0
             raw_events = quote.get("price_events", ())
             price_points: list[tuple[float, float]] = []
-            for item in raw_events:
-                if not isinstance(item, (tuple, list)) or len(item) < 2:
-                    continue
-                try:
-                    stamp = float(item[0])
-                    value = float(item[1])
-                except (TypeError, ValueError, OverflowError):
-                    continue
-                if (
-                    math.isfinite(stamp) and math.isfinite(value) and value > 0.0
-                    and 0.0 <= now - stamp <= 75.0
-                ):
-                    price_points.append((stamp, value))
-            price_points.sort(key=lambda item: item[0])
+            if isinstance(raw_events, deque):
+                # price_events is appended with local monotonic timestamps. Walk
+                # backwards and stop at the 75s retention boundary; older entries
+                # are irrelevant to the cross-sectional 30s/60s ranking features.
+                recent_reversed: list[tuple[float, float]] = []
+                for item in reversed(raw_events):
+                    if not isinstance(item, (tuple, list)) or len(item) < 2:
+                        continue
+                    try:
+                        stamp = float(item[0])
+                        value = float(item[1])
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if not (math.isfinite(stamp) and math.isfinite(value) and value > 0.0):
+                        continue
+                    if stamp > now:
+                        continue
+                    if now - stamp > 75.0:
+                        break
+                    recent_reversed.append((stamp, value))
+                price_points = list(reversed(recent_reversed))
+            else:
+                # Compatibility path for callers supplying an arbitrary iterable.
+                for item in raw_events:
+                    if not isinstance(item, (tuple, list)) or len(item) < 2:
+                        continue
+                    try:
+                        stamp = float(item[0])
+                        value = float(item[1])
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if (
+                        math.isfinite(stamp) and math.isfinite(value) and value > 0.0
+                        and 0.0 <= now - stamp <= 75.0
+                    ):
+                        price_points.append((stamp, value))
+                price_points.sort(key=lambda item: item[0])
 
             if price_points:
                 latest_stamp, latest_price = price_points[-1]
                 latest_age = now - latest_stamp
                 if 0.0 <= latest_age <= self.price_event_max_age_sec:
-                    # 30-second momentum uses a price observation close to the
-                    # exact target time. A sparse/stale reference is unavailable,
-                    # not silently stretched into a different horizon.
-                    target_30 = latest_stamp - 30.0
-                    reference30 = next(
-                        (item for item in reversed(price_points) if item[0] <= target_30),
-                        None,
-                    )
-                    if (
-                        reference30 is not None
-                        and target_30 - reference30[0] <= self.price_event_max_age_sec
-                        and reference30[1] > 0.0
-                    ):
-                        momentum_pct = abs(
-                            (latest_price - reference30[1]) / reference30[1] * 100.0
-                        )
-
-                    # Realized volatility over a fixed 60-second window. Each
-                    # sample is the last observed price at/before a 5-second
-                    # boundary and is accepted only within the configured age.
+                    # Use one forward pass for both the 30s reference and all
+                    # thirteen 5s volatility samples instead of rescanning the
+                    # full price history at every boundary.
                     sampled: list[tuple[int, float]] = []
                     window_start = latest_stamp - 60.0
+                    cursor = 0
+                    latest_at_boundary: tuple[float, float] | None = None
+                    reference30: tuple[float, float] | None = None
                     for bucket in range(13):
                         boundary = window_start + bucket * 5.0
-                        observation = next(
-                            (item for item in reversed(price_points) if item[0] <= boundary),
-                            None,
-                        )
+                        while (
+                            cursor < len(price_points)
+                            and price_points[cursor][0] <= boundary
+                        ):
+                            latest_at_boundary = price_points[cursor]
+                            cursor += 1
+                        if bucket == 6:
+                            reference30 = latest_at_boundary
+                        observation = latest_at_boundary
                         if (
                             observation is not None
                             and 0.0 <= boundary - observation[0] <= self.price_event_max_age_sec
                         ):
                             sampled.append((bucket, observation[1]))
+                    if (
+                        reference30 is not None
+                        and latest_stamp - 30.0 - reference30[0] <= self.price_event_max_age_sec
+                        and reference30[1] > 0.0
+                    ):
+                        momentum_pct = abs(
+                            (latest_price - reference30[1]) / reference30[1] * 100.0
+                        )
 
                     fixed_interval_returns: list[float] = []
                     for (left_bucket, left_price), (right_bucket, right_price) in zip(
@@ -1572,11 +1675,13 @@ class HFTMemoryScreener:
             queue_window = _queue_imbalance_window(
                 quote.get("queue_imbalance_history", ()), now,
                 window_sec=5.0, min_samples=3, min_coverage_sec=1.0,
+                assume_ordered=True,
             )
             ofi_window = _ofi_window(
                 quote.get("ofi_history", ()), now,
                 window_sec=5.0, min_samples=3, min_coverage_sec=1.0,
                 max_age_sec=self.bbo_max_age_sec,
+                assume_ordered=True,
             )
             metrics: dict[str, Any] = {
                 "current_price": float(price),
@@ -1768,13 +1873,16 @@ class HFTMemoryScreener:
             if fingerprint in seen:
                 return {"accepted": False, "reason": "duplicate_trade"}
             ids = state["trade_seen_ids"]
+            events = state["trade_events"]
+            # Reject an out-of-order print before touching the bounded dedup set.
+            # Otherwise a rejected exchange event poisons its ID and a corrected
+            # retry is then dropped as a duplicate despite never entering history.
+            if events and event_seen < events[-1][0] - 0.001:
+                return {"accepted": False, "reason": "out_of_order_trade"}
             if len(ids) == ids.maxlen:
                 seen.discard(ids[0])
             ids.append(fingerprint)
             seen.add(fingerprint)
-            events = state["trade_events"]
-            if events and event_seen < events[-1][0] - 0.001:
-                return {"accepted": False, "reason": "out_of_order_trade"}
             events.append((event_seen, px, qty, side_norm))
             # M1 OHLC is built exclusively from the full-universe QUOTES stream.
             # INSTRUMENT_TRADES has a different subscription scope and may omit or

@@ -28,6 +28,31 @@ def test_diagnostic_records_stay_in_diagnostic_and_not_thematic_files():
     assert vllm.filter(record)
 
 
+def test_log_message_is_formatted_once_across_thematic_filters():
+    class CountingRecord(logging.LogRecord):
+        def __init__(self):
+            super().__init__("Piluitus.Main", logging.INFO, __file__, 1,
+                             "[LLM DECISION] ticker=SBER decision=HOLD", (), None)
+            self.get_message_calls = 0
+
+        def getMessage(self):
+            self.get_message_calls += 1
+            return super().getMessage()
+
+    record = CountingRecord()
+    diagnostic = DiagnosticLogFilter()
+    filters = (
+        diagnostic,
+        ThematicLogFilter("shadow", diagnostic),
+        ThematicLogFilter("vllm", diagnostic),
+        ThematicLogFilter("market", diagnostic),
+        ThematicLogFilter("execution", diagnostic),
+    )
+    results = [item.filter(record) for item in filters]
+    assert results == [False, False, True, False, False]
+    assert record.get_message_calls == 1
+
+
 def test_quality_diagnostics_remain_in_diagnostic_only():
     diagnostic = DiagnosticLogFilter()
     execution = ThematicLogFilter("execution", diagnostic)

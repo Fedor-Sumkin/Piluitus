@@ -1,6 +1,7 @@
 """Tests for the time-weighted best-queue imbalance window."""
 import asyncio
 import unittest
+from collections import deque
 from unittest.mock import patch
 
 from strategy.screener_funnel import (
@@ -87,6 +88,26 @@ class QueueImbalanceWindowTests(unittest.TestCase):
         )
         self.assertEqual(result["samples"], 1)
         self.assertEqual(result["available"], 0.0)
+
+    def test_ordered_deque_fast_path_matches_generic_window_calculation(self):
+        queue_history = deque([
+            (5.0, 0.25), (5.5, 0.25), (6.0, -0.5),
+            (6.0, 0.75), (8.0, 0.5), (9.5, -0.25),
+        ])
+        queue_fast = _queue_imbalance_window(
+            queue_history, 10.0, assume_ordered=True,
+        )
+        queue_reference = _queue_imbalance_window(list(queue_history), 10.0)
+        self.assertEqual(queue_fast, queue_reference)
+
+        ofi_history = deque([
+            (5.0, 20.0, 100.0), (5.5, -10.0, 100.0),
+            (6.0, 30.0, 100.0), (8.0, -5.0, 120.0),
+            (9.5, 10.0, 100.0),
+        ])
+        ofi_fast = _ofi_window(ofi_history, 10.0, assume_ordered=True)
+        ofi_reference = _ofi_window(list(ofi_history), 10.0)
+        self.assertEqual(ofi_fast, ofi_reference)
 
     def test_order_book_stream_publishes_ofi_only_after_ordered_depth_changes(self):
         screener = HFTMemoryScreener()

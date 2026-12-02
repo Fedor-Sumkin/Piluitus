@@ -4,6 +4,7 @@ import asyncio
 import time
 import unittest
 from collections import deque
+from unittest.mock import patch
 
 from screener_funnel import HFTMemoryScreener
 
@@ -203,6 +204,23 @@ class TradeFlowMetricsTests(unittest.TestCase):
         self.assertEqual(len(screener.history["SBER"]["trade_events"]), 0)
         self.assertEqual(float(screener.history["SBER"]["volumes"].sum()), 0.0)
 
+    def test_closed_m1_ema_atr_summary_is_cached_until_the_next_bar_closes(self):
+        engine = HFTMemoryScreener().minute_bar_patterns
+        for minute in range(7):
+            engine.update("SBER", 100.0 + minute, now=1.0 + minute * 60.0)
+        state = engine._states["SBER"]
+
+        first = engine._summarize(state, 107.0, 421.0)
+        first_cache = state["_closed_summary_cache"]
+        second = engine._summarize(state, 107.0, 422.0)
+        self.assertIs(state["_closed_summary_cache"], first_cache)
+        self.assertEqual(first["bar_atr"], second["bar_atr"])
+        self.assertEqual(first["bar_ema9"], second["bar_ema9"])
+
+        engine.update("SBER", 107.0, now=421.0)
+        self.assertIsNot(state["_closed_summary_cache"], first_cache)
+        self.assertEqual(state["_closed_summary_cache"][1]["bar_count"], 7.0)
+
     def test_atr_age_advances_with_monotonic_time_even_without_new_closed_bar(self):
         from strategy.signal_guard import validate_atr_readiness
 
@@ -223,6 +241,31 @@ class TradeFlowMetricsTests(unittest.TestCase):
         self.assertTrue(first["accepted"])
         self.assertFalse(second["accepted"])
         self.assertEqual(second["reason"], "duplicate_trade")
+
+    def test_out_of_order_trade_does_not_poison_dedup_id_for_corrected_retry(self):
+        screener = HFTMemoryScreener()
+        with patch(
+            "strategy.screener_funnel.time.monotonic",
+            side_effect=(200.0, 200.0, 201.0),
+        ), patch(
+            "strategy.screener_funnel._event_timestamp_to_monotonic",
+            side_effect=lambda value, received: float(value),
+        ):
+            first = screener.push_trade(
+                "SBER", 100.0, 10.0, "trade-1", "SIDE_BUY", event_timestamp=200.0,
+            )
+            late = screener.push_trade(
+                "SBER", 99.9, 5.0, "trade-corrected", "SIDE_SELL", event_timestamp=199.0,
+            )
+            corrected = screener.push_trade(
+                "SBER", 100.1, 5.0, "trade-corrected", "SIDE_BUY", event_timestamp=201.0,
+            )
+
+        self.assertTrue(first["accepted"])
+        self.assertFalse(late["accepted"])
+        self.assertEqual(late["reason"], "out_of_order_trade")
+        self.assertTrue(corrected["accepted"])
+        self.assertEqual(len(screener.history["SBER"]["trade_events"]), 2)
 
     def test_push_trade_does_not_mutate_quote_driven_m1_clock_or_candles(self):
         screener = HFTMemoryScreener()
