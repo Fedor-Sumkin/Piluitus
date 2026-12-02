@@ -55,8 +55,8 @@ def select_prompt_rules(
         expected_m1 = "M1_TREND_CONTINUATION"
 
     directional = [line for line in matched_lines if line.startswith(f"[{direction} /")]
-    m1_rules = [line for line in directional if "_M1_" in line.upper()]
-    other_rules = [line for line in directional if "_M1_" not in line.upper()]
+    m1_rules = [line for line in directional if "M1_" in line.upper()]
+    other_rules = [line for line in directional if "M1_" not in line.upper()]
     if expected_m1:
         m1_rules = [line for line in m1_rules if expected_m1 in line.upper()]
     # Keep one matching M1 rule only; conditions for any alternative pattern
