@@ -1,0 +1,454 @@
+2026-12-02 13:04:43,299 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [RUN START] id=20261202_130443_16920_9d668c45; session=session_02122026_13.04.log; diagnostic=diagnostic_02122026_13.04.log; errors=errors_log_02122026_13.04.log; shadow=shadow_02122026_13.04.log; vllm=vllm_02122026_13.04.log; market=market_02122026_13.04.log; execution=execution_02122026_13.04.log; verdicts=verdicts_02122026_13.04_20261202_130443_16920_9d668c45.log
+2026-12-02 13:04:43,302 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [LOG DURABILITY] non-error logs fsync interval=1.00s; errors=fsync per record
+2026-12-02 13:04:43,303 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [LOG ROTATION] max_bytes=15728640 (15 MiB) for every run log
+2026-12-02 13:04:43,529 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 💰 [CAPITAL SYNC] source=TRADE_DEPOSIT; TRADE_DEPOSIT=40000.00 ₽; ExecutionLayer=40000.00 ₽; RiskManager=40000.00 ₽.
+2026-12-02 13:04:43,681 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🚀 Запуск PILUITUS v35.2 | депозит=40000.00 ₽ | общий лимит активов=10.0% (4000.00 ₽), одна позиция=3.0% (1200.00 ₽).
+2026-12-02 13:04:43,681 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [ENTRY COST POLICY] commission=0.0354%/side slippage=1.0 bps/side execution_cost_ATR_limit=0.50 pre_LLM_cost_ATR_limit=1.25 spread_ATR_limit=0.50; pre-LLM assessment does not relax the final execution gate.
+2026-12-02 13:04:43,704 [WARNING] [RUN=20261202_130443_16920_9d668c45] storage.db_manager: 🧹 PAPER test session cleared: {'deleted_paper_trade_keys': 3, 'archived_open_paper_positions': 0, 'archived_stale_paper_positions': 0, 'archived_unknown_paper_positions': 0, 'archived_unresolved_paper_positions': 0, 'deleted_paper_history_rows': 3, 'deleted_paper_performance_rows': 3, 'deleted_paper_performance_keys': 1, 'deleted_paper_active_order_rows': 3, 'deleted_verdict_history_rows': 100, 'deleted_verdict_history_keys': 1, 'deleted_verdict_execution_keys': 13, 'deleted_risk_state_keys': 3, 'preserved_non_paper_trade_keys': 0, 'preserved_live_trade_keys': 0, 'preserved_live_history_rows': 0, 'preserved_live_active_order_rows': 0, 'storage_backend': 'redis_compatible', 'aof_path': None, 'aof_compacted': False}
+2026-12-02 13:04:43,864 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI WORKER POOL] workers=3 vllm_max_concurrency=4 queue_maxsize=1000; per-ticker deduplication and serialized PAPER execution remain active.
+2026-12-02 13:04:43,864 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🤖 Подключаем Telegram‑бот к API...
+2026-12-02 13:04:43,865 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🤖 Telegram polling запланирован; доступность API проверяется в фоновой задаче.
+2026-12-02 13:04:43,865 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=1.
+2026-12-02 13:04:43,866 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=2.
+2026-12-02 13:04:43,866 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=3.
+2026-12-02 13:04:44,020 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📊 Воркер синхронизации таблиц и капитала запущен.
+2026-12-02 13:04:44,021 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 Проверка брокерского соединения Finam; календарь сессий будет проверяться по каждому инструменту...
+2026-12-02 13:04:44,735 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📅 [SESSION CALENDAR PROBE] SBER@MISX: known=True, open=True, entry_allowed=True, reason=active_session, next_session=-; actual entries are checked per instrument.
+2026-12-02 13:04:44,736 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ⏳ Задача Finam WebSocket запущена; ожидаем HANDSHAKE_SUCCESS.
+2026-12-02 13:04:45,663 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 1/88 инструментам; пригодны для рейтинга 0; цель top-15.
+2026-12-02 13:04:48,227 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-02 13:04:49,669 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [TELEGRAM] Подключение недоступно; бот работает без Telegram. Повторная попытка через 5.0 с.
+2026-12-02 13:05:15,796 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 21; цель top-15.
+2026-12-02 13:05:45,906 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 38; цель top-15.
+2026-12-02 13:06:15,950 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 39; цель top-15.
+2026-12-02 13:06:16,289 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, PLZL, MTLR, ENPG, YDEX, VTBR, MAGN, ALRS
+2026-12-02 13:07:16,712 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, PLZL, MTLR, ENPG, YDEX, VTBR, MAGN, MTSS
+2026-12-02 13:07:27,677 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-02 13:07:27,697 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-02 13:07:38,416 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:07:47,273 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:08:07,673 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:08:16,951 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, ENPG, YDEX, VTBR, MAGN, MTSS, LKOH
+2026-12-02 13:08:35,147 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:08:42,462 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=NVTK side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:08:46,970 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, MTSS, LKOH, SBERP
+2026-12-02 13:08:48,501 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:09:06,152 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:09:39,946 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:09:48,845 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:09:53,538 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:09:58,440 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=NVTK side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:10:10,359 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:10:32,690 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, MTSS, LKOH, OZON
+2026-12-02 13:10:42,400 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:11:17,806 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, LKOH, OZON, PLZL
+2026-12-02 13:12:04,151 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:12:07,042 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:12:29,094 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:12:48,119 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, LKOH, PLZL, TATNP
+2026-12-02 13:13:18,195 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, LKOH, TATNP, SMLT
+2026-12-02 13:14:28,556 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:14:36,957 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:14:40,432 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:14:41,684 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] NVTK: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:14:41,687 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=NVTK side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:14:48,948 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, LKOH, SMLT, POSI
+2026-12-02 13:15:18,960 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, SNGSP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, PLZL
+2026-12-02 13:16:03,814 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:16:10,622 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:16:11,958 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:16:14,941 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:16:35,042 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:08,461 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:08,769 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:13,921 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:19,893 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:30,446 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:32,373 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:35,276 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, ROSN, HYDR, IRAO, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, PLZL, SBERP
+2026-12-02 13:17:45,853 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:17:54,785 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:18:32,020 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:18:35,600 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, ROSN, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, PLZL, SBERP, PHOR
+2026-12-02 13:19:35,853 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, PLZL, SBERP, PHOR, AFKS
+2026-12-02 13:19:55,579 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:20:06,102 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, SBERP, AFKS, AFLT, IRAO
+2026-12-02 13:20:24,585 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:20:36,810 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, SBERP, AFLT, IRAO, PHOR
+2026-12-02 13:20:56,012 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:21:07,248 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, SBERP, IRAO, PHOR, SNGSP
+2026-12-02 13:22:07,876 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, SBERP, IRAO, PHOR, LKOH
+2026-12-02 13:22:24,461 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:22:32,576 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:22:37,912 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, HYDR, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, IRAO, PHOR, LKOH, ROSN
+2026-12-02 13:22:39,609 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:00,332 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:01,436 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MTLR side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:05,466 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SMLT side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:07,950 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, MTLR, YDEX, VTBR, MAGN, SMLT, POSI, IRAO, PHOR, LKOH, ROSN, MTSS
+2026-12-02 13:23:23,313 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:35,705 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:23:38,033 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, MTLR, YDEX, VTBR, MAGN, SMLT, IRAO, LKOH, ROSN, MTSS, MOEX, PHOR
+2026-12-02 13:24:03,194 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:24:17,755 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=IRAO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:24:35,441 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:24:38,495 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, MTLR, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, MOEX, PHOR, FEES
+2026-12-02 13:24:47,177 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=IRAO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:25:16,028 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:25:37,639 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:25:38,621 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, MTLR, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, FEES, MDMG
+2026-12-02 13:26:08,616 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, FEES, MDMG, PLZL
+2026-12-02 13:26:38,772 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, MDMG, PLZL, HYDR
+2026-12-02 13:27:08,775 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, PLZL, HYDR, SNGSP
+2026-12-02 13:27:14,615 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:27:39,763 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, YDEX, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, HYDR, SNGSP, DELI
+2026-12-02 13:28:17,476 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:28:34,950 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:28:40,013 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, HYDR, SNGSP, DELI, AFLT
+2026-12-02 13:29:10,042 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, SNGSP, DELI, AFLT, SVCB
+2026-12-02 13:29:10,909 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:29:18,428 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:29:36,508 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] AFLT: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:29:36,512 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=AFLT side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:29:55,285 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, PHOR, SNGSP, AFLT, SVCB, YDEX
+2026-12-02 13:30:10,090 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:30:22,254 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:30:25,425 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, LKOH, ROSN, MTSS, SNGSP, AFLT, SVCB, YDEX, PLZL
+2026-12-02 13:31:10,819 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, LKOH, ROSN, SNGSP, AFLT, SVCB, YDEX, PLZL, HYDR
+2026-12-02 13:31:23,689 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:31:31,690 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:31:40,263 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:31:40,848 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, AFLT, YDEX, PLZL, HYDR, PHOR, SMLT
+2026-12-02 13:31:56,521 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:32:13,360 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:32:26,005 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, PLZL, HYDR, PHOR, SMLT, FLOT
+2026-12-02 13:32:28,460 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:32:56,073 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: VKCO, GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, SMLT, FLOT, MTSS
+2026-12-02 13:33:06,979 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] HYDR: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:33:06,986 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=HYDR side=BUY queue_wait_ms=47.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:33:21,366 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=HYDR side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:33:23,391 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:33:27,026 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, FLOT, MTSS, TATNP, TATN
+2026-12-02 13:33:57,131 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, FLOT, TATNP, TATN, VKCO
+2026-12-02 13:34:26,520 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:34:27,285 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, FLOT, TATNP, VKCO, MTLR
+2026-12-02 13:34:34,015 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:35:27,549 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, TATNP, VKCO, MTLR, AFLT
+2026-12-02 13:35:55,010 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:35:57,642 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, IRAO, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, AFLT, DELI
+2026-12-02 13:36:17,299 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:36:27,836 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, AFLT, DELI, TATN
+2026-12-02 13:36:57,043 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:36:58,151 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, TATN, LKOH, FLOT
+2026-12-02 13:36:58,251 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:00,027 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:05,789 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:11,330 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:12,073 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:28,314 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, LKOH, FLOT, IRAO
+2026-12-02 13:37:52,747 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:37:58,595 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, FLOT, IRAO, PLZL
+2026-12-02 13:38:01,941 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:38:28,710 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, MTLR, FLOT, PLZL, DELI
+2026-12-02 13:38:44,450 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:39:21,992 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:39:24,882 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=PLZL side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:39:25,644 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-02 13:39:25,655 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-02 13:39:30,326 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:39:36,378 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] PHOR: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:39:36,381 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=PHOR side=BUY queue_wait_ms=203.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:39:36,949 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: PHOR → BUY (95.0%)
+2026-12-02 13:39:36,950 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: Сигнал BUY по PHOR заблокирован при расчёте размера позиции: MIN_LOT_NOTIONAL_EXCEEDS_SINGLE_CAP: PHOR minimum lot=1 shares, notional=5129.00 ₽ exceeds single-position cap=1200.00 ₽ (3.00% of deposit 40000.00 ₽).
+2026-12-02 13:39:59,200 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, FLOT, PLZL, DELI, SMLT
+2026-12-02 13:40:29,200 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, PLZL, DELI, SMLT, IRAO
+2026-12-02 13:40:49,224 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:40:59,229 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, SNGSP, YDEX, HYDR, PHOR, VKCO, PLZL, SMLT, IRAO, MOEX
+2026-12-02 13:41:29,254 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, YDEX, HYDR, PHOR, VKCO, PLZL, IRAO, MOEX, RUAL, LKOH
+2026-12-02 13:41:59,479 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, YDEX, PHOR, VKCO, PLZL, IRAO, MOEX, RUAL, LKOH, SNGSP
+2026-12-02 13:42:01,416 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:42:05,676 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:42:15,071 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:43:00,274 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, PHOR, VKCO, PLZL, IRAO, MOEX, RUAL, LKOH, SNGSP, TRNFP
+2026-12-02 13:43:29,484 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] MAGN: свежий BBO и ORDER_BOOK подтверждены; кандидат SELL передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:43:29,488 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:43:30,360 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, PHOR, VKCO, PLZL, IRAO, MOEX, LKOH, SNGSP, TRNFP, HYDR
+2026-12-02 13:43:30,699 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] VKCO: свежий BBO и ORDER_BOOK подтверждены; кандидат SELL передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:43:30,707 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:44:00,413 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, VKCO, PLZL, IRAO, MOEX, LKOH, SNGSP, TRNFP, HYDR, MTSS
+2026-12-02 13:44:45,662 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, VKCO, PLZL, IRAO, MOEX, LKOH, SNGSP, HYDR, MTSS, MTLR
+2026-12-02 13:45:16,005 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, MAGN, ROSN, VKCO, PLZL, IRAO, MOEX, SNGSP, MTSS, MTLR, AFLT, TATNP
+2026-12-02 13:45:46,257 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, MOEX, SNGSP, MTSS, AFLT, TATNP, TATN, DELI
+2026-12-02 13:46:10,435 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=PLZL side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:46:16,701 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, MOEX, SNGSP, MTSS, AFLT, TATN, DELI, YDEX
+2026-12-02 13:46:44,980 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:46:46,727 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, MOEX, SNGSP, MTSS, AFLT, TATN, YDEX, MAGN
+2026-12-02 13:46:53,145 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:47:14,984 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:47:16,827 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, MOEX, SNGSP, AFLT, TATN, YDEX, MAGN, PHOR
+2026-12-02 13:48:28,956 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:49:02,512 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, SNGSP, AFLT, TATN, YDEX, MAGN, PHOR, HYDR
+2026-12-02 13:49:27,868 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] MAGN: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 13:49:27,871 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:49:32,596 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, SNGSP, AFLT, YDEX, MAGN, PHOR, HYDR, DELI
+2026-12-02 13:50:49,504 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, PLZL, IRAO, SNGSP, AFLT, YDEX, MAGN, HYDR, DELI, MTSS
+2026-12-02 13:51:03,434 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:51:23,754 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:52:11,012 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:52:50,154 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, IRAO, SNGSP, AFLT, YDEX, MAGN, HYDR, DELI, MTSS, SMLT
+2026-12-02 13:53:00,242 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:53:33,104 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:53:33,792 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 13:53:35,420 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI OPENED: 36 лот(а), 1177.08 ₽, order=PAPER_1796208815124_98e00a8a
+2026-12-02 13:53:50,729 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, IRAO, SNGSP, AFLT, YDEX, MAGN, DELI, MTSS, SMLT, PLZL
+2026-12-02 13:53:56,139 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:54:05,267 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:55:36,016 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, DELI, MTSS, SMLT, PLZL, PHOR
+2026-12-02 13:56:06,025 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, MTSS, SMLT, PLZL, PHOR, TRNFP
+2026-12-02 13:56:32,695 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:56:41,473 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:57:06,138 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, MTSS, SMLT, PLZL, PHOR, TATN
+2026-12-02 13:57:26,249 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:57:41,418 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:58:21,301 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:58:21,966 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, MTSS, PLZL, PHOR, TATN, DELI
+2026-12-02 13:58:51,990 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, MTSS, PLZL, TATN, DELI, NLMK
+2026-12-02 13:59:02,486 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 13:59:37,585 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, MTSS, TATN, DELI, NLMK, SMLT
+2026-12-02 14:00:37,822 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, TATN, DELI, NLMK, SMLT, PLZL
+2026-12-02 14:01:07,872 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, TATN, DELI, SMLT, PLZL, FLOT
+2026-12-02 14:01:13,666 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:01:31,738 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] DELI: свежий BBO и ORDER_BOOK подтверждены; кандидат SELL передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:01:31,741 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=DELI side=SELL queue_wait_ms=47.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:01:32,324 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:01:32,594 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI OPENED: 37 лот(а), 1194.98 ₽, order=PAPER_1796209292590_b48a4c28
+2026-12-02 14:01:37,873 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, TATN, DELI, SMLT, FLOT, RUAL
+2026-12-02 14:01:47,715 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] SNGSP: свежий BBO и ORDER_BOOK подтверждены; кандидат SELL передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:01:47,717 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SNGSP side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:02:23,804 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SMLT side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:02:34,970 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:02:39,991 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=NVTK side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:08,773 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:16,963 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:25,355 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:25,622 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:26,462 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=NVTK side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:33,445 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:45,486 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:53,247 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=NVTK side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:53,716 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:53,800 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:03:54,213 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=TATN side=BUY queue_wait_ms=32.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:04:03,624 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=RUAL side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:04:08,838 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, DELI, SMLT, FLOT, RUAL, HYDR
+2026-12-02 14:04:38,839 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, DELI, FLOT, RUAL, HYDR, IRAO
+2026-12-02 14:05:04,775 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:05:08,964 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, AFLT, YDEX, MAGN, DELI, RUAL, HYDR, IRAO, PLZL
+2026-12-02 14:05:15,149 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:05:30,235 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:05:38,989 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, ROSN, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, HYDR, IRAO, PLZL, FLOT
+2026-12-02 14:05:39,911 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:05:58,662 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:06:09,111 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, HYDR, IRAO, PLZL, FLOT, TATN
+2026-12-02 14:06:22,665 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:06:23,271 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (85.0%)
+2026-12-02 14:06:23,291 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI OPENED: 37 лот(а), 1188.53 ₽, order=PAPER_1796209583287_ba9c0d84
+2026-12-02 14:06:24,432 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SNGSP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:06:39,182 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, IRAO, PLZL, FLOT, TATN, SMLT
+2026-12-02 14:07:10,070 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, IRAO, PLZL, FLOT, SMLT, RNFT
+2026-12-02 14:07:25,788 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SMLT side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:08:10,691 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, IRAO, PLZL, SMLT, RNFT, TRNFP
+2026-12-02 14:08:19,341 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:08:40,712 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, MAGN, DELI, RUAL, IRAO, PLZL, SMLT, TRNFP, FLOT
+2026-12-02 14:08:50,832 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:09:11,018 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, IRAO, PLZL, SMLT, TRNFP, FLOT, ROSN
+2026-12-02 14:09:24,166 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:09:30,313 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:09:41,072 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, IRAO, SMLT, TRNFP, FLOT, ROSN, TATN
+2026-12-02 14:09:41,289 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:09:56,402 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=FLOT side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:09:57,001 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: FLOT → SELL (95.0%)
+2026-12-02 14:09:57,455 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL FLOT OPENED: 1 лот(а), 768.12 ₽, order=PAPER_1796209797447_3df2fedb
+2026-12-02 14:10:38,638 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VTBR side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:10:42,619 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:10:52,871 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=TATN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:10:56,425 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, IRAO, SMLT, FLOT, ROSN, TATN, MTSS
+2026-12-02 14:11:00,496 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:06,647 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:17,215 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:19,039 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:19,533 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:11:19,811 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 644 сек.
+2026-12-02 14:11:26,428 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, SMLT, FLOT, ROSN, TATN, MTSS, LKOH
+2026-12-02 14:11:38,670 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:48,064 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:11:48,696 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:11:48,712 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 615 сек.
+2026-12-02 14:14:01,816 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:14:08,345 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] TATN: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:14:08,348 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=TATN side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:14:59,011 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, SMLT, ROSN, TATN, MTSS, LKOH, RNFT
+2026-12-02 14:15:06,577 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:15:15,468 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:16:14,547 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, SMLT, ROSN, TATN, MTSS, LKOH, MTLR
+2026-12-02 14:16:49,357 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:16:59,569 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, SMLT, ROSN, TATN, MTSS, MTLR, YDEX
+2026-12-02 14:18:00,417 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, RUAL, SMLT, ROSN, TATN, MTSS, YDEX, TATNP
+2026-12-02 14:18:22,976 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=DELI side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:18:23,597 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:18:23,896 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 220 сек.
+2026-12-02 14:18:25,849 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:18:30,776 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, SMLT, ROSN, TATN, MTSS, YDEX, TATNP, ALRS
+2026-12-02 14:18:39,470 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] TATN: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:18:39,473 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=TATN side=BUY queue_wait_ms=344.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:18:46,426 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:18:47,830 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=TATN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:18:57,641 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=MAGN side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:19:01,110 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, SMLT, ROSN, TATN, MTSS, YDEX, ALRS, IRAO
+2026-12-02 14:19:16,028 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:19:31,154 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, SMLT, ROSN, TATN, YDEX, ALRS, IRAO, LKOH
+2026-12-02 14:19:58,376 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:20:00,055 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:20:01,152 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, SMLT, ROSN, YDEX, ALRS, IRAO, LKOH, MTLR
+2026-12-02 14:20:22,288 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=DELI side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:20:22,885 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:20:22,900 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 101 сек.
+2026-12-02 14:20:30,610 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:20:31,154 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:20:31,170 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 93 сек.
+2026-12-02 14:20:31,382 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, YDEX, ALRS, IRAO, LKOH, MTLR, RUAL, MTSS
+2026-12-02 14:20:51,985 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:20:52,567 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:20:52,585 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: BLOCKED — STOP_LOSS cooldown для SELL ещё 71 сек.
+2026-12-02 14:21:01,401 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, DELI, YDEX, ALRS, LKOH, MTLR, RUAL, MTSS, MDMG
+2026-12-02 14:21:31,635 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, YDEX, ALRS, LKOH, MTLR, RUAL, MTSS, MDMG, TATN
+2026-12-02 14:23:18,103 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, YDEX, ALRS, LKOH, RUAL, MTSS, MDMG, TATN, ROSN
+2026-12-02 14:23:48,228 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, MAGN, YDEX, ALRS, LKOH, MTSS, MDMG, TATN, ROSN, IRAO
+2026-12-02 14:24:09,418 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:24:18,389 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, ALRS, LKOH, MTSS, MDMG, TATN, ROSN, IRAO, PLZL
+2026-12-02 14:24:48,755 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=IRAO side=SELL queue_wait_ms=31.0 depth_after_dequeue=1 ttl_sec=5.0
+2026-12-02 14:24:48,757 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=TATN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:25:07,982 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=IRAO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:25:34,090 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, ALRS, LKOH, MDMG, TATN, ROSN, IRAO, PLZL, DELI
+2026-12-02 14:26:19,638 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, LKOH, MDMG, TATN, ROSN, IRAO, PLZL, DELI, NLMK
+2026-12-02 14:26:38,541 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=TATN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:26:49,410 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=TATN side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:27:20,394 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, LKOH, MDMG, TATN, ROSN, IRAO, PLZL, DELI, MAGN
+2026-12-02 14:27:44,439 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VTBR side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:27:52,705 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:27:53,310 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → BUY (95.0%)
+2026-12-02 14:27:53,599 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] BUY DELI OPENED: 36 лот(а), 1169.07 ₽, order=PAPER_1796210873581_edc00c24
+2026-12-02 14:28:06,755 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=TATN side=SELL queue_wait_ms=31.0 depth_after_dequeue=1 ttl_sec=5.0
+2026-12-02 14:28:06,757 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=IRAO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:28:07,251 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VTBR side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:28:18,350 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:28:30,412 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VTBR side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:28:31,038 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:29:10,366 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:29:20,632 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, LKOH, MDMG, TATN, ROSN, IRAO, DELI, MAGN, SMLT
+2026-12-02 14:29:52,076 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VTBR side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:29:53,905 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:29:54,607 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=TATN side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:30:07,830 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=SELL queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:30:15,938 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:30:21,649 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, LKOH, MDMG, TATN, ROSN, IRAO, MAGN, SMLT, SBERP
+2026-12-02 14:31:21,898 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, YDEX, LKOH, TATN, ROSN, IRAO, MAGN, SMLT, SBERP, PLZL
+2026-12-02 14:31:52,041 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, ROSN, IRAO, MAGN, SMLT, SBERP, PLZL, MDMG
+2026-12-02 14:33:07,685 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, ROSN, MAGN, SMLT, SBERP, PLZL, MDMG, RUAL
+2026-12-02 14:34:52,495 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:35:03,161 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:35:24,054 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, ROSN, MAGN, SBERP, PLZL, MDMG, RUAL, YDEX
+2026-12-02 14:35:54,156 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, MAGN, SBERP, PLZL, MDMG, RUAL, YDEX, TRNFP
+2026-12-02 14:37:10,285 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, MAGN, SBERP, PLZL, MDMG, RUAL, TRNFP, SMLT
+2026-12-02 14:37:40,734 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, SBERP, PLZL, MDMG, RUAL, TRNFP, SMLT, IRAO
+2026-12-02 14:38:10,917 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, PLZL, MDMG, RUAL, TRNFP, SMLT, IRAO, DELI
+2026-12-02 14:38:53,351 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:38:57,056 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:40:41,713 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, LKOH, TATN, PLZL, RUAL, TRNFP, SMLT, IRAO, DELI, RASP
+2026-12-02 14:41:08,873 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:41:12,010 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, PLZL, RUAL, TRNFP, SMLT, IRAO, DELI, RASP, MDMG
+2026-12-02 14:41:15,344 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=SMLT side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:41:25,844 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] SMLT: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:41:25,849 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SMLT side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:41:45,965 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:41:53,959 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:42:02,276 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:42:32,598 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:42:42,946 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, PLZL, RUAL, TRNFP, SMLT, IRAO, DELI, MDMG, ROSN
+2026-12-02 14:43:13,001 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, PLZL, RUAL, TRNFP, IRAO, DELI, MDMG, ROSN, WUSH
+2026-12-02 14:43:26,649 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:43:27,231 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:43:27,490 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI: FAILED — SPREAD_ATR_ENTRY_BLOCK: Spread/ATR превышает лимит: ratio=0.737, спред=0.4713%, ATR=0.6397%, предел=0.50; вход заблокирован.
+2026-12-02 14:43:41,815 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:43:43,053 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, PLZL, RUAL, IRAO, DELI, MDMG, ROSN, WUSH, MTSS
+2026-12-02 14:43:55,097 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:44:13,320 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, RUAL, IRAO, DELI, ROSN, WUSH, MTSS, LKOH, SVCB
+2026-12-02 14:44:43,507 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, TATN, RUAL, DELI, ROSN, MTSS, LKOH, SVCB, SMLT, MTLR
+2026-12-02 14:44:50,115 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=DELI side=SELL queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:45:29,488 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, RUAL, DELI, ROSN, MTSS, LKOH, SVCB, SMLT, MTLR, MAGN
+2026-12-02 14:45:38,978 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SMLT side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:45:59,956 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, RUAL, DELI, ROSN, MTSS, LKOH, SMLT, MTLR, MAGN, MGNT
+2026-12-02 14:46:30,139 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, RUAL, DELI, ROSN, MTSS, SMLT, MTLR, MAGN, MGNT, TRNFP
+2026-12-02 14:47:46,263 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, RUAL, DELI, ROSN, MTSS, SMLT, MTLR, MAGN, TRNFP, TATN
+2026-12-02 14:48:23,585 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=DELI side=SELL queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:48:24,174 [WARNING] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 СИГНАЛ УТВЕРЖДЁН ИИ: DELI → SELL (95.0%)
+2026-12-02 14:48:24,198 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 📡 [DASHBOARD EXECUTION] SELL DELI OPENED: 37 лот(а), 1174.63 ₽, order=PAPER_1796212104192_4670d960
+2026-12-02 14:48:30,881 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:48:59,393 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=SMLT side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:49:32,768 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, DELI, ROSN, MTSS, SMLT, MTLR, MAGN, TRNFP, TATN, PLZL
+2026-12-02 14:50:02,778 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, DELI, ROSN, MTSS, SMLT, MAGN, TRNFP, TATN, PLZL, IRAO
+2026-12-02 14:51:19,572 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=SMLT side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:51:33,977 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, NVTK, SBER, VTBR, VKCO, SNGSP, ROSN, MTSS, SMLT, MAGN, TRNFP, TATN, PLZL, IRAO, FLOT
+2026-12-02 14:52:03,993 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, SNGSP, ROSN, MTSS, SMLT, MAGN, TATN, PLZL, IRAO, FLOT, ALRS, YDEX
+2026-12-02 14:52:34,004 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, SNGSP, ROSN, MTSS, SMLT, TATN, PLZL, IRAO, FLOT, ALRS, YDEX, NLMK
+2026-12-02 14:53:19,315 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, SNGSP, ROSN, SMLT, TATN, PLZL, IRAO, FLOT, ALRS, YDEX, NLMK, LKOH
+2026-12-02 14:53:38,876 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:53:49,521 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, SNGSP, ROSN, SMLT, TATN, PLZL, IRAO, ALRS, YDEX, NLMK, LKOH, TRNFP
+2026-12-02 14:54:19,536 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, SMLT, PLZL, IRAO, ALRS, YDEX, NLMK, LKOH, TRNFP, HYDR, DELI
+2026-12-02 14:54:49,599 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, PLZL, IRAO, ALRS, YDEX, NLMK, LKOH, TRNFP, HYDR, DELI, MTLR
+2026-12-02 14:56:17,210 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=ALRS side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:56:27,359 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=ALRS side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:56:27,828 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=MTLR side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:56:50,714 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, NLMK, LKOH, TRNFP, HYDR, DELI, MTLR, SNGSP
+2026-12-02 14:57:20,763 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, NLMK, LKOH, HYDR, MTLR, SNGSP, MAGN, PLZL
+2026-12-02 14:57:51,444 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=15.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:58:02,358 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:58:28,919 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:58:36,404 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, NLMK, LKOH, HYDR, SNGSP, MAGN, PLZL, NVTK
+2026-12-02 14:59:06,474 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, LKOH, HYDR, SNGSP, MAGN, PLZL, NVTK, DELI
+2026-12-02 14:59:33,668 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 14:59:37,133 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, LKOH, HYDR, SNGSP, MAGN, NVTK, DELI, MTLR
+2026-12-02 14:59:43,383 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] VKCO: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 14:59:43,388 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=78.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:00:37,407 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, YDEX, LKOH, HYDR, SNGSP, MAGN, NVTK, MTLR, TATN
+2026-12-02 15:01:07,508 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, MAGN, NVTK, MTLR, TATN, PLZL
+2026-12-02 15:01:13,841 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] IRAO: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 15:01:13,844 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=IRAO side=BUY queue_wait_ms=31.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:01:26,367 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VTBR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:01:28,809 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:02:05,943 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=IRAO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:02:07,881 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, MAGN, NVTK, MTLR, TATN, TRNFP
+2026-12-02 15:02:16,735 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=HYDR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:02:38,064 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, NVTK, TATN, TRNFP, NLMK, PLZL
+2026-12-02 15:02:50,262 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:08,587 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VTBR side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:11,789 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:17,308 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VTBR side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:25,490 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VTBR side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:31,594 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=GAZP side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:36,754 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] VKCO: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 15:03:36,760 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:38,515 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, NVTK, TATN, NLMK, PLZL, SVCB
+2026-12-02 15:03:44,915 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: ✅ [PRE-LLM RESUME] VKCO: свежий BBO и ORDER_BOOK подтверждены; кандидат BUY передан в LLM-очередь (trigger=ORDER_BOOK).
+2026-12-02 15:03:44,917 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=1328.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:47,631 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VTBR side=BUY queue_wait_ms=16.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:03:58,894 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=3 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:04:00,106 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=2 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:04:31,494 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [AI QUEUE] worker=1 ticker=VKCO side=BUY queue_wait_ms=0.0 depth_after_dequeue=0 ttl_sec=5.0
+2026-12-02 15:04:38,646 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, NVTK, TATN, PLZL, SVCB, DELI
+2026-12-02 15:05:08,694 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: GAZP, SBER, VTBR, VKCO, ROSN, IRAO, ALRS, LKOH, HYDR, SNGSP, NVTK, TATN, SVCB, DELI, MAGN
+2026-12-02 15:06:40,955 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-02 15:06:41,013 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🛑 Начинаем штатную остановку фоновых задач PILUITUS...
+2026-12-02 15:06:42,022 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: [BACKGROUND OPERATIONS] shutdown drain complete.
+2026-12-02 15:06:43,098 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🛑 Фоновые задачи остановлены; AIEngine закрыт.
+2026-12-02 15:06:43,100 [INFO] [RUN=20261202_130443_16920_9d668c45] Piluitus.Main: 🛑 PILUITUS остановлен оператором (Ctrl+C).
