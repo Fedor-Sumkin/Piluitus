@@ -1115,7 +1115,7 @@ class AIEngine:
             # book evidence first. Optional diagnostics are trimmed from the tail.
             "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
             "candidate_signed_trade_flow_imbalance_30s",
-            "candidate_signed_queue_imbalance_5s", "candidate_signed_ofi_5s",
+            "candidate_signed_queue_imbalance_5s",
             "bar_pattern_name",
             "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
             "entry_minimum_favorable_move_pct", "entry_cost_model_status",
@@ -1128,7 +1128,7 @@ class AIEngine:
             "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
             "order_book_age_sec", "price_change_pct", "price_vs_vwap_pct",
             "trade_data_mode", "trade_data_ready",
-            "trade_flow_known_trade_count_30s", "trade_flow_known_volume_share_30s",
+            "trade_flow_known_volume_share_30s", "trade_flow_known_trade_count_30s",
             "trade_flow_imbalance_30s", "trade_flow_ready", "trade_metrics_age_sec",
             "trade_flow_min_known_trades_30s", "trade_flow_min_known_volume_share",
             "queue_imbalance_5s_available", "queue_imbalance_5s_age_sec",
