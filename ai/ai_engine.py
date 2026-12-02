@@ -1212,13 +1212,13 @@ class AIEngine:
         # Keep the immutable contract compact so measured live features and the
         # exact candidate-side RAG rule remain inside the 2,100-character budget.
         base = (
-            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=evidence strength 0..1 (not win probability), "
+            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
             "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
             "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
             "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never change BUY/SELL; APPROVE only for the exact local side; candidate=NONE => HOLD. "
-            "Signed candidate-normalized metrics are authoritative: positive supports; negative opposes. "
-            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
+            "Never select, change, invert, or output BUY/SELL. APPROVE only for the exact local side; candidate=NONE => HOLD. "
+            "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
+            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. Confidence is evidence strength, not calibrated win probability. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
             "A fresh matching M1 pattern may support a candidate despite neutral EMA flags. "
