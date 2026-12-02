@@ -375,6 +375,17 @@ class BaseExecutionEngine:
             self.repeat_stop_cooldown_sec = max(
                 60.0, _finite_or_default(os.getenv("PILUITUS_REPEAT_SL_COOLDOWN_SEC", "900"), 900.0)
             )
+            # PAPER-only ticker circuit: after repeated net losses on the same
+            # instrument, pause both BUY and SELL re-entries for one full window.
+            self.paper_ticker_loss_window_sec = max(
+                60.0, _finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_WINDOW_SEC", "1800"), 1800.0)
+            )
+            self.paper_ticker_loss_limit = max(
+                2, int(_finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_LIMIT", "2"), 2.0))
+            )
+            self.paper_ticker_loss_cooldown_sec = max(
+                60.0, _finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_COOLDOWN_SEC", "1800"), 1800.0)
+            )
         except (TypeError, ValueError):
             self.repeat_stop_window_sec = 1800.0
             self.repeat_stop_limit = 2
@@ -394,9 +405,9 @@ class BaseExecutionEngine:
             self.paper_breakeven_arm_r = min(
                 3.0,
                 max(
-                    0.25,
+                    0.75,
                     _finite_or_default(
-                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.25), 0.25
+                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.75), 0.75
                     ),
                 ),
             )
@@ -411,7 +422,7 @@ class BaseExecutionEngine:
             )
         except (TypeError, ValueError, OverflowError):
             self.paper_breakeven_enabled = True
-            self.paper_breakeven_arm_r = 0.25
+            self.paper_breakeven_arm_r = 0.75
             self.paper_breakeven_arm_buffer_r = 0.05
         try:
             self.paper_trailing_enabled = bool(
@@ -808,6 +819,15 @@ class BaseExecutionEngine:
                 return 0, self._maintenance_reason or "PAPER-торговля приостановлена для обслуживания сессии."
             now = time.monotonic()
             cooldown_key = (str(ticker).strip().upper().split("@")[0], str(side).strip().upper())
+            if self.paper_mode:
+                ticker_circuit_key = (cooldown_key[0], "ANY")
+                ticker_circuit_until = self._ticker_cooldowns.get(ticker_circuit_key, 0.0)
+                if ticker_circuit_until > now:
+                    return 0, (
+                        f"PAPER ticker loss circuit для {cooldown_key[0]} ещё "
+                        f"{ticker_circuit_until - now:.0f} сек.; BUY и SELL временно приостановлены."
+                    )
+                self._ticker_cooldowns.pop(ticker_circuit_key, None)
             capital_cooldowns = getattr(self, "_capital_reject_cooldowns", None)
             if not isinstance(capital_cooldowns, dict):
                 capital_cooldowns = {}
@@ -1721,9 +1741,23 @@ class BaseExecutionEngine:
         """
         symbol = str(ticker or "").strip().upper().split("@")[0]
         direction = str(side or "").strip().upper()
-        if not symbol or direction not in {"BUY", "SELL"}:
-            raise ValueError("Некорректный тикер/направление для восстановления STOP_LOSS cooldown.")
+        if not symbol or direction not in {"BUY", "SELL", "ANY"}:
+            raise ValueError("Некорректный тикер/направление для восстановления loss cooldown.")
+        if direction == "ANY" and not self.paper_mode:
+            raise ValueError("Ticker-wide loss circuit is PAPER-only.")
         key = (symbol, direction)
+        repeat_window = (
+            max(60.0, _finite_or_default(getattr(self, "paper_ticker_loss_window_sec", 1800.0), 1800.0))
+            if direction == "ANY" else self.repeat_stop_window_sec
+        )
+        repeat_limit = (
+            max(2, int(_finite_or_default(getattr(self, "paper_ticker_loss_limit", 2), 2.0)))
+            if direction == "ANY" else self.repeat_stop_limit
+        )
+        repeated_cooldown_sec = (
+            max(60.0, _finite_or_default(getattr(self, "paper_ticker_loss_cooldown_sec", 1800.0), 1800.0))
+            if direction == "ANY" else self.repeat_stop_cooldown_sec
+        )
         if key in self._hydrated_stop_loss_keys:
             remaining = max(0.0, self._ticker_cooldowns.get(key, 0.0) - (
                 time.monotonic() if now_monotonic is None else float(now_monotonic)
@@ -1753,7 +1787,7 @@ class BaseExecutionEngine:
             trade_ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
             trade_side = str(trade.get("side") or "").strip().upper()
             reason = str(trade.get("exit_reason") or trade.get("close_reason") or "").strip().upper()
-            if trade_ticker != symbol or trade_side != direction:
+            if trade_ticker != symbol or (direction != "ANY" and trade_side != direction):
                 continue
             is_adverse_exit = reason == "STOP_LOSS"
             if reason == "SIGNAL_REVERSAL":
@@ -1799,7 +1833,7 @@ class BaseExecutionEngine:
                     f"Время убыточного закрытия {order_id} по {symbol}/{direction} находится в будущем; "
                     "повторный вход заблокирован."
                 )
-            if 0.0 <= age <= self.repeat_stop_window_sec:
+            if 0.0 <= age <= repeat_window:
                 recent_ages.append(max(0.0, age))
 
         # Merge in-memory stop events with the journal. A close can register its
@@ -1811,7 +1845,7 @@ class BaseExecutionEngine:
                 stamp = float(raw_monotonic)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if math.isfinite(stamp) and now_mono - self.repeat_stop_window_sec <= stamp <= now_mono + 0.5:
+            if math.isfinite(stamp) and now_mono - repeat_window <= stamp <= now_mono + 0.5:
                 history_times.append(stamp)
         for age in recent_ages:
             stamp = now_mono - age
@@ -1825,9 +1859,9 @@ class BaseExecutionEngine:
         if history:
             recent_count = len(history)
             cooldown = (
-                self.repeat_stop_cooldown_sec
-                if recent_count >= self.repeat_stop_limit
-                else self.stop_loss_cooldown_sec
+                repeated_cooldown_sec
+                if recent_count >= repeat_limit
+                else (0.0 if direction == "ANY" else self.stop_loss_cooldown_sec)
             )
             latest_stop_monotonic = history[-1]
             until = max(
@@ -1851,10 +1885,47 @@ class BaseExecutionEngine:
         )
         return recent_count, remaining
 
+    def _register_paper_ticker_loss_cooldown(
+        self, ticker: str, *, now: float | None = None
+    ) -> tuple[int, float]:
+        """Pause both directions after repeated net losses on one PAPER instrument."""
+        if not getattr(self, "paper_mode", False):
+            return 0, 0.0
+        current = time.monotonic() if now is None else float(now)
+        symbol = str(ticker or "").strip().upper().split("@")[0]
+        if not symbol:
+            return 0, 0.0
+        key = (symbol, "ANY")
+        window = max(60.0, _finite_or_default(
+            getattr(self, "paper_ticker_loss_window_sec", 1800.0), 1800.0
+        ))
+        limit = max(2, int(_finite_or_default(
+            getattr(self, "paper_ticker_loss_limit", 2), 2.0
+        )))
+        cooldown_sec = max(60.0, _finite_or_default(
+            getattr(self, "paper_ticker_loss_cooldown_sec", 1800.0), 1800.0
+        ))
+        history = self._recent_stop_losses.setdefault(key, deque())
+        cutoff = current - window
+        while history and history[0] < cutoff:
+            history.popleft()
+        history.append(current)
+        remaining = 0.0
+        if len(history) >= limit:
+            until = max(current + cooldown_sec, float(self._ticker_cooldowns.get(key, 0.0) or 0.0))
+            self._ticker_cooldowns[key] = until
+            remaining = max(0.0, until - current)
+            logger.warning(
+                "[PAPER TICKER LOSS CIRCUIT] ticker=%s losses=%d window=%.0fs cooldown=%.0fs; "
+                "both BUY and SELL re-entries paused.",
+                symbol, len(history), window, remaining,
+            )
+        return len(history), remaining
+
     def _register_stop_loss_cooldown(
         self, ticker: str, side: str, *, now: float | None = None
     ) -> tuple[float, int]:
-        """Apply a short pause after a same-side loss and a longer repeated-loss pause."""
+        """Apply same-side stop protection and a separate PAPER ticker-wide loss circuit."""
         current = time.monotonic() if now is None else float(now)
         key = (str(ticker).strip().upper().split("@")[0], str(side).strip().upper())
         history = self._recent_stop_losses.setdefault(key, deque())
@@ -1866,6 +1937,8 @@ class BaseExecutionEngine:
         cooldown = self.repeat_stop_cooldown_sec if repeated else self.stop_loss_cooldown_sec
         if cooldown > 0.0:
             self._ticker_cooldowns[key] = current + cooldown
+        if getattr(self, "paper_mode", False):
+            self._register_paper_ticker_loss_cooldown(key[0], now=current)
         return cooldown, len(history)
 
     @staticmethod
@@ -2256,6 +2329,8 @@ class BaseExecutionEngine:
             if self.paper_mode:
                 try:
                     await self._hydrate_stop_loss_cooldown(db, ticker, side)
+                    if self.paper_mode:
+                        await self._hydrate_stop_loss_cooldown(db, ticker, "ANY")
                 except Exception as cooldown_exc:
                     logger.error(
                         "[STOP COOLDOWN HYDRATION FAILED] %s %s: %s; PAPER-вход заблокирован.",
