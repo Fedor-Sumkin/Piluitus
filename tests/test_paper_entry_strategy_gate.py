@@ -88,5 +88,15 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertNotIn("entry_strategy_eligible", metrics)
 
 
+    def test_pre_llm_cost_ceiling_never_exceeds_execution_ceiling(self):
+        metrics = strong_paper_metrics()
+        metrics["bar_atr_pct"] = 0.20
+        valid, reason = self._validate(metrics, require_strategy=False)
+        self.assertFalse(valid)
+        self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
+        self.assertIn("лимит_этапа=0.50", reason)
+        self.assertIn("лимит_исполнения=0.50", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
