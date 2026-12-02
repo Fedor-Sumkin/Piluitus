@@ -1111,47 +1111,48 @@ class AIEngine:
         # Prompt overflow removes metrics from the tail. Put all mandatory
         # directional and pattern evidence before optional microstructure details.
         common_keys = (
-            # Preserve the minimum decision contract first. Optional diagnostics
-            # are placed later because prompt overflow trims from the tail.
+            # Keep directional, M1, execution-cost, book and core trade-flow fields
+            # before optional diagnostics: prompt overflow trims only the tail.
             "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
             "candidate_signed_trade_flow_imbalance_30s",
             "candidate_signed_queue_imbalance_5s", "candidate_signed_ofi_5s",
+            "m1_evidence_state", "direction_evidence_state",
+            "bar_pattern_confirmed", "bar_pattern_direction_code", "bar_pattern_name",
+            "bar_trend_up", "bar_trend_down", "bar_breakout_up", "bar_breakout_down",
+            "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
+            "bar_count", "bar_atr_periods", "bar_atr_age_sec",
+            "price_change_pct", "price_vs_vwap_pct",
             "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec",
             "trade_flow_imbalance_30s", "trade_flow_ready",
             "trade_flow_known_trade_count_30s", "trade_flow_known_volume_share_30s",
             "trade_flow_min_known_trades_30s", "trade_flow_min_known_volume_share",
-            "m1_evidence_state", "direction_evidence_state",
-            "bar_pattern_confirmed", "bar_pattern_direction_code",
-            "bar_pattern_name", "price_change_pct", "price_vs_vwap_pct",
-            "volume_spike", "volume_spike_raw",
             "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
             "entry_cost_evaluation_limit", "entry_minimum_favorable_move_pct",
             "entry_cost_model_status", "entry_risk_reward_available",
             "entry_planned_reward_to_risk", "entry_net_reward_to_risk",
             "entry_min_net_reward_to_risk", "entry_stop_distance_pct",
             "entry_target_move_pct", "entry_net_reward_pct",
-            "bar_trend_up", "bar_trend_down", "bar_breakout_up", "bar_breakout_down",
-            "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
-            "bar_count", "bar_atr_periods", "bar_atr_age_sec",
-            "trade_flow_unknown_trade_count_30s", "trade_flow_known_volume_30s",
-            "trade_flow_total_volume_30s", "trade_price_change_30s_pct",
-            "trade_realized_volatility_60s_pct", "trade_history_coverage_sec",
-            "trade_volume_5s", "trade_volume_baseline_5s", "trade_count_60s",
-            "trade_count_5s", "trade_baseline_bucket_count",
-            "trade_baseline_trade_count", "trade_baseline_min_bucket_count",
-            "trade_buy_volume_30s", "trade_sell_volume_30s", "trade_vwap_60s",
             "spread_pct", "spread_to_atr_ratio", "spread_to_atr_limit",
+            "order_book_valid", "order_book_age_sec",
+            "queue_imbalance_5s", "queue_imbalance_5s_available",
+            "queue_imbalance_5s_coverage_sec", "queue_imbalance_5s_age_sec",
+            "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
             "bid_ask_available", "spread_available", "bid_quote_age_sec",
-            "ask_quote_age_sec", "bbo_max_age_sec",
+            "ask_quote_age_sec", "bbo_max_age_sec", "bid", "ask",
+            "queue_imbalance", "queue_imbalance_available",
+            "volume_spike", "volume_spike_raw",
+            "trade_volume_5s", "trade_volume_baseline_5s",
+            "trade_count_5s", "trade_count_60s",
+            "trade_baseline_bucket_count", "trade_baseline_min_bucket_count",
+            "trade_baseline_trade_count", "trade_price_change_30s_pct",
+            "trade_realized_volatility_60s_pct", "trade_history_coverage_sec",
+            "trade_flow_unknown_trade_count_30s", "trade_flow_known_volume_30s",
+            "trade_flow_total_volume_30s", "trade_buy_volume_30s",
+            "trade_sell_volume_30s", "trade_vwap_60s",
             "entry_strategy_eligible", "entry_strategy_score",
             "entry_strategy_score_min", "market_regime", "directional_regime",
             "strategy_variant", "entry_strategy_blocks",
-            "order_book_valid", "order_book_age_sec", "queue_imbalance_5s",
-            "ofi_5s", "ofi_5s_available", "ofi_5s_coverage_sec", "ofi_5s_age_sec",
-            "queue_imbalance_5s_available", "queue_imbalance_5s_coverage_sec",
-            "queue_imbalance_5s_age_sec", "bid", "ask",
-            "queue_imbalance", "queue_imbalance_available", "bar_atr_pct",
-            "bar_body_ratio", "bar_close_position",
+            "bar_atr_pct", "bar_body_ratio", "bar_close_position",
         )
         if direction == "SELL":
             directional_keys = (
@@ -1211,22 +1212,21 @@ class AIEngine:
         # Keep the immutable contract compact so measured live features and the
         # exact candidate-side RAG rule remain inside the 2,100-character budget.
         base = (
-            "JSON only: keys final_decision=APPROVE|HOLD, confidence_score=0..1, reason_code="
-            "APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
-            "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,"
-            "HOLD_WIDE_SPREAD,HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never choose or alter BUY/SELL: APPROVE applies only to the exact local candidate; NONE=>HOLD. "
-            "candidate_signed_* is authoritative: positive supports this candidate, negative opposes it. "
-            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert its sign. "
-            f"VWAP within +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL; materially opposite VWAP blocks. "
-            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE. "
-            "A fresh matching M1 breakout/pullback pattern can support the candidate even if EMA flags are neutral. "
-            f"Entry: fresh BBO, trade age<=5s, volume_spike>=1.5, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
+            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
+            "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
+            "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
+            "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
+            "Never select, change, invert, or output BUY/SELL. APPROVE applies only to the exact local candidate; candidate=NONE => HOLD. "
+            "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
+            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
+            f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
+            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
+            "A fresh matching M1 breakout/pullback pattern can support the candidate with neutral EMA flags. "
+            f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
             "trade_data_mode=1 requires trade_flow_ready=1 and known trade count/share >= their minimums. "
-            "APPROVE only with cost_model=CONFIGURED, cost/ATR<=execution limit, "
-            "risk_reward_available=1 and net_RR>=minimum; otherwise HOLD. "
-            "Trade volumes are raw provider units. Queue is time-weighted best Bid-vs-Ask size; "
-            "OFI is depth-normalized best-quote pressure; ignore stale data. "
+            "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; otherwise HOLD. "
+            "Trade volumes are raw provider volume units. Queue imbalance is time-weighted best Bid-vs-Ask size; "
+            "OFI is depth-normalized best-quote order-flow pressure; ignore stale data. "
             f"{strategy_instruction}{quote_depletion_rule} "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"
             f"{direction_rules}"
