@@ -618,15 +618,15 @@ def validate_paper_market_quality(
             )
         try:
             configured_pre_llm_limit = float(
-                os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "1.25")
+                os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "0.50")
             )
         except (TypeError, ValueError, OverflowError):
             return False, "PAPER-вход заблокирован: некорректен лимит предварительной оценки cost/ATR."
         if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
             return False, "PAPER-вход заблокирован: лимит предварительной оценки cost/ATR должен быть положительным."
-        evaluation_cost_limit = min(
-            2.0, max(execution_cost_limit, configured_pre_llm_limit)
-        )
+        # Early analysis may be stricter than execution, never more permissive:
+        # otherwise vLLM spends work approving candidates that the final gate must reject.
+        evaluation_cost_limit = min(execution_cost_limit, configured_pre_llm_limit)
 
     economics = validate_entry_economics(
         side=side,
