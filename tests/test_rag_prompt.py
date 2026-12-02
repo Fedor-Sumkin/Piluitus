@@ -63,7 +63,7 @@ class RagPromptTests(unittest.TestCase):
         flow = "[SELL / SELL_TRADE_FLOW_MOMENTUM]: signed flow <= -0.15."
         selected = select_prompt_rules(
             "SELL",
-            "\\n".join((risk, breakout, trend, flow)),
+            "\n".join((risk, breakout, trend, flow)),
             strategy_variant="RANGE_BREAKOUT_PULLBACK",
             m1_pattern="M1_RANGE_BREAKOUT_SELL",
         )
@@ -78,7 +78,7 @@ class RagPromptTests(unittest.TestCase):
         trend = "[SELL / SELL_M1_TREND_CONTINUATION]: EMA9 < EMA21."
         selected = select_prompt_rules(
             "SELL",
-            "\\n".join((risk, breakout, trend)),
+            "\n".join((risk, breakout, trend)),
             strategy_variant="TREND_CONTINUATION",
         )
         self.assertIn(trend, selected)
