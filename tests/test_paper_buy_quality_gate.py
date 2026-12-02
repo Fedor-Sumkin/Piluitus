@@ -207,7 +207,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertTrue(valid, reason)
 
 
-    def test_pre_llm_analysis_can_assess_candidates_over_execution_cost_limit(self) -> None:
+    def test_pre_llm_screening_rejects_candidates_above_final_execution_cost_limit(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.20
         with patch.dict("os.environ", {
@@ -225,11 +225,10 @@ class PaperBuyQualityGateTests(unittest.TestCase):
                 pre_llm_evaluation=True,
             )
 
-        self.assertTrue(valid, reason)
+        self.assertFalse(valid)
         self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
-        self.assertLessEqual(metrics["entry_cost_to_atr_ratio"], 1.25)
-        self.assertEqual(metrics["entry_cost_evaluation_stage"], "PRE_LLM_ANALYSIS")
-        self.assertIn("окончательный лимит исполнения остаётся 0.50", reason)
+        self.assertIn("лимит_этапа=0.50", reason)
+        self.assertIn("лимит_исполнения=0.50", reason)
 
     def test_post_llm_gate_still_blocks_same_candidate_over_execution_cost_limit(self) -> None:
         metrics = buy_metrics()
@@ -252,7 +251,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertGreater(metrics.get("entry_cost_to_atr_ratio", 0.0), 0.50)
         self.assertIn("лимит_исполнения=0.50", reason)
 
-    def test_pre_llm_analysis_still_blocks_costs_above_analytical_ceiling(self) -> None:
+    def test_pre_llm_analysis_still_blocks_costs_above_execution_ceiling(self) -> None:
         metrics = buy_metrics()
         metrics.update({
             "bar_atr_pct": 0.055,
@@ -276,7 +275,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             )
 
         self.assertFalse(valid)
-        self.assertIn("лимит_этапа=1.25", reason)
+        self.assertIn("лимит_этапа=0.50", reason)
         self.assertIn("лимит_исполнения=0.50", reason)
 
 
