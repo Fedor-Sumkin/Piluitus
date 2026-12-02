@@ -1182,8 +1182,9 @@ class AIEngine:
         strategy_variant = str(prompt_metrics.get("strategy_variant") or "UNAVAILABLE")
         strategy_instruction = (
             f" PAPER strategy gate passed ({strategy_score:.0f}/{strategy_score_min:.0f}, "
-            f"{strategy_regime}/{strategy_variant}); ignore neutral optional evidence; "
-            "HOLD only for fresh contradiction or failed mandatory checks. "
+            f"{strategy_regime}/{strategy_variant}); this gate is necessary, not sufficient. "
+            "Do not approve from the score alone: the exact-side thesis and fresh market evidence "
+            "must still support positive net edge after all costs; HOLD is valid for mixed evidence. "
             if strategy_gate_passed else ""
         )
 
@@ -1225,8 +1226,10 @@ class AIEngine:
             f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
             "For trade_data_mode=1, require trade_flow_ready=1 and known count/share thresholds. "
             "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; otherwise HOLD. "
-            "Trade volumes are raw provider volume units. Queue imbalance is time-weighted best Bid-vs-Ask size; "
-            "OFI is depth-normalized best-quote order-flow pressure; ignore stale data. "
+            "Trade volumes are raw provider units. Queue imbalance is time-weighted best-quote size; "
+            "OFI is depth-normalized best-quote pressure; ignore stale inputs. "
+            "Confidence is evidence coherence, not calibrated win probability; use >=0.90 only when "
+            "fresh M1, momentum, flow, queue and volume all strongly agree. "
             f"{strategy_instruction}{quote_depletion_rule} "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"
             f"{direction_rules}"
