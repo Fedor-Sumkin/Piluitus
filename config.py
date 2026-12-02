@@ -228,7 +228,10 @@ class Settings:
         "PILUITUS_PAPER_BREAKEVEN_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_BREAKEVEN_ARM_R: float = min(
-        3.0, max(0.25, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_R", "1.0")))
+        3.0, max(0.25, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_R", "0.25")))
+    )
+    PAPER_BREAKEVEN_ARM_BUFFER_R: float = min(
+        0.50, max(0.0, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_BUFFER_R", "0.05")))
     )
     # PAPER-only trailing stop: activate after a confirmed BBO move and trail from its high-water mark.
     PAPER_TRAILING_ENABLED: bool = os.getenv(
