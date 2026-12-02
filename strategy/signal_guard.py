@@ -160,6 +160,7 @@ def validate_spread_to_atr(
     atr_value: float | None = None,
     reference_price: float | None = None,
     require_atr: bool = False,
+    max_ratio: float | None = None,
 ) -> tuple[bool, str]:
     """Enforce the configured spread/ATR ceiling using measured values.
 
@@ -168,7 +169,10 @@ def validate_spread_to_atr(
     the market snapshot. Missing ATR is handled by the separate readiness gate.
     """
     try:
-        limit = float(os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"))
+        limit = float(
+            max_ratio if max_ratio is not None
+            else os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")
+        )
     except (TypeError, ValueError, OverflowError):
         limit = 0.50
     if not math.isfinite(limit) or limit <= 0.0:
@@ -428,7 +432,12 @@ def validate_paper_sell_quality(
     return validate_paper_directional_quality("SELL", metrics, paper_mode=paper_mode)
 
 
-def validate_signal_evidence(decision: str, metrics: dict[str, Any]) -> tuple[bool, str]:
+def validate_signal_evidence(
+    decision: str,
+    metrics: dict[str, Any],
+    *,
+    pre_llm_evaluation: bool = False,
+) -> tuple[bool, str]:
     """Validate independent entry evidence; top-size depletion is supporting, not mandatory.
 
     Required: signed price/VWAP alignment (or a fresh matching M1 pattern), volume
@@ -475,7 +484,19 @@ def validate_signal_evidence(decision: str, metrics: dict[str, Any]) -> tuple[bo
     spread_pct = _num(metrics, "spread_pct", -1.0)
     if spread_pct < 0.0 or spread_pct > MAX_SPREAD_PCT:
         return False, f"Спред не проходит фильтр: {spread_pct:.3f}% при лимите {MAX_SPREAD_PCT:.2f}%."
-    spread_atr_ok, spread_atr_reason = validate_spread_to_atr(metrics)
+    pre_llm_spread_limit: float | None = None
+    if pre_llm_evaluation:
+        try:
+            pre_llm_spread_limit = float(
+                os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "1.25")
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False, "Некорректен предварительный лимит Spread/ATR; вход заблокирован."
+        if not math.isfinite(pre_llm_spread_limit) or pre_llm_spread_limit <= 0.0:
+            return False, "Предварительный лимит Spread/ATR должен быть положительным."
+    spread_atr_ok, spread_atr_reason = validate_spread_to_atr(
+        metrics, max_ratio=pre_llm_spread_limit
+    )
     if not spread_atr_ok:
         return False, spread_atr_reason
 
@@ -486,11 +507,24 @@ def validate_signal_evidence(decision: str, metrics: dict[str, Any]) -> tuple[bo
         if trade_age < 0.0 or trade_age > 5.0:
             return False, f"Поток сделок устарел: age={trade_age:.2f}s; лимит 5.00s."
     volume_spike = _num(metrics, "volume_spike")
-    if volume_spike < MIN_VOLUME_SPIKE:
+    minimum_volume_spike = MIN_VOLUME_SPIKE
+    if pre_llm_evaluation:
+        try:
+            configured_pre_llm_volume = float(
+                os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "0.50")
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False, "Некорректен предварительный минимум объёмного импульса; вход заблокирован."
+        if not math.isfinite(configured_pre_llm_volume) or configured_pre_llm_volume < 0.0:
+            return False, "Предварительный минимум объёмного импульса должен быть неотрицательным."
+        # A lower threshold only lets vLLM inspect the setup; the final gate
+        # still requires MIN_VOLUME_SPIKE before any order may be executed.
+        minimum_volume_spike = min(MIN_VOLUME_SPIKE, configured_pre_llm_volume)
+    if volume_spike < minimum_volume_spike:
         return False, (
             f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
             f"объёма за предыдущие 55 секунд недостаточен: {volume_spike:.2f}× "
-            f"при минимуме {MIN_VOLUME_SPIKE:.1f}×."
+            f"при минимуме {minimum_volume_spike:.2f}×."
         )
 
     price_change = _num(metrics, "price_change_pct")
@@ -624,9 +658,9 @@ def validate_paper_market_quality(
             return False, "PAPER-вход заблокирован: некорректен лимит предварительной оценки cost/ATR."
         if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
             return False, "PAPER-вход заблокирован: лимит предварительной оценки cost/ATR должен быть положительным."
-        # Early analysis may be stricter than execution, never more permissive:
-        # otherwise vLLM spends work approving candidates that the final gate must reject.
-        evaluation_cost_limit = min(execution_cost_limit, configured_pre_llm_limit)
+        # This is an analytical ceiling only. The post-LLM check below the
+        # pipeline still applies execution_cost_limit unchanged.
+        evaluation_cost_limit = min(2.0, max(0.05, configured_pre_llm_limit))
 
     economics = validate_entry_economics(
         side=side,
@@ -708,7 +742,9 @@ def validate_paper_market_quality(
             f"причина={economics.get('reason', 'UNKNOWN')})."
         )
 
-    if not planned_rr.get("available") or not planned_rr.get("eligible"):
+    if not planned_rr.get("available") or (
+        not planned_rr.get("eligible") and not pre_llm_evaluation
+    ):
         net_rr = planned_rr.get("net_reward_to_risk")
         rr_text = f"{float(net_rr):.3f}" if isinstance(net_rr, (int, float)) and math.isfinite(float(net_rr)) else "н/д"
         return False, (
@@ -719,6 +755,12 @@ def validate_paper_market_quality(
     stage_message = (
         f"предварительная оценка для LLM: cost/ATR <= {evaluation_cost_limit:.2f}; "
         f"окончательный лимит исполнения остаётся {execution_cost_limit:.2f}"
+        + (
+            f"; net_RR={float(planned_rr.get('net_reward_to_risk')):.3f} ниже минимума "
+            f"{minimum_net_rr:.2f} — только аналитический вердикт"
+            if pre_llm_evaluation and not planned_rr.get("eligible")
+            else ""
+        )
         if pre_llm_evaluation
         else f"окончательный лимит исполнения cost/ATR <= {execution_cost_limit:.2f}"
     )
@@ -791,7 +833,9 @@ def validate_entry_evidence(
     The base signal validator remains suitable for diagnostics and unit tests.
     PAPER-specific checks run only on the actual PAPER entry path.
     """
-    ok, reason = validate_signal_evidence(decision, metrics)
+    ok, reason = validate_signal_evidence(
+        decision, metrics, pre_llm_evaluation=pre_llm_evaluation
+    )
     if not ok:
         return ok, reason
     if paper_mode:

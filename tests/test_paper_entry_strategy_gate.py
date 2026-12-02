@@ -53,6 +53,9 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
             "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
             "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
             "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "1.25",
+            "PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
         }, clear=False):
             return validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
@@ -88,14 +91,82 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertNotIn("entry_strategy_eligible", metrics)
 
 
-    def test_pre_llm_cost_ceiling_never_exceeds_execution_ceiling(self):
+    def test_pre_llm_cost_ceiling_is_separate_from_final_execution_ceiling(self):
         metrics = strong_paper_metrics()
-        metrics["bar_atr_pct"] = 0.20
+        metrics["bar_atr"] = 0.2998
+        metrics["bar_atr_pct"] = 0.30
         valid, reason = self._validate(metrics, require_strategy=False)
-        self.assertFalse(valid)
+        self.assertTrue(valid, reason)
         self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
-        self.assertIn("лимит_этапа=0.50", reason)
-        self.assertIn("лимит_исполнения=0.50", reason)
+        self.assertLessEqual(metrics["entry_cost_to_atr_ratio"], 1.25)
+        self.assertEqual(metrics["entry_cost_evaluation_limit"], 1.25)
+        self.assertEqual(metrics["entry_cost_to_atr_limit"], 0.50)
+
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("лимит_исполнения=0.50", final_reason)
+
+    def test_pre_llm_volume_is_advisory_but_final_volume_gate_is_unchanged(self):
+        metrics = strong_paper_metrics()
+        metrics["volume_spike"] = 0.80
+        valid, reason = self._validate(metrics, require_strategy=False)
+        self.assertTrue(valid, reason)
+
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("при минимуме 1.50×", final_reason)
+
+    def test_pre_llm_spread_ceiling_is_separate_from_final_execution_ceiling(self):
+        metrics = strong_paper_metrics()
+        metrics["spread_pct"] = 0.18
+        metrics["bid"] = 99.86
+        metrics["ask"] = 100.04
+        metrics["bar_atr"] = 0.2998
+        metrics["bar_atr_pct"] = 0.30
+        valid, reason = self._validate(metrics, require_strategy=False)
+        self.assertTrue(valid, reason)
+        self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
+        self.assertLessEqual(metrics["entry_cost_to_atr_ratio"], 1.25)
+
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("ratio=0.600", final_reason)
 
 
 if __name__ == "__main__":

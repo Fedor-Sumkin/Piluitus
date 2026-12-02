@@ -1767,7 +1767,8 @@ async def _resume_pending_bbo_candidate(
         # The post-LLM guard and ExecutionLayer still require a complete cost model.
         require_complete_cost_model=False,
         pre_llm_evaluation=True,
-        require_strategy_quality=_paper_strategy_quality_gate_enabled(),
+        # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
+        require_strategy_quality=False,
     )
     if not evidence_ok:
         if _guard_reason_bucket(evidence_reason) == "quotes":
@@ -2417,7 +2418,8 @@ async def process_market_event(event: Union[SimpleNamespace, dict]):
                             # Cost calibration is an execution gate, not a reason to hide an AI verdict.
                             require_complete_cost_model=False,
                             pre_llm_evaluation=True,
-                            require_strategy_quality=_paper_strategy_quality_gate_enabled(),
+                            # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
+                            require_strategy_quality=False,
                         )
                     if not evidence_ok:
                         if _guard_reason_bucket(evidence_reason) == "quotes":
@@ -3951,13 +3953,16 @@ async def lifespan(app: FastAPI):
     )
     logger.info(
         "[ENTRY COST POLICY] commission=%s%%/side slippage=%s bps/side "
-        "execution_cost_ATR_limit=%s pre_LLM_cost_ATR_limit=%s spread_ATR_limit=%s; "
-        "pre-LLM assessment does not relax the final execution gate.",
+        "execution_cost_ATR_limit=%s pre_LLM_cost_ATR_limit=%s execution_spread_ATR_limit=%s "
+        "pre_LLM_spread_ATR_limit=%s pre_LLM_volume_spike_min=%s strategy_gate=POST_LLM; "
+        "PRE-LLM limits are analytical only; final execution gates remain strict.",
         os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
         os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
         os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
         os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "1.25"),
         os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
+        os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "1.25"),
+        os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "0.50"),
     )
 
     try:
