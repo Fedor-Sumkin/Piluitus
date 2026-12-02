@@ -711,7 +711,10 @@ risk_manager = RiskManager(
     initial_deposit=DEPOSIT,
     drawdown_warning_pct=Settings.DRAWDOWN_WARNING_PCT,
     max_drawdown_pct=Settings.MAX_DRAWDOWN_PCT,
-    loss_streak_3_pause_sec=Settings.LOSS_STREAK_3_PAUSE_SEC,
+    loss_streak_3_pause_sec=(
+        Settings.PAPER_LOSS_STREAK_3_PAUSE_SEC
+        if Settings.PAPER_TRADING else Settings.LOSS_STREAK_3_PAUSE_SEC
+    ),
     loss_streak_5_pause_sec=Settings.LOSS_STREAK_5_PAUSE_SEC,
     loss_streak_hard_stop=Settings.LOSS_STREAK_HARD_STOP,
 )
