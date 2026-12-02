@@ -1182,9 +1182,8 @@ class AIEngine:
         strategy_variant = str(prompt_metrics.get("strategy_variant") or "UNAVAILABLE")
         strategy_instruction = (
             f" PAPER strategy gate passed ({strategy_score:.0f}/{strategy_score_min:.0f}, "
-            f"{strategy_regime}/{strategy_variant}); this gate is necessary, not sufficient. "
-            "Do not approve from the score alone: the exact-side thesis and fresh market evidence "
-            "must still support positive net edge after all costs; HOLD is valid for mixed evidence. "
+            f"{strategy_regime}/{strategy_variant}); it is necessary, not sufficient. "
+            "Approve only with fresh exact-side evidence and positive net edge after costs; HOLD on mixed evidence. "
             if strategy_gate_passed else ""
         )
 
@@ -1213,12 +1212,12 @@ class AIEngine:
         # Keep the immutable contract compact so measured live features and the
         # exact candidate-side RAG rule remain inside the 2,100-character budget.
         base = (
-            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
+            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=evidence strength 0..1 (not win probability), "
             "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
             "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
             "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
-            "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
+            "Never change BUY/SELL; APPROVE only for the exact local side; candidate=NONE => HOLD. "
+            "Signed candidate-normalized metrics are authoritative: positive supports; negative opposes. "
             "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
@@ -1226,10 +1225,8 @@ class AIEngine:
             f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
             "For trade_data_mode=1, require trade_flow_ready=1 and known count/share thresholds. "
             "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; otherwise HOLD. "
-            "Trade volumes are raw provider units. Queue imbalance is time-weighted best-quote size; "
-            "OFI is depth-normalized best-quote pressure; ignore stale inputs. "
-            "Confidence is evidence coherence, not calibrated win probability; use >=0.90 only when "
-            "fresh M1, momentum, flow, queue and volume all strongly agree. "
+            "Trade volumes are raw provider volume units. Queue imbalance is time-weighted best Bid-vs-Ask size; "
+            "OFI is depth-normalized best-quote order-flow pressure; ignore stale data. "
             f"{strategy_instruction}{quote_depletion_rule} "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"
             f"{direction_rules}"
