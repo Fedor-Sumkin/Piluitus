@@ -917,17 +917,10 @@ def _record_paper_bbo_replay(
 
 
 async def _restore_shadow_outcomes() -> None:
-    """Restore historical research only outside PAPER; PAPER starts with empty aggregates."""
+    """Restore the bounded historical outcome archive while discarding in-flight labels."""
     paper_shadow_labels.clear()
-    if getattr(execution_engine, "paper_mode", True):
-        discarded_pending = scalping_shadow_tracker.clear()
-        logger.info(
-            "[STRATEGY SHADOW SESSION RESET] active_session=%s labels=0 pending_discarded=%d "
-            "historical_journal_retained=true historical_labels_loaded=false",
-            getattr(execution_engine, "session_id", "unknown"),
-            discarded_pending,
-        )
-        return
+    discarded_pending = scalping_shadow_tracker.clear()
+    mode = "PAPER" if getattr(execution_engine, "paper_mode", True) else "LIVE"
     try:
         stored = await db_manager.get_list(
             SHADOW_OUTCOMES_STORAGE_KEY, start=0, stop=SHADOW_OUTCOMES_STORAGE_LIMIT - 1
@@ -937,11 +930,16 @@ async def _restore_shadow_outcomes() -> None:
             dict(label) for label in stored if isinstance(label, dict)
         )
         logger.info(
-            "[STRATEGY SHADOW RESTORE] loaded=%d restored=%d pending=0 storage_limit=%d",
-            len(stored), restored, SHADOW_OUTCOMES_STORAGE_LIMIT,
+            "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
+            "pending_discarded=%d storage_limit=%d",
+            mode, getattr(execution_engine, "session_id", "unknown"),
+            len(stored), restored, discarded_pending, SHADOW_OUTCOMES_STORAGE_LIMIT,
         )
     except Exception as exc:
-        logger.error("[STRATEGY SHADOW RESTORE ERROR] %s", exc, exc_info=True)
+        logger.error(
+            "[STRATEGY SHADOW RESTORE ERROR] mode=%s pending_discarded=%d error=%s",
+            mode, discarded_pending, exc, exc_info=True,
+        )
 
 
 async def _rotate_paper_bbo_replay_session() -> None:
