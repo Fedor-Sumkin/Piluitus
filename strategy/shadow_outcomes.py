@@ -348,6 +348,17 @@ class ShadowForwardTracker:
             "commission_pct_per_side": commission_pct,
             "slippage_bps": slippage_bps,
             "score": _number(shadow_result, "score"),
+            "strategy_score": _number(shadow_result, "strategy_score", math.nan),
+            "strategy_score_min": _number(shadow_result, "strategy_score_min", math.nan),
+            "strategy_eligible": (
+                bool(shadow_result.get("strategy_eligible"))
+                if isinstance(shadow_result.get("strategy_eligible"), bool) else None
+            ),
+            "strategy_variant": str(shadow_result.get("strategy_variant") or "UNAVAILABLE"),
+            "strategy_hard_blocks": [
+                str(item) for item in shadow_result.get("strategy_hard_blocks", [])
+                if str(item).strip()
+            ][:12] if isinstance(shadow_result.get("strategy_hard_blocks", []), (list, tuple, set)) else [],
             "component_points": {
                 name: round(_number(component_source, name, math.nan), 3)
                 for name in _COMPONENT_NAMES
@@ -696,6 +707,11 @@ class ShadowForwardTracker:
                         "gross_executable_return_pct": round(gross_pct, 6),
                         "net_executable_return_pct": round(net_pct, 6),
                         "score": row["score"],
+                        "strategy_score": row.get("strategy_score"),
+                        "strategy_score_min": row.get("strategy_score_min"),
+                        "strategy_eligible": row.get("strategy_eligible"),
+                        "strategy_variant": row.get("strategy_variant", "UNAVAILABLE"),
+                        "strategy_hard_blocks": list(row.get("strategy_hard_blocks") or []),
                         "component_points": dict(row.get("component_points") or {}),
                         "shadow_eligible": row["shadow_eligible"],
                         "regime": row["regime"],
@@ -772,6 +788,11 @@ class ShadowForwardTracker:
                         "excursion_observation_end_elapsed_sec": round(elapsed, 3),
                         "label_lag_sec": round(max(0.0, elapsed - horizon), 3),
                         "score": row["score"],
+                        "strategy_score": row.get("strategy_score"),
+                        "strategy_score_min": row.get("strategy_score_min"),
+                        "strategy_eligible": row.get("strategy_eligible"),
+                        "strategy_variant": row.get("strategy_variant", "UNAVAILABLE"),
+                        "strategy_hard_blocks": list(row.get("strategy_hard_blocks") or []),
                         "component_points": dict(row.get("component_points") or {}),
                         "shadow_eligible": row["shadow_eligible"],
                         "regime": row["regime"],
@@ -886,7 +907,19 @@ class ShadowForwardTracker:
         horizon = int(_number(label, "horizon_sec"))
         hour_msk = str(label.get("entry_hour_msk") or "UNKNOWN")
         eligibility = "eligible" if eligible else "ineligible"
-        
+        raw_strategy_eligibility = label.get("strategy_eligible")
+        strategy_eligibility = (
+            "eligible" if raw_strategy_eligibility is True
+            else "ineligible" if raw_strategy_eligibility is False
+            else "unknown"
+        )
+        strategy_score_value = _number(label, "strategy_score", math.nan)
+        strategy_score_band = (
+            self._score_band(strategy_score_value)
+            if math.isfinite(strategy_score_value) else "unavailable"
+        )
+        strategy_variant = str(label.get("strategy_variant") or "UNAVAILABLE")
+
         market_regime = str(label.get("market_regime") or "UNKNOWN")
         volatility_regime = str(label.get("volatility_regime") or "UNKNOWN")
         liquidity_regime = str(label.get("liquidity_regime") or "UNKNOWN")
@@ -999,6 +1032,13 @@ class ShadowForwardTracker:
             f"side_market_regime={side}|{market_regime}",
             f"side_cost_to_atr_bucket={side}|{cost_to_atr_bucket}",
             f"score_band={score_band}",
+            f"strategy_score_band={strategy_score_band}",
+            f"strategy_eligibility={strategy_eligibility}",
+            f"strategy_variant={strategy_variant}",
+            f"side_strategy_variant={side}|{strategy_variant}",
+            f"horizon_strategy_variant={horizon}s|{strategy_variant}",
+            f"horizon_strategy_score_band={horizon}s|{strategy_score_band}",
+            *(f"strategy_hard_block={reason}" for reason in label.get("strategy_hard_blocks", [])),
             *(
                 key
                 for component_points in (
