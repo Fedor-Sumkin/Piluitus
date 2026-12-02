@@ -1208,31 +1208,31 @@ class AIEngine:
             else "Best-quote depletion is supporting evidence, not mandatory."
         )
         spread_to_atr_limit = cls._max_spread_to_atr_ratio()
-        # Compact immutable contract; reserve the remaining budget for live evidence.
+        # Keep the immutable contract compact so measured live features and the
+        # exact candidate-side RAG rule remain inside the 2,100-character budget.
         base = (
-            "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
-            "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
-            "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
-            "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
-            "Do not reinterpret raw BUY-minus-SELL flow signs; use candidate_signed_trade_flow_imbalance_30s. "
-            f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
-            "HOLD_M1_CONTRADICTION is valid only when m1_evidence_state=OPPOSITE. ALIGNED, NEUTRAL or UNAVAILABLE are not contradictions. "
-            "A matching fresh M1 breakout/pullback pattern is a valid M1 setup even when EMA trend flags are neutral; follow the supplied strategy variant. "
-            f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
-            "trade_data_mode=1 => trade_flow_ready=1; "
-            "trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s; "
-            "trade_flow_known_volume_share_30s>=trade_flow_min_known_volume_share; else HOLD_INSUFFICIENT_SUPPORT. "
-            "trade_flow_imbalance_30s=BUY-minus-SELL: + supports BUY, - supports SELL; never invert. "
-            "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; else HOLD. "
-            "Trade volumes are raw provider volume units. "
-            f"{strategy_instruction}"
-            "Queue imbalance is time-weighted best Bid-vs-Ask size; OFI is depth-normalized best-quote order-flow pressure. "
-            "Ignore stale queue/OFI. "
-            f"{quote_depletion_rule} "
+            "JSON only: keys final_decision=APPROVE|HOLD, confidence_score=0..1, reason_code="
+            "APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
+            "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,"
+            "HOLD_WIDE_SPREAD,HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
+            "Never choose or alter BUY/SELL: APPROVE applies only to the exact local candidate; NONE=>HOLD. "
+            "candidate_signed_* is authoritative: positive supports this candidate, negative opposes it. "
+            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert its sign. "
+            f"VWAP within +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL; materially opposite VWAP blocks. "
+            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE. "
+            "A fresh matching M1 breakout/pullback pattern can support the candidate even if EMA flags are neutral. "
+            f"Entry: fresh BBO, trade age<=5s, volume_spike>=1.5, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
+            "trade_data_mode=1 requires trade_flow_ready=1 and known trade count/share >= their minimums. "
+            "APPROVE only with cost_model=CONFIGURED, cost/ATR<=execution limit, "
+            "risk_reward_available=1 and net_RR>=minimum; otherwise HOLD. "
+            "Trade volumes are raw provider units. Queue is time-weighted best Bid-vs-Ask size; "
+            "OFI is depth-normalized best-quote pressure; ignore stale data. "
+            f"{strategy_instruction}{quote_depletion_rule} "
             f"candidate={direction};ticker={str(ticker)[:10]};price={cls._prompt_value(price, 12)};"
             f"{direction_rules}"
+        )
+
+        rule_text = ""
         )
 
         rule_text = ""
