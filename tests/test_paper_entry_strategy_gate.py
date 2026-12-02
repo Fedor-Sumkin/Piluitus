@@ -93,8 +93,8 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
 
     def test_pre_llm_cost_ceiling_is_separate_from_final_execution_ceiling(self):
         metrics = strong_paper_metrics()
-        metrics["bar_atr"] = 0.2998
-        metrics["bar_atr_pct"] = 0.30
+        metrics["bar_atr"] = 0.2498
+        metrics["bar_atr_pct"] = 0.25
         valid, reason = self._validate(metrics, require_strategy=False)
         self.assertTrue(valid, reason)
         self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
