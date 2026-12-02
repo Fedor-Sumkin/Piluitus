@@ -968,7 +968,17 @@ class AIEngineContractRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prepared["entry_risk_reward_available"], 0.0)
 
     def test_prompt_explains_candidate_normalized_sign_convention(self) -> None:
-        prompt = self._prompt("SELL")
+        prompt = AIEngine._build_live_prompt(
+            "SBER", 100.0, 10.0, "SELL",
+            {
+                "price_change_pct": -0.10,
+                "price_vs_vwap_pct": -0.05,
+                "trade_flow_imbalance_30s": -0.30,
+            },
+            "",
+            include_rule_text=False,
+        )
+        self.assertIn("candidate_signed_momentum_pct=0.1", prompt)
         self.assertIn("Candidate-normalized signed metrics are authoritative", prompt)
         self.assertIn("positive supports this exact candidate", prompt)
         self.assertIn("candidate_signed_trade_flow_imbalance_30s", prompt)
