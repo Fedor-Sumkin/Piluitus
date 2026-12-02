@@ -973,5 +973,34 @@ class AIEngineContractRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("candidate_signed_trade_flow_imbalance_30s", prompt)
         self.assertIn("only when m1_evidence_state=OPPOSITE", prompt)
 
+
+    def test_hold_reason_prioritizes_measured_cost_over_generic_model_reason(self) -> None:
+        reason = AIEngine._infer_hold_reason_code(
+            "SELL",
+            {
+                "entry_cost_model_status": "CONFIGURED",
+                "entry_cost_to_atr_ratio": 0.72,
+                "entry_cost_to_atr_limit": 0.50,
+                "entry_risk_reward_available": 1.0,
+                "entry_net_reward_to_risk": 1.20,
+                "entry_min_net_reward_to_risk": 1.0,
+            },
+        )
+        self.assertEqual(reason, "HOLD_ENTRY_COST")
+
+    def test_hold_reason_prioritizes_unavailable_or_insufficient_net_rr(self) -> None:
+        reason = AIEngine._infer_hold_reason_code(
+            "BUY",
+            {
+                "entry_cost_model_status": "CONFIGURED",
+                "entry_cost_to_atr_ratio": 0.30,
+                "entry_cost_to_atr_limit": 0.50,
+                "entry_risk_reward_available": 0.0,
+                "entry_net_reward_to_risk": None,
+                "entry_min_net_reward_to_risk": 1.0,
+            },
+        )
+        self.assertEqual(reason, "HOLD_RISK_REWARD")
+
 if __name__ == "__main__":
     unittest.main()

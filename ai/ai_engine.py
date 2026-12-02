@@ -929,6 +929,17 @@ class AIEngine:
         if direction not in {"BUY", "SELL"}:
             return "NO_LOCAL_CANDIDATE"
 
+        # Cost and net-R:R failures are measured facts and take precedence over
+        # generic model explanations such as "insufficient support" or an
+        # incorrect M1-contradiction label.
+        economics_ok, economics_reason, _ = cls._approval_economics_gate(
+            direction, prepared
+        )
+        if not economics_ok and economics_reason in {
+            "HOLD_ENTRY_COST", "HOLD_RISK_REWARD"
+        }:
+            return economics_reason
+
         if prepared.get("m1_evidence_state") == "OPPOSITE":
             return "HOLD_M1_CONTRADICTION"
 
