@@ -396,13 +396,23 @@ class BaseExecutionEngine:
                 max(
                     0.25,
                     _finite_or_default(
-                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 1.0), 1.0
+                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.25), 0.25
+                    ),
+                ),
+            )
+            self.paper_breakeven_arm_buffer_r = min(
+                0.50,
+                max(
+                    0.0,
+                    _finite_or_default(
+                        getattr(Settings, "PAPER_BREAKEVEN_ARM_BUFFER_R", 0.05), 0.05
                     ),
                 ),
             )
         except (TypeError, ValueError, OverflowError):
             self.paper_breakeven_enabled = True
-            self.paper_breakeven_arm_r = 1.0
+            self.paper_breakeven_arm_r = 0.25
+            self.paper_breakeven_arm_buffer_r = 0.05
         try:
             self.paper_trailing_enabled = bool(
                 getattr(Settings, "PAPER_TRAILING_ENABLED", True)
@@ -1373,6 +1383,79 @@ class BaseExecutionEngine:
             required_fill = (entry_price - entry_fee_per_share) / (1.0 + fee_rate)
             raw_bbo = required_fill / (1.0 + slip_rate)
         return raw_bbo if math.isfinite(raw_bbo) and raw_bbo > 0.0 else 0.0
+
+    def _paper_breakeven_arm_threshold_r(
+        self,
+        ticker: str,
+        trade: TradeRecord,
+        initial_stop_distance: float,
+        share_qty: int | None = None,
+    ) -> dict[str, float]:
+        """Arm net break-even only after its cost-adjusted stop is reachable.
+
+        The minimum trigger is earlier than the former 1R default for short
+        horizon PAPER scalps. A high-cost fill raises the trigger to the actual
+        fee/slippage break-even distance plus a small R buffer.
+        """
+        entry = _finite_or_default(trade.get("entry_price"), 0.0)
+        risk_distance = _finite_or_default(initial_stop_distance, 0.0)
+        side = str(trade.get("side") or "").strip().upper()
+        quantity = int(share_qty or _finite_or_default(trade.get("volume"), 0.0))
+        if quantity <= 0:
+            quantity = int(_finite_or_default(trade.get("lots"), 0.0)) * max(
+                1, int(_finite_or_default(trade.get("lot_size"), 1.0))
+            )
+
+        minimum_arm_r = min(
+            3.0,
+            max(
+                0.25,
+                _finite_or_default(
+                    trade.get("paper_breakeven_arm_r", getattr(self, "paper_breakeven_arm_r", 0.25)),
+                    0.25,
+                ),
+            ),
+        )
+        buffer_r = min(
+            0.50,
+            max(
+                0.0,
+                _finite_or_default(
+                    trade.get(
+                        "paper_breakeven_arm_buffer_r",
+                        getattr(self, "paper_breakeven_arm_buffer_r", 0.05),
+                    ),
+                    0.05,
+                ),
+            ),
+        )
+        cost_break_even_r = 0.0
+        if entry > 0.0 and risk_distance > 0.0 and quantity > 0 and side in {"BUY", "SELL"}:
+            raw_stop = self._calculate_shadow_be_raw_trigger_price(
+                entry,
+                side,
+                quantity,
+                _finite_or_default(trade.get("entry_commission_rub"), 0.0),
+                _finite_or_default(
+                    trade.get("commission_pct_per_side"),
+                    getattr(self, "paper_commission_pct", 0.0354),
+                ),
+                _finite_or_default(getattr(self, "paper_slippage_bps", 0.0), 0.0),
+            )
+            rounded_stop = self._round_paper_breakeven_stop(ticker, side, raw_stop)
+            if rounded_stop > 0.0:
+                cost_break_even_r = abs(rounded_stop - entry) / risk_distance
+
+        effective_arm_r = min(
+            3.0,
+            max(minimum_arm_r, cost_break_even_r + buffer_r),
+        )
+        return {
+            "arm_r": round(effective_arm_r, 6),
+            "minimum_arm_r": round(minimum_arm_r, 6),
+            "cost_break_even_r": round(cost_break_even_r, 6),
+            "buffer_r": round(buffer_r, 6),
+        }
 
     @staticmethod
     def _round_paper_breakeven_stop(ticker: str, side: str, raw_price: float) -> float:
@@ -2385,6 +2468,7 @@ class BaseExecutionEngine:
                     self.paper_mode and self.paper_breakeven_enabled
                 ),
                 "paper_breakeven_arm_r": self.paper_breakeven_arm_r,
+                "paper_breakeven_arm_buffer_r": self.paper_breakeven_arm_buffer_r,
                 "paper_breakeven_armed": False,
                 "paper_breakeven_stop_price": None,
                 "paper_breakeven_raw_stop_price": None,
@@ -4199,13 +4283,14 @@ class BaseExecutionEngine:
                 bbo_signed_rub / (share_qty * initial_stop_distance)
                 if initial_stop_distance > 0.0 else 0.0
             )
+            breakeven_arm = self._paper_breakeven_arm_threshold_r(
+                ticker, trade, initial_stop_distance, share_qty
+            )
             if (
                 bool(getattr(self, "paper_breakeven_enabled", False))
                 and not bool(trade.get("paper_breakeven_armed"))
                 and initial_stop_distance > 0.0
-                and favorable_r >= _finite_or_default(
-                    getattr(self, "paper_breakeven_arm_r", 1.0), 1.0
-                )
+                and favorable_r >= breakeven_arm["arm_r"]
             ):
                 previous_fields = {
                     key: (key in trade, trade.get(key))
@@ -4216,6 +4301,8 @@ class BaseExecutionEngine:
                         "paper_breakeven_stop_price",
                         "paper_breakeven_raw_stop_price",
                         "paper_breakeven_armed_timestamp",
+                        "paper_breakeven_effective_arm_r",
+                        "paper_breakeven_cost_to_be_r",
                         "stop_loss_stage",
                     )
                 }
@@ -4223,6 +4310,8 @@ class BaseExecutionEngine:
                     ticker, trade, executable_exit_price
                 )
                 if armed_stop is not None:
+                    trade["paper_breakeven_effective_arm_r"] = breakeven_arm["arm_r"]
+                    trade["paper_breakeven_cost_to_be_r"] = breakeven_arm["cost_break_even_r"]
                     try:
                         await db.set_json(f"piluitus:trade:{order_id}", trade)
                     except Exception as persist_exc:
@@ -4240,8 +4329,11 @@ class BaseExecutionEngine:
                         stop_loss = armed_stop
                         logger.warning(
                             "🛡️ [PAPER BREAKEVEN ARMED] %s %s: favorable=%.2fR "
+                            "arm=%.2fR cost_BE=%.2fR buffer=%.2fR "
                             "net_BE_stop=%.6f raw=%.6f; previous_SL=%.6f; stage=BREAKEVEN.",
-                            ticker, side, favorable_r, armed_stop,
+                            ticker, side, favorable_r, breakeven_arm["arm_r"],
+                            breakeven_arm["cost_break_even_r"], breakeven_arm["buffer_r"],
+                            armed_stop,
                             _finite_or_default(trade.get("paper_breakeven_raw_stop_price"), 0.0),
                             _finite_or_default(previous_fields["stop_loss"][1], 0.0),
                         )
