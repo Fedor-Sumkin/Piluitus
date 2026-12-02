@@ -905,6 +905,19 @@ class AIEngine:
                 round(value * sign, 6)
                 if sign and math.isfinite(value) else None
             )
+        # Preserve whether the caller supplied an economics contract before
+        # normalizing absent risk/reward to an explicit false value for the LLM.
+        if "_entry_economics_contract_present" not in prepared:
+            prepared["_entry_economics_contract_present"] = any(
+                key in prepared for key in (
+                    "entry_cost_model_status",
+                    "entry_cost_to_atr_ratio",
+                    "entry_cost_to_atr_limit",
+                    "entry_risk_reward_available",
+                    "entry_net_reward_to_risk",
+                    "entry_min_net_reward_to_risk",
+                )
+            )
         # Missing net-R:R is represented explicitly as unavailable, never as
         # an omitted/ambiguous field in the model's mandatory approval contract.
         rr_available = cls._metric_number(
@@ -932,13 +945,14 @@ class AIEngine:
         # Cost and net-R:R failures are measured facts and take precedence over
         # generic model explanations such as "insufficient support" or an
         # incorrect M1-contradiction label.
-        economics_ok, economics_reason, _ = cls._approval_economics_gate(
-            direction, prepared
-        )
-        if not economics_ok and economics_reason in {
-            "HOLD_ENTRY_COST", "HOLD_RISK_REWARD"
-        }:
-            return economics_reason
+        if bool(prepared.get("_entry_economics_contract_present")):
+            economics_ok, economics_reason, _ = cls._approval_economics_gate(
+                direction, prepared
+            )
+            if not economics_ok and economics_reason in {
+                "HOLD_ENTRY_COST", "HOLD_RISK_REWARD"
+            }:
+                return economics_reason
 
         if prepared.get("m1_evidence_state") == "OPPOSITE":
             return "HOLD_M1_CONTRADICTION"
