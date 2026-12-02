@@ -1111,32 +1111,31 @@ class AIEngine:
         # Prompt overflow removes metrics from the tail. Put all mandatory
         # directional and pattern evidence before optional microstructure details.
         common_keys = (
-            # Highest priority: local direction, closed-M1 setup, executable book,
-            # and the values needed to verify costs. Optional diagnostics follow.
+            # Preserve the candidate, matching M1 pattern, economics and executable
+            # book evidence first. Optional diagnostics are trimmed from the tail.
             "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
             "candidate_signed_trade_flow_imbalance_30s",
             "candidate_signed_queue_imbalance_5s", "candidate_signed_ofi_5s",
-            "bar_pattern_name", "bar_pattern_direction_code", "bar_pattern_confirmed",
+            "bar_pattern_name",
+            "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
+            "entry_minimum_favorable_move_pct", "entry_cost_model_status",
+            "entry_risk_reward_available", "entry_net_reward_to_risk",
+            "entry_min_net_reward_to_risk",
+            "order_book_valid", "queue_imbalance_5s", "ofi_5s",
+            "bar_pattern_direction_code", "bar_pattern_confirmed",
             "m1_evidence_state", "direction_evidence_state",
             "bar_trend_up", "bar_trend_down", "bar_breakout_up", "bar_breakout_down",
             "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
-            "bar_count", "bar_atr_periods", "bar_atr_age_sec",
-            "order_book_valid", "order_book_age_sec",
-            "queue_imbalance_5s", "ofi_5s",
-            "queue_imbalance_5s_available", "queue_imbalance_5s_coverage_sec",
-            "queue_imbalance_5s_age_sec", "ofi_5s_available",
-            "ofi_5s_coverage_sec", "ofi_5s_age_sec",
-            "price_change_pct", "price_vs_vwap_pct",
+            "order_book_age_sec", "price_change_pct", "price_vs_vwap_pct",
             "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec",
             "trade_flow_imbalance_30s", "trade_flow_ready",
             "trade_flow_known_trade_count_30s", "trade_flow_known_volume_share_30s",
             "trade_flow_min_known_trades_30s", "trade_flow_min_known_volume_share",
-            "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
-            "entry_cost_evaluation_limit", "entry_minimum_favorable_move_pct",
-            "entry_cost_model_status", "entry_risk_reward_available",
-            "entry_planned_reward_to_risk", "entry_net_reward_to_risk",
-            "entry_min_net_reward_to_risk", "entry_stop_distance_pct",
-            "entry_target_move_pct", "entry_net_reward_pct",
+            "queue_imbalance_5s_available", "queue_imbalance_5s_age_sec",
+            "ofi_5s_available", "ofi_5s_age_sec",
+            "queue_imbalance_5s_coverage_sec", "ofi_5s_coverage_sec",
+            "entry_cost_evaluation_limit", "entry_planned_reward_to_risk",
+            "entry_stop_distance_pct", "entry_target_move_pct", "entry_net_reward_pct",
             "spread_pct", "spread_to_atr_ratio", "spread_to_atr_limit",
             "bid_ask_available", "spread_available", "bid_quote_age_sec",
             "ask_quote_age_sec", "bbo_max_age_sec", "bid", "ask",
@@ -1222,9 +1221,9 @@ class AIEngine:
             "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
-            "A fresh matching M1 breakout/pullback pattern can support the candidate with neutral EMA flags. "
+            "A fresh matching M1 pattern may support a candidate despite neutral EMA flags. "
             f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
-            "trade_data_mode=1 requires trade_flow_ready=1 and known trade count/share >= their minimums. "
+            "For trade_data_mode=1, require trade_flow_ready=1 and known count/share thresholds. "
             "APPROVE only if cost_model=CONFIGURED, cost/ATR<=execution limit, risk_reward_available=1, net_RR>=minimum; otherwise HOLD. "
             "Trade volumes are raw provider volume units. Queue imbalance is time-weighted best Bid-vs-Ask size; "
             "OFI is depth-normalized best-quote order-flow pressure; ignore stale data. "
