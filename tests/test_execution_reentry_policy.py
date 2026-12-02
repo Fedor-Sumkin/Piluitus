@@ -17,6 +17,9 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.engine.repeat_stop_window_sec = 1800.0
         self.engine.repeat_stop_limit = 2
         self.engine.repeat_stop_cooldown_sec = 900.0
+        self.engine.paper_ticker_loss_window_sec = 1800.0
+        self.engine.paper_ticker_loss_limit = 2
+        self.engine.paper_ticker_loss_cooldown_sec = 1800.0
         self.engine._recent_stop_losses = {}
         self.engine._ticker_cooldowns = {}
         self.engine.paper_mode = True
@@ -42,6 +45,37 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cooldown, 180.0)
         self.assertEqual(count, 1)
 
+
+    def test_ticker_loss_circuit_blocks_both_directions_after_two_net_losses(self) -> None:
+        self.engine._register_stop_loss_cooldown("ALRS", "SELL", now=1000.0)
+        self.engine._register_stop_loss_cooldown("ALRS", "BUY", now=1100.0)
+        until = self.engine._ticker_cooldowns[("ALRS", "ANY")]
+        self.assertEqual(until, 2900.0)
+        self.assertGreater(until, 1100.0)
+        self.assertIn(("ALRS", "SELL"), self.engine._ticker_cooldowns)
+        self.assertIn(("ALRS", "BUY"), self.engine._ticker_cooldowns)
+
+    async def test_ticker_loss_circuit_restores_mixed_side_losses_after_restart(self) -> None:
+        now_wall = datetime.now(timezone(timedelta(hours=3)))
+        rows = {
+            "buy-loss": {
+                "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "BUY",
+                "exit_reason": "SIGNAL_REVERSAL", "pnl": -1.25,
+                "exit_timestamp": (now_wall - timedelta(seconds=90)).isoformat(),
+            },
+            "sell-loss": {
+                "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "SELL",
+                "exit_reason": "STOP_LOSS",
+                "exit_timestamp": (now_wall - timedelta(seconds=30)).isoformat(),
+            },
+        }
+        db = SimpleNamespace(get_all_daily_trades=AsyncMock(return_value=rows))
+        count, remaining = await self.engine._hydrate_stop_loss_cooldown(
+            db, "ALRS", "ANY", now_monotonic=5000.0, now_wall=now_wall
+        )
+        self.assertEqual(count, 2)
+        self.assertAlmostEqual(remaining, 1770.0, places=2)
+        self.assertIn(("ALRS", "ANY"), self.engine._ticker_cooldowns)
 
     async def test_recent_same_side_stops_are_restored_after_restart(self) -> None:
         now_wall = datetime.now(timezone(timedelta(hours=3)))
