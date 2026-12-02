@@ -390,6 +390,9 @@ class BaseExecutionEngine:
             self.repeat_stop_window_sec = 1800.0
             self.repeat_stop_limit = 2
             self.repeat_stop_cooldown_sec = 900.0
+            self.paper_ticker_loss_window_sec = 1800.0
+            self.paper_ticker_loss_limit = 2
+            self.paper_ticker_loss_cooldown_sec = 1800.0
         try:
             self.shadow_be_enabled = os.getenv("PILUITUS_SHADOW_BE_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
             self.shadow_be_arm_r = min(
