@@ -1,4 +1,0 @@
-2026-12-02 13:31:41,926 [ERROR] [RUN=20261202_130443_16920_9d668c45] Piluitus.FinamGateway: Ошибка подписки/потока Finam: {'code': 4004, 'type': 'NOT_FOUND', 'message': 'Symbols are not found'}
-2026-12-02 13:34:13,244 [ERROR] [RUN=20261202_130443_16920_9d668c45] Piluitus.FinamGateway: Ошибка подписки/потока Finam: {'code': 4004, 'type': 'NOT_FOUND', 'message': 'Symbols are not found'}
-2026-12-02 14:28:30,422 [CRITICAL] [RUN=20261202_130443_16920_9d668c45] Piluitus.RiskManager: 🧊 [SESSION LOSS STREAK] session_date=2026-12-02 mode=PAPER; 3 убыточных сделок подряд в текущей торговой сессии; последний убыток=2026-12-02T14:28:19; новые входы на паузе ещё 49 сек.
-2026-12-02 14:48:30,903 [CRITICAL] [RUN=20261202_130443_16920_9d668c45] Piluitus.RiskManager: 🧊 [SESSION LOSS STREAK] session_date=2026-12-02 mode=PAPER; 4 убыточных сделок подряд в текущей торговой сессии; последний убыток=2026-12-02T14:48:28; новые входы на паузе ещё 57 сек.
