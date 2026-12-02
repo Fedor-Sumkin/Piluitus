@@ -1112,24 +1112,24 @@ class AIEngine:
         # directional and pattern evidence before optional microstructure details.
         common_keys = (
             # Preserve the candidate, matching M1 pattern, economics and executable
-            # book evidence first. Optional diagnostics are trimmed from the tail.
+            # Mandatory evidence first: optional metrics are trimmed from the tail.
+            "trade_data_mode", "trade_data_ready", "trade_flow_ready",
+            "trade_flow_known_trade_count_30s", "trade_flow_known_volume_share_30s",
+            "direction_evidence_state", "m1_evidence_state",
+            "bar_trend_down", "bar_trend_up", "bar_pattern_name",
             "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
             "candidate_signed_trade_flow_imbalance_30s",
             "candidate_signed_queue_imbalance_5s",
-            "bar_pattern_name",
             "entry_cost_to_atr_ratio", "entry_cost_to_atr_limit",
             "entry_minimum_favorable_move_pct", "entry_cost_model_status",
             "entry_risk_reward_available", "entry_net_reward_to_risk",
             "entry_min_net_reward_to_risk",
             "order_book_valid", "queue_imbalance_5s", "ofi_5s",
             "bar_pattern_direction_code", "bar_pattern_confirmed",
-            "m1_evidence_state", "direction_evidence_state",
-            "bar_trend_down", "bar_trend_up", "bar_breakout_down", "bar_breakout_up",
+            "bar_breakout_down", "bar_breakout_up",
             "bar_pullback_buy", "bar_pullback_sell", "bar_signal_gap_atr",
             "order_book_age_sec", "price_change_pct", "price_vs_vwap_pct",
-            "trade_data_mode", "trade_data_ready",
-            "trade_flow_known_volume_share_30s", "trade_flow_known_trade_count_30s",
-            "trade_flow_imbalance_30s", "trade_flow_ready", "trade_metrics_age_sec",
+            "trade_flow_imbalance_30s", "trade_metrics_age_sec",
             "trade_flow_min_known_trades_30s", "trade_flow_min_known_volume_share",
             "queue_imbalance_5s_available", "queue_imbalance_5s_age_sec",
             "ofi_5s_available", "ofi_5s_age_sec",
@@ -1216,9 +1216,9 @@ class AIEngine:
             "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
             "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
             "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
-            "Never select, change, invert, or output BUY/SELL. APPROVE only for the exact local side; candidate=NONE => HOLD. "
+            "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
             "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
-            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. Confidence is evidence strength, not calibrated win probability. "
+            "Raw trade_flow_imbalance_30s is BUY-minus-SELL; never invert it. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
             "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
             "A fresh matching M1 pattern may support a candidate despite neutral EMA flags. "
