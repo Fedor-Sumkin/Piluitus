@@ -55,5 +55,34 @@ class RagPromptTests(unittest.TestCase):
         self.assertNotIn(flow, selected)
 
 
+
+    def test_range_breakout_variant_does_not_send_trend_continuation_rule(self):
+        risk = "[RISK / RISK_PER_TRADE]: risk <=0.5%."
+        breakout = "[SELL / M1_RANGE_BREAKOUT_SELL]: fresh bearish breakout close."
+        trend = "[SELL / SELL_M1_TREND_CONTINUATION]: EMA9 < EMA21."
+        flow = "[SELL / SELL_TRADE_FLOW_MOMENTUM]: signed flow <= -0.15."
+        selected = select_prompt_rules(
+            "SELL",
+            "\\n".join((risk, breakout, trend, flow)),
+            strategy_variant="RANGE_BREAKOUT_PULLBACK",
+            m1_pattern="M1_RANGE_BREAKOUT_SELL",
+        )
+        self.assertIn(risk, selected)
+        self.assertIn(breakout, selected)
+        self.assertIn(flow, selected)
+        self.assertNotIn(trend, selected)
+
+    def test_trend_variant_does_not_send_range_breakout_rule(self):
+        risk = "[RISK / RISK_PER_TRADE]: risk <=0.5%."
+        breakout = "[SELL / M1_RANGE_BREAKOUT_SELL]: fresh bearish breakout close."
+        trend = "[SELL / SELL_M1_TREND_CONTINUATION]: EMA9 < EMA21."
+        selected = select_prompt_rules(
+            "SELL",
+            "\\n".join((risk, breakout, trend)),
+            strategy_variant="TREND_CONTINUATION",
+        )
+        self.assertIn(trend, selected)
+        self.assertNotIn(breakout, selected)
+
 if __name__ == "__main__":
     unittest.main()

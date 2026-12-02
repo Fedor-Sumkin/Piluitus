@@ -946,5 +946,32 @@ class AIEngineContractRetryTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+
+    def test_sell_prompt_exposes_candidate_normalized_signed_metrics(self) -> None:
+        prepared = AIEngine._prepare_prompt_metrics(
+            {
+                "price_change_pct": -0.12,
+                "price_vs_vwap_pct": -0.06,
+                "trade_flow_imbalance_30s": -0.45,
+                "queue_imbalance_5s": -0.25,
+                "ofi_5s": -0.08,
+                "entry_risk_reward_available": None,
+            },
+            "SELL",
+        )
+        self.assertEqual(prepared["candidate_signed_momentum_pct"], 0.12)
+        self.assertEqual(prepared["candidate_signed_vwap_pct"], 0.06)
+        self.assertEqual(prepared["candidate_signed_trade_flow_imbalance_30s"], 0.45)
+        self.assertEqual(prepared["candidate_signed_queue_imbalance_5s"], 0.25)
+        self.assertEqual(prepared["candidate_signed_ofi_5s"], 0.08)
+        self.assertEqual(prepared["entry_risk_reward_available"], 0.0)
+
+    def test_prompt_explains_candidate_normalized_sign_convention(self) -> None:
+        prompt = self._prompt("SELL")
+        self.assertIn("Candidate-normalized signed metrics are authoritative", prompt)
+        self.assertIn("positive supports this exact candidate", prompt)
+        self.assertIn("candidate_signed_trade_flow_imbalance_30s", prompt)
+        self.assertIn("only when m1_evidence_state=OPPOSITE", prompt)
+
 if __name__ == "__main__":
     unittest.main()

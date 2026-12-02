@@ -813,8 +813,16 @@ class AIEngine:
             max_atr_age = 120.0
         if not math.isfinite(atr_age) or atr_age < 0.0 or atr_age > max_atr_age or atr_periods < 5.0:
             return "UNAVAILABLE"
-        pattern_confirmed = cls._metric_number(metrics, "bar_pattern_confirmed", 0.0) >= 0.5
-        pattern_direction = cls._metric_number(metrics, "bar_pattern_direction_code", 0.0)
+        # Screener payloads and dashboard/audit snapshots use different aliases.
+        # Resolve both schemas before deciding that M1 evidence is absent.
+        pattern_confirmed = cls._metric_number(
+            metrics, "bar_pattern_confirmed",
+            cls._metric_number(metrics, "m1_pattern_confirmed", 0.0),
+        ) >= 0.5
+        pattern_direction = cls._metric_number(
+            metrics, "bar_pattern_direction_code",
+            cls._metric_number(metrics, "m1_pattern_direction_code", 0.0),
+        )
         if pattern_confirmed and pattern_direction in {-1.0, 1.0}:
             matching = (direction == "BUY" and pattern_direction > 0.0) or (
                 direction == "SELL" and pattern_direction < 0.0
@@ -823,8 +831,12 @@ class AIEngine:
         # EMA9/EMA21 are not meaningful until 21 contiguous closed M1 bars exist.
         if bar_count < 21.0:
             return "UNAVAILABLE"
-        trend_up = cls._metric_number(metrics, "bar_trend_up", 0.0) >= 0.5
-        trend_down = cls._metric_number(metrics, "bar_trend_down", 0.0) >= 0.5
+        trend_up = cls._metric_number(
+            metrics, "bar_trend_up", cls._metric_number(metrics, "m1_trend_up", 0.0)
+        ) >= 0.5
+        trend_down = cls._metric_number(
+            metrics, "bar_trend_down", cls._metric_number(metrics, "m1_trend_down", 0.0)
+        ) >= 0.5
         if trend_up and trend_down:
             return "UNAVAILABLE"
         if direction == "BUY":
@@ -877,6 +889,28 @@ class AIEngine:
             prepared["spread_to_atr_ratio"] = spread / atr_pct
         else:
             prepared["spread_to_atr_ratio"] = None
+        direction = str(candidate_direction or "").strip().upper()
+        sign = 1.0 if direction == "BUY" else -1.0 if direction == "SELL" else 0.0
+        # These signed values are always expressed from the local candidate's
+        # perspective: positive supports this side; negative opposes it.
+        for source_key, normalized_key in (
+            ("price_change_pct", "candidate_signed_momentum_pct"),
+            ("price_vs_vwap_pct", "candidate_signed_vwap_pct"),
+            ("trade_flow_imbalance_30s", "candidate_signed_trade_flow_imbalance_30s"),
+            ("queue_imbalance_5s", "candidate_signed_queue_imbalance_5s"),
+            ("ofi_5s", "candidate_signed_ofi_5s"),
+        ):
+            value = cls._metric_number(prepared, source_key, math.nan)
+            prepared[normalized_key] = (
+                round(value * sign, 6)
+                if sign and math.isfinite(value) else None
+            )
+        # Missing net-R:R is represented explicitly as unavailable, never as
+        # an omitted/ambiguous field in the model's mandatory approval contract.
+        rr_available = cls._metric_number(
+            prepared, "entry_risk_reward_available", 0.0
+        )
+        prepared["entry_risk_reward_available"] = 1.0 if rr_available >= 0.5 else 0.0
         prepared["m1_evidence_state"] = cls._m1_evidence_state(prepared, candidate_direction)
         prepared["direction_evidence_state"] = classify_direction_evidence(candidate_direction, prepared)
         prepared["spread_to_atr_limit"] = cls._max_spread_to_atr_ratio()
@@ -1054,6 +1088,9 @@ class AIEngine:
         common_keys = (
             # Preserve the minimum decision contract first. Optional diagnostics
             # are placed later because prompt overflow trims from the tail.
+            "candidate_signed_momentum_pct", "candidate_signed_vwap_pct",
+            "candidate_signed_trade_flow_imbalance_30s",
+            "candidate_signed_queue_imbalance_5s", "candidate_signed_ofi_5s",
             "trade_data_mode", "trade_data_ready", "trade_metrics_age_sec",
             "trade_flow_imbalance_30s", "trade_flow_ready",
             "trade_flow_known_trade_count_30s", "trade_flow_known_volume_share_30s",
@@ -1149,10 +1186,15 @@ class AIEngine:
         # Compact immutable contract; reserve the remaining budget for live evidence.
         base = (
             "JSON only. Exact keys: final_decision=APPROVE|HOLD, confidence_score=number 0..1, "
-            "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION. "
+            "reason_code enum: APPROVED,HOLD_M1_CONTRADICTION,HOLD_UNCLEAR,HOLD_WEAK_DIRECTION,"
+            "HOLD_INSUFFICIENT_SUPPORT,HOLD_ENTRY_COST,HOLD_RISK_REWARD,HOLD_WIDE_SPREAD,"
+            "HOLD_WEAK_VOLUME,HOLD_STALE_BBO. "
             "Never select, change, invert, or output BUY/SELL. APPROVE authorizes only the exact local candidate side; candidate=NONE => HOLD. "
+            "Candidate-normalized signed metrics are authoritative: positive supports this exact candidate; negative opposes it. "
+            "Do not reinterpret raw BUY-minus-SELL flow signs; use candidate_signed_trade_flow_imbalance_30s. "
             f"VWAP inside +/-{vwap_neutral_band_pct:.3f}% is NEUTRAL, not a veto; opposite VWAP blocks. "
-            "HOLD_M1_CONTRADICTION only when m1_evidence_state=OPPOSITE; ALIGNED/NEUTRAL/UNAVAILABLE need another reason. "
+            "HOLD_M1_CONTRADICTION is valid only when m1_evidence_state=OPPOSITE. ALIGNED, NEUTRAL or UNAVAILABLE are not contradictions. "
+            "A matching fresh M1 breakout/pullback pattern is a valid M1 setup even when EMA trend flags are neutral; follow the supplied strategy variant. "
             f"Entry: trade_data_ready=1, trade age<=5s, volume_spike>=1.5, fresh BBO, spread<=0.5%, spread/ATR<={spread_to_atr_limit:.2f}. "
             "trade_data_mode=1 => trade_flow_ready=1; "
             "trade_flow_known_trade_count_30s>=trade_flow_min_known_trades_30s; "
@@ -1175,7 +1217,17 @@ class AIEngine:
             # Optional metric tails are trimmed below, so sizing against the
             # untrimmed metrics_text here would incorrectly suppress all RAG.
             rule_budget = max(0, min(320, max_chars - len(base) - 300))
-            rule_text = select_prompt_rules(direction, rag_context, max_chars=rule_budget)
+            rule_text = select_prompt_rules(
+                direction,
+                rag_context,
+                max_chars=rule_budget,
+                strategy_variant=str(prompt_metrics.get("strategy_variant") or ""),
+                m1_pattern=str(
+                    prompt_metrics.get("bar_pattern_name")
+                    or prompt_metrics.get("m1_pattern")
+                    or ""
+                ),
+            )
         rule_part = f" Advisory RAG context (never overrides hard checks): {rule_text}." if rule_text else ""
         metric_part = f" Metrics: {metrics_text}." if metrics_text else ""
 
