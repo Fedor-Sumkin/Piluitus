@@ -26,7 +26,11 @@ class ShadowScorecardTests(unittest.TestCase):
         with patch("shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0, 200.0, 260.0)):
             tracker.record_candidate(
                 "SBER", "BUY", base,
-                {"eligible": True, "score": 92.0, "regime": "TREND_ALIGNED"},
+                {
+                    "eligible": True, "score": 92.0, "regime": "TREND_ALIGNED",
+                    "strategy_score": 92.0, "strategy_score_min": 80.0,
+                    "strategy_eligible": True, "strategy_variant": "TREND_CONTINUATION",
+                },
             )
             tracker.observe_market_tick("SBER", {**base, "bid": 100.3, "ask": 100.4})
             tracker.record_candidate(
@@ -34,6 +38,9 @@ class ShadowScorecardTests(unittest.TestCase):
                 {
                     "eligible": False, "score": 64.0,
                     "regime": "TRANSITION_OR_RANGE",
+                    "strategy_score": 61.0, "strategy_score_min": 80.0,
+                    "strategy_eligible": False, "strategy_variant": "RANGE_BREAKOUT_PULLBACK",
+                    "strategy_hard_blocks": ["range_needs_fresh_breakout_queue_and_flow"],
                     "hard_blocks": ["atr_not_ready"],
                 },
             )
@@ -57,6 +64,13 @@ class ShadowScorecardTests(unittest.TestCase):
         self.assertEqual(segments["side_queue_alignment_5s=BUY|aligned"]["ok"], 1)
         self.assertEqual(segments["side_m1_pattern=SELL|NONE"]["ok"], 1)
         self.assertEqual(segments["hard_block=atr_not_ready"]["ok"], 1)
+        self.assertEqual(segments["strategy_variant=TREND_CONTINUATION"]["ok"], 1)
+        self.assertEqual(segments["strategy_eligibility=eligible"]["ok"], 1)
+        self.assertEqual(segments["strategy_score_band=90-100"]["ok"], 1)
+        self.assertEqual(segments["side_strategy_variant=BUY|TREND_CONTINUATION"]["ok"], 1)
+        self.assertEqual(segments["strategy_variant=RANGE_BREAKOUT_PULLBACK"]["ok"], 1)
+        self.assertEqual(segments["strategy_eligibility=ineligible"]["ok"], 1)
+        self.assertEqual(segments["horizon_strategy_variant=60s|TREND_CONTINUATION"]["ok"], 1)
 
     def test_component_score_points_are_persisted_and_segmented(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
