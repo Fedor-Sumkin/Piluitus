@@ -4048,6 +4048,36 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.critical(f"❌ Критическая ошибка старта БД в Lifespan: {exc}")
 
+    # Prime the risk gate before market candidates arrive. The dashboard reads
+    # _cached_trading_allowed; without this preflight it can remain CHECKING forever
+    # when pre-LLM filters reject every candidate before the normal risk gate.
+    risk_preflight_started = time_module.monotonic()
+    logger.info("[INITIAL RISK PREFLIGHT] Проверяем риск-ограничения независимо от торговых сигналов.")
+    try:
+        initial_risk_allowed = await risk_manager.is_trading_allowed(
+            db_manager, force_refresh=True
+        )
+        logger.info(
+            "[INITIAL RISK PREFLIGHT] completed allowed=%s reason=%s duration=%.3fs.",
+            bool(initial_risk_allowed),
+            getattr(risk_manager, "_trading_block_reason", None) or "NONE",
+            max(0.0, time_module.monotonic() - risk_preflight_started),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as risk_preflight_exc:
+        # Keep the dashboard explicit and fail closed, but do not permanently
+        # latch block_trading here: the next normal risk evaluation may recover.
+        risk_manager._cached_trading_allowed = False
+        risk_manager._trading_block_reason = "RISK_CHECK_ERROR"
+        risk_manager._loss_streak_pause_until = None
+        risk_manager._last_risk_snapshot_monotonic = time_module.monotonic()
+        logger.critical(
+            "[INITIAL RISK PREFLIGHT] failed; new entries remain blocked: %s",
+            type(risk_preflight_exc).__name__,
+            exc_info=True,
+        )
+
     # В v17 функция существовала, но не вызывалась при запуске: JSON мог не попасть в Redis.
     try:
         from knowledge_parser import TechnicalKnowledgeParser
