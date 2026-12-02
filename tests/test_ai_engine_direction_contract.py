@@ -129,7 +129,7 @@ class AIEngineDirectionContractTests(unittest.TestCase):
     def test_prompt_reserves_rag_m1_rule_and_mandatory_live_evidence(self) -> None:
         rag = (
             "[RISK / RISK_PER_TRADE]: risk <=0.5%; net R:R >=1.0.\n"
-            "[SELL / SELL_M1_TREND_CONTINUATION]: fresh bearish M1 close; EMA9 < EMA21."
+            "[SELL / M1_RANGE_BREAKOUT_SELL]: fresh bearish breakout close; body >=55%."
         )
         prompt = AIEngine._build_live_prompt(
             ticker="SBER", price=100.0, volume=10, candidate_direction="SELL",
@@ -153,7 +153,8 @@ class AIEngineDirectionContractTests(unittest.TestCase):
             rag_context=rag, max_chars=2100,
         )
         self.assertIn("Advisory RAG context (never overrides hard checks)", prompt)
-        self.assertIn("SELL_M1_TREND_CONTINUATION", prompt)
+        self.assertIn("M1_RANGE_BREAKOUT_SELL", prompt)
+        self.assertNotIn("SELL_M1_TREND_CONTINUATION", prompt)
         self.assertIn("trade_flow_ready=1", prompt)
         self.assertIn("bar_pattern_name=M1_RANGE_BREAKOUT_SELL", prompt)
         self.assertIn("entry_cost_to_atr_ratio=0.3", prompt)
