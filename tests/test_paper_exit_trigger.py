@@ -756,5 +756,63 @@ class PaperExitQuoteFreshnessTests(unittest.TestCase):
         self.assertIsNone(engine._latest_fresh_exit_quote("TEST", "BUY"))
 
 
+
+    def test_break_even_arm_uses_early_minimum_after_costs_are_covered(self):
+        self.engine.paper_breakeven_arm_r = 0.25
+        self.engine.paper_breakeven_arm_buffer_r = 0.05
+        self.engine.paper_commission_pct = 0.0354
+        self.engine.paper_slippage_bps = 1.0
+        trade = {
+            "side": "BUY",
+            "entry_price": 100.0,
+            "volume": 100,
+            "lots": 1,
+            "lot_size": 100,
+            "entry_commission_rub": 3.54,
+            "commission_pct_per_side": 0.0354,
+            "paper_breakeven_arm_r": 0.25,
+            "paper_breakeven_arm_buffer_r": 0.05,
+        }
+        with patch(
+            "execution.execution_layer.ASSET_METADATA",
+            {"TEST": {"price_tick": 0.01, "decimals": 2}},
+        ):
+            result = self.engine._paper_breakeven_arm_threshold_r(
+                "TEST", trade, initial_stop_distance=1.0, share_qty=100
+            )
+        self.assertEqual(result["arm_r"], 0.25)
+        self.assertGreater(result["cost_break_even_r"], 0.0)
+        self.assertEqual(result["buffer_r"], 0.05)
+
+    def test_break_even_arm_rises_when_real_costs_need_more_than_minimum_r(self):
+        self.engine.paper_breakeven_arm_r = 0.25
+        self.engine.paper_breakeven_arm_buffer_r = 0.05
+        self.engine.paper_commission_pct = 0.20
+        self.engine.paper_slippage_bps = 30.0
+        trade = {
+            "side": "SELL",
+            "entry_price": 100.0,
+            "volume": 100,
+            "lots": 1,
+            "lot_size": 100,
+            "entry_commission_rub": 20.0,
+            "commission_pct_per_side": 0.20,
+            "paper_breakeven_arm_r": 0.25,
+            "paper_breakeven_arm_buffer_r": 0.05,
+        }
+        with patch(
+            "execution.execution_layer.ASSET_METADATA",
+            {"TEST": {"price_tick": 0.01, "decimals": 2}},
+        ):
+            result = self.engine._paper_breakeven_arm_threshold_r(
+                "TEST", trade, initial_stop_distance=0.5, share_qty=100
+            )
+        self.assertGreater(result["cost_break_even_r"], 0.25)
+        self.assertAlmostEqual(
+            result["arm_r"],
+            result["cost_break_even_r"] + result["buffer_r"],
+            places=5,
+        )
+
 if __name__ == "__main__":
     unittest.main()
