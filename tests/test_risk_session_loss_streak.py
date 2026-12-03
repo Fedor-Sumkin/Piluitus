@@ -81,9 +81,10 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
     async def test_force_refresh_bypasses_recent_allowed_cache(self):
         now = datetime.now(MSK)
         trades = {
-            f"TODAY_{i}": closed_loss(
-                f"TODAY_{i}", now - timedelta(minutes=5 - i)
-            )
+            f"TODAY_{i}": {
+                **closed_loss(f"TODAY_{i}", now - timedelta(minutes=5 - i)),
+                "mode": "LIVE",
+            }
             for i in range(5)
         }
         manager = RiskManager(initial_deposit=20000.0)
@@ -92,7 +93,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         manager._blocked_date = now.date()
         db = FakeDB(trades)
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
             cached = await manager.is_trading_allowed(db)
             refreshed = await manager.is_trading_allowed(db, force_refresh=True)
 
@@ -104,13 +105,13 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(MSK)
         trades = {
             f"TODAY_{i}": closed_loss(
-                f"TODAY_{i}", now - timedelta(minutes=5 - i)
+                f"TODAY_{i}", now - timedelta(minutes=10 + i)
             )
             for i in range(5)
         }
         manager = RiskManager(
             initial_deposit=20000.0,
-            loss_streak_3_pause_sec=600,
+            loss_streak_3_pause_sec=60,
             loss_streak_5_pause_sec=1800,
         )
         db = FakeDB(trades)
