@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import unittest
 from unittest.mock import patch
 
@@ -9,7 +10,7 @@ from strategy.signal_guard import (
 )
 
 
-def sell_metrics() -> dict[str, float]:
+def sell_metrics() -> dict[str, object]:
     return {
         "price_change_pct": -0.20,
         "price_vs_vwap_pct": -0.12,
@@ -25,17 +26,37 @@ def sell_metrics() -> dict[str, float]:
         "order_book_age_sec": 0.2,
         "bbo_max_age_sec": 2.0,
         "bar_atr_pct": 0.40,
+        "bar_atr": 0.40,
+        "current_price": 100.0,
+        "bar_pattern_confirmed": 1.0,
+        "bar_pattern_direction_code": -1.0,
+        "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+        "bar_breakout_up": 0.0,
+        "bar_breakout_down": 1.0,
+        "bar_pullback_buy": 0.0,
+        "bar_pullback_sell": 0.0,
+        "bar_pattern_quality_score": 90.0,
+        "bar_pattern_signal_close": 100.0,
+        "_bar_pattern_signal_at_monotonic": time.monotonic(),
         "trade_data_ready": 1.0,
         "trade_metrics_age_sec": 0.5,
         "trade_flow_imbalance_30s": -0.25,
     }
 
 
-def buy_metrics() -> dict[str, float]:
+def buy_metrics() -> dict[str, object]:
     metrics = sell_metrics()
     metrics["price_change_pct"] = 0.20
     metrics["price_vs_vwap_pct"] = 0.12
     metrics["trade_flow_imbalance_30s"] = 0.25
+    metrics.update({
+        "bar_pattern_direction_code": 1.0,
+        "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
+        "bar_breakout_up": 1.0,
+        "bar_breakout_down": 0.0,
+        "bar_pullback_buy": 0.0,
+        "bar_pullback_sell": 0.0,
+    })
     return metrics
 
 
@@ -66,13 +87,17 @@ class PaperSellQualityGateTests(unittest.TestCase):
         metrics = sell_metrics()
         metrics["price_change_pct"] = -0.005
         metrics["price_vs_vwap_pct"] = -0.01
+        metrics["bar_pattern_confirmed"] = 0.0
+        metrics["bar_pattern_name"] = ""
+        metrics["bar_pattern_direction_code"] = 0.0
+        metrics["bar_breakout_down"] = 0.0
         with patch.dict("os.environ", {
             "PAPER_TRADING": "true",
             "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
-        self.assertIn("свежего совпадающего M1-паттерна", reason)
+        self.assertIn("нет свежего подтверждённого закрытого M1-паттерна", reason)
 
     def test_weak_or_opposing_aggressor_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()
