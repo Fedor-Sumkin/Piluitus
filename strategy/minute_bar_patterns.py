@@ -195,6 +195,7 @@ class MinuteBarPatternEngine:
             "bar_trend_down": 0.0,
             "bar_ema9": 0.0,
             "bar_ema21": 0.0,
+            "bar_ema21_slope_atr": 0.0,
             "bar_atr": 0.0,
             "bar_atr_pct": 0.0,
             "bar_atr_periods": 0.0,
@@ -400,11 +401,18 @@ class MinuteBarPatternEngine:
             ema9 = self._ema(closes, 9)
             ema21 = self._ema(closes, 21) if len(closes) >= 21 else 0.0
             atr_snapshot = self.get_atr_snapshot_from_bars(contiguous_bars)
+            atr_value = float(atr_snapshot["atr"])
+            prior_ema21 = self._ema(closes[:-1], 21) if len(closes) >= 22 else 0.0
+            ema21_slope_atr = (
+                (ema21 - prior_ema21) / atr_value
+                if ema21 > 0.0 and prior_ema21 > 0.0 and atr_value > 0.0 else 0.0
+            )
             cached_summary = {
                 "bar_count": float(bar_count),
                 "bar_ema9": ema9,
                 "bar_ema21": ema21,
-                "bar_atr": float(atr_snapshot["atr"]),
+                "bar_ema21_slope_atr": ema21_slope_atr,
+                "bar_atr": atr_value,
                 "bar_atr_periods": float(atr_snapshot["periods"]),
                 "bar_trend_up": float(ema9 > ema21) if bar_count >= 21 else 0.0,
                 "bar_trend_down": float(ema9 < ema21) if bar_count >= 21 else 0.0,
@@ -518,8 +526,15 @@ class MinuteBarPatternEngine:
         pullback_buy = False
         pullback_sell = False
         if len(bars) >= 21:
+            ema21_slope_atr = float(result.get("bar_ema21_slope_atr", 0.0) or 0.0)
+            trend_separation_atr = abs(ema9 - ema21) / atr
+            # A pullback is valid only inside a developed and still advancing
+            # EMA trend. Merely having EMA9 a fraction above/below EMA21 is not
+            # enough; that admitted many flat/choppy-market false positives.
             pullback_buy = (
                 ema9 > ema21
+                and trend_separation_atr >= 0.10
+                and ema21_slope_atr >= 0.02
                 and ema9 - 0.35 * atr <= bar.low <= ema9 + 0.15 * atr
                 and bar.close > ema9
                 and bar.close > bar.open
@@ -527,6 +542,8 @@ class MinuteBarPatternEngine:
             )
             pullback_sell = (
                 ema9 < ema21
+                and trend_separation_atr >= 0.10
+                and ema21_slope_atr <= -0.02
                 and ema9 - 0.15 * atr <= bar.high <= ema9 + 0.35 * atr
                 and bar.close < ema9
                 and bar.close < bar.open
