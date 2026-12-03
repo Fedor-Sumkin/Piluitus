@@ -35,6 +35,26 @@ from strategy.paper_position_reconciliation import audit_open_paper_position
 
 logger = logging.getLogger("Piluitus.ExecutionLayer")
 
+def resolve_stop_loss_cooldown_seconds(
+    paper_mode: bool,
+    configured_value: object | None = None,
+) -> float:
+    """Resolve same-side stop cooldown; PAPER defaults to 600s but honors explicit test overrides."""
+    default = 600.0 if paper_mode else 180.0
+    raw = (
+        configured_value
+        if configured_value is not None
+        else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", str(default))
+    )
+    try:
+        value = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(value) or value < 0.0:
+        return default
+    return value
+
+
 
 class BrokerClientProtocol(Protocol):
     async def place_order(
@@ -359,21 +379,9 @@ class BaseExecutionEngine:
         self.max_open_stop_risk_pct = self._bounded_pct(
             requested_open_stop_risk_pct, default=0.01, maximum=0.05
         )
-        try:
-            cooldown = float(
-                stop_loss_cooldown_sec if stop_loss_cooldown_sec is not None
-                else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", "600")
-            )
-            # PAPER must retain a ten-minute same-side cooldown after a net loss,
-            # even when an older local .env still requests the former 180s value.
-            minimum_cooldown = 600.0 if self.paper_mode else 0.0
-            self.stop_loss_cooldown_sec = (
-                max(minimum_cooldown, cooldown)
-                if math.isfinite(cooldown)
-                else (600.0 if self.paper_mode else 180.0)
-            )
-        except (TypeError, ValueError):
-            self.stop_loss_cooldown_sec = 600.0 if self.paper_mode else 180.0
+        self.stop_loss_cooldown_sec = resolve_stop_loss_cooldown_seconds(
+            self.paper_mode, stop_loss_cooldown_sec
+        )
         try:
             self.repeat_stop_window_sec = max(
                 60.0, _finite_or_default(os.getenv("PILUITUS_REPEAT_SL_WINDOW_SEC", "1800"), 1800.0)
