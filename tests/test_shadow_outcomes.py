@@ -472,7 +472,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         segments = tracker.statistics_snapshot()["segments"]
         self.assertEqual(segments["m1_pattern_regime=RANGE_OR_MIXED"]["labels"], 1)
         self.assertEqual(segments["m1_pattern_quality=80_100"]["labels"], 1)
-        self.assertEqual(segments["side_m1_pattern=SBER|M1_RANGE_BREAKOUT_BUY"]["labels"], 1)
+        self.assertEqual(segments["side_m1_pattern=BUY|M1_RANGE_BREAKOUT_BUY"]["labels"], 1)
 
     def test_market_regime_and_entry_economics_are_carried_into_forward_labels(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
