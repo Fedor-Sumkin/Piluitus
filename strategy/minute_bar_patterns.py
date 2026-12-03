@@ -383,11 +383,21 @@ class MinuteBarPatternEngine:
         cache_key = (bar_count, int(last_bar.bucket), id(last_bar))
         cache = state.get("_closed_summary_cache")
         if not isinstance(cache, tuple) or len(cache) != 2 or cache[0] != cache_key:
+            # Indicators use the same latest contiguous closed-bar suffix.
+            # A short feed gap must not blend pre-gap trend/volatility into a
+            # fresh signal; the suffix also prevents EMA warm-up from restarting
+            # on an arbitrary 36/63-bar truncation.
             closed_bars = list(bars)
-            closes = [bar.close for bar in closed_bars]
-            ema9 = self._ema(closes[-min(bar_count, 36):], 9)
-            ema21 = self._ema(closes[-min(bar_count, 63):], 21) if bar_count >= 21 else 0.0
-            atr_snapshot = self.get_atr_snapshot_from_bars(closed_bars)
+            contiguous_bars = [closed_bars[-1]]
+            for prior in reversed(closed_bars[:-1]):
+                if prior.bucket + 1 != contiguous_bars[-1].bucket:
+                    break
+                contiguous_bars.append(prior)
+            contiguous_bars.reverse()
+            closes = [bar.close for bar in contiguous_bars]
+            ema9 = self._ema(closes, 9)
+            ema21 = self._ema(closes, 21) if len(closes) >= 21 else 0.0
+            atr_snapshot = self.get_atr_snapshot_from_bars(contiguous_bars)
             cached_summary = {
                 "bar_count": float(bar_count),
                 "bar_ema9": ema9,
@@ -472,9 +482,14 @@ class MinuteBarPatternEngine:
 
         previous_five = recent_six[:-1]
         bar = recent_six[-1]
-        atr = self._atr(bars)
+        # Use the exact same gap-aware ATR as the public risk/execution
+        # snapshot. The former _atr(bars) call could include ranges from before
+        # an earlier data gap and distort breakout extension and gap checks.
+        atr_snapshot = self.get_atr_snapshot_from_bars(bars)
+        atr = float(atr_snapshot["atr"])
+        min_atr_periods = min(14, max(2, _env_int("PILUITUS_ATR_MIN_PERIODS", 5)))
         candle_range = bar.high - bar.low
-        if atr <= 0 or candle_range <= 0:
+        if atr <= 0 or int(atr_snapshot["periods"]) < min_atr_periods or candle_range <= 0:
             return result
 
         body_ratio = abs(bar.close - bar.open) / candle_range
@@ -494,9 +509,10 @@ class MinuteBarPatternEngine:
             and close_position <= 0.25
         )
 
-        closes = [item.close for item in bars]
-        ema9 = self._ema(closes[-min(len(closes), 36):], 9)
-        ema21 = self._ema(closes[-min(len(closes), 63):], 21) if len(closes) >= 21 else 0.0
+        # Reuse the gap-aware indicator values from _summarize so the
+        # displayed trend and the actual pullback decision cannot disagree.
+        ema9 = float(result["bar_ema9"])
+        ema21 = float(result["bar_ema21"])
         pullback_buy = False
         pullback_sell = False
         if len(bars) >= 21:
