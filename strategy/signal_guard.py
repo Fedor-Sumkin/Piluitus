@@ -122,10 +122,14 @@ def validate_paper_m1_pattern(
     current_price = _num(
         metrics, "current_price", _num(metrics, "price", math.nan)
     )
+    # Measure distance against the executable side, not a last-trade/mid proxy.
+    executable_price = _num(metrics, "ask" if side == "BUY" else "bid", math.nan)
+    if not math.isfinite(executable_price) or executable_price <= 0.0:
+        executable_price = current_price
     atr = _num(metrics, "bar_atr", math.nan)
     if (
         not math.isfinite(signal_close) or signal_close <= 0.0
-        or not math.isfinite(current_price) or current_price <= 0.0
+        or not math.isfinite(executable_price) or executable_price <= 0.0
         or not math.isfinite(atr) or atr <= 0.0
     ):
         return False, (
@@ -140,7 +144,7 @@ def validate_paper_m1_pattern(
     if not math.isfinite(max_gap_atr) or max_gap_atr <= 0.0:
         max_gap_atr = 0.35
     max_gap_atr = min(2.0, max(0.05, max_gap_atr))
-    entry_gap_atr = abs(current_price - signal_close) / atr
+    entry_gap_atr = abs(executable_price - signal_close) / atr
     signal_age = time.monotonic() - signal_at
     metrics["bar_pattern_signal_age_sec"] = round(signal_age, 3)
     metrics["bar_pattern_entry_gap_atr"] = round(entry_gap_atr, 4)
