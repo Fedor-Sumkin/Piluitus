@@ -1198,7 +1198,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "llm_hold", "llm_hold_buy", "llm_hold_sell", "llm_contract_violation",
         "llm_contract_retry", "llm_contract_retry_recovered", "llm_contract_retry_failed",
         "orders_opened_buy", "orders_opened_sell", "guard_blocked",
-        "guard_quotes", "guard_spread", "guard_cost", "guard_queue_flow", "guard_atr",
+        "guard_quotes", "guard_spread", "guard_cost", "guard_queue_flow", "guard_m1_pattern", "guard_atr",
         "guard_volume", "guard_direction", "guard_size", "guard_risk_reward",
         "guard_text", "guard_other", "confidence_blocked", "risk_blocked", "zero_lot",
         "strategy_shadow_evaluated", "strategy_shadow_pass", "strategy_shadow_reject",
@@ -1240,7 +1240,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "recovered=%(llm_contract_retry_recovered)d,failed=%(llm_contract_retry_failed)d); "
         "открыто(BUY=%(orders_opened_buy)d,SELL=%(orders_opened_sell)d); "
         "Guard=%(guard_blocked)d (BBO=%(guard_quotes)d, спред=%(guard_spread)d, издержки=%(guard_cost)d, "
-        "queue_flow=%(guard_queue_flow)d, ATR=%(guard_atr)d, объём=%(guard_volume)d, "
+        "queue_flow=%(guard_queue_flow)d, M1_pattern=%(guard_m1_pattern)d, ATR=%(guard_atr)d, объём=%(guard_volume)d, "
         "направление=%(guard_direction)d, размер=%(guard_size)d, RR=%(guard_risk_reward)d, "
         "текст=%(guard_text)d, прочее=%(guard_other)d); "
         "ORDER_BOOK: принятых_состояний=%(orderbook_updates)d, затронуто_сторон_BBO=%(orderbook_side_touches)d, "
@@ -3249,6 +3249,11 @@ class MarketWorker:
                 if candidate_direction in {"BUY", "SELL"}:
                     evidence, post_llm_refresh = refresh_post_llm_evidence(
                         screener, ticker, evidence
+                    )
+                    # Recompute the post-LLM M1 label from the preserved closed-bar snapshot.
+                    # The execution guard still rechecks the original signal age and entry gap.
+                    evidence["m1_evidence_state"] = AIEngine._m1_evidence_state(
+                        evidence, candidate_direction
                     )
                     evidence["direction_evidence_state"] = classify_direction_evidence(
                         candidate_direction, evidence
