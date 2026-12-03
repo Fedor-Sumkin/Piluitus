@@ -43,6 +43,7 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertEqual(result["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
         self.assertGreater(result["bar_pattern_quality_score"], 0.0)
         self.assertLessEqual(result["bar_pattern_quality_score"], 100.0)
+        self.assertAlmostEqual(result["bar_pattern_signal_close"], strong.close)
 
     def test_breakout_is_rejected_if_next_minute_quote_reenters_range(self) -> None:
         engine = self._engine()
