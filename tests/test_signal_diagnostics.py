@@ -34,6 +34,19 @@ class SignalDiagnosticReasonTests(unittest.TestCase):
         self.assertEqual(classify_guard_reason("Нет направленного импульса цены"), "direction")
         self.assertEqual(classify_guard_reason("Risk/Reward ниже минимума"), "risk_reward")
 
+    def test_classifies_m1_pattern_blocks_separately_from_atr_readiness(self) -> None:
+        for reason in (
+            "PAPER BUY заблокирован: нет свежего подтверждённого закрытого M1-паттерна",
+            "PAPER SELL заблокирован: качество M1-паттерна недостаточно",
+            "Цена ушла от закрытия сигнальной M1-свечи на 0.40 ATR",
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(classify_guard_reason(reason), "m1_pattern")
+        self.assertEqual(
+            classify_guard_reason("Недостаточно закрытых M1-диапазонов для ATR: 3/5"),
+            "atr",
+        )
+
     def test_unknown_reasons_remain_in_other(self) -> None:
         self.assertEqual(classify_guard_reason("unclassified condition"), "other")
 
