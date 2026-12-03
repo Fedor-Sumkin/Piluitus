@@ -577,6 +577,10 @@ class MinuteBarPatternEngine:
             breakout_up = False
         if raw_breakout_down and not breakout_retest_confirmed:
             breakout_down = False
+        if pattern_regime == "TREND_UP" and raw_breakout_down:
+            breakout_down = False
+        if pattern_regime == "TREND_DOWN" and raw_breakout_up:
+            breakout_up = False
         rejection_reason = ""
         if raw_breakout_up or raw_breakout_down:
             if not breakout_candle_quality:
@@ -585,6 +589,11 @@ class MinuteBarPatternEngine:
                 rejection_reason = "BREAKOUT_OVEREXTENDED"
             elif not breakout_retest_confirmed:
                 rejection_reason = "BREAKOUT_REENTERED_RANGE"
+            elif (
+                (pattern_regime == "TREND_UP" and raw_breakout_down)
+                or (pattern_regime == "TREND_DOWN" and raw_breakout_up)
+            ):
+                rejection_reason = "BREAKOUT_COUNTER_TREND"
         result.update({
             "bar_ema9": ema9,
             "bar_ema21": ema21,
