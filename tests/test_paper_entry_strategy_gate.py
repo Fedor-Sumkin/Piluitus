@@ -117,6 +117,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
     def test_entry_is_blocked_when_price_chases_too_far_from_signal_candle(self):
         metrics = strong_paper_metrics()
         metrics["current_price"] = 100.20
+        metrics["ask"] = 100.20  # BUY distance uses the executable Ask, not last price.
         valid, reason = self._validate(metrics)
         self.assertFalse(valid)
         self.assertIn("ушла от закрытия сигнальной M1-свечи", reason)
