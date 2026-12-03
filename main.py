@@ -3960,14 +3960,14 @@ async def lifespan(app: FastAPI):
         "[ENTRY COST POLICY] commission=%s%%/side slippage=%s bps/side "
         "execution_cost_ATR_limit=%s pre_LLM_cost_ATR_limit=%s execution_spread_ATR_limit=%s "
         "pre_LLM_spread_ATR_limit=%s pre_LLM_volume_spike_min=%s strategy_gate=POST_LLM; "
-        "PRE-LLM limits are analytical only; final execution gates remain strict.",
+        "PRE-LLM defaults mirror final cost/spread/volume gates; broader explicit values are analytical only.",
         os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
         os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
         os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "1.25"),
+        os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "0.50"),
         os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "1.25"),
-        os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "0.50"),
+        os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "0.50"),
+        os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "1.50"),
     )
 
     try:
