@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from risk_manager import RiskManager
+from config import Settings
 
 
 MSK = timezone(timedelta(hours=3))
@@ -50,6 +51,9 @@ def closed_loss(order_id, timestamp):
 
 
 class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
+    def test_paper_three_loss_pause_cannot_be_configured_below_ten_minutes(self):
+        self.assertGreaterEqual(Settings.PAPER_LOSS_STREAK_3_PAUSE_SEC, 600)
+
     async def test_previous_day_losses_do_not_pause_first_trade_of_new_day(self):
         now = datetime.now(MSK)
         previous_day = now - timedelta(days=1, minutes=10)
