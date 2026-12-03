@@ -228,7 +228,7 @@ class Settings:
         "PILUITUS_PAPER_BREAKEVEN_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_BREAKEVEN_ARM_R: float = min(
-        3.0, max(0.75, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_R", "0.75")))
+        3.0, max(0.25, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_R", "0.25")))
     )
     PAPER_BREAKEVEN_ARM_BUFFER_R: float = min(
         0.50, max(0.0, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_BUFFER_R", "0.05")))
@@ -273,7 +273,7 @@ class Settings:
         "PILUITUS_PAPER_PARTIAL_PROFIT_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_PARTIAL_PROFIT_ARM_R: float = min(
-        5.0, max(0.5, float(os.getenv("PILUITUS_PAPER_PARTIAL_PROFIT_ARM_R", "1.0")))
+        5.0, max(0.5, float(os.getenv("PILUITUS_PAPER_PARTIAL_PROFIT_ARM_R", "0.5")))
     )
     PAPER_PARTIAL_PROFIT_FRACTION: float = min(
         0.9, max(0.1, float(os.getenv("PILUITUS_PAPER_PARTIAL_PROFIT_FRACTION", "0.50")))
@@ -308,7 +308,7 @@ class Settings:
     MAX_DRAWDOWN_PCT: float = min(float(os.getenv("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
     # General/LIVE three-loss pause remains 600s; PAPER uses its isolated test override below.
     LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
-    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "60")))
+    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(600, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "600")))
     LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
     # Five consecutive losses stop new entries for the remainder of the Moscow
     # trading date; the next trading date starts with a fresh session streak.
