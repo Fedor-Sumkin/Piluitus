@@ -41,6 +41,8 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         result = engine._pattern_for_closed_bar(state, strong, 100.4, 100.0)
         self.assertEqual(result["bar_breakout_up"], 1.0)
         self.assertEqual(result["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
+        self.assertGreater(result["bar_pattern_quality_score"], 0.0)
+        self.assertLessEqual(result["bar_pattern_quality_score"], 100.0)
 
     def test_pattern_atr_uses_latest_contiguous_suffix_after_earlier_gap(self) -> None:
         engine = self._engine()
