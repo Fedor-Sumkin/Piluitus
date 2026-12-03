@@ -861,22 +861,37 @@ class RiskManager:
 
             if loss_streak >= self.loss_streak_hard_stop:
                 signature = f"{today.isoformat()}:{expected_mode}:{loss_streak}:{latest_loss_at.isoformat() if latest_loss_at else 'none'}"
-                if signature != self._loss_pause_signature:
-                    risk_logger.critical(
-                        "🛑 [SESSION LOSS HARD STOP] session_date=%s mode=%s; "
-                        "%d последовательных убыточных сделок (порог=%d). "
-                        "Новые входы заблокированы до следующей торговой даты MSK.",
-                        today.isoformat(), expected_mode, loss_streak,
-                        self.loss_streak_hard_stop,
-                    )
-                    self._loss_pause_signature = signature
-                self.block_trading = True
-                self._blocked_date = today
-                self._trading_block_reason = "LOSS_STREAK_HARD_STOP"
-                return _cache_result(False)
+                if expected_mode == "PAPER":
+                    if signature != self._loss_pause_signature:
+                        risk_logger.warning(
+                            "⚠️ [PAPER LOSS STREAK OBSERVATION] session_date=%s; "
+                            "%d consecutive net losses (observation threshold=%d). "
+                            "PAPER entries remain eligible; daily-loss, drawdown, "
+                            "position-risk and instrument circuit breakers remain active.",
+                            today.isoformat(), loss_streak, self.loss_streak_hard_stop,
+                        )
+                        self._loss_pause_signature = signature
+                else:
+                    if signature != self._loss_pause_signature:
+                        risk_logger.critical(
+                            "🛑 [SESSION LOSS HARD STOP] session_date=%s mode=%s; "
+                            "%d последовательных убыточных сделок (порог=%d). "
+                            "Новые входы заблокированы до следующей торговой даты MSK.",
+                            today.isoformat(), expected_mode, loss_streak,
+                            self.loss_streak_hard_stop,
+                        )
+                        self._loss_pause_signature = signature
+                    self.block_trading = True
+                    self._blocked_date = today
+                    self._trading_block_reason = "LOSS_STREAK_HARD_STOP"
+                    return _cache_result(False)
 
+            # Diagnostic PAPER mode: keep the short 3-loss cooldown, but do not
+            # add the separate 5-loss timed pause. Other risk guards remain active.
             pause_sec = (
-                self.loss_streak_5_pause_sec if loss_streak >= 5
+                self.loss_streak_3_pause_sec
+                if expected_mode == "PAPER" and loss_streak >= 3
+                else self.loss_streak_5_pause_sec if loss_streak >= 5
                 else self.loss_streak_3_pause_sec if loss_streak >= 3
                 else 0
             )
