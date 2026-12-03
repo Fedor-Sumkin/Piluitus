@@ -44,6 +44,45 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertGreater(result["bar_pattern_quality_score"], 0.0)
         self.assertLessEqual(result["bar_pattern_quality_score"], 100.0)
 
+    def test_breakout_is_rejected_if_next_minute_quote_reenters_range(self) -> None:
+        engine = self._engine()
+        bars = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        strong = MinuteBar(bucket=5, open=99.5, high=100.5, low=99.5, close=100.4, ticks=4)
+        state = {"bars": __import__("collections").deque(bars + [strong]), "last_closed_bar_monotonic": 100.0}
+        result = engine._pattern_for_closed_bar(state, strong, 99.95, 100.0)
+        self.assertEqual(result["bar_breakout_up"], 0.0)
+        self.assertEqual(result["bar_pattern_confirmed"], 0.0)
+        self.assertEqual(result["bar_pattern_rejection_reason"], "BREAKOUT_REENTERED_RANGE")
+
+    def test_breakout_rejects_long_wick_or_weak_body(self) -> None:
+        engine = self._engine()
+        bars = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        weak = MinuteBar(bucket=5, open=99.0, high=101.0, low=98.9, close=100.3, ticks=4)
+        state = {"bars": __import__("collections").deque(bars + [weak]), "last_closed_bar_monotonic": 100.0}
+        result = engine._pattern_for_closed_bar(state, weak, 100.3, 100.0)
+        self.assertEqual(result["bar_breakout_up"], 0.0)
+        self.assertEqual(result["bar_pattern_confirmed"], 0.0)
+        self.assertEqual(result["bar_pattern_rejection_reason"], "BREAKOUT_CANDLE_WEAK_OR_WICK_REJECTED")
+
+    def test_breakout_rejects_exhausted_extension(self) -> None:
+        engine = self._engine()
+        bars = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        exhausted = MinuteBar(bucket=5, open=99.5, high=102.0, low=99.5, close=101.8, ticks=4)
+        state = {"bars": __import__("collections").deque(bars + [exhausted]), "last_closed_bar_monotonic": 100.0}
+        result = engine._pattern_for_closed_bar(state, exhausted, 101.8, 100.0)
+        self.assertEqual(result["bar_breakout_up"], 0.0)
+        self.assertEqual(result["bar_pattern_confirmed"], 0.0)
+        self.assertEqual(result["bar_pattern_rejection_reason"], "BREAKOUT_OVEREXTENDED")
+
     def test_pattern_atr_uses_latest_contiguous_suffix_after_earlier_gap(self) -> None:
         engine = self._engine()
         old = [
