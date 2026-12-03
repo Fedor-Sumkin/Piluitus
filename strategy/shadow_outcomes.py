@@ -424,6 +424,7 @@ class ShadowForwardTracker:
             "m1_breakout_retest_confirmed": _number(metrics, "bar_breakout_retest_confirmed", math.nan),
             "m1_signal_gap_atr": _number(metrics, "bar_signal_gap_atr", math.nan),
             "m1_breakout_extension_atr": _number(metrics, "bar_breakout_extension_atr", math.nan),
+            "m1_breakout_actual_extension_atr": _number(metrics, "bar_breakout_actual_extension_atr", math.nan),
             "m1_breakout_max_extension_atr": _number(metrics, "bar_breakout_max_extension_atr", math.nan),
             "remaining_horizons": list(self.horizons_seconds),
             # Excursions are net of configured two-sided costs; gross values are
@@ -748,6 +749,7 @@ class ShadowForwardTracker:
                         "m1_breakout_retest_confirmed": row["m1_breakout_retest_confirmed"],
                         "m1_signal_gap_atr": row["m1_signal_gap_atr"],
                         "m1_breakout_extension_atr": row["m1_breakout_extension_atr"],
+                        "m1_breakout_actual_extension_atr": row["m1_breakout_actual_extension_atr"],
                         "m1_breakout_max_extension_atr": row["m1_breakout_max_extension_atr"],
                         "queue_imbalance": row["queue_imbalance"],
                         "queue_imbalance_5s": row["queue_imbalance_5s"],
