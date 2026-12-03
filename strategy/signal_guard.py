@@ -587,6 +587,20 @@ def validate_signal_evidence(
             return False, "Некорректен предварительный лимит Spread/ATR; вход заблокирован."
         if not math.isfinite(pre_llm_spread_limit) or pre_llm_spread_limit <= 0.0:
             return False, "Предварительный лимит Spread/ATR должен быть положительным."
+        try:
+            execution_spread_limit = float(
+                os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False, "Некорректен окончательный лимит Spread/ATR; вход заблокирован."
+        if not math.isfinite(execution_spread_limit) or execution_spread_limit <= 0.0:
+            return False, "Окончательный лимит Spread/ATR должен быть положительным."
+        # PRE-LLM may be stricter than execution, never looser: do not spend
+        # inference on a candidate that the final spread gate must reject.
+        pre_llm_spread_limit = min(
+            min(2.0, max(0.05, pre_llm_spread_limit)),
+            min(2.0, max(0.05, execution_spread_limit)),
+        )
     spread_atr_ok, spread_atr_reason = validate_spread_to_atr(
         metrics, max_ratio=pre_llm_spread_limit
     )
@@ -610,9 +624,9 @@ def validate_signal_evidence(
             return False, "Некорректен предварительный минимум объёмного импульса; вход заблокирован."
         if not math.isfinite(configured_pre_llm_volume) or configured_pre_llm_volume < 0.0:
             return False, "Предварительный минимум объёмного импульса должен быть неотрицательным."
-        # A lower threshold only lets vLLM inspect the setup; the final gate
-        # still requires MIN_VOLUME_SPIKE before any order may be executed.
-        minimum_volume_spike = min(MIN_VOLUME_SPIKE, configured_pre_llm_volume)
+        # PRE-LLM may require a stronger impulse, but it cannot admit a
+        # candidate below the final execution minimum.
+        minimum_volume_spike = max(MIN_VOLUME_SPIKE, configured_pre_llm_volume)
     if volume_spike < minimum_volume_spike:
         return False, (
             f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
@@ -751,9 +765,13 @@ def validate_paper_market_quality(
             return False, "PAPER-вход заблокирован: некорректен лимит предварительной оценки cost/ATR."
         if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
             return False, "PAPER-вход заблокирован: лимит предварительной оценки cost/ATR должен быть положительным."
-        # This is an analytical ceiling only. The post-LLM check below the
-        # pipeline still applies execution_cost_limit unchanged.
-        evaluation_cost_limit = min(2.0, max(0.05, configured_pre_llm_limit))
+        # PRE-LLM may be stricter than execution, never looser. A wider
+        # analytical override only wastes inference because final execution
+        # would reject the same candidate on cost/ATR.
+        evaluation_cost_limit = min(
+            execution_cost_limit,
+            min(2.0, max(0.05, configured_pre_llm_limit)),
+        )
 
     economics = validate_entry_economics(
         side=side,
