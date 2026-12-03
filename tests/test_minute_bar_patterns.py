@@ -71,6 +71,17 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         closes = [bar.close for bar in bars]
         self.assertAlmostEqual(result["bar_ema9"], engine._ema(closes, 9))
         self.assertAlmostEqual(result["bar_ema21"], engine._ema(closes, 21))
+        self.assertGreater(result["bar_ema21_slope_atr"], 0.0)
+
+    def test_flat_market_has_no_directional_ema_slope(self) -> None:
+        engine = self._engine()
+        bars = [
+            MinuteBar(bucket=i, open=100.0, high=101.0, low=99.0, close=100.0, ticks=4)
+            for i in range(40)
+        ]
+        state = {"bars": __import__("collections").deque(bars), "last_closed_bar_monotonic": 100.0}
+        result = engine._summarize(state, 100.0, 100.0)
+        self.assertAlmostEqual(result["bar_ema21_slope_atr"], 0.0)
 
     def test_unmeasured_candle_geometry_is_not_reported_as_neutral_numeric_data(self):
         metrics = MinuteBarPatternEngine._empty()
