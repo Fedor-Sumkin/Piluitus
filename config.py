@@ -306,7 +306,7 @@ class Settings:
     MAX_OPEN_STOP_RISK_PCT: float = min(float(os.getenv("PILUITUS_MAX_OPEN_STOP_RISK_PCT", "0.01")), 0.05)
     DRAWDOWN_WARNING_PCT: float = min(float(os.getenv("PILUITUS_DRAWDOWN_WARNING_PCT", "0.03")), 0.50)
     MAX_DRAWDOWN_PCT: float = min(float(os.getenv("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
-    # General/LIVE three-loss pause remains 600s; PAPER uses its isolated test override below.
+    # PAPER and LIVE use a minimum 600s pause after three consecutive net losses.
     LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
     PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(600, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "600")))
     LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
