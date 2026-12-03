@@ -581,7 +581,7 @@ def validate_signal_evidence(
     if pre_llm_evaluation:
         try:
             pre_llm_spread_limit = float(
-                os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "1.25")
+                os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "0.50")
             )
         except (TypeError, ValueError, OverflowError):
             return False, "Некорректен предварительный лимит Spread/ATR; вход заблокирован."
@@ -604,7 +604,7 @@ def validate_signal_evidence(
     if pre_llm_evaluation:
         try:
             configured_pre_llm_volume = float(
-                os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "0.50")
+                os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "1.50")
             )
         except (TypeError, ValueError, OverflowError):
             return False, "Некорректен предварительный минимум объёмного импульса; вход заблокирован."
