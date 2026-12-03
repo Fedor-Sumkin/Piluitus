@@ -837,6 +837,7 @@ class ShadowForwardTracker:
                         "m1_breakout_retest_confirmed": row["m1_breakout_retest_confirmed"],
                         "m1_signal_gap_atr": row["m1_signal_gap_atr"],
                         "m1_breakout_extension_atr": row["m1_breakout_extension_atr"],
+                        "m1_breakout_actual_extension_atr": row["m1_breakout_actual_extension_atr"],
                         "m1_breakout_max_extension_atr": row["m1_breakout_max_extension_atr"],
                         "queue_imbalance": row["queue_imbalance"],
                         "queue_imbalance_5s": row["queue_imbalance_5s"],
