@@ -183,8 +183,15 @@ def evaluate_scalping_candidate(
         else _number(metrics, "bar_trend_down") >= 0.5
     )
     if pattern_confirmed and pattern_side == side:
-        components["m1_pattern"] = 20.0
-        reasons.append("fresh_matching_m1_pattern")
+        pattern_quality = _number(metrics, "bar_pattern_quality_score", 0.0)
+        # Real engine signals carry a deterministic candle-quality score.
+        # Legacy fixtures without it retain the previous baseline for backwards
+        # compatibility; live signals are scored proportionally, not binary.
+        components["m1_pattern"] = (
+            round(20.0 * min(100.0, max(0.0, pattern_quality)) / 100.0, 2)
+            if pattern_quality > 0.0 else 20.0
+        )
+        reasons.append("fresh_matching_m1_pattern_with_quality_score")
     elif pattern_confirmed and pattern_side and pattern_side != side:
         components["m1_pattern"] = 0.0
         hard_blocks.append("m1_pattern_conflicts_with_candidate")
