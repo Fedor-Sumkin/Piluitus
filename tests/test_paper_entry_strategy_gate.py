@@ -159,6 +159,27 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertFalse(final_ok)
         self.assertIn("лимит_исполнения=0.50", final_reason)
 
+    def test_pre_llm_default_volume_gate_matches_final_minimum(self):
+        metrics = strong_paper_metrics()
+        metrics["volume_spike"] = 0.80
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=True):
+            valid, reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
+                pre_llm_evaluation=True, require_strategy_quality=False,
+            )
+        self.assertFalse(valid)
+        self.assertIn("при минимуме 1.50×", reason)
+
     def test_pre_llm_volume_is_advisory_but_final_volume_gate_is_unchanged(self):
         metrics = strong_paper_metrics()
         metrics["volume_spike"] = 0.80
