@@ -29,6 +29,8 @@ def classify_guard_reason(reason: object) -> str:
         return "cost"
     if "спред" in value or "spread" in value:
         return "spread"
+    if any(marker in value for marker in ("m1-паттерн", "m1-свеч", "m1 pattern", "closed m1 trigger")):
+        return "m1_pattern"
     if "atr" in value or "m1-диапазон" in value or "m1-истори" in value or "m1 " in value:
         return "atr"
     if (
