@@ -205,6 +205,8 @@ class MinuteBarPatternEngine:
             "bar_close_position": None,
             "bar_signal_gap_atr": None,
             "bar_breakout_extension_atr": 0.0,
+            "bar_pattern_quality_score": 0.0,
+            "bar_pattern_regime": "UNCLASSIFIED",
             "bar_pattern_name": "",
             "_bar_pattern_signal_at_monotonic": -1.0,
         }
@@ -534,15 +536,23 @@ class MinuteBarPatternEngine:
         # Reject a setup if the first observed price of the new minute has already
         # run too far from the signal candle's close. This is a gap/chase guard.
         gap_atr = abs(entry_price - bar.close) / atr
+        trend_distance_atr = abs(ema9 - ema21) / atr if ema21 > 0 and atr > 0 else 0.0
+        pattern_regime = (
+            "TREND_UP" if ema9 > ema21 and trend_distance_atr >= 0.10
+            else "TREND_DOWN" if ema9 < ema21 and trend_distance_atr >= 0.10
+            else "RANGE_OR_MIXED" if ema21 > 0 else "UNCLASSIFIED"
+        )
         result.update({
             "bar_ema9": ema9,
             "bar_ema21": ema21,
             "bar_atr": atr,
+            "bar_atr_periods": float(atr_snapshot["periods"]),
             "bar_atr_pct": (atr / entry_price * 100.0) if entry_price > 0 else 0.0,
             "bar_body_ratio": body_ratio,
             "bar_close_position": close_position,
             "bar_signal_gap_atr": gap_atr,
             "bar_breakout_extension_atr": self.breakout_extension_atr,
+            "bar_pattern_regime": pattern_regime,
             "bar_breakout_up": float(breakout_up),
             "bar_breakout_down": float(breakout_down),
             "bar_pullback_buy": float(pullback_buy),
@@ -564,9 +574,30 @@ class MinuteBarPatternEngine:
             direction, name = -1, "M1_EMA_PULLBACK_SELL"
 
         if direction and gap_atr <= self.max_signal_gap_atr:
+            directional_close = close_position if direction > 0 else 1.0 - close_position
+            body_quality = min(1.0, body_ratio / 0.75)
+            close_quality = min(1.0, max(0.0, (directional_close - 0.50) / 0.50))
+            if "BREAKOUT" in name:
+                extension = (
+                    (bar.close - prior_high) / atr if direction > 0
+                    else (prior_low - bar.close) / atr
+                )
+                trigger_quality = min(1.0, max(0.0, extension / 0.50))
+            else:
+                reclaim = (
+                    (bar.close - ema9) / atr if direction > 0
+                    else (ema9 - bar.close) / atr
+                )
+                trigger_quality = min(1.0, max(0.0, reclaim / 0.35))
+            gap_quality = min(1.0, max(0.0, 1.0 - gap_atr / self.max_signal_gap_atr))
+            quality_score = round(
+                30.0 * body_quality + 25.0 * close_quality
+                + 25.0 * trigger_quality + 20.0 * gap_quality, 2
+            )
             result["bar_pattern_confirmed"] = 1.0
             result["bar_pattern_direction_code"] = float(direction)
             result["bar_pattern_name"] = name
+            result["bar_pattern_quality_score"] = quality_score
             result["_bar_pattern_signal_at_monotonic"] = float(now)
         return result
 
