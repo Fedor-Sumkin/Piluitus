@@ -210,6 +210,9 @@ class MinuteBarPatternEngine:
             "bar_body_ratio": None,
             "bar_close_position": None,
             "bar_signal_gap_atr": None,
+            "bar_pattern_signal_close": None,
+            "bar_pattern_signal_age_sec": None,
+            "bar_pattern_entry_gap_atr": None,
             "bar_breakout_extension_atr": 0.0,
             "bar_breakout_actual_extension_atr": 0.0,
             "bar_breakout_max_extension_atr": 0.0,
@@ -673,6 +676,7 @@ class MinuteBarPatternEngine:
             result["bar_pattern_direction_code"] = float(direction)
             result["bar_pattern_name"] = name
             result["bar_pattern_quality_score"] = quality_score
+            result["bar_pattern_signal_close"] = float(closed_bar.close)
             result["_bar_pattern_signal_at_monotonic"] = float(now)
         return result
 
