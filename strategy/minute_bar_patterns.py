@@ -573,6 +573,10 @@ class MinuteBarPatternEngine:
             entry_price > prior_high if raw_breakout_up
             else entry_price < prior_low if raw_breakout_down else False
         )
+        if raw_breakout_up and not breakout_retest_confirmed:
+            breakout_up = False
+        if raw_breakout_down and not breakout_retest_confirmed:
+            breakout_down = False
         rejection_reason = ""
         if raw_breakout_up or raw_breakout_down:
             if not breakout_candle_quality:
