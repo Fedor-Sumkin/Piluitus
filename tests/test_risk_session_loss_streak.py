@@ -51,8 +51,8 @@ def closed_loss(order_id, timestamp):
 
 
 class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
-    def test_paper_three_loss_pause_cannot_be_configured_below_ten_minutes(self):
-        self.assertGreaterEqual(Settings.PAPER_LOSS_STREAK_3_PAUSE_SEC, 600)
+    def test_paper_three_loss_pause_defaults_to_sixty_seconds(self):
+        self.assertEqual(Settings.PAPER_LOSS_STREAK_3_PAUSE_SEC, 60)
 
     async def test_previous_day_losses_do_not_pause_first_trade_of_new_day(self):
         now = datetime.now(MSK)
@@ -100,7 +100,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(refreshed)
         self.assertTrue(manager.block_trading)
 
-    async def test_five_losses_in_current_session_still_trigger_pause(self):
+    async def test_five_losses_in_paper_are_logged_but_do_not_hard_stop(self):
         now = datetime.now(MSK)
         trades = {
             f"TODAY_{i}": closed_loss(
@@ -118,16 +118,30 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
             allowed = await manager.is_trading_allowed(db)
 
-        self.assertFalse(allowed)
+        self.assertTrue(allowed)
         self.assertEqual(manager._loss_streak_count, 5)
-        self.assertTrue(manager.block_trading)
-        self.assertEqual(manager._blocked_date, now.date())
+        self.assertFalse(manager.block_trading)
+        self.assertIsNone(manager._blocked_date)
 
-        # The hard stop must remain active even after the timed pause would
-        # otherwise have expired; only a new Moscow trading date resets it.
-        allowed_again = await manager.is_trading_allowed(db, force_refresh=True)
-        self.assertFalse(allowed_again)
+
+    async def test_five_losses_in_live_still_trigger_hard_stop(self):
+        now = datetime.now(MSK)
+        trades = {
+            f"TODAY_{i}": {
+                **closed_loss(f"TODAY_{i}", now - timedelta(minutes=5 - i)),
+                "mode": "LIVE",
+            }
+            for i in range(5)
+        }
+        manager = RiskManager(initial_deposit=20000.0)
+        db = FakeDB(trades)
+
+        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
+            allowed = await manager.is_trading_allowed(db)
+
+        self.assertFalse(allowed)
         self.assertTrue(manager.block_trading)
+        self.assertEqual(manager._trading_block_reason, "LOSS_STREAK_HARD_STOP")
 
 
 if __name__ == "__main__":
