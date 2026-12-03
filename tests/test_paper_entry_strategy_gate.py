@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import unittest
+import time
 from unittest.mock import patch
 
 from strategy.signal_guard import validate_entry_evidence
 
 
-def strong_paper_metrics() -> dict[str, float]:
+def strong_paper_metrics() -> dict[str, object]:
     return {
         "price_change_pct": 0.20,
         "price_vs_vwap_pct": 0.12,
@@ -25,6 +26,18 @@ def strong_paper_metrics() -> dict[str, float]:
         "bar_atr_pct": 0.40,
         "bar_atr_periods": 14.0,
         "bar_atr_age_sec": 1.0,
+        "current_price": 100.0,
+        "bar_pattern_confirmed": 1.0,
+        "bar_pattern_direction_code": 1.0,
+        "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
+        "bar_breakout_up": 1.0,
+        "bar_breakout_down": 0.0,
+        "bar_pullback_buy": 0.0,
+        "bar_pullback_sell": 0.0,
+        "bar_pattern_quality_score": 90.0,
+        "bar_pattern_signal_close": 100.0,
+        "bar_signal_gap_atr": 0.0,
+        "_bar_pattern_signal_at_monotonic": time.monotonic() - 0.1,
         "bar_trend_up": 1.0,
         "bar_trend_down": 0.0,
         "trade_data_ready": 1.0,
@@ -71,15 +84,42 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertEqual(metrics["market_regime"], "TREND")
         self.assertIn("strategy gate PASS", reason)
 
-    def test_missing_m1_confirmation_is_blocked_before_llm(self):
+    def test_missing_m1_confirmation_is_blocked_before_llm_even_with_aligned_ema(self):
         metrics = strong_paper_metrics()
-        metrics["bar_trend_up"] = 0.0
-        metrics["bar_trend_down"] = 0.0
-        metrics["price_vs_vwap_pct"] = 0.01
+        metrics["bar_pattern_confirmed"] = 0.0
+        metrics["bar_pattern_name"] = ""
+        metrics["bar_pattern_direction_code"] = 0.0
+        metrics["bar_breakout_up"] = 0.0
+        # EMA alignment, momentum, VWAP and flow are deliberately strong.
+        metrics["bar_trend_up"] = 1.0
         valid, reason = self._validate(metrics)
         self.assertFalse(valid)
-        self.assertIn("strategy gate BLOCK", reason)
-        self.assertIn("trend_needs_m1_volume_and_strong_flow_confirmation", reason)
+        self.assertIn("M1-паттерн", reason)
+        self.assertIn("не заменяют M1", reason)
+
+    def test_stale_m1_pattern_is_blocked_before_llm(self):
+        metrics = strong_paper_metrics()
+        metrics["_bar_pattern_signal_at_monotonic"] = time.monotonic() - 20.0
+        valid, reason = self._validate(metrics)
+        self.assertFalse(valid)
+        self.assertIn("сигнал устарел", reason)
+
+    def test_opposite_m1_pattern_is_blocked(self):
+        metrics = strong_paper_metrics()
+        metrics["bar_pattern_name"] = "M1_RANGE_BREAKOUT_SELL"
+        metrics["bar_pattern_direction_code"] = -1.0
+        metrics["bar_breakout_up"] = 0.0
+        metrics["bar_breakout_down"] = 1.0
+        valid, reason = self._validate(metrics)
+        self.assertFalse(valid)
+        self.assertIn("противоположное направление", reason)
+
+    def test_entry_is_blocked_when_price_chases_too_far_from_signal_candle(self):
+        metrics = strong_paper_metrics()
+        metrics["current_price"] = 100.20
+        valid, reason = self._validate(metrics)
+        self.assertFalse(valid)
+        self.assertIn("ушла от закрытия сигнальной M1-свечи", reason)
 
     def test_strategy_gate_is_opt_in_for_non_pipeline_compatibility_callers(self):
         metrics = strong_paper_metrics()
