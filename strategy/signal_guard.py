@@ -67,6 +67,95 @@ def _fresh_bar_pattern_direction(metrics: dict[str, Any]) -> str | None:
     return None
 
 
+def validate_paper_m1_pattern(
+    direction: str,
+    metrics: dict[str, Any],
+) -> tuple[bool, str]:
+    """Require a fresh, same-direction closed M1 trigger for every PAPER entry.
+
+    EMA trend is context only: it cannot replace a measured breakout/pullback.
+    The distance is recalculated from the refreshed executable price after the
+    LLM response, so a signal cannot authorize a late chase.
+    """
+    side = str(direction or "").strip().upper()
+    if side not in {"BUY", "SELL"}:
+        return True, ""
+    if not isinstance(metrics, dict):
+        return False, f"PAPER {side} заблокирован: отсутствуют метрики M1-паттерна."
+
+    pattern_name = str(metrics.get("bar_pattern_name") or "").strip().upper()
+    signal_at = _num(metrics, "_bar_pattern_signal_at_monotonic", -1.0)
+    pattern_direction = _fresh_bar_pattern_direction(metrics)
+    if pattern_direction is None:
+        if _num(metrics, "bar_pattern_confirmed") >= 0.5 and signal_at > 0.0:
+            age = time.monotonic() - signal_at
+            if age > MAX_BAR_PATTERN_SIGNAL_AGE_SEC:
+                detail = f"сигнал устарел ({age:.2f}s > {MAX_BAR_PATTERN_SIGNAL_AGE_SEC:.2f}s)"
+            else:
+                detail = "тип, направление или подтверждение свечи некорректны"
+        else:
+            detail = "нет свежего подтверждённого закрытого M1-паттерна"
+        return False, (
+            f"PAPER {side} заблокирован: {detail}; "
+            "EMA-тренд и импульс не заменяют M1 breakout/pullback."
+        )
+    if pattern_direction != side:
+        return False, (
+            f"PAPER {side} заблокирован: M1-паттерн {pattern_name} "
+            f"подтверждает противоположное направление {pattern_direction}."
+        )
+
+    try:
+        minimum_quality = float(os.getenv("PILUITUS_M1_MIN_PATTERN_QUALITY_SCORE", "45"))
+    except (TypeError, ValueError, OverflowError):
+        minimum_quality = 45.0
+    if not math.isfinite(minimum_quality) or not 0.0 <= minimum_quality <= 100.0:
+        return False, "PAPER-вход заблокирован: некорректный минимум качества M1-паттерна."
+    quality = _num(metrics, "bar_pattern_quality_score", -1.0)
+    if quality < minimum_quality:
+        return False, (
+            f"PAPER {side} заблокирован: качество M1-паттерна недостаточно "
+            f"(score={quality:.1f}, минимум={minimum_quality:.1f})."
+        )
+
+    signal_close = _num(metrics, "bar_pattern_signal_close", math.nan)
+    current_price = _num(
+        metrics, "current_price", _num(metrics, "price", math.nan)
+    )
+    atr = _num(metrics, "bar_atr", math.nan)
+    if (
+        not math.isfinite(signal_close) or signal_close <= 0.0
+        or not math.isfinite(current_price) or current_price <= 0.0
+        or not math.isfinite(atr) or atr <= 0.0
+    ):
+        return False, (
+            f"PAPER {side} заблокирован: невозможно перепроверить расстояние "
+            "от текущей цены до сигнальной M1-свечи."
+        )
+
+    try:
+        max_gap_atr = float(os.getenv("PILUITUS_PATTERN_MAX_ENTRY_GAP_ATR", "0.35"))
+    except (TypeError, ValueError, OverflowError):
+        max_gap_atr = 0.35
+    if not math.isfinite(max_gap_atr) or max_gap_atr <= 0.0:
+        max_gap_atr = 0.35
+    max_gap_atr = min(2.0, max(0.05, max_gap_atr))
+    entry_gap_atr = abs(current_price - signal_close) / atr
+    signal_age = time.monotonic() - signal_at
+    metrics["bar_pattern_signal_age_sec"] = round(signal_age, 3)
+    metrics["bar_pattern_entry_gap_atr"] = round(entry_gap_atr, 4)
+    if entry_gap_atr > max_gap_atr + 1e-12:
+        return False, (
+            f"PAPER {side} заблокирован: цена ушла от закрытия сигнальной M1-свечи "
+            f"на {entry_gap_atr:.3f} ATR; максимум={max_gap_atr:.2f} ATR."
+        )
+
+    return True, (
+        f"Свежий M1-паттерн {pattern_name} подтверждён: "
+        f"quality={quality:.1f}, age={signal_age:.2f}s, gap={entry_gap_atr:.3f} ATR."
+    )
+
+
 def validate_atr_readiness(metrics: dict[str, Any]) -> tuple[bool, str]:
     """Check that a valid completed-M1 ATR exists before spending an LLM call."""
     try:
@@ -833,6 +922,12 @@ def validate_entry_evidence(
     The base signal validator remains suitable for diagnostics and unit tests.
     PAPER-specific checks run only on the actual PAPER entry path.
     """
+    side = str(decision or "HOLD").strip().upper()
+    if paper_mode and side in {"BUY", "SELL"}:
+        pattern_ok, pattern_reason = validate_paper_m1_pattern(side, metrics)
+        if not pattern_ok:
+            return False, pattern_reason
+
     ok, reason = validate_signal_evidence(
         decision, metrics, pre_llm_evaluation=pre_llm_evaluation
     )
