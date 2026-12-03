@@ -65,7 +65,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
 
         manager = RiskManager(
             initial_deposit=20000.0,
-            loss_streak_3_pause_sec=600,
+            loss_streak_3_pause_sec=60,
             loss_streak_5_pause_sec=1800,
         )
         db = FakeDB(trades)
