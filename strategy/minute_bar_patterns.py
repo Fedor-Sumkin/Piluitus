@@ -153,7 +153,12 @@ class MinuteBarPatternEngine:
         self.breakout_extension_atr = min(
             1.0, max(0.05, _env_float("PILUITUS_M1_BREAKOUT_EXTENSION_ATR", 0.10))
         )
-        # Avoid late-stage breakout chasing; values are ATR-normalized and\n        # intentionally conservative but observable in shadow diagnostics.\n        self.breakout_max_extension_atr = min(2.0, max(0.20, _env_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75)))\n        self._states: dict[str, dict[str, Any]] = {}
+        # Avoid late-stage breakout chasing; values are ATR-normalized and
+        # intentionally conservative but observable in shadow diagnostics.
+        self.breakout_max_extension_atr = min(
+            2.0, max(0.20, _env_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75))
+        )
+        self._states: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _ema(values: list[float], period: int) -> float:
@@ -206,6 +211,11 @@ class MinuteBarPatternEngine:
             "bar_close_position": None,
             "bar_signal_gap_atr": None,
             "bar_breakout_extension_atr": 0.0,
+            "bar_breakout_actual_extension_atr": 0.0,
+            "bar_breakout_max_extension_atr": 0.0,
+            "bar_breakout_retest_confirmed": 0.0,
+            "bar_pattern_candidate": "",
+            "bar_pattern_rejection_reason": "",
             "bar_pattern_quality_score": 0.0,
             "bar_pattern_regime": "UNCLASSIFIED",
             "bar_pattern_name": "",
@@ -604,7 +614,14 @@ class MinuteBarPatternEngine:
             "bar_close_position": close_position,
             "bar_signal_gap_atr": gap_atr,
             "bar_breakout_extension_atr": self.breakout_extension_atr,
+            "bar_breakout_actual_extension_atr": (
+                breakout_extension_up if raw_breakout_up
+                else breakout_extension_down if raw_breakout_down else 0.0
+            ),
+            "bar_breakout_max_extension_atr": self.breakout_max_extension_atr,
+            "bar_breakout_retest_confirmed": float(breakout_retest_confirmed),
             "bar_pattern_regime": pattern_regime,
+            "bar_pattern_rejection_reason": rejection_reason,
             "bar_breakout_up": float(breakout_up),
             "bar_breakout_down": float(breakout_down),
             "bar_pullback_buy": float(pullback_buy),
