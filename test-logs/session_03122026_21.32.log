@@ -1,0 +1,41 @@
+2026-12-03 21:32:41,508 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [RUN START] id=20261203_213241_15132_9e047461; session=session_03122026_21.32.log; diagnostic=diagnostic_03122026_21.32.log; errors=errors_log_03122026_21.32.log; shadow=shadow_03122026_21.32.log; vllm=vllm_03122026_21.32.log; market=market_03122026_21.32.log; execution=execution_03122026_21.32.log; verdicts=verdicts_03122026_21.32_20261203_213241_15132_9e047461.log
+2026-12-03 21:32:41,511 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [LOG DURABILITY] non-error logs fsync interval=1.00s; errors=fsync per record
+2026-12-03 21:32:41,512 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [LOG ROTATION] max_bytes=15728640 (15 MiB) for every run log
+2026-12-03 21:32:41,762 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 💰 [CAPITAL SYNC] source=TRADE_DEPOSIT; TRADE_DEPOSIT=40000.00 ₽; ExecutionLayer=40000.00 ₽; RiskManager=40000.00 ₽.
+2026-12-03 21:32:41,901 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🚀 Запуск PILUITUS v35.2 | депозит=40000.00 ₽ | общий лимит активов=10.0% (4000.00 ₽), одна позиция=3.0% (1200.00 ₽).
+2026-12-03 21:32:41,901 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [ENTRY COST POLICY] commission=0.0354%/side slippage=1.0 bps/side execution_cost_ATR_limit=0.50 pre_LLM_cost_ATR_limit=1.25 execution_spread_ATR_limit=0.50 pre_LLM_spread_ATR_limit=0.50 pre_LLM_volume_spike_min=1.50 strategy_gate=POST_LLM; PRE-LLM gates are clamped to final cost/spread/volume execution limits, even when env overrides are wider.
+2026-12-03 21:32:41,911 [WARNING] [RUN=20261203_213241_15132_9e047461] storage.db_manager: 🧹 PAPER test session cleared: {'deleted_paper_trade_keys': 0, 'archived_open_paper_positions': 0, 'archived_stale_paper_positions': 0, 'archived_unknown_paper_positions': 0, 'archived_unresolved_paper_positions': 0, 'deleted_paper_history_rows': 0, 'deleted_paper_performance_rows': 0, 'deleted_paper_performance_keys': 0, 'deleted_paper_active_order_rows': 0, 'deleted_verdict_history_rows': 8, 'deleted_verdict_history_keys': 1, 'deleted_verdict_execution_keys': 0, 'deleted_risk_state_keys': 3, 'preserved_non_paper_trade_keys': 0, 'preserved_live_trade_keys': 0, 'preserved_live_history_rows': 0, 'preserved_live_active_order_rows': 0, 'storage_backend': 'redis_compatible', 'aof_path': None, 'aof_compacted': False}
+2026-12-03 21:32:46,627 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [INITIAL RISK PREFLIGHT] Проверяем риск-ограничения независимо от торговых сигналов.
+2026-12-03 21:32:46,636 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [INITIAL RISK PREFLIGHT] completed allowed=True reason=NONE duration=0.000s.
+2026-12-03 21:32:46,706 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [AI WORKER POOL] workers=3 vllm_max_concurrency=4 queue_maxsize=1000; per-ticker deduplication and serialized PAPER execution remain active.
+2026-12-03 21:32:46,707 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🤖 Подключаем Telegram‑бот к API...
+2026-12-03 21:32:46,708 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🤖 Telegram polling запланирован; доступность API проверяется в фоновой задаче.
+2026-12-03 21:32:46,708 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=1.
+2026-12-03 21:32:46,708 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=2.
+2026-12-03 21:32:46,709 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=3.
+2026-12-03 21:32:46,867 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 📊 Воркер синхронизации таблиц и капитала запущен.
+2026-12-03 21:32:46,868 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 Проверка брокерского соединения Finam; календарь сессий будет проверяться по каждому инструменту...
+2026-12-03 21:32:47,451 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 📅 [SESSION CALENDAR PROBE] SBER@MISX: known=True, open=True, entry_allowed=True, reason=active_session, next_session=-; actual entries are checked per instrument.
+2026-12-03 21:32:47,451 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: ⏳ Задача Finam WebSocket запущена; ожидаем HANDSHAKE_SUCCESS.
+2026-12-03 21:32:48,568 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 1/88 инструментам; пригодны для рейтинга 0; цель top-15.
+2026-12-03 21:32:49,659 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 21:32:52,540 [WARNING] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: [TELEGRAM] Подключение недоступно; бот работает без Telegram. Повторная попытка через 5.0 с.
+2026-12-03 21:33:18,757 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 11; цель top-15.
+2026-12-03 21:33:48,755 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 17; цель top-15.
+2026-12-03 21:34:18,948 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 Воронка прогревается: котировки получены по 88/88 инструментам; пригодны для рейтинга 33; цель top-15.
+2026-12-03 21:34:20,303 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: NVTK, SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, SVCB, ALRS, MOEX, DELI, RUAL, MTLR, MAGN
+2026-12-03 21:43:50,225 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 21:43:53,138 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-03 21:43:53,169 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 21:46:35,818 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: NVTK, SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, SVCB, ALRS, MOEX, RUAL, MTLR, MAGN, HYDR
+2026-12-03 21:47:06,058 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: NVTK, SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, ALRS, MOEX, RUAL, MTLR, MAGN, HYDR, MGNT
+2026-12-03 21:48:23,038 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-03 21:48:23,060 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 21:48:40,053 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-03 21:50:54,265 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: NVTK, SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, ALRS, MOEX, RUAL, MTLR, MAGN, HYDR, OZON
+2026-12-03 21:56:16,774 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, ALRS, MOEX, RUAL, MTLR, MAGN, HYDR, OZON, AFKS
+2026-12-03 22:03:48,595 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 22:03:48,611 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-03 22:03:48,637 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 К WS‑шлюзу подключился веб-интерфейс. Отправка стартового пакета...
+2026-12-03 22:03:57,721 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🔌 WS‑клиент отключён
+2026-12-03 22:07:15,898 [INFO] [RUN=20261203_213241_15132_9e047461] Piluitus.Main: 🎯 ВОРОНКА ГОТОВА: 88 → 15 тикеров для LLM: SBER, VTBR, PLZL, GAZP, IRAO, SNGSP, VKCO, ALRS, MOEX, RUAL, MAGN, HYDR, OZON, AFKS, YDEX
