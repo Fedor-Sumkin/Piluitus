@@ -197,7 +197,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         valid, reason = self._validate(metrics, require_strategy=False)
         self.assertFalse(valid)
         self.assertIn("ratio=0.600", reason)
-        self.assertIn("лимит=0.50", reason)
+        self.assertIn("предел=0.50", reason)
 
 if __name__ == "__main__":
     unittest.main()
