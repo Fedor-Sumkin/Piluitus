@@ -441,6 +441,39 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(segments["llm_attribution_state=NOT_CALLED"]["ok"], 1)
         self.assertEqual(segments["llm_not_called_reason=ATR_NOT_READY"]["ok"], 1)
 
+    def test_forward_labels_segment_pattern_regime_quality_and_rejections(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics.update({
+            "bar_pattern_confirmed": 1.0,
+            "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
+            "bar_pattern_regime": "RANGE_OR_MIXED",
+            "bar_pattern_candidate": "RANGE_BREAKOUT",
+            "bar_pattern_quality_score": 86.0,
+            "bar_pattern_rejection_reason": "",
+            "bar_breakout_retest_confirmed": 1.0,
+            "bar_breakout_max_extension_atr": 0.75,
+            "bar_signal_gap_atr": 0.05,
+            "bar_breakout_extension_atr": 0.10,
+        })
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)):
+            tracker.record_candidate(
+                "SBER", "BUY", metrics,
+                {"score": 90.0, "eligible": True, "regime": "M1_PATTERN_TRANSITION"},
+            )
+            labels = tracker.observe_market_tick("SBER", quote_metrics(100.2, 100.3))
+        self.assertEqual(len(labels), 1)
+        label = labels[0]
+        self.assertEqual(label["m1_pattern"], "M1_RANGE_BREAKOUT_BUY")
+        self.assertEqual(label["m1_pattern_regime"], "RANGE_OR_MIXED")
+        self.assertEqual(label["m1_pattern_candidate"], "RANGE_BREAKOUT")
+        self.assertEqual(label["m1_pattern_quality_score"], 86.0)
+        self.assertEqual(label["m1_breakout_retest_confirmed"], 1.0)
+        segments = tracker.statistics_snapshot()["segments"]
+        self.assertEqual(segments["m1_pattern_regime=RANGE_OR_MIXED"]["labels"], 1)
+        self.assertEqual(segments["m1_pattern_quality=80_100"]["labels"], 1)
+        self.assertEqual(segments["side_m1_pattern=SBER|M1_RANGE_BREAKOUT_BUY"]["labels"], 1)
+
     def test_market_regime_and_entry_economics_are_carried_into_forward_labels(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         metrics = quote_metrics(100.0, 100.2)
