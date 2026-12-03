@@ -153,7 +153,7 @@ class MinuteBarPatternEngine:
         self.breakout_extension_atr = min(
             1.0, max(0.05, _env_float("PILUITUS_M1_BREAKOUT_EXTENSION_ATR", 0.10))
         )
-        self._states: dict[str, dict[str, Any]] = {}
+        # Avoid late-stage breakout chasing; values are ATR-normalized and\n        # intentionally conservative but observable in shadow diagnostics.\n        self.breakout_max_extension_atr = min(2.0, max(0.20, _env_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75)))\n        self._states: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _ema(values: list[float], period: int) -> float:
@@ -506,17 +506,23 @@ class MinuteBarPatternEngine:
         close_position = (bar.close - bar.low) / candle_range
         prior_high = max(item.high for item in previous_five)
         prior_low = min(item.low for item in previous_five)
-        breakout_up = (
-            bar.close > prior_high + self.breakout_extension_atr * atr
-            and bar.close > bar.open
-            and body_ratio >= 0.55
-            and close_position >= 0.75
+        raw_breakout_up = bar.close > prior_high + self.breakout_extension_atr * atr
+        raw_breakout_down = bar.close < prior_low - self.breakout_extension_atr * atr
+        breakout_extension_up = (bar.close - prior_high) / atr
+        breakout_extension_down = (prior_low - bar.close) / atr
+        # A long wick or weak body is not a close-confirmed breakout. Reject
+        # exhausted candles that have already travelled too far beyond the range.
+        breakout_candle_quality = body_ratio >= 0.60 and (
+            close_position >= 0.80 if raw_breakout_up
+            else close_position <= 0.20 if raw_breakout_down else False
         )
-        breakout_down = (
-            bar.close < prior_low - self.breakout_extension_atr * atr
-            and bar.close < bar.open
-            and body_ratio >= 0.55
-            and close_position <= 0.25
+        breakout_up = bool(
+            raw_breakout_up and breakout_candle_quality
+            and breakout_extension_up <= self.breakout_max_extension_atr
+        )
+        breakout_down = bool(
+            raw_breakout_down and breakout_candle_quality
+            and breakout_extension_down <= self.breakout_max_extension_atr
         )
 
         # Reuse the gap-aware indicator values from _summarize so the
@@ -554,11 +560,27 @@ class MinuteBarPatternEngine:
         # run too far from the signal candle's close. This is a gap/chase guard.
         gap_atr = abs(entry_price - bar.close) / atr
         trend_distance_atr = abs(ema9 - ema21) / atr if ema21 > 0 and atr > 0 else 0.0
+        ema21_slope_atr = float(result.get("bar_ema21_slope_atr", 0.0) or 0.0)
         pattern_regime = (
-            "TREND_UP" if ema9 > ema21 and trend_distance_atr >= 0.10
-            else "TREND_DOWN" if ema9 < ema21 and trend_distance_atr >= 0.10
+            "TREND_UP" if ema9 > ema21 and trend_distance_atr >= 0.10 and ema21_slope_atr >= 0.02
+            else "TREND_DOWN" if ema9 < ema21 and trend_distance_atr >= 0.10 and ema21_slope_atr <= -0.02
             else "RANGE_OR_MIXED" if ema21 > 0 else "UNCLASSIFIED"
         )
+        # The first quote of the next minute is the earliest independent
+        # confirmation available here. A breakout that has already fallen back
+        # inside the old range is rejected as a failed break, not passed to LLM.
+        breakout_retest_confirmed = (
+            entry_price > prior_high if raw_breakout_up
+            else entry_price < prior_low if raw_breakout_down else False
+        )
+        rejection_reason = ""
+        if raw_breakout_up or raw_breakout_down:
+            if not breakout_candle_quality:
+                rejection_reason = "BREAKOUT_CANDLE_WEAK_OR_WICK_REJECTED"
+            elif max(breakout_extension_up, breakout_extension_down) > self.breakout_max_extension_atr:
+                rejection_reason = "BREAKOUT_OVEREXTENDED"
+            elif not breakout_retest_confirmed:
+                rejection_reason = "BREAKOUT_REENTERED_RANGE"
         result.update({
             "bar_ema9": ema9,
             "bar_ema21": ema21,
@@ -585,10 +607,16 @@ class MinuteBarPatternEngine:
             direction, name = 1, "M1_RANGE_BREAKOUT_BUY"
         elif breakout_down:
             direction, name = -1, "M1_RANGE_BREAKOUT_SELL"
-        elif pullback_buy:
+        elif pullback_buy and pattern_regime == "TREND_UP":
             direction, name = 1, "M1_EMA_PULLBACK_BUY"
-        elif pullback_sell:
+        elif pullback_sell and pattern_regime == "TREND_DOWN":
             direction, name = -1, "M1_EMA_PULLBACK_SELL"
+        elif pullback_buy or pullback_sell:
+            result["bar_pattern_rejection_reason"] = "PULLBACK_OUTSIDE_DIRECTIONAL_TREND_REGIME"
+        result["bar_pattern_candidate"] = (
+            "RANGE_BREAKOUT" if raw_breakout_up or raw_breakout_down
+            else "TREND_PULLBACK" if pullback_buy or pullback_sell else ""
+        )
 
         if direction and gap_atr <= self.max_signal_gap_atr:
             directional_close = close_position if direction > 0 else 1.0 - close_position
