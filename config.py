@@ -308,7 +308,7 @@ class Settings:
     MAX_DRAWDOWN_PCT: float = min(float(os.getenv("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
     # PAPER and LIVE use a minimum 600s pause after three consecutive net losses.
     LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
-    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(600, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "600")))
+    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(60, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "60")))
     LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
     # Five consecutive losses stop new entries for the remainder of the Moscow
     # trading date; the next trading date starts with a fresh session streak.
