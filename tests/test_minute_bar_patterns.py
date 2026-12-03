@@ -42,6 +42,34 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertEqual(result["bar_breakout_up"], 1.0)
         self.assertEqual(result["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
 
+    def test_pattern_atr_uses_latest_contiguous_suffix_after_earlier_gap(self) -> None:
+        engine = self._engine()
+        old = [
+            MinuteBar(bucket=i, open=90.0, high=110.0, low=80.0, close=95.0, ticks=4)
+            for i in range(10)
+        ]
+        recent = [
+            MinuteBar(bucket=20 + i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(6)
+        ]
+        state = {"bars": __import__("collections").deque(old + recent), "last_closed_bar_monotonic": 100.0}
+        result = engine._pattern_for_closed_bar(state, recent[-1], 99.5, 100.0)
+        expected = engine.get_atr_snapshot_from_bars(old + recent)["atr"]
+        self.assertAlmostEqual(result["bar_atr"], expected)
+        self.assertLess(result["bar_atr"], 10.0)
+
+    def test_summary_ema_uses_full_available_history_not_truncated_tail(self) -> None:
+        engine = self._engine()
+        bars = [
+            MinuteBar(bucket=i, open=100.0 + i, high=101.0 + i, low=99.0 + i, close=100.0 + i, ticks=4)
+            for i in range(80)
+        ]
+        state = {"bars": __import__("collections").deque(bars), "last_closed_bar_monotonic": 100.0}
+        result = engine._summarize(state, 179.0, 100.0)
+        closes = [bar.close for bar in bars]
+        self.assertAlmostEqual(result["bar_ema9"], engine._ema(closes, 9))
+        self.assertAlmostEqual(result["bar_ema21"], engine._ema(closes, 21))
+
     def test_unmeasured_candle_geometry_is_not_reported_as_neutral_numeric_data(self):
         metrics = MinuteBarPatternEngine._empty()
         self.assertIsNone(metrics["bar_body_ratio"])
