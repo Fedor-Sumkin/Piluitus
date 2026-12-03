@@ -811,9 +811,11 @@ class MinuteBarPatternEngine:
                 state, self._summarize(state, value, stamp), stamp, value
             )
         if bucket < current.bucket:
-            # Out-of-order clock/test data must not corrupt a candle.
+            # Out-of-order clock/test data must not corrupt a candle, but the
+            # observed price must still be checked against a cached signal's
+            # invalidation level before that signal can reach candidate logic.
             return self._attach_recent_pattern(
-                state, self._summarize(state, value, stamp), stamp
+                state, self._summarize(state, value, stamp), stamp, value
             )
         if bucket == current.bucket:
             current.update(value)

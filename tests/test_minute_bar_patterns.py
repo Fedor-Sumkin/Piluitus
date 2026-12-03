@@ -211,5 +211,43 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertIsNone(metrics["bar_signal_gap_atr"])
 
 
+    def test_out_of_order_tick_still_invalidates_cached_pattern_for_both_sides(self) -> None:
+        from collections import deque
+
+        scenarios = (
+            ("BUY", "M1_RANGE_BREAKOUT_BUY", 1.0, 99.95),
+            ("SELL", "M1_RANGE_BREAKOUT_SELL", -1.0, 100.05),
+        )
+        for side, pattern_name, direction_code, stale_price in scenarios:
+            with self.subTest(side=side):
+                engine = self._engine()
+                state = {
+                    # The next event's clock bucket is 6 while the in-progress
+                    # candle is already at 7: this exercises the out-of-order
+                    # branch without moving the monotonic signal clock backwards.
+                    "current": MinuteBar(
+                        bucket=7, open=100.0, high=101.0, low=99.0, close=100.5, ticks=4
+                    ),
+                    "bars": deque(),
+                    "last_closed_bar_monotonic": 361.0,
+                    "clock_source": "monotonic",
+                    "last_event_time": 421.0,
+                    "last_event_monotonic": 361.0,
+                    "_last_confirmed_pattern": {
+                        "bar_pattern_confirmed": 1.0,
+                        "bar_pattern_direction_code": direction_code,
+                        "bar_pattern_name": pattern_name,
+                        "bar_pattern_invalidation_price": 100.0,
+                        "_bar_pattern_signal_at_monotonic": 361.0,
+                    },
+                }
+                engine._states["SBER"] = state
+
+                metrics = engine.update("SBER", stale_price, now=362.0)
+
+                self.assertEqual(metrics["bar_pattern_confirmed"], 0.0)
+                self.assertEqual(metrics["bar_pattern_name"], "")
+                self.assertNotIn("_last_confirmed_pattern", state)
+
 if __name__ == "__main__":
     unittest.main()
