@@ -970,6 +970,17 @@ class ShadowForwardTracker:
         else:
             spread_atr_bucket = "gt_0.50"
         
+        m1_pattern = str(label.get("m1_pattern") or "NONE")
+        m1_pattern_regime = str(label.get("m1_pattern_regime") or "UNCLASSIFIED")
+        m1_pattern_candidate = str(label.get("m1_pattern_candidate") or "NONE")
+        m1_pattern_quality = _number(label, "m1_pattern_quality_score", math.nan)
+        m1_pattern_quality_bucket = (
+            "unavailable" if not math.isfinite(m1_pattern_quality)
+            else "lt_40" if m1_pattern_quality < 40.0
+            else "40_59" if m1_pattern_quality < 60.0
+            else "60_79" if m1_pattern_quality < 80.0
+            else "80_100"
+        )
         m1_gap = _number(label, "m1_signal_gap_atr", math.nan)
         if not math.isfinite(m1_gap) or m1_gap < 0.0:
             m1_gap_bucket = "unavailable"
