@@ -10,6 +10,7 @@ import sys
 import threading
 import time as time_module
 import unicodedata
+from typing import cast
 
 
 logger = logging.getLogger("Piluitus.Main")
