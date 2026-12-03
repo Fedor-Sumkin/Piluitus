@@ -166,8 +166,19 @@ def evaluate_scalping_candidate(
     else:
         reasons.append("price_momentum_or_vwap_not_aligned")
 
-    pattern_confirmed = _number(metrics, "bar_pattern_confirmed") >= 0.5
     pattern_name = str(metrics.get("bar_pattern_name") or "").strip().upper()
+    pattern_flags = {
+        "M1_RANGE_BREAKOUT_BUY": ("bar_breakout_up", 1.0),
+        "M1_RANGE_BREAKOUT_SELL": ("bar_breakout_down", -1.0),
+        "M1_EMA_PULLBACK_BUY": ("bar_pullback_buy", 1.0),
+        "M1_EMA_PULLBACK_SELL": ("bar_pullback_sell", -1.0),
+    }
+    pattern_confirmed = (
+        _number(metrics, "bar_pattern_confirmed") >= 0.5
+        and pattern_name in pattern_flags
+        and _number(metrics, pattern_flags[pattern_name][0]) >= 0.5
+        and _number(metrics, "bar_pattern_direction_code") * pattern_flags[pattern_name][1] >= 0.5
+    )
     if pattern_confirmed:
         signal_at = _number(metrics, "_bar_pattern_signal_at_monotonic", -1.0)
         try:
@@ -177,16 +188,16 @@ def evaluate_scalping_candidate(
         pattern_age = time.monotonic() - signal_at if signal_at > 0.0 else math.inf
         pattern_confirmed = -0.25 <= pattern_age <= max_pattern_age
     pattern_side = "BUY" if pattern_name.endswith("_BUY") else "SELL" if pattern_name.endswith("_SELL") else ""
+    matching_pattern = bool(pattern_confirmed and pattern_side == side)
     trend_aligned = (
         _number(metrics, "bar_trend_up") >= 0.5
         if side == "BUY"
         else _number(metrics, "bar_trend_down") >= 0.5
     )
-    if pattern_confirmed and pattern_side == side:
+    if matching_pattern:
         pattern_quality = _number(metrics, "bar_pattern_quality_score", 0.0)
-        # Real engine signals carry a deterministic candle-quality score.
-        # Legacy fixtures without it retain the previous baseline for backwards
-        # compatibility; live signals are scored proportionally, not binary.
+        # Legacy fixtures without a quality score retain the historical full
+        # pattern weight; live detector signals always carry a measured score.
         components["m1_pattern"] = (
             round(20.0 * min(100.0, max(0.0, pattern_quality)) / 100.0, 2)
             if pattern_quality > 0.0 else 20.0
@@ -196,12 +207,11 @@ def evaluate_scalping_candidate(
         components["m1_pattern"] = 0.0
         hard_blocks.append("m1_pattern_conflicts_with_candidate")
         reasons.append("fresh_m1_pattern_opposes_candidate")
-    elif trend_aligned:
-        components["m1_pattern"] = 12.0
-        reasons.append("m1_ema_trend_aligned_without_fresh_pattern")
     else:
-        components["m1_pattern"] = 5.0
-        reasons.append("m1_trend_not_confirmed")
+        # EMA9/EMA21 is regime context, never a substitute for a closed-candle trigger.
+        components["m1_pattern"] = 0.0
+        hard_blocks.append("fresh_matching_m1_pattern_required")
+        reasons.append("fresh_matching_m1_pattern_required")
 
     queue_available = (
         _number(metrics, "queue_imbalance_5s_available") >= 0.5
@@ -341,7 +351,7 @@ def evaluate_scalping_candidate(
     signed_flow = (flow_imbalance if side == "BUY" else -flow_imbalance) if flow_ready and math.isfinite(flow_imbalance) else math.nan
     signed_momentum = price_change if side == "BUY" else -price_change
     matching_pattern = bool(pattern_confirmed and pattern_side == side)
-    m1_direction_confirmed = bool(matching_pattern or trend_aligned)
+    m1_direction_confirmed = matching_pattern
     signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
     queue_history_ready = bool(
         queue_available and math.isfinite(queue_imbalance)
@@ -398,7 +408,7 @@ def evaluate_scalping_candidate(
         "HIGH_VOLATILITY": "HIGH_VOLATILITY_CONFIRMED_IMPULSE",
     }.get(market_regime, "UNAVAILABLE")
     strategy_score = round(
-        (20.0 if m1_direction_confirmed else 0.0)
+        (20.0 if matching_pattern else 0.0)
         + (20.0 if volume_impulse_confirmed else 0.0)
         + (20.0 if flow_support else 0.0)
         + (15.0 if queue_support else 0.0)
