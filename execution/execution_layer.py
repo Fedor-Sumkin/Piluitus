@@ -362,11 +362,11 @@ class BaseExecutionEngine:
         try:
             cooldown = float(
                 stop_loss_cooldown_sec if stop_loss_cooldown_sec is not None
-                else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", "180")
+                else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", "600")
             )
-            self.stop_loss_cooldown_sec = max(0.0, cooldown) if math.isfinite(cooldown) else 180.0
+            self.stop_loss_cooldown_sec = max(600.0 if self.paper_mode else 0.0, cooldown) if math.isfinite(cooldown) else (600.0 if self.paper_mode else 180.0)
         except (TypeError, ValueError):
-            self.stop_loss_cooldown_sec = 180.0
+            self.stop_loss_cooldown_sec = 600.0 if self.paper_mode else 180.0
         try:
             self.repeat_stop_window_sec = max(
                 60.0, _finite_or_default(os.getenv("PILUITUS_REPEAT_SL_WINDOW_SEC", "1800"), 1800.0)
@@ -408,9 +408,9 @@ class BaseExecutionEngine:
             self.paper_breakeven_arm_r = min(
                 3.0,
                 max(
-                    0.75,
+                    0.25,
                     _finite_or_default(
-                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.75), 0.75
+                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.25), 0.25
                     ),
                 ),
             )
@@ -425,7 +425,7 @@ class BaseExecutionEngine:
             )
         except (TypeError, ValueError, OverflowError):
             self.paper_breakeven_enabled = True
-            self.paper_breakeven_arm_r = 0.75
+            self.paper_breakeven_arm_r = 0.25
             self.paper_breakeven_arm_buffer_r = 0.05
         try:
             self.paper_trailing_enabled = bool(
