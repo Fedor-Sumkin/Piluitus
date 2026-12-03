@@ -25,9 +25,6 @@ def _timestamp_age_seconds(value: object, *, now: datetime | None = None) -> flo
         return None
 
 
-PAPER_EXIT_TERMINAL_REASONS = frozenset({"STOP_LOSS", "TAKE_PROFIT", "SIGNAL_REVERSAL"})
-
-
 def _parse_schedule_datetime(value: object, session_date) -> datetime | None:
     """Parse Finam REST Timestamp, ISO datetime or local HH:MM[:SS] safely."""
     parsed: datetime | None = None

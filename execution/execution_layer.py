@@ -4,11 +4,10 @@ import logging
 import os
 import inspect
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, Protocol, TypedDict, cast
 import math
 import time
-import numpy as np
 from datetime import datetime, timezone, timedelta, time as datetime_time
 from db_manager import DBManager
 import asyncio
