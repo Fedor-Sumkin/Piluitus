@@ -123,6 +123,62 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         result = engine._summarize(state, 100.0, 100.0)
         self.assertAlmostEqual(result["bar_ema21_slope_atr"], 0.0)
 
+    def test_confirmed_pattern_remains_available_on_following_quote_ticks(self) -> None:
+        engine = self._engine()
+        prior = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        breakout = MinuteBar(
+            bucket=5, open=99.5, high=100.5, low=99.5, close=100.4, ticks=4
+        )
+        engine._states["SBER"] = {
+            "current": breakout,
+            "bars": __import__("collections").deque(prior, maxlen=engine.history_bars),
+            "last_closed_bar_monotonic": 359.0,
+            "clock_source": "monotonic",
+            "last_event_time": 359.0,
+            "last_event_monotonic": 359.0,
+        }
+
+        # First quote in the next minute closes and confirms the M1 breakout.
+        first = engine.update("SBER", 100.4, now=360.0)
+        self.assertEqual(first["bar_pattern_confirmed"], 1.0)
+        self.assertEqual(first["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
+        self.assertEqual(first["_bar_pattern_signal_at_monotonic"], 360.0)
+
+        # A later quote in the same minute retains the original trigger.
+        later = engine.update("SBER", 100.42, now=361.0)
+        self.assertEqual(later["bar_pattern_confirmed"], 1.0)
+        self.assertEqual(later["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
+        self.assertEqual(later["_bar_pattern_signal_at_monotonic"], 360.0)
+        self.assertEqual(later["bar_pattern_signal_age_sec"], 1.0)
+
+    def test_confirmed_pattern_expires_after_configured_freshness_window(self) -> None:
+        engine = self._engine()
+        prior = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        breakout = MinuteBar(
+            bucket=5, open=99.5, high=100.5, low=99.5, close=100.4, ticks=4
+        )
+        engine._states["SBER"] = {
+            "current": breakout,
+            "bars": __import__("collections").deque(prior, maxlen=engine.history_bars),
+            "last_closed_bar_monotonic": 359.0,
+            "clock_source": "monotonic",
+            "last_event_time": 359.0,
+            "last_event_monotonic": 359.0,
+        }
+        confirmed = engine.update("SBER", 100.4, now=360.0)
+        self.assertEqual(confirmed["bar_pattern_confirmed"], 1.0)
+
+        expired = engine.update("SBER", 100.4, now=376.0)
+        self.assertEqual(expired["bar_pattern_confirmed"], 0.0)
+        self.assertEqual(expired["bar_pattern_name"], "")
+        self.assertIsNone(expired["bar_pattern_signal_age_sec"])
+
     def test_unmeasured_candle_geometry_is_not_reported_as_neutral_numeric_data(self):
         metrics = MinuteBarPatternEngine._empty()
         self.assertIsNone(metrics["bar_body_ratio"])

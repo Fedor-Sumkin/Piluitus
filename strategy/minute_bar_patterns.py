@@ -158,7 +158,47 @@ class MinuteBarPatternEngine:
         self.breakout_max_extension_atr = min(
             2.0, max(0.20, _env_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75))
         )
+        # Retain close-confirmed patterns briefly for subsequent quote events.
+        # The downstream guard still checks side, quality, executable-price gap,
+        # and this same monotonic freshness window before allowing an entry.
+        self.pattern_signal_max_age_sec = max(
+            2.0, _env_float("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", 15.0)
+        )
         self._states: dict[str, dict[str, Any]] = {}
+
+    _RECENT_PATTERN_FIELDS = (
+        "bar_pattern_confirmed", "bar_pattern_direction_code",
+        "bar_breakout_up", "bar_breakout_down",
+        "bar_pullback_buy", "bar_pullback_sell",
+        "bar_body_ratio", "bar_close_position", "bar_signal_gap_atr",
+        "bar_breakout_extension_atr", "bar_breakout_actual_extension_atr",
+        "bar_breakout_max_extension_atr", "bar_breakout_retest_confirmed",
+        "bar_pattern_candidate", "bar_pattern_rejection_reason",
+        "bar_pattern_quality_score", "bar_pattern_regime", "bar_pattern_name",
+        "bar_pattern_signal_close", "_bar_pattern_signal_at_monotonic",
+    )
+
+    def _attach_recent_pattern(
+        self,
+        state: dict[str, Any],
+        metrics: dict[str, Any],
+        now: float,
+    ) -> dict[str, Any]:
+        """Attach only the latest valid close-confirmed trigger within its TTL."""
+        snapshot = state.get("_last_confirmed_pattern")
+        if not isinstance(snapshot, dict):
+            return metrics
+        try:
+            signal_at = float(snapshot.get("_bar_pattern_signal_at_monotonic", -1.0))
+            age = float(now) - signal_at
+        except (TypeError, ValueError, OverflowError):
+            age = math.inf
+        if not math.isfinite(age) or age < -0.25 or age > self.pattern_signal_max_age_sec:
+            state.pop("_last_confirmed_pattern", None)
+            return metrics
+        metrics.update(snapshot)
+        metrics["bar_pattern_signal_age_sec"] = round(max(0.0, age), 3)
+        return metrics
 
     @staticmethod
     def _ema(values: list[float], period: int) -> float:
@@ -355,6 +395,7 @@ class MinuteBarPatternEngine:
         ordered = sorted(merged.values(), key=lambda bar: bar.bucket)[-self.history_bars:]
         state["bars"] = deque(ordered, maxlen=self.history_bars)
         state.pop("_closed_summary_cache", None)
+        state.pop("_last_confirmed_pattern", None)
         # A partial live candle is retained only when it belongs to the exchange
         # clock domain and is at or after the last imported closed bar.
         current = state.get("current")
@@ -732,19 +773,26 @@ class MinuteBarPatternEngine:
             state.pop("_closed_summary_cache", None)
             state["current"] = None
             state["last_closed_bar_monotonic"] = 0.0
+            state.pop("_last_confirmed_pattern", None)
         state["clock_source"] = clock_source
         state["last_event_time"] = bucket_time
         state["last_event_monotonic"] = stamp
         current: MinuteBar | None = state.get("current")
         if current is None:
             state["current"] = MinuteBar(bucket, value, value, value, value)
-            return self._summarize(state, value, stamp)
+            return self._attach_recent_pattern(
+                state, self._summarize(state, value, stamp), stamp
+            )
         if bucket < current.bucket:
             # Out-of-order clock/test data must not corrupt a candle.
-            return self._summarize(state, value, stamp)
+            return self._attach_recent_pattern(
+                state, self._summarize(state, value, stamp), stamp
+            )
         if bucket == current.bucket:
             current.update(value)
-            return self._summarize(state, value, stamp)
+            return self._attach_recent_pattern(
+                state, self._summarize(state, value, stamp), stamp
+            )
 
         # Finalize the just-finished observed bar. Do not fabricate empty bars.
         closed = current
@@ -753,6 +801,7 @@ class MinuteBarPatternEngine:
             # Do not carry EMA/ATR regime across a long data outage or overnight.
             state["bars"].clear()
             state.pop("_closed_summary_cache", None)
+            state.pop("_last_confirmed_pattern", None)
             state["last_closed_bar_monotonic"] = 0.0
             state["current"] = MinuteBar(bucket, value, value, value, value)
             return self._summarize(state, value, stamp)
@@ -766,6 +815,15 @@ class MinuteBarPatternEngine:
         )
         state["last_closed_bar_monotonic"] = stamp - elapsed_after_bar_close
         state["current"] = MinuteBar(bucket, value, value, value, value)
+        # A new completed candle supersedes the prior trigger; gaps cannot
+        # inherit an older setup.
+        state.pop("_last_confirmed_pattern", None)
         if gap_minutes != 1:
             return self._summarize(state, value, stamp)
-        return self._pattern_for_closed_bar(state, closed, value, stamp)
+
+        metrics = self._pattern_for_closed_bar(state, closed, value, stamp)
+        if float(metrics.get("bar_pattern_confirmed", 0.0) or 0.0) >= 0.5:
+            state["_last_confirmed_pattern"] = {
+                key: metrics.get(key) for key in self._RECENT_PATTERN_FIELDS
+            }
+        return self._attach_recent_pattern(state, metrics, stamp)
