@@ -175,7 +175,8 @@ class MinuteBarPatternEngine:
         "bar_breakout_max_extension_atr", "bar_breakout_retest_confirmed",
         "bar_pattern_candidate", "bar_pattern_rejection_reason",
         "bar_pattern_quality_score", "bar_pattern_regime", "bar_pattern_name",
-        "bar_pattern_signal_close", "_bar_pattern_signal_at_monotonic",
+        "bar_pattern_signal_close", "bar_pattern_invalidation_price",
+        "_bar_pattern_signal_at_monotonic",
     )
 
     def _attach_recent_pattern(
@@ -183,8 +184,9 @@ class MinuteBarPatternEngine:
         state: dict[str, Any],
         metrics: dict[str, Any],
         now: float,
+        price: float | None = None,
     ) -> dict[str, Any]:
-        """Attach only the latest valid close-confirmed trigger within its TTL."""
+        """Attach a fresh trigger only while it has not broken its invalidation level."""
         snapshot = state.get("_last_confirmed_pattern")
         if not isinstance(snapshot, dict):
             return metrics
@@ -196,6 +198,23 @@ class MinuteBarPatternEngine:
         if not math.isfinite(age) or age < -0.25 or age > self.pattern_signal_max_age_sec:
             state.pop("_last_confirmed_pattern", None)
             return metrics
+        if price is not None:
+            try:
+                current_price = float(price)
+                invalidation = float(snapshot.get("bar_pattern_invalidation_price"))
+            except (TypeError, ValueError, OverflowError):
+                current_price, invalidation = math.nan, math.nan
+            pattern_name = str(snapshot.get("bar_pattern_name") or "").upper()
+            invalidated = (
+                pattern_name.endswith("_BUY") and math.isfinite(invalidation)
+                and math.isfinite(current_price) and current_price <= invalidation
+            ) or (
+                pattern_name.endswith("_SELL") and math.isfinite(invalidation)
+                and math.isfinite(current_price) and current_price >= invalidation
+            )
+            if invalidated:
+                state.pop("_last_confirmed_pattern", None)
+                return metrics
         metrics.update(snapshot)
         metrics["bar_pattern_signal_age_sec"] = round(max(0.0, age), 3)
         return metrics
@@ -251,6 +270,7 @@ class MinuteBarPatternEngine:
             "bar_close_position": None,
             "bar_signal_gap_atr": None,
             "bar_pattern_signal_close": None,
+            "bar_pattern_invalidation_price": None,
             "bar_pattern_signal_age_sec": None,
             "bar_pattern_entry_gap_atr": None,
             "bar_breakout_extension_atr": 0.0,
@@ -718,6 +738,13 @@ class MinuteBarPatternEngine:
             result["bar_pattern_name"] = name
             result["bar_pattern_quality_score"] = quality_score
             result["bar_pattern_signal_close"] = float(closed_bar.close)
+            result["bar_pattern_invalidation_price"] = (
+                float(prior_high) if "BREAKOUT" in name and direction > 0
+                else float(prior_low) if "BREAKOUT" in name and direction < 0
+                else float(bar.low) if direction > 0
+                else float(bar.high) if direction < 0
+                else None
+            )
             result["_bar_pattern_signal_at_monotonic"] = float(now)
         return result
 
@@ -781,7 +808,7 @@ class MinuteBarPatternEngine:
         if current is None:
             state["current"] = MinuteBar(bucket, value, value, value, value)
             return self._attach_recent_pattern(
-                state, self._summarize(state, value, stamp), stamp
+                state, self._summarize(state, value, stamp), stamp, value
             )
         if bucket < current.bucket:
             # Out-of-order clock/test data must not corrupt a candle.
@@ -791,7 +818,7 @@ class MinuteBarPatternEngine:
         if bucket == current.bucket:
             current.update(value)
             return self._attach_recent_pattern(
-                state, self._summarize(state, value, stamp), stamp
+                state, self._summarize(state, value, stamp), stamp, value
             )
 
         # Finalize the just-finished observed bar. Do not fabricate empty bars.
@@ -826,4 +853,4 @@ class MinuteBarPatternEngine:
             state["_last_confirmed_pattern"] = {
                 key: metrics.get(key) for key in self._RECENT_PATTERN_FIELDS
             }
-        return self._attach_recent_pattern(state, metrics, stamp)
+        return self._attach_recent_pattern(state, metrics, stamp, value)

@@ -110,6 +110,16 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertFalse(valid)
         self.assertIn("поток сделок устарел", reason)
 
+    def test_buy_blocks_breakout_after_executable_price_reenters_range(self) -> None:
+        metrics = buy_metrics()
+        metrics["bar_pattern_invalidation_price"] = 100.0
+        metrics["ask"] = 100.0
+
+        valid, reason = self._validate(metrics)
+
+        self.assertFalse(valid)
+        self.assertIn("уровень отмены M1-паттерна", reason)
+
     def test_buy_blocks_opposite_m1_pattern_despite_directional_context(self) -> None:
         metrics = buy_metrics()
         metrics["bar_trend_down"] = 1.0

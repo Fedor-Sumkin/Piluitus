@@ -154,6 +154,31 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertEqual(later["_bar_pattern_signal_at_monotonic"], 360.0)
         self.assertEqual(later["bar_pattern_signal_age_sec"], 1.0)
 
+    def test_cached_breakout_is_invalidated_when_price_reenters_prior_range(self) -> None:
+        engine = self._engine()
+        prior = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=4)
+            for i in range(5)
+        ]
+        breakout = MinuteBar(
+            bucket=5, open=99.5, high=100.5, low=99.5, close=100.4, ticks=4
+        )
+        engine._states["SBER"] = {
+            "current": breakout,
+            "bars": __import__("collections").deque(prior, maxlen=engine.history_bars),
+            "last_closed_bar_monotonic": 359.0,
+            "clock_source": "monotonic",
+            "last_event_time": 359.0,
+            "last_event_monotonic": 359.0,
+        }
+        confirmed = engine.update("SBER", 100.4, now=360.0)
+        self.assertEqual(confirmed["bar_pattern_confirmed"], 1.0)
+        self.assertEqual(confirmed["bar_pattern_invalidation_price"], 100.0)
+
+        reentered = engine.update("SBER", 99.95, now=361.0)
+        self.assertEqual(reentered["bar_pattern_confirmed"], 0.0)
+        self.assertEqual(reentered["bar_pattern_name"], "")
+
     def test_confirmed_pattern_expires_after_configured_freshness_window(self) -> None:
         engine = self._engine()
         prior = [

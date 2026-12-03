@@ -126,6 +126,19 @@ def validate_paper_m1_pattern(
     executable_price = _num(metrics, "ask" if side == "BUY" else "bid", math.nan)
     if not math.isfinite(executable_price) or executable_price <= 0.0:
         executable_price = current_price
+    invalidation_price = _num(metrics, "bar_pattern_invalidation_price", math.nan)
+    if math.isfinite(invalidation_price) and invalidation_price > 0.0:
+        invalidated = (
+            side == "BUY" and executable_price <= invalidation_price
+        ) or (
+            side == "SELL" and executable_price >= invalidation_price
+        )
+        if invalidated:
+            return False, (
+                f"PAPER {side} заблокирован: цена вернулась за уровень отмены "
+                f"M1-паттерна ({executable_price:.6f} против {invalidation_price:.6f})."
+            )
+
     atr = _num(metrics, "bar_atr", math.nan)
     if (
         not math.isfinite(signal_close) or signal_close <= 0.0
