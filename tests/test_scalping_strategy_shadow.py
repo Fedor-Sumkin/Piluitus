@@ -37,7 +37,13 @@ def strong_buy_metrics() -> dict[str, float | str]:
         "bar_atr_pct": 0.20,
         "bar_atr_periods": 8.0,
         "bar_pattern_confirmed": 1.0,
+        "bar_pattern_direction_code": 1.0,
         "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
+        "bar_breakout_up": 1.0,
+        "bar_breakout_down": 0.0,
+        "bar_pullback_buy": 0.0,
+        "bar_pullback_sell": 0.0,
+        "bar_pattern_quality_score": 90.0,
         "_bar_pattern_signal_at_monotonic": time.monotonic(),
         "bar_trend_up": 1.0,
         "bar_trend_down": 0.0,
@@ -72,6 +78,9 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         metrics["queue_imbalance"] = 0.45
         metrics["queue_imbalance_5s"] = 0.45
         metrics["bar_pattern_name"] = "M1_RANGE_BREAKOUT_SELL"
+        metrics["bar_pattern_direction_code"] = -1.0
+        metrics["bar_breakout_up"] = 0.0
+        metrics["bar_breakout_down"] = 1.0
         metrics["bar_trend_up"] = 0.0
         metrics["bar_trend_down"] = 1.0
         metrics["trade_flow_imbalance_30s"] = -0.35
@@ -100,6 +109,9 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
     def test_conflicting_closed_m1_pattern_blocks_shadow_approval(self) -> None:
         metrics = strong_buy_metrics()
         metrics["bar_pattern_name"] = "M1_RANGE_BREAKOUT_SELL"
+        metrics["bar_pattern_direction_code"] = -1.0
+        metrics["bar_breakout_up"] = 0.0
+        metrics["bar_breakout_down"] = 1.0
         metrics["bar_trend_up"] = 0.0
         metrics["bar_trend_down"] = 1.0
         result = evaluate_scalping_candidate("BUY", metrics)
@@ -245,6 +257,28 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertEqual(result["directional_regime"], "TREND_UP")
         self.assertFalse(result["strategy_eligible"])
         self.assertIn("high_volatility_direction_not_aligned", result["strategy_hard_blocks"])
+
+    def test_ema_trend_without_fresh_m1_pattern_cannot_pass_strategy_gate(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+            "bar_pattern_confirmed": 0.0,
+            "bar_pattern_name": "",
+            "bar_pattern_direction_code": 0.0,
+            "bar_breakout_up": 0.0,
+            "bar_pullback_buy": 0.0,
+            "bar_trend_up": 1.0,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["market_regime"], "TREND")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertEqual(result["components"]["m1_pattern"], 0.0)
+        self.assertIn("fresh_matching_m1_pattern_required", result["strategy_hard_blocks"])
 
     def test_regime_research_track_fails_closed_when_cost_or_volume_history_missing(self) -> None:
         result = evaluate_scalping_candidate("BUY", strong_buy_metrics())
