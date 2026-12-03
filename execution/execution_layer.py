@@ -364,7 +364,14 @@ class BaseExecutionEngine:
                 stop_loss_cooldown_sec if stop_loss_cooldown_sec is not None
                 else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", "600")
             )
-            self.stop_loss_cooldown_sec = max(600.0 if self.paper_mode else 0.0, cooldown) if math.isfinite(cooldown) else (600.0 if self.paper_mode else 180.0)
+            # PAPER must retain a ten-minute same-side cooldown after a net loss,
+            # even when an older local .env still requests the former 180s value.
+            minimum_cooldown = 600.0 if self.paper_mode else 0.0
+            self.stop_loss_cooldown_sec = (
+                max(minimum_cooldown, cooldown)
+                if math.isfinite(cooldown)
+                else (600.0 if self.paper_mode else 180.0)
+            )
         except (TypeError, ValueError):
             self.stop_loss_cooldown_sec = 600.0 if self.paper_mode else 180.0
         try:
