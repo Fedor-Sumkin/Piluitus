@@ -97,7 +97,7 @@ class PaperSellQualityGateTests(unittest.TestCase):
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
-        self.assertIn("нет свежего подтверждённого закрытого M1-паттерна", reason)
+        self.assertIn("свежего совпадающего M1-паттерна", reason)
 
     def test_weak_or_opposing_aggressor_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()
