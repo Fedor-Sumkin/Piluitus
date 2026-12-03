@@ -4708,7 +4708,23 @@ class BaseExecutionEngine:
                 + estimated_exit_fee, 4
             )
             trade["pnl_percent"] = round(trade["pnl"] / entry_notional * 100.0, 4) if entry_notional > 0 else 0.0
+            # Keep the mark-to-liquidate estimate auditable: mark-to-BBO gross,
+            # adverse simulator slippage and each commission side are separate.
+            bbo_gross = (
+                (executable_exit_price - entry_price) * share_qty * sign
+            )
+            slippage_cost = (
+                (executable_exit_price - estimated_exit_price) * share_qty * sign
+            )
             trade["current_pnl_source"] = "EXECUTABLE_BBO_ESTIMATE"
+            trade["current_pnl_gross_at_bbo_rub"] = round(bbo_gross, 4)
+            trade["current_pnl_slippage_cost_rub"] = round(slippage_cost, 4)
+            trade["current_pnl_entry_commission_rub"] = round(entry_fee, 4)
+            trade["current_pnl_estimated_exit_commission_rub"] = round(estimated_exit_fee, 4)
+            trade["current_pnl_spread_pct"] = round(float(bbo["spread_pct"]), 6)
+            trade["current_pnl_executable_exit_price"] = round(executable_exit_price, 6)
+            trade["current_pnl_slippage_adjusted_exit_price"] = round(estimated_exit_price, 6)
+            trade["current_pnl_bbo_side"] = "BID" if side == "BUY" else "ASK"
             trade["current_bbo_age_sec"] = round(float(bbo["age_sec"]), 3)
             trade["current_spread_pct"] = round(float(bbo["spread_pct"]), 6)
             if not exit_reason:
