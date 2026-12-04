@@ -449,20 +449,63 @@ def validate_paper_directional_quality(
             direction_support = "независимый направленный импульс цены при нейтральном VWAP"
         else:
             pattern_direction = _fresh_bar_pattern_direction(metrics)
-            pattern_note = (
-                " M1-паттерн подтверждает только сетап и не заменяет ценовой импульс."
-                if pattern_direction == side else ""
+            try:
+                neutral_pattern_enabled = os.getenv(
+                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED", "true"
+                ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
+                minimum_pattern_quality = float(os.getenv(
+                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE", "70"
+                ))
+                minimum_pattern_flow = float(os.getenv(
+                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE", "0.20"
+                ))
+            except (TypeError, ValueError, OverflowError):
+                neutral_pattern_enabled = True
+                minimum_pattern_quality = 70.0
+                minimum_pattern_flow = 0.20
+            if not math.isfinite(minimum_pattern_quality):
+                minimum_pattern_quality = 70.0
+            if not math.isfinite(minimum_pattern_flow):
+                minimum_pattern_flow = 0.20
+            minimum_pattern_quality = min(95.0, max(50.0, minimum_pattern_quality))
+            minimum_pattern_flow = min(0.75, max(0.10, minimum_pattern_flow))
+            pattern_quality = _num(metrics, "bar_pattern_quality_score", 0.0)
+            flow_age = _num(metrics, "trade_metrics_age_sec", -1.0)
+            flow_ready = _num(metrics, "trade_data_ready", 0.0) >= 0.5
+            flow_value = _num(metrics, "trade_flow_imbalance_30s", math.nan)
+            signed_flow = flow_value * (1.0 if side == "BUY" else -1.0)
+            neutral_pattern_confirmed = (
+                neutral_pattern_enabled
+                and pattern_direction == side
+                and pattern_quality >= minimum_pattern_quality
+                and flow_ready
+                and 0.0 <= flow_age <= 5.0
+                and math.isfinite(signed_flow)
+                and signed_flow >= minimum_pattern_flow
             )
-            momentum_text = (
-                f"{signed_momentum:.4f}%"
-                if math.isfinite(signed_momentum) else "недоступен"
-            )
-            return False, (
-                f"PAPER {side} заблокирован: при нейтральном VWAP необходим "
-                f"самостоятельный импульс цены по направлению сделки "
-                f"(price_change={momentum_text}; требуется > {momentum_band:.4f}%)."
-                f"{pattern_note}"
-            )
+            if neutral_pattern_confirmed:
+                direction_support = (
+                    "свежий M1-паттерн высокого качества и подтверждённый агрессивный поток "
+                    "при нейтральном VWAP"
+                )
+            else:
+                pattern_note = (
+                    " M1-паттерн подтверждает только сетап и не заменяет ценовой импульс."
+                    if pattern_direction == side else ""
+                )
+                momentum_text = (
+                    f"{signed_momentum:.4f}%"
+                    if math.isfinite(signed_momentum) else "недоступен"
+                )
+                return False, (
+                    f"PAPER {side} заблокирован: при нейтральном VWAP необходим "
+                    f"самостоятельный ценовой импульс либо свежий M1-паттерн "
+                    f"(качество≥{minimum_pattern_quality:.0f}) вместе с агрессивным потоком "
+                    f"(imbalance≥{minimum_pattern_flow:.2f}, возраст≤5s); "
+                    f"price_change={momentum_text}, pattern_quality={pattern_quality:.1f}, "
+                    f"flow={signed_flow:.3f}, flow_age={flow_age:.2f}s."
+                    f"{pattern_note}"
+                )
     elif direction_state != "ALIGNED":
         state_label = "встречное" if direction_state == "OPPOSITE" else "недоступное"
         return False, (
