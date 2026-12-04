@@ -99,6 +99,72 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(shock["volatility_regime"], "HIGH_VOLATILITY")
         self.assertEqual(shock["market_regime"], "HIGH_VOLATILITY")
 
+    def test_no_pattern_observations_are_deduplicated_within_one_closed_m1_bar(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics["bar_atr_age_sec"] = 0.1
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 101.0]):
+            first_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 50.0, "eligible": False}
+            )
+            second_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 48.0, "eligible": False}
+            )
+        self.assertEqual(first_id, second_id)
+        self.assertEqual(tracker.pending_count("SBER"), 1)
+
+    def test_no_pattern_observations_are_distinct_after_a_new_m1_bar(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics["bar_atr_age_sec"] = 0.1
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.2]):
+            first_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 50.0, "eligible": False}
+            )
+            second_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 49.0, "eligible": False}
+            )
+        self.assertNotEqual(first_id, second_id)
+        self.assertEqual(tracker.pending_count("SBER"), 2)
+
+    def test_confirmed_m1_pattern_candidates_are_not_deduplicated(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics.update({
+            "bar_atr_age_sec": 0.1,
+            "bar_pattern_confirmed": 1.0,
+            "bar_pattern_direction_code": 1.0,
+            "bar_pattern_name": "M1_RANGE_BREAKOUT_BUY",
+        })
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 101.0]):
+            first_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 90.0, "eligible": True}
+            )
+            second_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 91.0, "eligible": True}
+            )
+        self.assertNotEqual(first_id, second_id)
+        self.assertEqual(tracker.pending_count("SBER"), 2)
+
+    def test_prepare_candidate_metrics_exposes_prior_regime_before_scoring(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics.update({
+            "bar_atr_pct": 0.20,
+            "bar_atr_age_sec": 0.1,
+            "spread_pct": 0.02,
+            "price_change_pct": 0.20,
+            "price_vs_vwap_pct": 0.10,
+            "bar_trend_up": 1.0,
+            "bar_trend_down": 0.0,
+        })
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            prepared_at = tracker.prepare_candidate_metrics("SBER", metrics)
+        self.assertEqual(prepared_at, 100.0)
+        self.assertEqual(metrics["atr_reference_samples"], 0)
+        self.assertIn("market_regime", metrics)
+        self.assertEqual(len(tracker._atr_history["SBER"]), 1)
+
     def test_mfe_mae_capture_executable_extrema_times_and_quote_coverage(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with (
