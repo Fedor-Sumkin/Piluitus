@@ -561,8 +561,10 @@ class MinuteBarPatternEngine:
         buckets = [bar.bucket for bar in recent_six]
         if any(buckets[i] + 1 != buckets[i + 1] for i in range(len(buckets) - 1)):
             return result
-        if any(bar.ticks < self.min_ticks_per_bar for bar in recent_six):
-            return result
+        # Historical OHLC candles intentionally carry ticks=0: their provider
+        # payload does not include a trustworthy live tick count. They provide
+        # range/ATR context only. The just-closed signal candle has already passed
+        # the live min_ticks_per_bar check above.
 
         previous_five = recent_six[:-1]
         bar = recent_six[-1]
