@@ -2,10 +2,15 @@
 from exchange.finam_client import FinamBrokerClient
 from exchange.finam_market_stream import FinamMarketStreamMixin
 from exchange.finam_order_book import FinamOrderBookMixin
+from exchange.finam_asset_metadata import FinamAssetMetadataMixin
 
 
 def test_finam_client_uses_separate_stream_and_order_book_components() -> None:
     assert issubclass(FinamBrokerClient, FinamMarketStreamMixin)
     assert issubclass(FinamBrokerClient, FinamOrderBookMixin)
+    assert issubclass(FinamBrokerClient, FinamAssetMetadataMixin)
+    assert callable(FinamBrokerClient.get_asset_params)
+    assert callable(FinamBrokerClient.get_historical_m1_bars)
+    assert callable(FinamBrokerClient.get_asset_schedule)
     assert callable(FinamBrokerClient.start_market_data_stream)
     assert callable(FinamBrokerClient._extract_order_book_updates)
