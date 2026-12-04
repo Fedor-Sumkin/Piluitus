@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -34,24 +35,51 @@ def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object
 PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT = "FINAM_SUPPORT"
 
 
+def _parse_start_capital(raw: object, variable_name: str) -> float:
+    """Parse a positive finite deposit and report the exact invalid setting."""
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"Некорректное значение {variable_name}={raw!r}: ожидалось положительное "
+            "число без букв и обозначений валюты. Проверьте строку в локальном .env."
+        ) from exc
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError(
+            f"Некорректное значение {variable_name}={raw!r}: стартовый капитал "
+            "должен быть положительным конечным числом."
+        )
+    return value
+
+
 def _resolve_trade_deposit(
     canonical_raw: str | None,
     legacy_raw: str | None,
     default: float = 40000.0,
 ) -> tuple[float, str]:
-    """Resolve one authoritative start-capital value and reject conflicting aliases."""
+    """Resolve one authoritative start-capital value and reject invalid/conflicting aliases."""
     canonical = str(canonical_raw).strip() if canonical_raw is not None else ""
     legacy = str(legacy_raw).strip() if legacy_raw is not None else ""
-    if canonical and legacy and abs(float(canonical) - float(legacy)) > 0.01:
+
+    canonical_value = (
+        _parse_start_capital(canonical, "TRADE_DEPOSIT") if canonical else None
+    )
+    legacy_value = (
+        _parse_start_capital(legacy, "TRADING_DEPOSIT") if legacy else None
+    )
+    if (
+        canonical_value is not None and legacy_value is not None
+        and abs(canonical_value - legacy_value) > 0.01
+    ):
         raise ValueError(
             "Конфликт стартового капитала: TRADE_DEPOSIT и TRADING_DEPOSIT "
             "заданы разными значениями. Оставьте одно значение или синхронизируйте оба."
         )
-    if canonical:
-        return float(canonical), "TRADE_DEPOSIT"
-    if legacy:
-        return float(legacy), "TRADING_DEPOSIT (legacy)"
-    return float(default), "default"
+    if canonical_value is not None:
+        return canonical_value, "TRADE_DEPOSIT"
+    if legacy_value is not None:
+        return legacy_value, "TRADING_DEPOSIT (legacy)"
+    return _parse_start_capital(default, "default"), "default"
 
 
 
