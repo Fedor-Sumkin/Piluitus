@@ -4,7 +4,11 @@ import unittest
 import time
 from unittest.mock import patch
 
-from strategy.signal_guard import validate_entry_evidence
+from strategy.signal_guard import (
+    fresh_bar_pattern_direction,
+    is_entry_candidate_trigger,
+    validate_entry_evidence,
+)
 
 
 def strong_paper_metrics() -> dict[str, object]:
@@ -82,6 +86,28 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
                 direction, metrics, paper_mode=True, require_complete_cost_model=False,
                 pre_llm_evaluation=True, require_strategy_quality=require_strategy,
             )
+
+    def test_fresh_m1_pattern_triggers_candidate_without_hft_anomaly(self):
+        metrics = strong_paper_metrics()
+        self.assertEqual(fresh_bar_pattern_direction(metrics), "BUY")
+        self.assertTrue(is_entry_candidate_trigger(metrics))
+
+    def test_stale_or_unconfirmed_m1_pattern_does_not_trigger_candidate(self):
+        stale = strong_paper_metrics()
+        stale["_bar_pattern_signal_at_monotonic"] = time.monotonic() - 20.0
+        self.assertIsNone(fresh_bar_pattern_direction(stale))
+        self.assertFalse(is_entry_candidate_trigger(stale))
+
+        unconfirmed = strong_paper_metrics()
+        unconfirmed["bar_pattern_confirmed"] = 0.0
+        self.assertIsNone(fresh_bar_pattern_direction(unconfirmed))
+        self.assertFalse(is_entry_candidate_trigger(unconfirmed))
+
+    def test_hft_anomaly_remains_a_candidate_trigger_without_m1_pattern(self):
+        metrics = strong_paper_metrics()
+        metrics["bar_pattern_confirmed"] = 0.0
+        self.assertFalse(is_entry_candidate_trigger(metrics))
+        self.assertTrue(is_entry_candidate_trigger(metrics, is_anomaly=True))
 
     def test_strong_trend_entry_passes_regime_score_and_full_cost_gate(self):
         metrics = strong_paper_metrics()
