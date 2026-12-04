@@ -40,7 +40,7 @@ from screener_funnel import HFTMemoryScreener
 from execution_layer import BaseExecutionEngine
 from risk_manager import RiskManager
 from signal_guard import (
-    validate_entry_evidence,
+    validate_entry_evidence, validate_paper_market_quality,
     infer_candidate_direction, validate_atr_readiness,
     classify_direction_evidence,
 )
@@ -828,6 +828,20 @@ def _paper_strategy_quality_gate_enabled() -> bool:
 
 def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -> dict[str, Any]:
     """Log a research-only strategy score; it never changes the baseline order path."""
+    # PRE-LLM validation can stop early on a missing/invalid M1 trigger.
+    # Run the same pure economics calculation for the research record anyway,
+    # without using its return value to alter the already-decided entry path.
+    try:
+        validate_paper_market_quality(
+            direction, metrics,
+            require_complete_cost_model=False,
+            pre_llm_evaluation=True,
+        )
+    except Exception as exc:
+        logger.debug(
+            "[STRATEGY SHADOW ECONOMICS] %s %s: analytics unavailable (%s).",
+            ticker, direction, type(exc).__name__,
+        )
     prepared_at = scalping_shadow_tracker.prepare_candidate_metrics(ticker, metrics)
     result = evaluate_scalping_candidate(direction, metrics)
     observation_id = scalping_shadow_tracker.record_candidate(
