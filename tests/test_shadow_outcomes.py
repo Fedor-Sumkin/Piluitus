@@ -165,6 +165,39 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertIn("market_regime", metrics)
         self.assertEqual(len(tracker._atr_history["SBER"]), 1)
 
+    def test_shadow_row_preserves_planned_net_reward_and_full_regime_context(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        metrics.update({
+            "bar_atr_pct": 0.20,
+            "bar_atr_age_sec": 0.1,
+            "spread_pct": 0.02,
+            "price_change_pct": 0.20,
+            "price_vs_vwap_pct": 0.10,
+            "bar_trend_up": 1.0,
+            "bar_trend_down": 0.0,
+            "trade_data_ready": 1.0,
+            "trade_metrics_age_sec": 0.2,
+            "trade_history_coverage_sec": 60.0,
+            "trade_flow_imbalance_30s": 0.25,
+            "entry_cost_to_atr_ratio": 0.30,
+            "entry_minimum_favorable_move_pct": 0.12,
+            "entry_target_move_pct": 0.40,
+            "entry_net_reward_to_risk": 1.55,
+            "entry_cost_evaluation_limit": 0.50,
+        })
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", metrics, {"score": 90.0, "eligible": True}
+            )
+        row = tracker._pending["SBER"][0]
+        self.assertIsNotNone(candidate_id)
+        self.assertEqual(row["planned_target_move_pct"], 0.40)
+        self.assertEqual(row["planned_net_reward_to_risk"], 1.55)
+        self.assertEqual(row["entry_cost_to_atr_ratio"], 0.30)
+        self.assertIn("directional_regime", row)
+        self.assertIn("liquidity_regime", row)
+
     def test_mfe_mae_capture_executable_extrema_times_and_quote_coverage(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with (
