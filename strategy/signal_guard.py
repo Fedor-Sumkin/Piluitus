@@ -499,7 +499,7 @@ def validate_paper_directional_quality(
                 )
                 return False, (
                     f"PAPER {side} заблокирован: при нейтральном VWAP необходим "
-                    f"самостоятельный ценовой импульс либо свежий M1-паттерн "
+                    f"самостоятельный импульс цены либо свежий M1-паттерн "
                     f"(качество≥{minimum_pattern_quality:.0f}) вместе с агрессивным потоком "
                     f"(imbalance≥{minimum_pattern_flow:.2f}, возраст≤5s); "
                     f"price_change={momentum_text}, pattern_quality={pattern_quality:.1f}, "
