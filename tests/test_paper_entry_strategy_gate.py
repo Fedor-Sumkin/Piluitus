@@ -57,11 +57,18 @@ def strong_paper_metrics() -> dict[str, object]:
 
 
 class PaperEntryStrategyGateTests(unittest.TestCase):
-    def _validate(self, metrics: dict[str, float], *, require_strategy: bool = True):
+    def _validate(
+        self, metrics: dict[str, object], *, direction: str = "BUY",
+        require_strategy: bool = True,
+    ):
         with patch.dict("os.environ", {
             "PAPER_TRADING": "true",
             "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
             "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
             "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
             "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
             "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
@@ -71,7 +78,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
             "PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
         }, clear=False):
             return validate_entry_evidence(
-                "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
+                direction, metrics, paper_mode=True, require_complete_cost_model=False,
                 pre_llm_evaluation=True, require_strategy_quality=require_strategy,
             )
 
@@ -83,6 +90,47 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertGreaterEqual(metrics["entry_strategy_score"], 80.0)
         self.assertEqual(metrics["market_regime"], "TREND")
         self.assertIn("strategy gate PASS", reason)
+
+    def test_neutral_vwap_allows_high_quality_m1_and_fresh_flow_for_both_sides(self):
+        for direction in ("BUY", "SELL"):
+            with self.subTest(direction=direction):
+                metrics = strong_paper_metrics()
+                metrics["price_change_pct"] = 0.0
+                metrics["price_vs_vwap_pct"] = 0.0
+                metrics["bar_pattern_quality_score"] = 85.0
+                if direction == "SELL":
+                    metrics.update({
+                        "bar_pattern_direction_code": -1.0,
+                        "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+                        "bar_breakout_up": 0.0,
+                        "bar_breakout_down": 1.0,
+                        "bar_trend_up": 0.0,
+                        "bar_trend_down": 1.0,
+                        "trade_flow_imbalance_30s": -0.35,
+                        "queue_imbalance_5s": -0.32,
+                    })
+                valid, reason = self._validate(
+                    metrics, direction=direction, require_strategy=False
+                )
+                self.assertTrue(valid, reason)
+                self.assertIn("M1-паттерн высокого качества", reason)
+
+    def test_neutral_vwap_still_blocks_weak_m1_quality_or_aggressor_flow(self):
+        weak_pattern = strong_paper_metrics()
+        weak_pattern["price_change_pct"] = 0.0
+        weak_pattern["price_vs_vwap_pct"] = 0.0
+        weak_pattern["bar_pattern_quality_score"] = 60.0
+        valid, reason = self._validate(weak_pattern, require_strategy=False)
+        self.assertFalse(valid)
+        self.assertIn("pattern_quality=60.0", reason)
+
+        weak_flow = strong_paper_metrics()
+        weak_flow["price_change_pct"] = 0.0
+        weak_flow["price_vs_vwap_pct"] = 0.0
+        weak_flow["trade_flow_imbalance_30s"] = 0.15
+        valid, reason = self._validate(weak_flow, require_strategy=False)
+        self.assertFalse(valid)
+        self.assertIn("flow=0.150", reason)
 
     def test_missing_m1_confirmation_is_blocked_before_llm_even_with_aligned_ema(self):
         metrics = strong_paper_metrics()
