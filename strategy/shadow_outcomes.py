@@ -366,7 +366,12 @@ class ShadowForwardTracker:
         atr_pct = _number(metrics, "bar_atr_pct", math.nan)
         market_context = {
             key: metrics.get(key)
-            for key in ("market_regime", "volatility_regime", "trend_regime", "atr_reference_pct", "atr_reference_samples")
+            for key in (
+                "market_regime", "volatility_regime", "liquidity_regime",
+                "directional_regime", "atr_pct", "atr_reference_pct",
+                "atr_reference_samples", "atr_vs_reference_ratio",
+                "spread_atr_ratio", "trade_count_60s", "direction_evidence_count",
+            )
             if key in metrics
         }
         entry_economics = estimate_entry_economics(
@@ -433,6 +438,14 @@ class ShadowForwardTracker:
                 entry_economics.get("minimum_favorable_move_pct")
                 if entry_economics.get("available") else None
             ),
+            # Persist the PRE-LLM planned reward and cost contract used by the
+            # active entry gate, so forward labels can be grouped by expected
+            # net payoff rather than only by raw signal score.
+            "entry_cost_to_atr_ratio": _number(metrics, "entry_cost_to_atr_ratio", math.nan),
+            "entry_minimum_favorable_move_pct": _number(metrics, "entry_minimum_favorable_move_pct", math.nan),
+            "planned_target_move_pct": _number(metrics, "entry_target_move_pct", math.nan),
+            "planned_net_reward_to_risk": _number(metrics, "entry_net_reward_to_risk", math.nan),
+            "entry_cost_evaluation_limit": _number(metrics, "entry_cost_evaluation_limit", math.nan),
             "cost_to_atr_ratio": cost_ratio,
             "cost_gate_band": _gate_distance_band(cost_ratio, cost_limit),
             "cost_gate_limit": cost_limit,
