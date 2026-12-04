@@ -159,6 +159,11 @@ class ShadowForwardTracker:
         # Per-ticker ATR reference uses only earlier, distinct closed-M1 buckets.
         self._atr_history: dict[str, deque[float]] = {}
         self._atr_history_last_bucket: dict[str, int] = {}
+        # No-pattern observations cannot pass the active M1 entry guard. Keep
+        # only one shadow row per ticker/side/closed M1 bucket to prevent quote
+        # bursts from dominating forward-label statistics.
+        self._no_pattern_candidate_ids: dict[tuple[str, str, int], str] = {}
+        self._no_pattern_dedup_capacity = 4096
 
     def clear(self) -> int:
         """Drop pending labels and all in-memory aggregates for a clean session."""
@@ -172,6 +177,7 @@ class ShadowForwardTracker:
         self._segment_stats.clear()
         self._atr_history.clear()
         self._atr_history_last_bucket.clear()
+        self._no_pattern_candidate_ids.clear()
         return discarded_pending
 
     @staticmethod
@@ -252,12 +258,68 @@ class ShadowForwardTracker:
             "unavailable_reason": unavailable_reason,
         }
 
+    def prepare_candidate_metrics(
+        self,
+        ticker: str,
+        metrics: Mapping[str, Any],
+        *,
+        now_mono: float | None = None,
+    ) -> float | None:
+        """Attach point-in-time ATR/regime context before strategy scoring.
+
+        Only a coherent fresh BBO can seed the baseline. ATR references use
+        earlier, distinct closed-M1 buckets; the current observation is appended
+        only after its own regime has been classified.
+        """
+        symbol = str(ticker or "").strip().upper().split("@")[0]
+        if not symbol or not isinstance(metrics, Mapping) or not isinstance(metrics, dict):
+            return None
+        fresh, _quote = self._fresh_bbo(metrics)
+        if not fresh:
+            return None
+        stamp = time.monotonic() if now_mono is None else float(now_mono)
+        if not math.isfinite(stamp) or stamp < 0.0:
+            return None
+
+        atr_pct = _number(metrics, "bar_atr_pct", math.nan)
+        atr_age_sec = _number(metrics, "bar_atr_age_sec", math.nan)
+        atr_observation_time = (
+            stamp - atr_age_sec
+            if math.isfinite(atr_age_sec) and atr_age_sec >= 0.0
+            else stamp
+        )
+        atr_minute_bucket = int(atr_observation_time // 60.0)
+        atr_history = self._atr_history.setdefault(symbol, deque(maxlen=300))
+        prior_atr = list(atr_history)
+        atr_reference = median(prior_atr) if len(prior_atr) >= 20 else None
+        market_context = classify_market_regime(
+            metrics,
+            atr_reference_pct=atr_reference,
+            atr_reference_samples=len(prior_atr),
+        )
+
+        # A quote burst within one completed M1 candle is one volatility sample,
+        # never a synthetic enlargement of the historical reference population.
+        if math.isfinite(atr_pct) and atr_pct > 0.0:
+            if self._atr_history_last_bucket.get(symbol) != atr_minute_bucket:
+                atr_history.append(atr_pct)
+                self._atr_history_last_bucket[symbol] = atr_minute_bucket
+        metrics.update({
+            "atr_reference_pct": atr_reference,
+            "atr_reference_samples": len(prior_atr),
+            **market_context,
+        })
+        return stamp
+
     def record_candidate(
         self,
         ticker: str,
         direction: str,
         metrics: Mapping[str, Any],
         shadow_result: Mapping[str, Any],
+        *,
+        market_context_prepared: bool = False,
+        now_mono: float | None = None,
     ) -> str | None:
         """Start a forward label only when the candidate had a fresh coherent BBO."""
         symbol = str(ticker or "").strip().upper().split("@")[0]
@@ -268,6 +330,31 @@ class ShadowForwardTracker:
         if not fresh:
             return None
 
+        stamp = time.monotonic() if now_mono is None else float(now_mono)
+        if not math.isfinite(stamp) or stamp < 0.0:
+            return None
+        if not market_context_prepared:
+            prepared_stamp = self.prepare_candidate_metrics(
+                symbol, metrics, now_mono=stamp
+            )
+            if prepared_stamp is None:
+                return None
+            stamp = prepared_stamp
+        now_mono = stamp
+
+        # No confirmed M1 trigger means the candidate is not eligible for the
+        # active entry path. Repeated quote events for the same closed candle
+        # therefore share one research observation instead of multiplying labels.
+        no_pattern_key: tuple[str, str, int] | None = None
+        if _number(metrics, "bar_pattern_confirmed") < 0.5:
+            atr_age_sec = _number(metrics, "bar_atr_age_sec", math.nan)
+            if math.isfinite(atr_age_sec) and atr_age_sec >= 0.0:
+                observed_at = now_mono - atr_age_sec
+                no_pattern_key = (symbol, side, int(observed_at // 60.0))
+                prior_candidate_id = self._no_pattern_candidate_ids.get(no_pattern_key)
+                if prior_candidate_id:
+                    return prior_candidate_id
+
         entry_bid = quote["bid"]
         entry_ask = quote["ask"]
         entry_price = entry_ask if side == "BUY" else entry_bid
@@ -276,38 +363,12 @@ class ShadowForwardTracker:
         entry_fill = _apply_adverse_slippage(
             entry_price, "BUY" if side == "BUY" else "SELL", slippage_bps
         )
-        now_mono = time.monotonic()
         atr_pct = _number(metrics, "bar_atr_pct", math.nan)
-        atr_history = self._atr_history.setdefault(symbol, deque(maxlen=300))
-        prior_atr = list(atr_history)
-        atr_reference = median(prior_atr) if len(prior_atr) >= 20 else None
-        market_context = classify_market_regime(
-            metrics,
-            atr_reference_pct=atr_reference,
-            atr_reference_samples=len(prior_atr),
-        )
-        # ATR history is an M1 baseline, not a quote/candidate counter. Multiple
-        # candidates inside one closed minute cannot manufacture independent samples.
-        atr_age_sec = _number(metrics, "bar_atr_age_sec", math.nan)
-        atr_observation_time = (
-            now_mono - atr_age_sec
-            if math.isfinite(atr_age_sec) and atr_age_sec >= 0.0
-            else now_mono
-        )
-        atr_minute_bucket = int(atr_observation_time // 60.0)
-        if math.isfinite(atr_pct) and atr_pct > 0.0:
-            if self._atr_history_last_bucket.get(symbol) != atr_minute_bucket:
-                atr_history.append(atr_pct)
-                self._atr_history_last_bucket[symbol] = atr_minute_bucket
-        # This tracker runs immediately before the active PAPER entry gate. Feed
-        # the same point-in-time regime label/reference into that gate without
-        # leaking future observations or sharing an absolute ATR threshold.
-        if isinstance(metrics, dict):
-            metrics.update({
-                "atr_reference_pct": atr_reference,
-                "atr_reference_samples": len(prior_atr),
-                **market_context,
-            })
+        market_context = {
+            key: metrics.get(key)
+            for key in ("market_regime", "volatility_regime", "trend_regime", "atr_reference_pct", "atr_reference_samples")
+            if key in metrics
+        }
         entry_economics = estimate_entry_economics(
             side=side, bid=entry_bid, ask=entry_ask,
             commission_pct_per_side=commission_pct,
@@ -458,6 +519,11 @@ class ShadowForwardTracker:
         }
         pending = self._pending.setdefault(symbol, [])
         pending.append(row)
+        if no_pattern_key is not None:
+            self._no_pattern_candidate_ids[no_pattern_key] = candidate_id
+            while len(self._no_pattern_candidate_ids) > self._no_pattern_dedup_capacity:
+                oldest_key = next(iter(self._no_pattern_candidate_ids))
+                self._no_pattern_candidate_ids.pop(oldest_key, None)
         if len(pending) >= self.max_pending_per_ticker and symbol not in self._pending_backlog_warned:
             self._pending_backlog_warned.add(symbol)
             logger.warning(
