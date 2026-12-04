@@ -42,7 +42,8 @@ from risk_manager import RiskManager
 from signal_guard import (
     validate_entry_evidence, validate_paper_market_quality,
     infer_candidate_direction, validate_atr_readiness,
-    classify_direction_evidence,
+    classify_direction_evidence, fresh_bar_pattern_direction,
+    is_entry_candidate_trigger,
 )
 from strategy.candidate_dedup import CandidateDeduplicator, candidate_is_expired
 from rag_prompt_utils import select_prompt_rules
@@ -603,7 +604,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         _trade_flow_last_log_at = now
 
     names = (
-        "quotes_received", "selected_quotes", "selected_anomalies", "anomalies_queued",
+        "quotes_received", "selected_quotes", "selected_anomalies", "m1_pattern_trigger_ticks", "anomalies_queued",
         "queue_dropped", "direction_prefilter_skipped", "prefilter_blocked", "candidate_deduplicated",
         "bbo_deferred", "bbo_resumed", "bbo_expired", "bbo_superseded", "bbo_coalesced", "bbo_cancelled",
         "bbo_resume_attempted", "bbo_resume_from_book", "bbo_resume_from_quotes", "bbo_resume_expired",
@@ -652,7 +653,8 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
     values["prefilter_pass_pct"] = round(100.0 * pass_total / local_total, 1) if local_total else 0.0
     logger.info(
         "📊 [TRADE FLOW 60s] котировки=%(quotes_received)d, котировки_top15=%(selected_quotes)d, "
-        "аномалии_top15=%(selected_anomalies)d, в_очереди=%(anomalies_queued)d, очередь_потери=%(queue_dropped)d; "
+        "аномалии_top15=%(selected_anomalies)d, M1_pattern_trigger_ticks=%(m1_pattern_trigger_ticks)d, " 
+        "в_очереди=%(anomalies_queued)d, очередь_потери=%(queue_dropped)d; "
         "направление_не_совпало=%(direction_prefilter_skipped)d, prefilter_block=%(prefilter_blocked)d, "
         "duplicate=%(candidate_deduplicated)d; локально(BUY=%(local_candidate_buy)d,SELL=%(local_candidate_sell)d), "
         "до_LLM(BUY=%(prefilter_pass_buy)d,SELL=%(prefilter_pass_sell)d;доля=%(prefilter_pass_pct).1f%%); "
@@ -1819,14 +1821,25 @@ async def process_market_event(event: Union[SimpleNamespace, dict]):
             analysis.get("metrics", {}).get("funnel_score", 0.0),
         )
 
-        # Аномалия сама по себе не запускает LLM. Сначала локально определяем
-        # направление, затем проверяем измеряемые условия входа. Модель вызывается
-        # только для кандидата, который не был заранее отклонён численным guard.
-        if analysis["is_anomaly"] and analysis.get("selection_ready") and analysis.get("selected"):
-            _trade_flow_inc("selected_anomalies")
-            metrics_payload = analysis.get("metrics", supplied_metrics if isinstance(supplied_metrics, dict) else {})
-            if not isinstance(metrics_payload, dict):
-                metrics_payload = {}
+        # Candidate evaluation can start from either a selected HFT anomaly or
+        # a fresh, confirmed closed-M1 pattern. The latter must not wait for an
+        # unrelated anomaly that may arrive after the pattern has expired.
+        metrics_payload = analysis.get(
+            "metrics", supplied_metrics if isinstance(supplied_metrics, dict) else {}
+        )
+        if not isinstance(metrics_payload, dict):
+            metrics_payload = {}
+        anomaly_triggered = bool(analysis.get("is_anomaly"))
+        pattern_trigger_direction = fresh_bar_pattern_direction(metrics_payload)
+        pattern_triggered = pattern_trigger_direction in {"BUY", "SELL"}
+        candidate_triggered = is_entry_candidate_trigger(
+            metrics_payload, is_anomaly=anomaly_triggered
+        )
+        if candidate_triggered and analysis.get("selection_ready") and analysis.get("selected"):
+            if anomaly_triggered:
+                _trade_flow_inc("selected_anomalies")
+            if pattern_triggered:
+                _trade_flow_inc("m1_pattern_trigger_ticks")
 
             # Existing positions are monitored independently on every market event.
             # Do not spend another LLM call proposing a second entry in the same ticker.
