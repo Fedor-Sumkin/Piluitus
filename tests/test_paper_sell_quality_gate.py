@@ -97,7 +97,7 @@ class PaperSellQualityGateTests(unittest.TestCase):
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
-        self.assertIn("направленного импульса цены", reason)
+        self.assertIn("самостоятельный импульс цены", reason)
 
     def test_sell_blocks_neutral_vwap_when_m1_pattern_exists_but_price_is_flat(self) -> None:
         metrics = sell_metrics()
