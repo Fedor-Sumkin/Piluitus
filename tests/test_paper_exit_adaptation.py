@@ -67,6 +67,22 @@ def test_invalid_risk_returns_unavailable_without_guessing():
     assert result["available"] is False
     assert result["reason"] == "INVALID_RISK_OR_GAP"
 
+def test_paper_breakeven_arm_has_a_hard_minimum_of_075r():
+    from unittest.mock import patch
+
+    from config import Settings
+    from execution_layer import BaseExecutionEngine
+
+    # A stale/legacy environment value must not re-arm break-even too early.
+    with (
+        patch.object(Settings, "PAPER_TRADING", True),
+        patch.object(Settings, "PAPER_BREAKEVEN_ARM_R", 0.25),
+    ):
+        engine = BaseExecutionEngine()
+
+    assert engine.paper_breakeven_arm_r == 0.75
+
+
 def test_execution_engine_adapts_initial_stop_when_atr_contracts():
     from execution_layer import BaseExecutionEngine
 
