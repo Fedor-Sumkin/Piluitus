@@ -45,6 +45,26 @@ class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
         self.assertLessEqual(result["bar_pattern_quality_score"], 100.0)
         self.assertAlmostEqual(result["bar_pattern_signal_close"], strong.close)
 
+    def test_historical_bars_with_unknown_tick_counts_can_confirm_live_breakout(self) -> None:
+        engine = self._engine()
+        history = [
+            MinuteBar(bucket=i, open=99.0, high=100.0, low=98.0, close=99.5, ticks=0)
+            for i in range(5)
+        ]
+        signal = MinuteBar(
+            bucket=5, open=99.5, high=100.5, low=99.5, close=100.4, ticks=4
+        )
+        state = {
+            "bars": __import__("collections").deque(history + [signal]),
+            "last_closed_bar_monotonic": 100.0,
+        }
+
+        result = engine._pattern_for_closed_bar(state, signal, 100.4, 100.0)
+
+        self.assertEqual(result["bar_pattern_confirmed"], 1.0)
+        self.assertEqual(result["bar_pattern_direction_code"], 1.0)
+        self.assertEqual(result["bar_pattern_name"], "M1_RANGE_BREAKOUT_BUY")
+
     def test_breakout_is_rejected_if_next_minute_quote_reenters_range(self) -> None:
         engine = self._engine()
         bars = [
