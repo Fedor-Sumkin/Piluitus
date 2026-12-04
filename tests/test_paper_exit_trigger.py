@@ -69,7 +69,7 @@ class PaperExitTriggerTests(unittest.TestCase):
             "paper_breakeven_armed": False,
         }
         with patch.dict(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
             clear=False,
         ):
@@ -98,7 +98,7 @@ class PaperExitTriggerTests(unittest.TestCase):
             "paper_breakeven_armed": False,
         }
         with patch.dict(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
             clear=False,
         ):
@@ -124,7 +124,7 @@ class PaperExitTriggerTests(unittest.TestCase):
             "paper_breakeven_armed": False,
         }
         with patch.dict(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
             clear=False,
         ):
@@ -148,7 +148,7 @@ class PaperExitTriggerTests(unittest.TestCase):
             "paper_trailing_high_water_price": 102.0,
         }
         with patch(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
         ):
             armed = self.engine._update_paper_trailing_stop("TEST", trade, 101.5)
@@ -174,7 +174,7 @@ class PaperExitTriggerTests(unittest.TestCase):
             "paper_trailing_high_water_price": 98.0,
         }
         with patch(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
         ):
             armed = self.engine._update_paper_trailing_stop("TEST", trade, 98.5)
@@ -775,7 +775,7 @@ class PaperExitQuoteFreshnessTests(unittest.TestCase):
             "paper_breakeven_arm_buffer_r": 0.05,
         }
         with patch(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
         ):
             result = engine._paper_breakeven_arm_threshold_r(
@@ -803,7 +803,7 @@ class PaperExitQuoteFreshnessTests(unittest.TestCase):
             "paper_breakeven_arm_buffer_r": 0.05,
         }
         with patch(
-            "execution.execution_layer.ASSET_METADATA",
+            "execution.entry_execution.ASSET_METADATA",
             {"TEST": {"price_tick": 0.01, "decimals": 2}},
         ):
             result = engine._paper_breakeven_arm_threshold_r(
