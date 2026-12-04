@@ -67,6 +67,23 @@ def _fresh_bar_pattern_direction(metrics: dict[str, Any]) -> str | None:
     return None
 
 
+
+def fresh_bar_pattern_direction(metrics: dict[str, Any]) -> str | None:
+    """Expose a supported, fresh closed-M1 trigger to the market-event pipeline."""
+    if not isinstance(metrics, dict):
+        return None
+    return _fresh_bar_pattern_direction(metrics)
+
+
+def is_entry_candidate_trigger(
+    metrics: dict[str, Any],
+    *,
+    is_anomaly: bool = False,
+) -> bool:
+    """A fresh confirmed M1 pattern or a legacy HFT anomaly may start evaluation."""
+    return bool(is_anomaly) or fresh_bar_pattern_direction(metrics) in {"BUY", "SELL"}
+
+
 def validate_paper_m1_pattern(
     direction: str,
     metrics: dict[str, Any],
