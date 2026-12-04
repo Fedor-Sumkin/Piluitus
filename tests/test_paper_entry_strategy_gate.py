@@ -64,6 +64,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "PAPER_TRADING": "true",
             "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
             "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
             "PILUITUS_PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
             "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
