@@ -106,6 +106,7 @@ class PaperSellQualityGateTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "PAPER_TRADING": "true",
             "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
         }, clear=False):
             valid, reason = validate_paper_directional_quality(
                 "SELL", metrics, paper_mode=True
