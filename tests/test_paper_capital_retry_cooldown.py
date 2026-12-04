@@ -42,7 +42,7 @@ class PaperCapitalRetryCooldownTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_capital_rejection_is_throttled_per_ticker_and_side(self):
         engine = _ReservationHarness()
         with (
-            patch("execution.execution_layer.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
+            patch("execution.portfolio_risk.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
             patch("execution.execution_layer.time.monotonic", return_value=100.0),
             patch.dict("os.environ", {
                 "PILUITUS_PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
@@ -65,7 +65,7 @@ class PaperCapitalRetryCooldownTests(unittest.IsolatedAsyncioTestCase):
         engine = _ReservationHarness()
         engine._capital_reject_cooldowns[("TEST", "BUY")] = 110.0
         with (
-            patch("execution.execution_layer.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
+            patch("execution.portfolio_risk.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
             patch("execution.execution_layer.time.monotonic", return_value=101.0),
             patch.dict("os.environ", {
                 "PILUITUS_PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
