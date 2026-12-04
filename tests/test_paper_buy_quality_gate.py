@@ -82,7 +82,10 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         metrics["price_change_pct"] = 0.0
         metrics["price_vs_vwap_pct"] = 0.01
 
-        valid, reason = self._validate(metrics)
+        with patch.dict("os.environ", {
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
+        }, clear=False):
+            valid, reason = self._validate(metrics)
 
         self.assertFalse(valid)
         self.assertIn("самостоятельный импульс цены", reason)
