@@ -77,6 +77,50 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertFalse(valid)
         self.assertIn("нет свежего подтверждённого закрытого M1-паттерна", reason)
 
+    def test_buy_blocks_neutral_vwap_when_m1_pattern_exists_but_price_is_flat(self) -> None:
+        metrics = buy_metrics()
+        metrics["price_change_pct"] = 0.0
+        metrics["price_vs_vwap_pct"] = 0.01
+
+        valid, reason = self._validate(metrics)
+
+        self.assertFalse(valid)
+        self.assertIn("самостоятельный импульс цены", reason)
+        self.assertIn("не заменяет ценовой импульс", reason)
+
+    def test_buy_blocks_ready_but_too_small_aggressor_sample(self) -> None:
+        metrics = buy_metrics()
+        metrics.update({
+            "trade_flow_ready": 1.0,
+            "trade_flow_known_trade_count_30s": 9,
+            "trade_flow_known_volume_share_30s": 1.0,
+            "trade_flow_min_known_trades_30s": 3,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        with patch.dict("os.environ", {
+            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+        }, clear=False):
+            valid, reason = self._validate(metrics)
+
+        self.assertFalse(valid)
+        self.assertIn("известных сделок=9/10", reason)
+
+    def test_buy_accepts_ready_aggressor_sample_above_minimum(self) -> None:
+        metrics = buy_metrics()
+        metrics.update({
+            "trade_flow_ready": 1.0,
+            "trade_flow_known_trade_count_30s": 10,
+            "trade_flow_known_volume_share_30s": 1.0,
+            "trade_flow_min_known_trades_30s": 3,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        with patch.dict("os.environ", {
+            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+        }, clear=False):
+            valid, reason = self._validate(metrics)
+
+        self.assertTrue(valid, reason)
+
     def test_buy_requires_fresh_positive_aggressor_flow(self) -> None:
         metrics = buy_metrics()
         metrics["trade_flow_imbalance_30s"] = 0.05

@@ -240,13 +240,17 @@ class ExecutionEntryMixin:
                 1, int(_finite_or_default(trade.get("lot_size"), 1.0))
             )
 
+        # A quarter-R trigger proved too eager in live PAPER flow: PLZL armed
+        # at ~0.35R and was stopped almost immediately by a normal pullback.
+        # Enforce a 0.75R floor here as well as in Settings so persisted legacy
+        # positions carrying the old 0.25R value cannot bypass the new minimum.
         minimum_arm_r = min(
             3.0,
             max(
-                0.25,
+                0.75,
                 _finite_or_default(
-                    trade.get("paper_breakeven_arm_r", getattr(self, "paper_breakeven_arm_r", 0.25)),
-                    0.25,
+                    trade.get("paper_breakeven_arm_r", getattr(self, "paper_breakeven_arm_r", 0.75)),
+                    0.75,
                 ),
             ),
         )

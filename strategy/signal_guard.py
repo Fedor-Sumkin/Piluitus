@@ -407,12 +407,12 @@ def validate_paper_directional_quality(
     *,
     paper_mode: bool | None = None,
 ) -> tuple[bool, str]:
-    """Apply mirrored PAPER-only impulse, non-opposing VWAP and fresh-flow checks.
+    """Apply mirrored PAPER-only direction, sample-size and fresh-flow checks.
 
-    A neutral VWAP is acceptable only when price momentum or a fresh matching
-    closed-M1 pattern independently supports the candidate side. Opposing or
-    unavailable evidence remains a hard block. Fresh aggressor flow is required
-    for both BUY and SELL; LIVE entry behaviour is unchanged.
+    When VWAP is neutral, a fresh matching M1 pattern is only a setup trigger;
+    an independent, same-side price impulse is still mandatory. Fresh aggressor
+    flow must also have adequate classified-trade coverage. LIVE behaviour is
+    unchanged.
     """
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"}:
@@ -445,15 +445,23 @@ def validate_paper_directional_quality(
         signed_momentum = _num(metrics, "price_change_pct", math.nan) * (
             1.0 if side == "BUY" else -1.0
         )
-        pattern_direction = _fresh_bar_pattern_direction(metrics)
         if math.isfinite(signed_momentum) and signed_momentum > momentum_band:
-            direction_support = "направленный импульс цены при нейтральном VWAP"
-        elif pattern_direction == side:
-            direction_support = "свежий M1-паттерн при нейтральном VWAP"
+            direction_support = "независимый направленный импульс цены при нейтральном VWAP"
         else:
+            pattern_direction = _fresh_bar_pattern_direction(metrics)
+            pattern_note = (
+                " M1-паттерн подтверждает только сетап и не заменяет ценовой импульс."
+                if pattern_direction == side else ""
+            )
+            momentum_text = (
+                f"{signed_momentum:.4f}%"
+                if math.isfinite(signed_momentum) else "недоступен"
+            )
             return False, (
-                f"PAPER {side} требует направленного импульса цены либо свежего "
-                "совпадающего M1-паттерна; нейтральный VWAP сам по себе не подтверждает вход."
+                f"PAPER {side} заблокирован: при нейтральном VWAP необходим "
+                f"самостоятельный импульс цены по направлению сделки "
+                f"(price_change={momentum_text}; требуется > {momentum_band:.4f}%)."
+                f"{pattern_note}"
             )
     elif direction_state != "ALIGNED":
         state_label = "встречное" if direction_state == "OPPOSITE" else "недоступное"
@@ -474,8 +482,8 @@ def validate_paper_directional_quality(
         )
 
     # New screener payloads distinguish a usable directional aggressor sample
-    # from a generally warmed-up trade stream. Legacy/test payloads without the
-    # field retain the previous compatibility behaviour.
+    # from a generally warmed-up trade stream. A ready flag alone is insufficient:
+    # small classified samples can produce extreme, unstable imbalance values.
     if "trade_flow_ready" in metrics and _num(metrics, "trade_flow_ready") < 0.5:
         known_count = int(max(0.0, _num(metrics, "trade_flow_known_trade_count_30s")))
         known_share = _num(metrics, "trade_flow_known_volume_share_30s")
@@ -488,6 +496,37 @@ def validate_paper_directional_quality(
             f"доля известного объёма={share_text}, минимум={required_share:.0%}); "
             "нейтральный дисбаланс не считается подтверждением."
         )
+    elif "trade_flow_ready" in metrics:
+        try:
+            configured_min = int(float(os.getenv("PILUITUS_PAPER_MIN_KNOWN_TRADES_30S", "10")))
+        except (TypeError, ValueError, OverflowError):
+            configured_min = 10
+        configured_min = min(100, max(3, configured_min))
+        provider_min = int(max(
+            1.0, _num(metrics, "trade_flow_min_known_trades_30s", 3.0)
+        ))
+        required_count = max(configured_min, provider_min)
+        known_count_value = _num(metrics, "trade_flow_known_trade_count_30s", math.nan)
+        known_count = (
+            int(max(0.0, known_count_value))
+            if math.isfinite(known_count_value) else 0
+        )
+        known_share = _num(metrics, "trade_flow_known_volume_share_30s", math.nan)
+        provider_share = _num(metrics, "trade_flow_min_known_volume_share", 0.50)
+        required_share = min(1.0, max(0.50, provider_share if math.isfinite(provider_share) else 0.50))
+        share_text = f"{known_share:.0%}" if math.isfinite(known_share) else "н/д"
+        if (
+            not math.isfinite(known_count_value)
+            or known_count < required_count
+            or not math.isfinite(known_share)
+            or known_share < required_share
+        ):
+            return False, (
+                f"PAPER {side} заблокирован: недостаточная выборка агрессорного потока "
+                f"за 30s (известных сделок={known_count}/{required_count}, "
+                f"доля известного объёма={share_text}, минимум={required_share:.0%}); "
+                "экстремальный imbalance на малой выборке не считается надёжным."
+            )
 
     flow_age = _num(metrics, "trade_metrics_age_sec", -1.0)
     if flow_age < 0.0 or flow_age > 5.0:

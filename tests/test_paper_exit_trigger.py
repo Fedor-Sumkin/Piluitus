@@ -781,7 +781,8 @@ class PaperExitQuoteFreshnessTests(unittest.TestCase):
             result = engine._paper_breakeven_arm_threshold_r(
                 "TEST", trade, initial_stop_distance=1.0, share_qty=100
             )
-        self.assertEqual(result["arm_r"], 0.25)
+        self.assertEqual(result["arm_r"], 0.75)
+        self.assertEqual(result["minimum_arm_r"], 0.75)
         self.assertGreater(result["cost_break_even_r"], 0.0)
         self.assertEqual(result["buffer_r"], 0.05)
 

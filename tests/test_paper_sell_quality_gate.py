@@ -97,7 +97,41 @@ class PaperSellQualityGateTests(unittest.TestCase):
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
-        self.assertIn("свежего совпадающего M1-паттерна", reason)
+        self.assertIn("направленного импульса цены", reason)
+
+    def test_sell_blocks_neutral_vwap_when_m1_pattern_exists_but_price_is_flat(self) -> None:
+        metrics = sell_metrics()
+        metrics["price_change_pct"] = 0.0
+        metrics["price_vs_vwap_pct"] = -0.01
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+        }, clear=False):
+            valid, reason = validate_paper_directional_quality(
+                "SELL", metrics, paper_mode=True
+            )
+        self.assertFalse(valid)
+        self.assertIn("самостоятельный импульс цены", reason)
+
+    def test_sell_blocks_ready_but_too_small_aggressor_sample(self) -> None:
+        metrics = sell_metrics()
+        metrics.update({
+            "trade_flow_ready": 1.0,
+            "trade_flow_known_trade_count_30s": 9,
+            "trade_flow_known_volume_share_30s": 1.0,
+            "trade_flow_min_known_trades_30s": 3,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+        }, clear=False):
+            valid, reason = validate_paper_directional_quality(
+                "SELL", metrics, paper_mode=True
+            )
+        self.assertFalse(valid)
+        self.assertIn("известных сделок=9/10", reason)
 
     def test_weak_or_opposing_aggressor_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()

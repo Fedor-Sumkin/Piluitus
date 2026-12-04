@@ -219,9 +219,9 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             self.paper_breakeven_arm_r = min(
                 3.0,
                 max(
-                    0.25,
+                    0.75,
                     _finite_or_default(
-                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.25), 0.25
+                        getattr(Settings, "PAPER_BREAKEVEN_ARM_R", 0.75), 0.75
                     ),
                 ),
             )
@@ -236,7 +236,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             )
         except (TypeError, ValueError, OverflowError):
             self.paper_breakeven_enabled = True
-            self.paper_breakeven_arm_r = 0.25
+            self.paper_breakeven_arm_r = 0.75
             self.paper_breakeven_arm_buffer_r = 0.05
         try:
             self.paper_trailing_enabled = bool(
