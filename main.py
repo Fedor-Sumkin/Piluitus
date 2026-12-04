@@ -828,8 +828,13 @@ def _paper_strategy_quality_gate_enabled() -> bool:
 
 def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -> dict[str, Any]:
     """Log a research-only strategy score; it never changes the baseline order path."""
+    prepared_at = scalping_shadow_tracker.prepare_candidate_metrics(ticker, metrics)
     result = evaluate_scalping_candidate(direction, metrics)
-    observation_id = scalping_shadow_tracker.record_candidate(ticker, direction, metrics, result)
+    observation_id = scalping_shadow_tracker.record_candidate(
+        ticker, direction, metrics, result,
+        market_context_prepared=prepared_at is not None,
+        now_mono=prepared_at,
+    )
     result["candidate_id"] = observation_id
     _trade_flow_inc("strategy_shadow_evaluated")
     _trade_flow_inc("strategy_shadow_pass" if result.get("eligible") else "strategy_shadow_reject")
@@ -1178,19 +1183,7 @@ async def _resume_pending_bbo_candidate(
         _trade_flow_inc("direction_prefilter_skipped")
         return
 
-    if not payload.get("shadow_candidate_id"):
-        shadow_result = _log_scalping_shadow(key, direction, metrics)
-        payload["shadow_candidate_id"] = shadow_result.get("candidate_id")
-
     queue_flow_reason = _paper_queue_flow_conflict_reason(direction, metrics)
-    if queue_flow_reason:
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "QUEUE_TRADE_FLOW_CONFLICT")
-        _trade_flow_inc("bbo_resume_evidence_blocked")
-        _trade_flow_guard_block(queue_flow_reason)
-        _log_prefilter_blocked(key, queue_flow_reason)
-        _cancel_pending_bbo_candidate(key, pending)
-        return
-
     evidence_ok, evidence_reason = validate_entry_evidence(
         direction, metrics,
         paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
@@ -1201,6 +1194,14 @@ async def _resume_pending_bbo_candidate(
         # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
         require_strategy_quality=False,
     )
+    if queue_flow_reason:
+        evidence_ok, evidence_reason = False, queue_flow_reason
+
+    # A resumed candidate is scored only after fresh BBO and PRE-LLM economics
+    # have been attached to its metrics. Reuse an existing shadow ID when present.
+    if not payload.get("shadow_candidate_id"):
+        shadow_result = _log_scalping_shadow(key, direction, metrics)
+        payload["shadow_candidate_id"] = shadow_result.get("candidate_id")
     if not evidence_ok:
         if _guard_reason_bucket(evidence_reason) == "quotes":
             _trade_flow_inc("bbo_resume_evidence_quotes")
@@ -1837,21 +1838,22 @@ async def process_market_event(event: Union[SimpleNamespace, dict]):
                         float(metrics_payload.get("price_change_pct", 0.0) or 0.0),
                         float(metrics_payload.get("price_vs_vwap_pct", 0.0) or 0.0),
                     )
-                    shadow_result = _log_scalping_shadow(ticker, candidate_direction, metrics_payload)
-                    shadow_candidate_id = shadow_result.get("candidate_id")
                     queue_flow_reason = _paper_queue_flow_conflict_reason(candidate_direction, metrics_payload)
+                    evidence_ok, evidence_reason = validate_entry_evidence(
+                        candidate_direction, metrics_payload,
+                        paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
+                        # Cost calibration is an execution gate, not a reason to hide an AI verdict.
+                        require_complete_cost_model=False,
+                        pre_llm_evaluation=True,
+                        # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
+                        require_strategy_quality=False,
+                    )
                     if queue_flow_reason:
                         evidence_ok, evidence_reason = False, queue_flow_reason
-                    else:
-                        evidence_ok, evidence_reason = validate_entry_evidence(
-                            candidate_direction, metrics_payload,
-                            paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
-                            # Cost calibration is an execution gate, not a reason to hide an AI verdict.
-                            require_complete_cost_model=False,
-                            pre_llm_evaluation=True,
-                            # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
-                            require_strategy_quality=False,
-                        )
+                    # The shadow scorer must see the same point-in-time regime and
+                    # full PRE-LLM cost/target metrics as the subsequent entry gate.
+                    shadow_result = _log_scalping_shadow(ticker, candidate_direction, metrics_payload)
+                    shadow_candidate_id = shadow_result.get("candidate_id")
                     if not evidence_ok:
                         if _guard_reason_bucket(evidence_reason) == "quotes":
                             pending_payload = {
