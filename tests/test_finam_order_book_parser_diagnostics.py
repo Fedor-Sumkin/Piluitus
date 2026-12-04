@@ -84,7 +84,7 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             "bids": [{"price": 100.0, "buySize": 10.0}],
             "asks": [{"price": 101.0, "sellSize": 12.0}],
         }
-        with patch("finam_client._event_timestamp_to_monotonic", return_value=100.0):
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=100.0):
             initial = self.client._extract_order_book_updates(
                 self.envelope(self.now, snapshot, 100.0)
             )
@@ -94,7 +94,7 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             "symbol": "SBER@MISX",
             "rows": [{"price": 100.0, "buySize": 7.0}],
         }
-        with patch("finam_client._event_timestamp_to_monotonic", return_value=99.990):
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=99.990):
             update = self.client._extract_order_book_updates(
                 self.envelope(self.now - timedelta(milliseconds=10), small_reversal, 100.02)
             )
@@ -111,7 +111,7 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             "bids": [{"price": 100.0, "buySize": 10.0}],
             "asks": [{"price": 101.0, "sellSize": 12.0}],
         }
-        with patch("finam_client._event_timestamp_to_monotonic", return_value=100.0):
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=100.0):
             self.client._extract_order_book_updates(
                 self.envelope(self.now, snapshot, 100.0)
             )
@@ -119,7 +119,7 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             "symbol": "SBER@MISX",
             "rows": [{"price": 100.0, "buySize": 7.0}],
         }
-        with patch("finam_client._event_timestamp_to_monotonic", return_value=99.970):
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=99.970):
             update = self.client._extract_order_book_updates(
                 self.envelope(self.now - timedelta(milliseconds=30), delta, 100.03)
             )
