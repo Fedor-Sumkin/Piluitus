@@ -20,6 +20,20 @@ class TradeDepositConfigTests(unittest.TestCase):
             (40000.0, "TRADING_DEPOSIT (legacy)"),
         )
 
+    def test_malformed_canonical_capital_reports_environment_variable(self):
+        with self.assertRaisesRegex(ValueError, "TRADE_DEPOSIT=.+без букв"):
+            _resolve_trade_deposit("40000ы", None)
+
+    def test_malformed_legacy_capital_reports_environment_variable(self):
+        with self.assertRaisesRegex(ValueError, "TRADING_DEPOSIT=.+без букв"):
+            _resolve_trade_deposit(None, "40000руб")
+
+    def test_non_positive_or_non_finite_start_capital_is_rejected(self):
+        for invalid in ("0", "-100", "nan", "inf", "-inf"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "стартовый капитал"):
+                    _resolve_trade_deposit(invalid, None)
+
     def test_default_capital_is_40000(self):
         self.assertEqual(_resolve_trade_deposit(None, None), (40000.0, "default"))
         self.assertEqual(_resolve_trade_deposit("", ""), (40000.0, "default"))
