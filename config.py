@@ -334,7 +334,7 @@ class Settings:
     MAX_OPEN_STOP_RISK_PCT: float = min(float(os.getenv("PILUITUS_MAX_OPEN_STOP_RISK_PCT", "0.01")), 0.05)
     DRAWDOWN_WARNING_PCT: float = min(float(os.getenv("PILUITUS_DRAWDOWN_WARNING_PCT", "0.03")), 0.50)
     MAX_DRAWDOWN_PCT: float = min(float(os.getenv("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
-    # PAPER and LIVE use a minimum 600s pause after three consecutive net losses.
+    # LIVE keeps the configured cooldown; PAPER permits a 60s diagnostic cooldown floor.
     LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
     PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(60, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "60")))
     LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
