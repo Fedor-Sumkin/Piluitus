@@ -3283,12 +3283,13 @@ async def _finam_metadata_refresh_loop() -> None:
         paper_mode = bool(getattr(execution_engine, "paper_mode", True))
         account_id = str(getattr(broker, "account_id", "") or "").strip()
         if paper_mode:
-            # PAPER lot multipliers are maintained in LOT_SIZES.
-            # Finam GetAsset is used only for price-step metadata and receives
-            # a token-authorized read-only metadata context from RiskManager.
+            # PAPER sizing is authorized by Finam GetAssetParams.trade_lot_size;
+            # GetAsset supplies price-step metadata. LOT_SIZES is a reference
+            # universe only and never authorizes an order by itself.
             logger.info(
-                "[FINAM METADATA WORKER] PAPER lots use local LOT_SIZES; "
-                "no MOEX ISS requests. Finam GetAsset refreshes price-step metadata only."
+                "[FINAM METADATA WORKER] PAPER lots require confirmed "
+                "GetAssetParams.trade_lot_size; GetAsset refreshes price-step metadata. "
+                "No MOEX ISS fallback is used."
             )
         elif not account_id:
             discover = getattr(broker, "discover_accounts", None)
