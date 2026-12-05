@@ -1277,10 +1277,10 @@ class ExecutionEntryMixin:
                     if isinstance(paper_depth_fill, Mapping) else None
                 ),
             )
-            # Finam's protobuf exposes buy_size/sell_size as decimals, but the
-            # documented schema does not specify whether these quantities are
-            # shares or lots. Keep the raw value for diagnostics; do not report a
-            # fabricated percentage coverage or use it as a fill constraint.
+            # Finam support confirms ORDER_BOOK buy_size/sell_size are exchange
+            # lots. The depth simulator converts each level to shares exactly once
+            # using the confirmed trade_lot_size; retain the raw top-level value
+            # only as provenance in the journal.
             stop_distance_abs = abs(price - stop_loss)
             trade_log = {
                 "id": order_id,
