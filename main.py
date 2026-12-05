@@ -1547,11 +1547,18 @@ class ConnectionManager:
             logger.info("🔌 WS‑клиент отключён")
 
     async def broadcast(self, message: str):
-        for conn in self.active_connections:
+        # Iterate over a snapshot: disconnecting a failed socket must not skip
+        # the next client. Dead sockets are removed immediately instead of being
+        # retried on every dashboard update.
+        for conn in tuple(self.active_connections):
             try:
                 await conn.send_text(message)
-            except Exception:
-                pass
+            except Exception as exc:
+                self.disconnect(conn)
+                logger.debug(
+                    "[FRONTEND WS] stale connection removed after send failure: %s",
+                    type(exc).__name__,
+                )
 
 manager = ConnectionManager()
 
