@@ -274,5 +274,31 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertIn("ratio=0.600", reason)
         self.assertIn("предел=0.50", reason)
 
+class CandidateTriggerModeTests(unittest.TestCase):
+    def test_paper_anomaly_without_fresh_m1_pattern_does_not_start_candidate(self):
+        metrics = {"bar_pattern_confirmed": 0.0}
+        self.assertFalse(is_entry_candidate_trigger(
+            metrics, is_anomaly=True, paper_mode=True
+        ))
+
+    def test_paper_fresh_m1_pattern_starts_candidate_without_hft_anomaly(self):
+        metrics = strong_paper_metrics()
+        self.assertTrue(is_entry_candidate_trigger(
+            metrics, is_anomaly=False, paper_mode=True
+        ))
+
+    def test_paper_stale_m1_pattern_does_not_start_candidate(self):
+        metrics = strong_paper_metrics()
+        metrics["_bar_pattern_signal_at_monotonic"] = time.monotonic() - 30.0
+        self.assertFalse(is_entry_candidate_trigger(
+            metrics, is_anomaly=True, paper_mode=True
+        ))
+
+    def test_live_keeps_legacy_hft_anomaly_trigger(self):
+        self.assertTrue(is_entry_candidate_trigger(
+            {"bar_pattern_confirmed": 0.0}, is_anomaly=True, paper_mode=False
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()

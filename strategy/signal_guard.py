@@ -79,9 +79,19 @@ def is_entry_candidate_trigger(
     metrics: dict[str, Any],
     *,
     is_anomaly: bool = False,
+    paper_mode: bool = False,
 ) -> bool:
-    """A fresh confirmed M1 pattern or a legacy HFT anomaly may start evaluation."""
-    return bool(is_anomaly) or fresh_bar_pattern_direction(metrics) in {"BUY", "SELL"}
+    """Select the candidate source by execution mode.
+
+    PAPER entries are strictly M1-pattern-led: an HFT anomaly may enrich the
+    market context, but cannot create a candidate that the mandatory M1 gate
+    will inevitably reject. LIVE retains the legacy anomaly trigger while also
+    allowing a fresh, confirmed M1 pattern to start evaluation.
+    """
+    has_fresh_pattern = fresh_bar_pattern_direction(metrics) in {"BUY", "SELL"}
+    if paper_mode:
+        return has_fresh_pattern
+    return bool(is_anomaly) or has_fresh_pattern
 
 
 def validate_paper_m1_pattern(

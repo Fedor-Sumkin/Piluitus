@@ -926,6 +926,14 @@ def _reserve_ai_ticker(
         str((metrics or {}).get("bar_pattern_name") or "FLOW")
         if isinstance(metrics, dict) else "FLOW"
     )
+    if isinstance(metrics, dict):
+        # The same closed M1 candle is one signal even while its snapshot is
+        # attached to many subsequent quote ticks. Include its monotonic close
+        # stamp in the dedup fingerprint so a later candle is never suppressed
+        # by the previous candle's pattern cooldown.
+        signal_at = finite_float(metrics.get("_bar_pattern_signal_at_monotonic"))
+        if signal_at is not None and signal_at > 0.0:
+            pattern = f"{pattern}:{signal_at:.3f}"
     return _ai_candidate_deduplicator.reserve(ticker, direction, pattern)
 
 
@@ -1839,7 +1847,9 @@ async def process_market_event(event: Any):
         pattern_trigger_direction = fresh_bar_pattern_direction(metrics_payload)
         pattern_triggered = pattern_trigger_direction in {"BUY", "SELL"}
         candidate_triggered = is_entry_candidate_trigger(
-            metrics_payload, is_anomaly=anomaly_triggered
+            metrics_payload,
+            is_anomaly=anomaly_triggered,
+            paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
         )
         if candidate_triggered and analysis.get("selection_ready") and analysis.get("selected"):
             if anomaly_triggered:
