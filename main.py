@@ -18,7 +18,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from datetime import datetime, time
 from uuid import uuid4
-from types import SimpleNamespace
 from fastapi.templating import Jinja2Templates
 from config import (
     Settings,
@@ -1559,7 +1558,7 @@ manager = ConnectionManager()
 # --------------------------------------------------------------
 #  4️⃣  ПОЛИМОРФНЫЙ ТИКЕРНЫЙ ОБРАБОТЧИК С АВТО-ЗАВЕРШЕНИЕМ ПОЗИЦИЙ
 # --------------------------------------------------------------
-async def process_market_event(event: Union[SimpleNamespace, dict]):
+async def process_market_event(event: Any):
     """Обновляет локальную воронку по каждой котировке и направляет в LLM только top-N."""
     global tick_counter, _last_funnel_log_at, _last_funnel_log_key, _last_funnel_ready
     event_session_generation = _paper_session_generation
@@ -4562,43 +4561,32 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
                 continue
             message = json.loads(data)
 
-            if isinstance(message, list):
-                for single_message in message:
-                    if isinstance(single_message, dict):
-                        target_ticker = single_message.get("security_code") or single_message.get("ticker")
-                        price_val     = single_message.get("price") or single_message.get("last_price")
-
-                        if target_ticker and price_val is not None:
-                            mock_event = SimpleNamespace(
-                                security_code=str(target_ticker),
-                                price=float(price_val),
-                                volume=int(single_message.get("volume", 1000)),
-                            )
-                            asyncio.create_task(process_market_event(mock_event))
-                await asyncio.sleep(0.0001)
-
-            elif isinstance(message, dict):
-                # ПЕРЕХВАТ ИНТЕРАКТИВНЫХ WS-КОМАНД ИЗ ИНТЕРФЕЙСА (Мгновенный перевод на Priority 0)
-                msg_type = message.get("type")
+            if isinstance(message, dict):
+                # The frontend socket is a control/read channel, never a market-data
+                # ingress. Accept only the explicit UI commands below. In particular,
+                # never turn client-supplied ticker/price/volume fields into market
+                # events: the UI is intentionally unauthenticated on the local LAN.
+                msg_type = str(message.get("type") or "").strip().upper()
                 if msg_type == "USER_COMMAND_CLOSE_ALL":
                     await anomaly_queue.put(_make_priority_item(0, "CMD_CLOSE_ALL", {}))
                     continue
-                elif msg_type == "USER_COMMAND_SET_RISK":
+                if msg_type == "USER_COMMAND_SET_RISK":
                     await anomaly_queue.put(_make_priority_item(0, "CMD_SET_RISK_LIMIT", {"value": message.get("value", 0.10)}))
                     continue
-
-                target_ticker = message.get("security_code") or message.get("ticker")
-                price_val     = message.get("price") or message.get("last_price")
-
-                if target_ticker and price_val is not None:
-                    mock_event = SimpleNamespace(
-                        security_code=str(target_ticker),
-                        price=float(price_val),
-                        volume=int(message.get("volume", 1000)),
-                    )
-                    asyncio.create_task(process_market_event(mock_event))
+                logger.warning(
+                    "[FRONTEND WS] ignored unsupported client message type=%s; "
+                    "market data is accepted only from the Finam stream.",
+                    msg_type or type(message).__name__,
+                )
+            elif isinstance(message, list):
+                logger.warning(
+                    "[FRONTEND WS] ignored client-supplied list; market data is accepted only from the Finam stream."
+                )
             else:
-                logger.error(f"❌ Получено вебсокет-сообщение неизвестного типа: {type(message)}")
+                logger.warning(
+                    "[FRONTEND WS] ignored unsupported message type=%s",
+                    type(message).__name__,
+                )
 
     except WebSocketDisconnect:
         manager.disconnect(websocket)
