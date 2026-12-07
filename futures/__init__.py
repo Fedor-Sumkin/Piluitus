@@ -2,6 +2,7 @@
 
 from futures.contracts import FuturesContractSpec
 from futures.finam_adapter import parse_finam_futures_contract
+from futures.moex_iss import fetch_moex_futures_security, parse_moex_futures_security
 from futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
@@ -13,6 +14,8 @@ from futures.economics import (
 __all__ = [
     "FuturesContractSpec",
     "parse_finam_futures_contract",
+    "fetch_moex_futures_security",
+    "parse_moex_futures_security",
     "FuturesEconomicsError",
     "calculate_gross_pnl",
     "calculate_required_margin",
