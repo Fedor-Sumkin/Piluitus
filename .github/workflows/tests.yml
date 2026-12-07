@@ -8,10 +8,12 @@ on:
   push:
     branches:
       - refactor/project-structure
+      - futures
   pull_request:
     branches:
       - master
       - refactor/project-structure
+      - futures
   workflow_dispatch:
 
 jobs:
