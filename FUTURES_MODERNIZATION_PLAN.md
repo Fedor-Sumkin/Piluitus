@@ -25,8 +25,11 @@ order execution and PnL are futures-specific.
 - Resolve active contract selection and rollover explicitly; never auto-roll an
   open position.
 - Enrich Finam contract records with exact-symbol MOEX ISS RFUD minimum tick and
-  last trading date. Reject tick disagreements; do not infer monetary tick value
-  from contract size or price increment.
+  last trading date. Reject tick disagreements.
+- Use reviewed MOEX contract references for Si, CNY and the perpetual IMOEXF
+  contract. Keep unknown products blocked rather than inferring tick value.
+- Model perpetual contracts explicitly: no synthetic expiry date and no forced
+  contract rollover; retain the exchange's clearing and risk checks.
 
 ## Stage 2 — Futures market-data and Order Flow Engine
 
@@ -59,8 +62,9 @@ order execution and PnL are futures-specific.
 
 Stage 1 now includes the provider-neutral contract model, deterministic
 tick/PnL/margin functions, Finam catalog discovery and account-specific
-GetAsset/GetAssetParams enrichment, plus exact-symbol MOEX ISS RFUD enrichment
-for minimum tick and last trading day. It is not connected to order routing.
-The monetary tick value is intentionally still unconfirmed unless a trusted
-exchange specification source is integrated; therefore entry validation
-continues to block trading.
+GetAsset/GetAssetParams enrichment, plus exact-symbol MOEX ISS RFUD enrichment for minimum tick and last trading day,
+and reviewed official MOEX reference parameters for Si, CNY and IMOEXF. For
+contracts outside this small allowlist, monetary tick value remains unknown and
+entry validation blocks trading. IMOEXF is represented as perpetual, so it does
+not receive a fabricated expiry date or automatic rollover. This work is not
+connected to order routing.
