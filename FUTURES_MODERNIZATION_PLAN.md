@@ -39,7 +39,17 @@ order execution and PnL are futures-specific.
 - Keep contract identity and expiry attached to every event and candidate.
 - Reject crossed, stale, out-of-order or incomplete books; no synthetic executable
   quotes and no quote-update-as-trade fallback.
-- Calibrate features independently by contract family and liquidity regime.\n\n### Stage 2 implementation checkpoint\n\n- Added provider-neutral immutable book/trade models with mandatory quantity units.\n- Added explicit exchange-side, quote-test and tick-rule aggressor classification; ambiguous prints remain UNKNOWN.\n- Added spread/tick, microprice, multi-level queue imbalance, event-based best-quote OFI, aggressor delta and classification coverage.\n- Added fail-closed checks for stale, crossed, empty, delta-only and unit-mismatched books.\n- Core remains pure and disconnected from Finam subscriptions and all order routing; provider adapter and shadow telemetry are next.
+- Calibrate features independently by contract family and liquidity regime.
+
+### Stage 2 implementation checkpoint
+
+- Added provider-neutral immutable book/trade models with mandatory quantity units.
+- Added exchange-side, quote-test and tick-rule aggressor classification; ambiguous prints remain UNKNOWN.
+- Added spread/tick, microprice, multi-level queue imbalance, best-quote OFI, aggressor delta and classification coverage.
+- Added fail-closed checks for stale/crossed/empty books, un-reconstructed deltas and unit mismatches.
+- Added a Finam shadow adapter for ORDER_BOOK and INSTRUMENT_TRADES. It converts book lots only with an explicit contract multiplier and trade sizes only with a separately configured multiplier.
+- Wired shadow observation into the existing event consumer. It logs features only; no candidate scoring, risk permission or order execution is changed.
+- Shadow activation is opt-in through `PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON`. Keep it unset until verified per-contract conversions are available.
 
 ## Stage 3 — Strategy, risk and PAPER execution
 
