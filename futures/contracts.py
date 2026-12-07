@@ -49,6 +49,7 @@ class FuturesContractSpec:
     initial_margin_short: Decimal | None = None
     expiration_date: date | None = None
     last_trade_date: date | None = None
+    is_perpetual: bool = False
     is_tradable: bool = False
     metadata_source: str = "unknown"
     tick_value_source: str = "unknown"
