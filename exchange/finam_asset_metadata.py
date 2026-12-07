@@ -246,10 +246,11 @@ class FinamAssetMetadataMixin:
                 str(ticker or "").strip().upper()[:32] or "<empty>",
             )
             return None
-        normalized = str(ticker or "").strip().upper().split("@", 1)[0]
-        if not normalized:
+        raw_symbol = str(ticker or "").strip().upper()
+        if not raw_symbol:
             return None
-        symbol = normalized if "@" in normalized else f"{normalized}@MISX"
+        symbol = raw_symbol if "@" in raw_symbol else f"{raw_symbol}@MISX"
+        normalized = symbol.split("@", 1)[0]
         # Finam validates account_id on GetAsset. PAPER supplies a separately
         # discovered read-only metadata context; it never populates the LIVE
         # execution account field and is never used for order placement.
