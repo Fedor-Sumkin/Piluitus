@@ -49,7 +49,28 @@ order execution and PnL are futures-specific.
 - Added fail-closed checks for stale/crossed/empty books, un-reconstructed deltas and unit mismatches.
 - Added a Finam shadow adapter for ORDER_BOOK and INSTRUMENT_TRADES. It converts book lots only with an explicit contract multiplier and trade sizes only with a separately configured multiplier.
 - Wired shadow observation into the existing event consumer. It logs features only; no candidate scoring, risk permission or order execution is changed.
-- Shadow activation is opt-in through `PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON`. Keep it unset until verified per-contract conversions are available.\n\n### Stage 3 implementation checkpoint\n\n- Added deterministic scenario assessment for trend continuation, pullback continuation and failed-breakout reversal.\n- Scenario eligibility requires explicit market-structure facts plus supportive order-flow evidence: spread, queue imbalance, OFI, fresh trades and classified aggressor-volume coverage.\n- Missing setup produces OBSERVE; stale structure or conflicting/insufficient flow produces BLOCKED. No confidence percentage is fabricated.\n- Scenario output is research-only (`SHADOW_READY`), not an execution instruction. No position sizing, risk approval or order routing is connected.
+- Shadow activation is opt-in through `PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON`. Keep it unset until verified per-contract conversions are available.
+
+### Stage 3 implementation checkpoint
+
+- Added deterministic scenario assessment for trend continuation, pullback continuation and failed-breakout reversal.
+- Scenario eligibility requires explicit market-structure facts plus supportive order-flow evidence: spread, queue imbalance, OFI, fresh trades and classified aggressor-volume coverage.
+- Missing setup produces OBSERVE; stale structure or conflicting/insufficient flow produces BLOCKED. No confidence percentage is fabricated.
+- Scenario output is research-only (`SHADOW_READY`), not an execution instruction. No position sizing, risk approval or order routing is connected.
+
+### Stage 4 implementation checkpoint
+
+- Added strict OHLCV bar normalization for one contract, completed bars only, strictly increasing event/receive timestamps and valid OHLC ranges.
+- Added ATR-normalized displacement plus confirmed swing structure, pullback-resumption confirmation and failed-breakout detection.
+- Stale or incomplete bar streams do not produce directional context. The analyzer is pure and does not place orders.
+
+### Stage 5 implementation checkpoint
+
+- Added a one-minute trade-print bar builder. It emits only completed bars and never fabricates missing minutes; a gap resets contiguous structure history.
+- Added a research orchestrator that combines Finam Order Flow snapshots with closed-bar structure and deterministic setup assessment.
+- Wired the orchestrator into the existing Finam INSTRUMENT_TRADE and ORDER_BOOK event consumer. Telemetry is throttled per contract and reports structure, flow, setup and blockers.
+- This remains opt-in via verified per-contract unit mappings. It does not change screener decisions, risk permission, PAPER execution or LIVE routing.
+- Trade-bar volume is intentionally not populated or used: Finam trade-size unit semantics have not been independently confirmed. OHLC structure currently uses price only.
 
 ## Stage 3 — Strategy, risk and PAPER execution
 
