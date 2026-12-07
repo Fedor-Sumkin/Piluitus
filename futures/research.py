@@ -48,7 +48,14 @@ def _event_datetime(value: Any) -> datetime:
     elif isinstance(value, str) and value.strip():
         raw = value.strip()
         try:
-            result = datetime.fromtimestamp(float(raw), tz=timezone.utc)
+            epoch = float(raw)
+            if epoch >= 1e18:
+                epoch /= 1e9
+            elif epoch >= 1e15:
+                epoch /= 1e6
+            elif epoch >= 1e12:
+                epoch /= 1e3
+            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
         except ValueError:
             result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     else:
@@ -81,7 +88,7 @@ class FuturesTradeBarBuilder:
         self._closed: dict[str, deque[FuturesBar]] = defaultdict(
             lambda: deque(maxlen=self.history_bars)
         )
-        self._last_received: dict[str, float] = {}
+        self._last_received: dict[str, float] = {}\n        self._last_event_time: dict[str, datetime] = {}
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesBar | None:
         symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
@@ -95,9 +102,11 @@ class FuturesTradeBarBuilder:
         if previous_received is not None and received <= previous_received:
             raise ValueError("trade receive timestamps must increase")
         event_time = _event_datetime(event.get("timestamp"))
+        previous_event_time = self._last_event_time.get(symbol)
+        if previous_event_time is not None and event_time <= previous_event_time:
+            raise ValueError("exchange trade timestamps must strictly increase")
         bucket = floor(event_time.timestamp() / self.bar_seconds)
-        self._last_received[symbol] = received
-        active = self._active.get(symbol)
+        self._last_received[symbol] = received\n        self._last_event_time[symbol] = event_time\n        active = self._active.get(symbol)
         if active is None:
             self._active[symbol] = {
                 "bucket": bucket, "open": price, "high": price, "low": price,
