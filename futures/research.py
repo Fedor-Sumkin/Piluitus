@@ -78,11 +78,15 @@ class FuturesResearchObservation:
 class FuturesTradeBarBuilder:
     """Build sparse, completed bars from prints; never synthesize empty minutes."""
 
-    def __init__(self, *, bar_seconds: int = 60, history_bars: int = 180) -> None:
-        if bar_seconds < 10 or history_bars < 8:
-            raise ValueError("bar_seconds must be >=10 and history_bars >=8")
+    def __init__(
+        self, *, bar_seconds: int = 60, history_bars: int = 180,
+        min_trades_per_bar: int = 2,
+    ) -> None:
+        if bar_seconds < 10 or history_bars < 8 or min_trades_per_bar < 1:
+            raise ValueError("invalid bar builder configuration")
         self.bar_seconds = int(bar_seconds)
         self.history_bars = int(history_bars)
+        self.min_trades_per_bar = int(min_trades_per_bar)
         self._active: dict[str, dict[str, Any]] = {}
         self._closed: dict[str, deque[FuturesBar]] = defaultdict(
             lambda: deque(maxlen=self.history_bars)
@@ -130,26 +134,28 @@ class FuturesTradeBarBuilder:
             active["received"] = received
             return None
 
-        closed = FuturesBar(
-            symbol=symbol,
-            open=active["open"],
-            high=active["high"],
-            low=active["low"],
-            close=active["close"],
-            volume=Decimal("0"),
-            # The bar is confirmed closed only when the first print of the next
-            # bucket arrives; timestamp/receive time reflect that confirmation.
-            event_time=datetime.fromtimestamp(
-                (active["bucket"] + 1) * self.bar_seconds, tz=timezone.utc
-            ),
-            received_monotonic=received,
-            is_closed=True,
-        )
-        # A missing minute breaks continuity. Retain the just-closed bar as the
-        # first observation of a new segment rather than bridging the gap.
-        if bucket - active["bucket"] > 1:
+        closed: FuturesBar | None = None
+        if active["ticks"] >= self.min_trades_per_bar:
+            closed = FuturesBar(
+                symbol=symbol,
+                open=active["open"],
+                high=active["high"],
+                low=active["low"],
+                close=active["close"],
+                volume=Decimal("0"),
+                # The bar is confirmed closed only when the first print of the next
+                # bucket arrives; timestamp/receive time reflect that confirmation.
+                event_time=datetime.fromtimestamp(
+                    (active["bucket"] + 1) * self.bar_seconds, tz=timezone.utc
+                ),
+                received_monotonic=received,
+                is_closed=True,
+            )
+        # A missing minute or an underfilled bar breaks continuity; never bridge it.
+        if bucket - active["bucket"] > 1 or closed is None:
             self._closed[symbol].clear()
-        self._closed[symbol].append(closed)
+        if closed is not None:
+            self._closed[symbol].append(closed)
         self._active[symbol] = {
             "bucket": bucket, "open": price, "high": price, "low": price,
             "close": price, "event_time": event_time, "received": received,
