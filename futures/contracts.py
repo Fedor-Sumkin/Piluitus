@@ -22,6 +22,12 @@ def as_decimal(value: Any, *, field_name: str) -> Decimal:
     return result
 
 
+def _positive_int(value: Any, *, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive integer")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesContractSpec:
     """Exchange contract facts required by the futures execution engine.
@@ -73,10 +79,8 @@ class FuturesContractSpec:
             if value is not None:
                 object.__setattr__(self, name, as_decimal(value, field_name=name))
 
-        if isinstance(self.quantity_step, bool) or int(self.quantity_step) != self.quantity_step or self.quantity_step <= 0:
-            raise ValueError("quantity_step must be a positive integer")
-        if isinstance(self.minimum_quantity, bool) or int(self.minimum_quantity) != self.minimum_quantity or self.minimum_quantity <= 0:
-            raise ValueError("minimum_quantity must be a positive integer")
+        _positive_int(self.quantity_step, field_name="quantity_step")
+        _positive_int(self.minimum_quantity, field_name="minimum_quantity")
         if self.minimum_quantity % self.quantity_step:
             raise ValueError("minimum_quantity must be a multiple of quantity_step")
         if self.last_trade_date and self.expiration_date and self.last_trade_date > self.expiration_date:
