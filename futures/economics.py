@@ -91,17 +91,18 @@ def validate_contract_for_entry(
     """Fail closed on non-tradable, incomplete or near-expiry contracts."""
     if not spec.is_tradable:
         return False, "CONTRACT_NOT_TRADABLE"
-    if spec.expiration_date is None or spec.last_trade_date is None:
-        return False, "CONTRACT_EXPIRY_UNCONFIRMED"
-    if spec.last_trade_date < today:
-        return False, "CONTRACT_LAST_TRADE_DATE_PASSED"
-    if spec.expiration_date < today:
-        return False, "CONTRACT_EXPIRED"
-    if no_new_entries_before_expiry_days < 0:
-        return False, "INVALID_EXPIRY_BUFFER"
-    days_left = (spec.last_trade_date - today).days
-    if days_left <= no_new_entries_before_expiry_days:
-        return False, "CONTRACT_NEAR_EXPIRY"
+    if not spec.is_perpetual:
+        if spec.expiration_date is None or spec.last_trade_date is None:
+            return False, "CONTRACT_EXPIRY_UNCONFIRMED"
+        if spec.last_trade_date < today:
+            return False, "CONTRACT_LAST_TRADE_DATE_PASSED"
+        if spec.expiration_date < today:
+            return False, "CONTRACT_EXPIRED"
+        if no_new_entries_before_expiry_days < 0:
+            return False, "INVALID_EXPIRY_BUFFER"
+        days_left = (spec.last_trade_date - today).days
+        if days_left <= no_new_entries_before_expiry_days:
+            return False, "CONTRACT_NEAR_EXPIRY"
     if spec.tick_value is None:
         return False, "CONTRACT_TICK_VALUE_UNCONFIRMED"
     if not spec.has_margin_spec:
