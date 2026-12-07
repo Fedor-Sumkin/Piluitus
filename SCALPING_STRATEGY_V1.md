@@ -1,7 +1,7 @@
-# PILUITUS Scalping Strategy v1 — Shadow Specification
+# PILUITUS Scalping Strategy v1 — Shadow & PAPER Gate Specification
 
-**Status:** experimental / shadow-only  
-**Default effect on execution:** none. This module does not approve, reject, size, place, modify, or close orders.
+**Status:** experimental; the shadow score and the versioned PAPER quality gate are separate tracks.  
+**Execution impact:** the shadow `score/eligible` result and OFI remain research-only. The separate `strategy_eligible` result is enforced after an LLM APPROVE when `PILUITUS_PAPER_STRATEGY_QUALITY_GATE=true` (enabled in `.env.example`). It can block a PAPER entry, but it does not place orders, size positions, alter stops, or affect LIVE execution.
 
 ## Why this exists
 
@@ -40,9 +40,38 @@ OFI's research-only status.
 | Spread / M1 ATR | 15 | Penalizes a spread that consumes too much of the observed M1 range |
 | BBO freshness | 10 | Rewards fresher executable quote confirmations |
 
-The provisional shadow qualification threshold is **85/100**. A candidate is shadow-ineligible when the time-weighted queue history is not warmed/fresh, the 30-second aggressor trade flow is unavailable/stale, or the two microstructure signals materially oppose each other. All weights and thresholds are initial hypotheses; they are not calibrated parameters and are not applied to the active baseline.
+The provisional shadow qualification threshold is **85/100**. This applies only to the observational `score/eligible` output. A candidate is shadow-ineligible when the time-weighted queue history is not warmed/fresh, the 30-second aggressor trade flow is unavailable/stale, or the two microstructure signals materially oppose each other. All weights and thresholds are initial hypotheses; they are not calibrated parameters and are not the active PAPER gate.
 
-### Queue imbalance
+### Regime-aware PAPER strategy gate (separate from the shadow score)
+
+When `PILUITUS_PAPER_STRATEGY_QUALITY_GATE=true`, the entry pipeline evaluates
+`strategy_eligible` after the LLM has returned APPROVE. This is a deterministic
+PAPER-only veto; it does not replace the other execution, risk, or market-data
+checks and is never applied to LIVE.
+
+The active strategy score is separate from the 85/100 shadow evidence score:
+- 20 points for a fresh matching closed-M1 pattern;
+- 20 points for covered volume confirmation (standard impulse or the version-3
+  EMA-pullback confluence exception);
+- 20 points for same-side aggressor-flow confirmation;
+- up to 15 points for persistent same-side queue support;
+- up to 25 points for planned net edge after the complete round-trip cost model.
+
+The minimum active strategy score is 80/100, with additional regime-specific
+hard blocks. LOW_LIQUIDITY is blocked; TREND and HIGH_VOLATILITY require the
+directional regime, fresh pattern, covered volume and flow to agree; RANGE_OR_MIXED
+also requires persistent same-side queue support and directional momentum.
+Every regime additionally requires the planned target to cover full round-trip
+costs and the configured minimum net reward/risk. Missing or stale evidence is
+not filled in with estimates.
+
+Neither score is a probability of profit. The active PAPER gate is an
+experimental risk-control hypothesis, not proof of positive expectancy. The
+chronological version-3 calibration remains separately available, and its
+strict veto is disabled by default until the report confirms a positive
+out-of-sample net edge for the exact side/regime/variant cohort.
+
+## Queue imbalance
 
 `queue_imbalance = (best_bid_size - best_ask_size) / (best_bid_size + best_ask_size)`
 
@@ -62,7 +91,7 @@ The evaluator marks a candidate ineligible when the data or setup is unsuitable 
 - Spread exceeds the existing 0.50% baseline ceiling.
 - A fresh closed M1 pattern directly contradicts the local candidate side.
 
-These are shadow-only restrictions. The baseline execution route remains unchanged.
+These hard blocks apply to the shadow `eligible` result only. The PAPER entry path has its own separate, regime-aware `strategy_eligible` gate described below; neither shadow `eligible` nor the 85/100 threshold is used as the PAPER admission threshold.
 
 ## Real trade-flow data (live/PAPER gateway)
 
