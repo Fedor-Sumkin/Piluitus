@@ -69,6 +69,10 @@ class FinamOrderFlowShadow:
 
     @staticmethod
     def _event_time(value: Any) -> Any:
+        if isinstance(value, Mapping) and value.get("seconds") is not None:
+            seconds = Decimal(str(value.get("seconds")))
+            nanos = Decimal(str(value.get("nanos") or 0))
+            return datetime.fromtimestamp(float(seconds + nanos / Decimal("1000000000")), tz=timezone.utc)
         if value not in (None, ""):
             return value
         return datetime.now(timezone.utc)
@@ -97,9 +101,11 @@ class FinamOrderFlowShadow:
                 else:
                     continue
                 try:
-                    quantity = Decimal(str(size)) * spec["book_lot_size"]
-                    if quantity > 0:
-                        result.append({"price": price, "quantity": str(quantity)})
+                    raw_quantity = Decimal(str(size))
+                    if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
+                        continue
+                    quantity = raw_quantity * spec["book_lot_size"]
+                    result.append({"price": price, "quantity": str(quantity)})
                 except Exception:
                     continue
             return result
@@ -136,8 +142,10 @@ class FinamOrderFlowShadow:
             return None
         received = float(event.get("received_monotonic") or time.monotonic())
         try:
-            quantity = Decimal(str(event.get("size", event.get("quantity"))))
-            quantity *= spec["trade_size_multiplier"]
+            raw_quantity = Decimal(str(event.get("size", event.get("quantity"))))
+            if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
+                raise ValueError("Finam futures trade size must be a positive whole number")
+            quantity = raw_quantity * spec["trade_size_multiplier"]
             trade = TradePrint.from_mapping({
                 "symbol": symbol,
                 "price": event.get("price"),
