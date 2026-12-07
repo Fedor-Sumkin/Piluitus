@@ -95,9 +95,12 @@ class FuturesTradeBarBuilder:
         symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
         if not symbol:
             raise ValueError("trade symbol is missing")
-        price = float(event.get("price"))
-        received = float(event.get("received_monotonic") or 0.0)
-        if not isfinite(price) or price <= 0 or not isfinite(received) or received <= 0:
+        try:
+            price = Decimal(str(event.get("price")))
+            received = float(event.get("received_monotonic") or 0.0)
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("trade price or receive timestamp is invalid") from None
+        if not price.is_finite() or price <= 0 or not isfinite(received) or received <= 0:
             raise ValueError("trade price or receive timestamp is invalid")
         previous_received = self._last_received.get(symbol)
         if previous_received is not None and received <= previous_received:
