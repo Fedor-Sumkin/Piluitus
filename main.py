@@ -89,7 +89,7 @@ from strategy.decision_diagnostics import (
 from strategy.signal_diagnostics import classify_guard_reason
 import tg_bot
 from news_parser import MarketNewsParser
-from futures.finam_order_flow import FinamOrderFlowShadow
+from futures.research import FuturesResearchShadow
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -149,40 +149,60 @@ def _load_futures_order_flow_units() -> dict[str, Any]:
 
 
 _futures_order_flow_units = _load_futures_order_flow_units()
-futures_order_flow_shadow = (
-    FinamOrderFlowShadow(_futures_order_flow_units)
+futures_research_shadow = (
+    FuturesResearchShadow(_futures_order_flow_units)
     if _futures_order_flow_units else None
 )
-_futures_order_flow_last_log: dict[str, float] = {}
+_futures_research_last_log: dict[str, float] = {}
+
+if futures_research_shadow is None:
+    logger.info(
+        "[FUTURES RESEARCH SHADOW] disabled: no verified per-contract unit map in "
+        "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON; no assumptions will be made."
+    )
+else:
+    logger.info(
+        "[FUTURES RESEARCH SHADOW] enabled for explicitly configured contracts: %s; "
+        "trade decisions and order routing remain unchanged.",
+        ", ".join(sorted(_futures_order_flow_units)),
+    )
 
 
 def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> None:
-    if futures_order_flow_shadow is None:
+    if futures_research_shadow is None:
         return
     try:
-        snapshot = (
-            futures_order_flow_shadow.ingest_order_book(event)
-            if event_kind == "ORDER_BOOK"
-            else futures_order_flow_shadow.ingest_trade(event)
-        )
-        if snapshot is None:
+        observation = futures_research_shadow.ingest(event)
+        if observation is None:
             return
         now = time_module.monotonic()
-        if now - _futures_order_flow_last_log.get(snapshot.symbol, 0.0) < 15.0:
+        if now - _futures_research_last_log.get(observation.symbol, 0.0) < 15.0:
             return
-        _futures_order_flow_last_log[snapshot.symbol] = now
+        _futures_research_last_log[observation.symbol] = now
+        snapshot = observation.order_flow
+        scenario = observation.scenario
         logger.info(
-            "[FUTURES ORDER FLOW SHADOW] %s valid=%s reason=%s unit=%s "
-            "spread_ticks=%s queue_imbalance=%s ofi=%s trade_delta=%s "
-            "classified_ratio=%.3f trade_fresh=%s",
-            snapshot.symbol, snapshot.valid, snapshot.reason, snapshot.quantity_unit,
-            snapshot.spread_ticks, snapshot.queue_imbalance,
-            snapshot.order_flow_imbalance, snapshot.trade_delta,
-            snapshot.classified_trade_ratio, snapshot.trade_data_fresh,
+            "[FUTURES RESEARCH SHADOW] %s status=%s reason=%s bars=%d "
+            "structure=%s setup=%s direction=%s flow_valid=%s spread_ticks=%s "
+            "queue_imbalance=%s ofi=%s trade_imbalance=%s classified=%.3f blockers=%s",
+            observation.symbol,
+            observation.status,
+            observation.reason,
+            observation.closed_bar_count,
+            observation.structure.reason if observation.structure else "WAITING",
+            scenario.setup if scenario else None,
+            scenario.direction if scenario else None,
+            snapshot.valid if snapshot else None,
+            snapshot.spread_ticks if snapshot else None,
+            snapshot.queue_imbalance if snapshot else None,
+            snapshot.order_flow_imbalance if snapshot else None,
+            snapshot.trade_imbalance if snapshot else None,
+            snapshot.classified_trade_ratio if snapshot else 0.0,
+            ",".join(scenario.blockers) if scenario else "",
         )
     except Exception as exc:
         logger.warning(
-            "[FUTURES ORDER FLOW SHADOW] %s rejected event: %s",
+            "[FUTURES RESEARCH SHADOW] %s rejected event: %s",
             event.get("ticker") or event.get("symbol") or "unknown",
             type(exc).__name__,
         )
