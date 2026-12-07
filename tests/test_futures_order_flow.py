@@ -105,7 +105,13 @@ class FuturesOrderFlowTests(unittest.TestCase):
             {"symbol": "Si-3.27", "price": "92000", "size": "2", "side": "SELL", "timestamp": stamp, "received_monotonic": 100.2},
             {"symbol": "Si-3.27", "price": "92000.5", "size": "3", "timestamp": stamp, "received_monotonic": 100.3},
         ]
-        result = build_order_flow_snapshot(self.book, trades, now_monotonic=100.4)
+        prior = {
+            "symbol": "Si-3.27", "price": "92000.5", "size": "1",
+            "timestamp": stamp, "received_monotonic": 100.0,
+        }
+        result = build_order_flow_snapshot(
+            self.book, trades, previous_trade=prior, now_monotonic=100.4
+        )
         self.assertEqual(result.buy_aggressor_quantity, Decimal("4"))
         self.assertEqual(result.sell_aggressor_quantity, Decimal("2"))
         self.assertEqual(result.unknown_aggressor_quantity, Decimal("3"))
