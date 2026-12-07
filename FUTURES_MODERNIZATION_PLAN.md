@@ -72,6 +72,7 @@ order execution and PnL are futures-specific.
 - Configured futures can be subscribed independently of the equity screener only when an exact Finam instrument ID including MIC is supplied as `finam_symbol`; bare tickers are never assigned an assumed MIC.
 - This remains opt-in via verified per-contract unit mappings. It does not change screener decisions, risk permission, PAPER execution or LIVE routing.
 - Trade-bar volume is intentionally not populated or used: Finam trade-size unit semantics have not been independently confirmed. OHLC structure currently uses price only.
+- A verified book-lot multiplier is sufficient to activate book-only observation. If trade-size multiplier is omitted, trade delta stays unavailable and the scenario gate cannot return `SHADOW_READY`.
 
 ## Stage 3 — Strategy, risk and PAPER execution
 
