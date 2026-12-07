@@ -321,10 +321,11 @@ class FinamAssetMetadataMixin:
         """Fetch account-aware Finam trading parameters (notably trade_lot_size)."""
         if not self.jwt_token:
             return None
-        normalized = str(ticker or "").strip().upper().split("@", 1)[0]
-        if not normalized:
+        raw_symbol = str(ticker or "").strip().upper()
+        if not raw_symbol:
             return None
-        symbol = normalized if "@" in normalized else f"{normalized}@MISX"
+        symbol = raw_symbol if "@" in raw_symbol else f"{raw_symbol}@MISX"
+        normalized = symbol.split("@", 1)[0]
         account = str(account_id or self.metadata_account_id or self.account_id or "").strip()
         if not account or account == "UNKNOWN_ACCOUNT":
             logger.error(
