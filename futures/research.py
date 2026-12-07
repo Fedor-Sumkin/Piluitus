@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from math import floor, isfinite
 from typing import Any, Mapping
 
@@ -116,11 +117,11 @@ class FuturesTradeBarBuilder:
 
         closed = FuturesBar(
             symbol=symbol,
-            open=__import__("decimal").Decimal(str(active["open"])),
-            high=__import__("decimal").Decimal(str(active["high"])),
-            low=__import__("decimal").Decimal(str(active["low"])),
-            close=__import__("decimal").Decimal(str(active["close"])),
-            volume=__import__("decimal").Decimal("0"),
+            open=Decimal(str(active["open"])),
+            high=Decimal(str(active["high"])),
+            low=Decimal(str(active["low"])),
+            close=Decimal(str(active["close"])),
+            volume=Decimal("0"),
             event_time=active["event_time"],
             received_monotonic=active["received"],
             is_closed=True,
