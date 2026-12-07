@@ -21,6 +21,25 @@ DEFAULT_HORIZONS = (60, 180, 300, 600)
 DEFAULT_REQUIRED_HORIZONS = (180, 300)
 
 
+def strategy_edge_calibration_gate_enabled(
+    *,
+    paper_mode: bool,
+    configured_value: object | None = None,
+) -> bool:
+    """Enable the strict calibration veto only after an explicit PAPER opt-in.
+
+    The calibration report remains available for research when this gate is off.
+    This switch is never applicable to LIVE trading.
+    """
+    if not paper_mode:
+        return False
+    if isinstance(configured_value, bool):
+        return configured_value
+    return str(configured_value or "").strip().lower() in {
+        "1", "true", "yes", "on", "enabled",
+    }
+
+
 def _timestamp(row: Mapping[str, Any]) -> datetime | None:
     for key in ("entry_time_utc", "entry_time_msk", "entry_time"):
         raw = row.get(key)

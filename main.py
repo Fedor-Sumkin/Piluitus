@@ -68,6 +68,7 @@ from strategy.shadow_validation import (
 from strategy.entry_calibration import (
     build_strategy_edge_calibration,
     evaluate_strategy_edge_calibration,
+    strategy_edge_calibration_gate_enabled,
 )
 from strategy.paper_performance import (
     PAPER_CLOSED_TRADES_STORAGE_KEY,
@@ -832,11 +833,10 @@ def _paper_strategy_quality_gate_enabled() -> bool:
 
 
 def _paper_strategy_edge_calibration_gate_enabled() -> bool:
-    if not bool(getattr(execution_engine, "paper_mode", False)):
-        return False
-    return os.getenv("PILUITUS_PAPER_EDGE_CALIBRATION_GATE", "true").strip().lower() not in {
-        "0", "false", "no", "off", "disabled",
-    }
+    return strategy_edge_calibration_gate_enabled(
+        paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
+        configured_value=os.getenv("PILUITUS_PAPER_EDGE_CALIBRATION_GATE"),
+    )
 
 
 def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -> dict[str, Any]:
@@ -2777,34 +2777,48 @@ class MarketWorker:
                 if (
                     valid_evidence
                     and decision in {"BUY", "SELL"}
-                    and _paper_strategy_edge_calibration_gate_enabled()
+                    and bool(getattr(execution_engine, "paper_mode", False))
                 ):
-                    edge_calibration = evaluate_strategy_edge_calibration(
-                        paper_shadow_labels,
-                        side=decision,
-                        market_regime=str(evidence.get("market_regime") or ""),
-                        strategy_variant=str(evidence.get("strategy_variant") or ""),
+                    edge_gate_enabled = _paper_strategy_edge_calibration_gate_enabled()
+                    evidence["entry_edge_calibration_gate_enabled"] = edge_gate_enabled
+                    evidence["entry_edge_calibration_mode"] = (
+                        "ENFORCED" if edge_gate_enabled else "SHADOW_ONLY"
                     )
-                    evidence["entry_edge_calibration_status"] = (
-                        "PASS" if edge_calibration.get("eligible") else "BLOCKED"
-                    )
-                    evidence["entry_edge_calibration_cohort"] = edge_calibration.get("cohort_key")
-                    evidence["entry_edge_calibration_reason"] = edge_calibration.get("reason")
-                    if not edge_calibration.get("eligible"):
-                        valid_evidence = False
-                        block_reason = str(edge_calibration.get("message") or (
-                            "PAPER-вход заблокирован: положительное net expectancy стратегии "
-                            "не подтверждено на отдельной проверочной выборке."
-                        ))
-                        logger.warning(
-                            "🧪 [STRATEGY EDGE CALIBRATION] %s %s blocked: cohort=%s reason=%s",
-                            ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
-                            edge_calibration.get("reason") or "NOT_QUALIFIED",
+                    if edge_gate_enabled:
+                        edge_calibration = evaluate_strategy_edge_calibration(
+                            paper_shadow_labels,
+                            side=decision,
+                            market_regime=str(evidence.get("market_regime") or ""),
+                            strategy_variant=str(evidence.get("strategy_variant") or ""),
                         )
+                        evidence["entry_edge_calibration_status"] = (
+                            "PASS" if edge_calibration.get("eligible") else "BLOCKED"
+                        )
+                        evidence["entry_edge_calibration_cohort"] = edge_calibration.get("cohort_key")
+                        evidence["entry_edge_calibration_reason"] = edge_calibration.get("reason")
+                        if not edge_calibration.get("eligible"):
+                            valid_evidence = False
+                            block_reason = str(edge_calibration.get("message") or (
+                                "PAPER-вход заблокирован: положительное net expectancy стратегии "
+                                "не подтверждено на отдельной проверочной выборке."
+                            ))
+                            logger.warning(
+                                "🧪 [STRATEGY EDGE CALIBRATION] %s %s blocked: cohort=%s reason=%s",
+                                ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
+                                edge_calibration.get("reason") or "NOT_QUALIFIED",
+                            )
+                        else:
+                            logger.info(
+                                "🧪 [STRATEGY EDGE CALIBRATION] %s %s PASS: cohort=%s",
+                                ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
+                            )
                     else:
+                        evidence["entry_edge_calibration_status"] = "SHADOW_ONLY"
+                        evidence["entry_edge_calibration_reason"] = "GATE_DISABLED_BY_DEFAULT"
                         logger.info(
-                            "🧪 [STRATEGY EDGE CALIBRATION] %s %s PASS: cohort=%s",
-                            ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
+                            "🧪 [STRATEGY EDGE CALIBRATION] %s %s SHADOW_ONLY: строгий PAPER-фильтр отключён; "
+                            "результаты продолжают собираться в research report.",
+                            ticker, decision,
                         )
                 post_llm_features = build_llm_feature_snapshot(evidence)
                 post_llm_evidence_validation = (

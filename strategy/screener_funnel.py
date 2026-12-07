@@ -399,9 +399,31 @@ class HFTMemoryScreener:
         self._replacement_streak: dict[str, int] = {}
         self._lock = threading.RLock()
         self._last_selection_log_key: tuple[str, ...] | None = None
+        self._last_pattern_log_signature: dict[str, tuple[str, float]] = {}
         # Closed 1-minute OHLC patterns are measured locally; no LLM is used to detect them.
         self.minute_bar_patterns = MinuteBarPatternEngine()
         self.trade_data_mode = False
+
+    def _should_log_pattern_event(self, ticker: str, metrics: dict[str, Any]) -> bool:
+        """Log one line per confirmed closed-candle event, not once per quote tick."""
+        try:
+            confirmed = float(metrics.get("bar_pattern_confirmed", 0.0) or 0.0)
+            signal_at = float(metrics.get("_bar_pattern_signal_at_monotonic"))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        symbol = self.normalize_ticker(ticker)
+        pattern_name = str(metrics.get("bar_pattern_name") or "").strip().upper()
+        if (
+            confirmed < 0.5 or not symbol or not pattern_name
+            or not math.isfinite(signal_at) or signal_at <= 0.0
+        ):
+            return False
+        signature = (pattern_name, round(signal_at, 3))
+        with self._lock:
+            if self._last_pattern_log_signature.get(symbol) == signature:
+                return False
+            self._last_pattern_log_signature[symbol] = signature
+        return True
 
     @staticmethod
     def normalize_ticker(ticker: str) -> str:
@@ -1772,7 +1794,7 @@ class HFTMemoryScreener:
                 "funnel_ready": float(self.selection_ready),
                 **bar_pattern_metrics,
             }
-            if float(bar_pattern_metrics.get("bar_pattern_confirmed", 0.0)) >= 0.5:
+            if self._should_log_pattern_event(ticker, bar_pattern_metrics):
                 logger.info(
                     "📈 [M1 PATTERN] %s: %s; ATR=%.4f%%, gap=%.2f ATR, body=%.0f%%, close_pos=%.0f%%.",
                     ticker,

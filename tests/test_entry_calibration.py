@@ -6,10 +6,38 @@ from datetime import datetime, timedelta, timezone
 from strategy.entry_calibration import (
     build_strategy_edge_calibration,
     evaluate_strategy_edge_calibration,
+    strategy_edge_calibration_gate_enabled,
 )
 
 
 class StrategyEdgeCalibrationTests(unittest.TestCase):
+    def test_paper_edge_gate_is_shadow_only_by_default(self):
+        self.assertFalse(strategy_edge_calibration_gate_enabled(paper_mode=True))
+        self.assertFalse(
+            strategy_edge_calibration_gate_enabled(
+                paper_mode=True, configured_value="false"
+            )
+        )
+
+    def test_paper_edge_gate_requires_explicit_opt_in(self):
+        self.assertTrue(
+            strategy_edge_calibration_gate_enabled(
+                paper_mode=True, configured_value="true"
+            )
+        )
+        self.assertTrue(
+            strategy_edge_calibration_gate_enabled(
+                paper_mode=True, configured_value="1"
+            )
+        )
+
+    def test_paper_edge_gate_cannot_be_enabled_outside_paper_mode(self):
+        self.assertFalse(
+            strategy_edge_calibration_gate_enabled(
+                paper_mode=False, configured_value="true"
+            )
+        )
+
     @staticmethod
     def labels(candidate_count: int = 100, *, validation_loss: bool = False):
         start = datetime(2026, 1, 1, 9, 0, tzinfo=timezone.utc)
