@@ -152,9 +152,10 @@ class FuturesTradeBarBuilder:
                 is_closed=True,
             )
         # A missing minute or an underfilled bar breaks continuity; never bridge it.
-        if bucket - active["bucket"] > 1 or closed is None:
+        gap_detected = bucket - active["bucket"] > 1
+        if gap_detected or closed is None:
             self._closed[symbol].clear()
-        if closed is not None:
+        elif closed is not None:
             self._closed[symbol].append(closed)
         self._active[symbol] = {
             "bucket": bucket, "open": price, "high": price, "low": price,
