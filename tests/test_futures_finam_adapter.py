@@ -157,3 +157,22 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
     assert specs[0].symbol == "SI-3.27@RTSX"
     assert specs[0].last_trade_date == date(2027, 3, 18)
     assert specs[0].is_tradable is True
+    assert specs[0].tick_value == Decimal("1")
+    assert specs[0].tick_value_source == "MOEX_OFFICIAL_FX_FUTURES_PARAMETERS"
+
+
+def test_moex_reference_only_contains_explicitly_supported_futures():
+    from futures.moex_reference import get_moex_contract_reference
+
+    si = get_moex_contract_reference("Si-3.27")
+    cny = get_moex_contract_reference("CNY-3.27")
+    imoexf = get_moex_contract_reference("IMOEXF")
+
+    assert si["tick_value"] == Decimal("1")
+    assert si["contract_size"] == Decimal("1000")
+    assert cny["price_tick"] == Decimal("0.0005")
+    assert cny["tick_value"] == Decimal("5")
+    assert imoexf["price_tick"] == Decimal("0.5")
+    assert imoexf["tick_value"] == Decimal("5")
+    assert imoexf["is_perpetual"] is True
+    assert get_moex_contract_reference("UNKNOWN-3.27") is None
