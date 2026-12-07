@@ -28,12 +28,12 @@ class FuturesMarketStructureTests(unittest.TestCase):
     def test_higher_highs_and_higher_lows_detect_uptrend_and_pullback_resume(self) -> None:
         bars = self.make_bars([
             (100, 102, 99, 101),
-            (102, 105, 100, 104),
-            (103, 104, 101, 102),
+            (102, 105, 101, 104),
+            (103, 104, 100, 102),
             (104, 108, 102, 107),
-            (106, 107, 104, 105),
+            (106, 107, 101, 105),
             (107, 111, 105, 110),
-            (109, 110, 107, 108),
+            (109, 110, 104, 108),
             (109, 114, 108, 113),
         ])
         result = analyze_market_structure(bars, now_monotonic=108)
