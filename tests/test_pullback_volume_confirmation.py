@@ -94,6 +94,43 @@ def test_sell_override_uses_mirrored_flow_queue_and_pattern_evidence():
     assert allowed, reason
 
 
+def test_paper_execution_revalidates_same_pullback_confluence_after_llm():
+    metrics = pullback_metrics()
+    with patch.dict("os.environ", {
+        "PAPER_TRADING": "true", "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+        "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+        "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+        "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+        "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+    }, clear=False):
+        valid, reason = validate_entry_evidence(
+            "BUY",
+            metrics,
+            paper_mode=True,
+            require_complete_cost_model=True,
+            pre_llm_evaluation=False,
+            require_strategy_quality=True,
+        )
+    assert valid, reason
+    assert metrics["entry_volume_confirmation_mode"] == "M1_PULLBACK_CONFLUENCE"
+    assert metrics["entry_strategy_eligible"] == 1.0
+
+
+def test_disabling_pullback_override_restores_standard_volume_requirement():
+    metrics = pullback_metrics()
+    with patch.dict("os.environ", {
+        "PILUITUS_M1_PULLBACK_VOLUME_OVERRIDE_ENABLED": "false",
+    }, clear=False):
+        allowed, reason = validate_m1_pullback_volume_override("BUY", metrics)
+    assert not allowed
+    assert reason == "OVERRIDE_DISABLED"
+
+
 def test_paper_entry_accepts_pullback_override_but_keeps_strategy_gate():
     metrics = pullback_metrics()
     with patch.dict("os.environ", {
