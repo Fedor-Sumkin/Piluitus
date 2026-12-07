@@ -592,7 +592,8 @@ class FinamMarketStreamMixin:
                                 )
                                 # Trade flow is required only for active Top-15, open
                                 # positions. Keep a bounded overlap while symbols rotate.
-                                # trade_wanted was composed above, including explicitly configured futures.\n                                obsolete_trade = trade_subscribed - trade_wanted
+                                # trade_wanted was composed above, including explicitly configured futures.
+                                obsolete_trade = trade_subscribed - trade_wanted
                                 protected_trade = {
                                     symbol for symbol in obsolete_trade
                                     if now_loop - trade_subscribed_since.get(symbol, 0.0) < trade_subscription_min_hold_sec
