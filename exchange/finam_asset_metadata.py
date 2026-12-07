@@ -249,7 +249,7 @@ class FinamAssetMetadataMixin:
         normalized = str(ticker or "").strip().upper().split("@", 1)[0]
         if not normalized:
             return None
-        symbol = f"{normalized}@MISX"
+        symbol = normalized if "@" in normalized else f"{normalized}@MISX"
         # Finam validates account_id on GetAsset. PAPER supplies a separately
         # discovered read-only metadata context; it never populates the LIVE
         # execution account field and is never used for order placement.
@@ -323,8 +323,8 @@ class FinamAssetMetadataMixin:
         normalized = str(ticker or "").strip().upper().split("@", 1)[0]
         if not normalized:
             return None
-        symbol = f"{normalized}@MISX"
-        account = str(account_id or self.account_id or "").strip()
+        symbol = normalized if "@" in normalized else f"{normalized}@MISX"
+        account = str(account_id or self.metadata_account_id or self.account_id or "").strip()
         if not account or account == "UNKNOWN_ACCOUNT":
             logger.error(
                 "Finam GetAssetParams %s skipped: no account was resolved from the authenticated session; "
@@ -362,6 +362,96 @@ class FinamAssetMetadataMixin:
                 )
                 return None
         return None
+
+    async def get_futures_contract_specs(self) -> list[Any]:
+        """Discover current Finam futures and enrich them with account-specific params.
+
+        Returns domain specs even when some fields are unknown. Such specs are
+        informational only: validate_contract_for_entry will fail closed until
+        tick value, margin and last-trade date are confirmed.
+        """
+        from futures.finam_adapter import parse_finam_futures_contract
+
+        if not self.jwt_token:
+            logger.warning("Finam futures discovery skipped: JWT is unavailable.")
+            return []
+
+        account_id = str(
+            getattr(self, "metadata_account_id", "")
+            or getattr(self, "account_id", "")
+            or ""
+        ).strip()
+        if not account_id or account_id == "UNKNOWN_ACCOUNT":
+            discover = getattr(self, "discover_metadata_account_id", None)
+            if callable(discover):
+                account_id = str(await discover() or "").strip()
+        if not account_id or account_id == "UNKNOWN_ACCOUNT":
+            logger.error(
+                "Finam futures discovery blocked: no session-authorized metadata account."
+            )
+            return []
+
+        catalog = await self.get_assets()
+        futures = []
+        seen: set[str] = set()
+        for item in catalog:
+            kind = str(item.get("type") or "").upper()
+            symbol = str(item.get("symbol") or "").strip().upper()
+            ticker = str(item.get("ticker") or "").strip().upper()
+            mic = str(item.get("mic") or "").strip().upper()
+            if "FUTURE" not in kind:
+                continue
+            full_symbol = symbol if "@" in symbol else (
+                f"{ticker}@{mic}" if ticker and mic else ""
+            )
+            if full_symbol and full_symbol not in seen:
+                seen.add(full_symbol)
+                futures.append((full_symbol, item))
+
+        semaphore = asyncio.Semaphore(4)
+
+        async def enrich(symbol: str, catalog_item: dict[str, Any]):
+            async with semaphore:
+                asset, params = await asyncio.gather(
+                    self.get_asset(symbol, account_id=account_id),
+                    self.get_asset_params(symbol, account_id=account_id),
+                )
+            if not isinstance(asset, dict) or not isinstance(params, dict):
+                logger.warning(
+                    "Finam futures metadata incomplete for %s; contract excluded from tradable discovery.",
+                    symbol,
+                )
+                return None
+            merged = dict(catalog_item)
+            merged.update(asset)
+            spec = parse_finam_futures_contract(merged, params)
+            if spec is None:
+                logger.warning(
+                    "Finam futures metadata for %s could not be normalized; contract skipped.",
+                    symbol,
+                )
+                return None
+            return spec
+
+        results = await asyncio.gather(
+            *(enrich(symbol, item) for symbol, item in futures),
+            return_exceptions=True,
+        )
+        specs = []
+        for (symbol, _), result in zip(futures, results):
+            if isinstance(result, Exception):
+                logger.warning(
+                    "Finam futures metadata lookup failed for %s (%s).",
+                    symbol, type(result).__name__,
+                )
+            elif result is not None:
+                specs.append(result)
+
+        logger.info(
+            "Finam futures discovery complete: catalog=%d futures=%d normalized=%d.",
+            len(catalog), len(futures), len(specs),
+        )
+        return specs
 
     async def get_asset_schedule(self, ticker: str) -> dict[str, Any] | None:
         """Return the authenticated Finam schedule for one MOEX instrument.
