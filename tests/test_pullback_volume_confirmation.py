@@ -154,6 +154,6 @@ def test_paper_entry_accepts_pullback_override_but_keeps_strategy_gate():
             pre_llm_evaluation=True, require_strategy_quality=True,
         )
     assert valid, reason
-    assert metrics["entry_volume_confirmation_mode"] == "M1_PULLBACK_CONFLUENCE"
+    assert metrics["entry_volume_confirmation_mode"] == "ANALYSIS_ONLY_VOLUME"
     assert metrics["entry_strategy_eligible"] == 1.0
     assert metrics["entry_strategy_volume_confirmation_mode"] == "M1_PULLBACK_CONFLUENCE"

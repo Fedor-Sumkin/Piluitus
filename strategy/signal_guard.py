@@ -434,13 +434,13 @@ def validate_paper_directional_quality(
     metrics: dict[str, Any],
     *,
     paper_mode: bool | None = None,
+    pre_llm_evaluation: bool = False,
 ) -> tuple[bool, str]:
-    """Apply mirrored PAPER-only direction, sample-size and fresh-flow checks.
+    """Apply PAPER direction checks with separate analytical and execution stages.
 
-    When VWAP is neutral, a fresh matching M1 pattern is only a setup trigger;
-    an independent, same-side price impulse is still mandatory. Fresh aggressor
-    flow must also have adequate classified-trade coverage. LIVE behaviour is
-    unchanged.
+    PRE-LLM requires a fresh same-side M1 setup, fresh measured trade data and
+    no strong opposing evidence. Strong directional flow is required only by
+    the final execution-stage check after the LLM decision.
     """
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"}:
@@ -461,6 +461,92 @@ def validate_paper_directional_quality(
         return True, ""
 
     direction_state = classify_direction_evidence(side, metrics)
+
+    if pre_llm_evaluation:
+        if direction_state in {"OPPOSITE", "UNAVAILABLE"}:
+            state_label = "встречное" if direction_state == "OPPOSITE" else "недоступное"
+            return False, (
+                f"PAPER {side} не отправлен в LLM: направленное подтверждение "
+                f"цены/VWAP {state_label}."
+            )
+        microstructure_conflict = _paper_m1_queue_conflict(side, metrics)
+        if microstructure_conflict:
+            return False, microstructure_conflict
+        if _num(metrics, "trade_data_ready") < 0.5:
+            return False, (
+                f"PAPER {side} не отправлен в LLM: поток уникальных INSTRUMENT_TRADES "
+                "ещё не готов."
+            )
+        flow_age = _num(metrics, "trade_metrics_age_sec", -1.0)
+        if flow_age < 0.0 or flow_age > 5.0:
+            return False, (
+                f"PAPER {side} не отправлен в LLM: поток сделок устарел "
+                f"({flow_age:.2f}s; лимит 5.00s)."
+            )
+        if "trade_flow_ready" in metrics:
+            if _num(metrics, "trade_flow_ready") < 0.5:
+                return False, (
+                    f"PAPER {side} не отправлен в LLM: недостаточно надёжной "
+                    "классификации стороны агрессора."
+                )
+            try:
+                pre_llm_min_count = int(float(
+                    os.getenv("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5")
+                ))
+            except (TypeError, ValueError, OverflowError):
+                pre_llm_min_count = 5
+            pre_llm_min_count = min(100, max(3, pre_llm_min_count))
+            provider_min = int(max(
+                1.0, _num(metrics, "trade_flow_min_known_trades_30s", 3.0)
+            ))
+            known_count_value = _num(metrics, "trade_flow_known_trade_count_30s", math.nan)
+            known_share = _num(metrics, "trade_flow_known_volume_share_30s", math.nan)
+            provider_share = _num(metrics, "trade_flow_min_known_volume_share", 0.50)
+            required_share = min(
+                1.0, max(0.50, provider_share if math.isfinite(provider_share) else 0.50)
+            )
+            if (
+                not math.isfinite(known_count_value)
+                or known_count_value < max(pre_llm_min_count, provider_min)
+                or not math.isfinite(known_share)
+                or known_share < required_share
+            ):
+                count_text = (
+                    f"{known_count_value:.0f}" if math.isfinite(known_count_value) else "н/д"
+                )
+                share_text = (
+                    f"{known_share:.0%}" if math.isfinite(known_share) else "н/д"
+                )
+                return False, (
+                    f"PAPER {side} не отправлен в LLM: недостаточная выборка агрессорного "
+                    f"потока (known={count_text}/{max(pre_llm_min_count, provider_min)}, "
+                    f"known_volume_share={share_text}; минимум={required_share:.0%})."
+                )
+        flow = _num(metrics, "trade_flow_imbalance_30s", math.nan)
+        signed_flow = flow if side == "BUY" else -flow
+        try:
+            max_opposing_flow = float(os.getenv(
+                "PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"
+            ))
+        except (TypeError, ValueError, OverflowError):
+            max_opposing_flow = 0.15
+        if not math.isfinite(max_opposing_flow):
+            max_opposing_flow = 0.15
+        max_opposing_flow = min(0.75, max(0.05, max_opposing_flow))
+        if not math.isfinite(signed_flow):
+            return False, f"PAPER {side} не отправлен в LLM: дисбаланс агрессора недоступен."
+        if signed_flow <= -max_opposing_flow:
+            return False, (
+                f"PAPER {side} не отправлен в LLM: агрессивный поток сильно "
+                f"направлен против кандидата (signed_flow={signed_flow:.3f}; "
+                f"порог=-{max_opposing_flow:.2f})."
+            )
+        return True, (
+            f"PAPER {side} прошёл предварительную аналитическую проверку: "
+            f"direction={direction_state}, signed_flow={signed_flow:.3f}, "
+            f"age={flow_age:.2f}s; торговый допуск проверяется после LLM отдельно."
+        )
+
     direction_support = "цена и VWAP согласованы"
     if direction_state == "NEUTRAL":
         try:
@@ -704,27 +790,15 @@ def validate_signal_evidence(
     pre_llm_spread_limit: float | None = None
     if pre_llm_evaluation:
         try:
-            pre_llm_spread_limit = float(
-                os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "0.50")
-            )
+            pre_llm_spread_limit = float(os.getenv(
+                "PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"
+            ))
         except (TypeError, ValueError, OverflowError):
-            return False, "Некорректен предварительный лимит Spread/ATR; вход заблокирован."
+            return False, "Некорректен аналитический лимит PRE-LLM Spread/ATR."
         if not math.isfinite(pre_llm_spread_limit) or pre_llm_spread_limit <= 0.0:
-            return False, "Предварительный лимит Spread/ATR должен быть положительным."
-        try:
-            execution_spread_limit = float(
-                os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")
-            )
-        except (TypeError, ValueError, OverflowError):
-            return False, "Некорректен окончательный лимит Spread/ATR; вход заблокирован."
-        if not math.isfinite(execution_spread_limit) or execution_spread_limit <= 0.0:
-            return False, "Окончательный лимит Spread/ATR должен быть положительным."
-        # PRE-LLM may be stricter than execution, never looser: do not spend
-        # inference on a candidate that the final spread gate must reject.
-        pre_llm_spread_limit = min(
-            min(2.0, max(0.05, pre_llm_spread_limit)),
-            min(2.0, max(0.05, execution_spread_limit)),
-        )
+            return False, "Аналитический лимит PRE-LLM Spread/ATR должен быть положительным."
+        # Analysis-only ceiling. Post-LLM execution independently applies the final limit.
+        pre_llm_spread_limit = min(2.0, max(0.05, pre_llm_spread_limit))
     spread_atr_ok, spread_atr_reason = validate_spread_to_atr(
         metrics, max_ratio=pre_llm_spread_limit
     )
@@ -738,33 +812,38 @@ def validate_signal_evidence(
         if trade_age < 0.0 or trade_age > 5.0:
             return False, f"Поток сделок устарел: age={trade_age:.2f}s; лимит 5.00s."
     volume_spike = _num(metrics, "volume_spike")
-    minimum_volume_spike = MIN_VOLUME_SPIKE
     if pre_llm_evaluation:
         try:
-            configured_pre_llm_volume = float(
-                os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "1.50")
-            )
+            minimum_volume_spike = float(os.getenv(
+                "PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"
+            ))
         except (TypeError, ValueError, OverflowError):
-            return False, "Некорректен предварительный минимум объёмного импульса; вход заблокирован."
-        if not math.isfinite(configured_pre_llm_volume) or configured_pre_llm_volume < 0.0:
-            return False, "Предварительный минимум объёмного импульса должен быть неотрицательным."
-        # PRE-LLM may require a stronger impulse, but it cannot admit a
-        # candidate below the final execution minimum.
-        minimum_volume_spike = max(MIN_VOLUME_SPIKE, configured_pre_llm_volume)
-    volume_confirmation = "VOLUME_IMPULSE"
-    if volume_spike < minimum_volume_spike:
-        pullback_ok, pullback_reason = (
-            validate_m1_pullback_volume_override(decision, metrics)
-            if paper_mode else (False, "PAPER_PULLBACK_OVERRIDE_NOT_APPLICABLE")
-        )
-        if not pullback_ok:
+            return False, "Некорректный аналитический минимум объёмного импульса PRE-LLM."
+        if not math.isfinite(minimum_volume_spike) or minimum_volume_spike <= 0.0:
+            return False, "Аналитический минимум объёмного импульса PRE-LLM должен быть положительным."
+        minimum_volume_spike = min(1.50, max(0.10, minimum_volume_spike))
+        if volume_spike < minimum_volume_spike:
             return False, (
-                f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
-                f"объёма за предыдущие 55 секунд недостаточен: {volume_spike:.2f}× "
-                f"при минимуме {minimum_volume_spike:.2f}×; "
-                f"узкое исключение M1 pullback не подтверждено ({pullback_reason})."
+                f"Объём сделок слишком мал даже для аналитической оценки LLM: "
+                f"{volume_spike:.2f}× при минимуме {minimum_volume_spike:.2f}×."
             )
-        volume_confirmation = "M1_PULLBACK_CONFLUENCE"
+        volume_confirmation = "ANALYSIS_ONLY_VOLUME"
+    else:
+        minimum_volume_spike = MIN_VOLUME_SPIKE
+        volume_confirmation = "VOLUME_IMPULSE"
+        if volume_spike < minimum_volume_spike:
+            pullback_ok, pullback_reason = (
+                validate_m1_pullback_volume_override(decision, metrics)
+                if paper_mode else (False, "PAPER_PULLBACK_OVERRIDE_NOT_APPLICABLE")
+            )
+            if not pullback_ok:
+                return False, (
+                    f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
+                    f"объёма за предыдущие 55 секунд недостаточен: {volume_spike:.2f}× "
+                    f"при минимуме {minimum_volume_spike:.2f}×; "
+                    f"узкое исключение M1 pullback не подтверждено ({pullback_reason})."
+                )
+            volume_confirmation = "M1_PULLBACK_CONFLUENCE"
     metrics["entry_volume_confirmation_mode"] = volume_confirmation
 
     price_change = _num(metrics, "price_change_pct")
@@ -891,20 +970,15 @@ def validate_paper_market_quality(
                 "использоваться вместе с режимом окончательного допуска."
             )
         try:
-            configured_pre_llm_limit = float(
-                os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "0.50")
-            )
+            configured_pre_llm_limit = float(os.getenv(
+                "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"
+            ))
         except (TypeError, ValueError, OverflowError):
-            return False, "PAPER-вход заблокирован: некорректен лимит предварительной оценки cost/ATR."
+            return False, "Некорректен аналитический лимит PRE-LLM cost/ATR."
         if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
-            return False, "PAPER-вход заблокирован: лимит предварительной оценки cost/ATR должен быть положительным."
-        # PRE-LLM may be stricter than execution, never looser. A wider
-        # analytical override only wastes inference because final execution
-        # would reject the same candidate on cost/ATR.
-        evaluation_cost_limit = min(
-            execution_cost_limit,
-            min(2.0, max(0.05, configured_pre_llm_limit)),
-        )
+            return False, "Аналитический лимит PRE-LLM cost/ATR должен быть положительным."
+        # This ceiling only admits an LLM assessment; final execution retains its own limit.
+        evaluation_cost_limit = min(2.0, max(0.05, configured_pre_llm_limit))
 
     economics = validate_entry_economics(
         side=side,
@@ -924,8 +998,9 @@ def validate_paper_market_quality(
         metrics["entry_cost_to_atr_limit"] = execution_cost_limit
         metrics["entry_cost_evaluation_limit"] = evaluation_cost_limit
         metrics["entry_cost_evaluation_stage"] = (
-            "PRE_LLM_ANALYSIS" if pre_llm_evaluation else "EXECUTION"
+            "PRE_LLM_ANALYSIS_ONLY" if pre_llm_evaluation else "EXECUTION"
         )
+        metrics["entry_pre_llm_analytical_only"] = bool(pre_llm_evaluation)
         metrics["entry_cost_model_status"] = economics.get("cost_model_status")
     planned_rr: dict[str, Any] = {"available": False, "eligible": False, "reason": "ENTRY_ECONOMICS_UNAVAILABLE"}
     minimum_net_rr = 1.0
@@ -1117,7 +1192,8 @@ def validate_entry_evidence(
         reason = f"{reason} {market_reason}".strip()
     if paper_mode:
         directional_ok, directional_reason = validate_paper_directional_quality(
-            decision, metrics, paper_mode=True
+            decision, metrics, paper_mode=True,
+            pre_llm_evaluation=pre_llm_evaluation,
         )
         if not directional_ok:
             return False, directional_reason

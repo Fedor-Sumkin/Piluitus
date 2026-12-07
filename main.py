@@ -3503,16 +3503,19 @@ async def lifespan(app: FastAPI):
     )
     logger.info(
         "[ENTRY COST POLICY] commission=%s%%/side slippage=%s bps/side "
-        "execution_cost_ATR_limit=%s pre_LLM_cost_ATR_limit=%s execution_spread_ATR_limit=%s "
-        "pre_LLM_spread_ATR_limit=%s pre_LLM_volume_spike_min=%s strategy_gate=POST_LLM; "
-        "PRE-LLM gates are clamped to final cost/spread/volume execution limits, even when env overrides are wider.",
+        "execution_cost_ATR_limit=%s pre_LLM_analytical_cost_ATR_limit=%s "
+        "execution_spread_ATR_limit=%s pre_LLM_analytical_spread_ATR_limit=%s "
+        "pre_LLM_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
+        "strategy_gate=POST_LLM; pre-LLM limits only request an LLM verdict and never authorize execution.",
         os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
         os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
         os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO", "0.50"),
+        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"),
         os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE", "1.50"),
+        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"),
+        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"),
+        os.getenv("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5"),
+        os.getenv("PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"),
     )
 
     try:

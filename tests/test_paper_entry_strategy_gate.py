@@ -81,6 +81,11 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
             "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
             "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "1.25",
             "PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
+            "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "1.00",
+            "PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+            "PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S": "5",
+            "PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE": "0.15",
         }, clear=False):
             return validate_entry_evidence(
                 direction, metrics, paper_mode=True, require_complete_cost_model=False,
@@ -142,22 +147,52 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
                 self.assertTrue(valid, reason)
                 self.assertIn("M1-паттерн высокого качества", reason)
 
-    def test_neutral_vwap_still_blocks_weak_m1_quality_or_aggressor_flow(self):
+    def test_neutral_vwap_weak_setup_is_analysed_but_not_executed(self):
         weak_pattern = strong_paper_metrics()
         weak_pattern["price_change_pct"] = 0.0
         weak_pattern["price_vs_vwap_pct"] = 0.0
         weak_pattern["bar_pattern_quality_score"] = 60.0
         valid, reason = self._validate(weak_pattern, require_strategy=False)
-        self.assertFalse(valid)
-        self.assertIn("pattern_quality=60.0", reason)
+        self.assertTrue(valid, reason)
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", weak_pattern, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("при нейтральном VWAP", final_reason)
 
         weak_flow = strong_paper_metrics()
         weak_flow["price_change_pct"] = 0.0
         weak_flow["price_vs_vwap_pct"] = 0.0
         weak_flow["trade_flow_imbalance_30s"] = 0.15
         valid, reason = self._validate(weak_flow, require_strategy=False)
-        self.assertFalse(valid)
-        self.assertIn("flow=0.150", reason)
+        self.assertTrue(valid, reason)
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", weak_flow, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("при нейтральном VWAP", final_reason)
 
     def test_missing_m1_confirmation_is_blocked_before_llm_even_with_aligned_ema(self):
         metrics = strong_paper_metrics()
@@ -207,44 +242,24 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertNotIn("entry_strategy_eligible", metrics)
 
 
-    def test_pre_llm_cost_ceiling_cannot_exceed_final_execution_ceiling(self):
+    def test_pre_llm_cost_ceiling_is_analytical_and_final_execution_ceiling_is_preserved(self):
         metrics = strong_paper_metrics()
         metrics["bar_atr"] = 0.2498
         metrics["bar_atr_pct"] = 0.25
         valid, reason = self._validate(metrics, require_strategy=False)
-        self.assertFalse(valid)
+        self.assertTrue(valid, reason)
         self.assertGreater(metrics["entry_cost_to_atr_ratio"], 0.50)
-        self.assertEqual(metrics["entry_cost_evaluation_limit"], 0.50)
+        self.assertLessEqual(metrics["entry_cost_to_atr_ratio"], 1.25)
+        self.assertEqual(metrics["entry_cost_evaluation_limit"], 1.25)
         self.assertEqual(metrics["entry_cost_to_atr_limit"], 0.50)
-        self.assertIn("лимит_этапа=0.50", reason)
+        self.assertIn("предварительная оценка для LLM", reason)
 
-    def test_pre_llm_default_volume_gate_matches_final_minimum(self):
-        metrics = strong_paper_metrics()
-        metrics["volume_spike"] = 0.80
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "0.50",
-        }, clear=True):
-            valid, reason = validate_entry_evidence(
-                "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
-                pre_llm_evaluation=True, require_strategy_quality=False,
-            )
-        self.assertFalse(valid)
-        self.assertIn("при минимуме 1.50×", reason)
-
-    def test_pre_llm_volume_override_cannot_be_weaker_than_final_minimum(self):
+    def test_pre_llm_volume_is_analysis_only_and_final_execution_remains_strict(self):
         metrics = strong_paper_metrics()
         metrics["volume_spike"] = 0.80
         valid, reason = self._validate(metrics, require_strategy=False)
-        self.assertFalse(valid)
-        self.assertIn("при минимуме 1.50×", reason)
+        self.assertTrue(valid, reason)
+        self.assertEqual(metrics["entry_volume_confirmation_mode"], "ANALYSIS_ONLY_VOLUME")
 
         with patch.dict("os.environ", {
             "PAPER_TRADING": "true",
@@ -262,7 +277,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertFalse(final_ok)
         self.assertIn("при минимуме 1.50×", final_reason)
 
-    def test_pre_llm_spread_ceiling_cannot_exceed_final_execution_ceiling(self):
+    def test_pre_llm_spread_ceiling_is_analytical_and_execution_remains_strict(self):
         metrics = strong_paper_metrics()
         metrics["spread_pct"] = 0.18
         metrics["bid"] = 99.86
@@ -270,9 +285,64 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         metrics["bar_atr"] = 0.2998
         metrics["bar_atr_pct"] = 0.30
         valid, reason = self._validate(metrics, require_strategy=False)
+        self.assertTrue(valid, reason)
+        self.assertGreater(metrics["spread_pct"] / metrics["bar_atr_pct"], 0.50)
+        self.assertLessEqual(metrics["spread_pct"] / metrics["bar_atr_pct"], 1.00)
+
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("Spread/ATR превышает лимит", final_reason)
+
+    def test_pre_llm_rejects_small_aggressor_classification_sample(self):
+        metrics = strong_paper_metrics()
+        metrics["trade_flow_ready"] = 1.0
+        metrics["trade_flow_known_trade_count_30s"] = 4.0
+        metrics["trade_flow_known_volume_share_30s"] = 0.90
+        metrics["trade_flow_min_known_trades_30s"] = 3.0
+        metrics["trade_flow_min_known_volume_share"] = 0.50
+        valid, reason = self._validate(metrics, require_strategy=False)
         self.assertFalse(valid)
-        self.assertIn("ratio=0.600", reason)
-        self.assertIn("предел=0.50", reason)
+        self.assertIn("недостаточная выборка агрессорного потока", reason)
+
+    def test_pre_llm_neutral_direction_is_analytical_and_final_flow_stays_strict(self):
+        metrics = strong_paper_metrics()
+        metrics.update({
+            "price_change_pct": 0.0,
+            "price_vs_vwap_pct": 0.0,
+            "trade_flow_imbalance_30s": 0.15,
+        })
+        pre_ok, pre_reason = self._validate(metrics, require_strategy=False)
+        self.assertTrue(pre_ok, pre_reason)
+
+        with patch.dict("os.environ", {
+            "PAPER_TRADING": "true",
+            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
+            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
+            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        }, clear=False):
+            final_ok, final_reason = validate_entry_evidence(
+                "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
+                pre_llm_evaluation=False, require_strategy_quality=False,
+            )
+        self.assertFalse(final_ok)
+        self.assertIn("при нейтральном VWAP", final_reason)
 
 class CandidateTriggerModeTests(unittest.TestCase):
     def test_paper_anomaly_without_fresh_m1_pattern_does_not_start_candidate(self):
