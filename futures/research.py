@@ -212,21 +212,25 @@ class FuturesResearchShadow:
             if kind == "ORDER_BOOK":
                 snapshot = self.order_flow.ingest_order_book(event)
             elif kind == "INSTRUMENT_TRADE":
-                closed = self.bars.ingest(event)
+                self.bars.ingest(event)
                 snapshot = self.order_flow.ingest_trade(event)
-                if closed is not None:
-                    history = self.bars.closed_bars(symbol)
-                    try:
-                        self._latest_structure[symbol] = analyze_market_structure(
-                            history,
-                            now_monotonic=float(event.get("received_monotonic") or 0.0),
-                            policy=self.structure_policy,
-                        )
-                    except (ValueError, ArithmeticError):
-                        self._counts["structure_rejected"] += 1
             else:
                 self._counts["unsupported_event"] += 1
                 return None
+
+            history = self.bars.closed_bars(symbol)
+            if len(history) < self.structure_policy.min_bars:
+                self._latest_structure.pop(symbol, None)
+            else:
+                try:
+                    self._latest_structure[symbol] = analyze_market_structure(
+                        history,
+                        now_monotonic=float(event.get("received_monotonic") or 0.0),
+                        policy=self.structure_policy,
+                    )
+                except (ValueError, ArithmeticError):
+                    self._latest_structure.pop(symbol, None)
+                    self._counts["structure_rejected"] += 1
         except (ValueError, TypeError, ArithmeticError):
             self._counts["malformed_event"] += 1
             return None
