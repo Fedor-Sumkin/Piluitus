@@ -89,6 +89,7 @@ from strategy.decision_diagnostics import (
 from strategy.signal_diagnostics import classify_guard_reason
 import tg_bot
 from news_parser import MarketNewsParser
+from futures.finam_order_flow import FinamOrderFlowShadow
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -132,6 +133,61 @@ db_manager = DBManager()
 ai_engine = AIEngine()
 broker = FinamBrokerClient(token=FINAM_TOKEN, is_demo=Settings.FINAM_DEMO)
 screener = HFTMemoryScreener(window_size=30)
+
+# Optional futures-only shadow feed. Quantities are enabled per contract only
+# when the operator supplies verified unit conversions; no defaults are guessed.
+def _load_futures_order_flow_units() -> dict[str, Any]:
+    raw = os.getenv("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "").strip()
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.error("[FUTURES ORDER FLOW] invalid PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON; shadow adapter disabled.")
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+_futures_order_flow_units = _load_futures_order_flow_units()
+futures_order_flow_shadow = (
+    FinamOrderFlowShadow(_futures_order_flow_units)
+    if _futures_order_flow_units else None
+)
+_futures_order_flow_last_log: dict[str, float] = {}
+
+
+def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> None:
+    if futures_order_flow_shadow is None:
+        return
+    try:
+        snapshot = (
+            futures_order_flow_shadow.ingest_order_book(event)
+            if event_kind == "ORDER_BOOK"
+            else futures_order_flow_shadow.ingest_trade(event)
+        )
+        if snapshot is None:
+            return
+        now = time_module.monotonic()
+        if now - _futures_order_flow_last_log.get(snapshot.symbol, 0.0) < 15.0:
+            return
+        _futures_order_flow_last_log[snapshot.symbol] = now
+        logger.info(
+            "[FUTURES ORDER FLOW SHADOW] %s valid=%s reason=%s unit=%s "
+            "spread_ticks=%s queue_imbalance=%s ofi=%s trade_delta=%s "
+            "classified_ratio=%.3f trade_fresh=%s",
+            snapshot.symbol, snapshot.valid, snapshot.reason, snapshot.quantity_unit,
+            snapshot.spread_ticks, snapshot.queue_imbalance,
+            snapshot.order_flow_imbalance, snapshot.trade_delta,
+            snapshot.classified_trade_ratio, snapshot.trade_data_fresh,
+        )
+    except Exception as exc:
+        logger.warning(
+            "[FUTURES ORDER FLOW SHADOW] %s rejected event: %s",
+            event.get("ticker") or event.get("symbol") or "unknown",
+            type(exc).__name__,
+        )
+
+
 execution_engine = BaseExecutionEngine(
     finam_broker_client=broker,
     screener=screener,
@@ -1595,6 +1651,7 @@ async def process_market_event(event: Any):
     try:
         # Instrument trades update the trade-flow accumulator independently of QUOTES.
         if isinstance(event, dict) and str(event.get("event_type", "")).upper() == "INSTRUMENT_TRADE":
+            _observe_futures_order_flow(event, "INSTRUMENT_TRADE")
             trade_ticker = str(event.get("ticker") or "").strip().upper().split("@")[0]
             if not trade_ticker:
                 _trade_flow_inc("instrument_trades_invalid")
@@ -1636,6 +1693,7 @@ async def process_market_event(event: Any):
         # ORDER_BOOK events have no last-trade price. Route them before the QUOTES
         # normalizer, otherwise price<=0 would silently discard every book update.
         if isinstance(event, dict) and str(event.get("event_type", "")).upper() == "ORDER_BOOK":
+            _observe_futures_order_flow(event, "ORDER_BOOK")
             book_ticker = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@")[0]
             if not book_ticker:
                 _trade_flow_inc("orderbook_unusable")
