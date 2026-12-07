@@ -180,6 +180,9 @@ class OrderFlowSnapshot:
     trade_delta: Decimal
     trade_imbalance: float | None
     classified_trade_ratio: float
+    trade_data_available: bool
+    trade_data_fresh: bool
+    stale_trade_count: int
     book_age_sec: float
     trade_age_sec: float | None
     depth_bid: Decimal
@@ -269,10 +272,15 @@ def build_order_flow_snapshot(
     buy = sell = unknown = Decimal(0)
     classified = total_traded = Decimal(0)
     latest_trade_mono: float | None = None
+    stale_trade_count = 0
     prev = previous_trade
     for raw in trades:
         trade = raw if isinstance(raw, TradePrint) else TradePrint.from_mapping(raw)
         if trade.symbol != current.symbol:
+            continue
+        trade_age_now = max(0.0, float(now_monotonic) - trade.received_monotonic)
+        if trade.received_monotonic <= 0 or trade_age_now > max_trade_age_sec:
+            stale_trade_count += 1
             continue
         total_traded += trade.quantity
         latest_trade_mono = max(latest_trade_mono or trade.received_monotonic, trade.received_monotonic)
@@ -316,6 +324,9 @@ def build_order_flow_snapshot(
         trade_delta=trade_delta,
         trade_imbalance=trade_imbalance,
         classified_trade_ratio=classified_ratio,
+        trade_data_available=latest_trade_mono is not None,
+        trade_data_fresh=latest_trade_mono is not None and trade_age is not None and trade_age <= max_trade_age_sec,
+        stale_trade_count=stale_trade_count,
         book_age_sec=book_age,
         trade_age_sec=trade_age,
         depth_bid=depth_bid,
