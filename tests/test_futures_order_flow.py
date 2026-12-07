@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import unittest
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from futures.order_flow import (
+    OrderFlowDataError,
+    OrderBookState,
+    TradePrint,
+    build_order_flow_snapshot,
+    classify_aggressor,
+)
+
+
+class FuturesOrderFlowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.book = {
+            "symbol": "Si-3.27",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "received_monotonic": 100.0,
+            "quantity_unit": "CONTRACTS",
+            "source": "unit-test",
+            "bids": [
+                {"price": "92000", "quantity": "10"},
+                {"price": "91999", "quantity": "20"},
+            ],
+            "asks": [
+                {"price": "92001", "quantity": "5"},
+                {"price": "92002", "quantity": "15"},
+            ],
+        }
+
+    def test_book_requires_explicit_quantity_unit(self) -> None:
+        value = dict(self.book)
+        value.pop("quantity_unit")
+        with self.assertRaises(OrderFlowDataError):
+            OrderBookState.from_mapping(value)
+
+    def test_snapshot_calculates_spread_microprice_and_depth_imbalance(self) -> None:
+        result = build_order_flow_snapshot(
+            self.book, now_monotonic=100.2, price_tick="1"
+        )
+        self.assertTrue(result.valid)
+        self.assertEqual(result.spread, Decimal("1"))
+        self.assertEqual(result.spread_ticks, Decimal("1"))
+        self.assertEqual(result.microprice, Decimal("92000.66666666666666666666667"))
+        self.assertAlmostEqual(result.queue_imbalance, 1 / 3)
+        self.assertEqual(result.depth_bid, Decimal("30"))
+        self.assertEqual(result.depth_ask, Decimal("20"))
+
+    def test_event_ofi_uses_best_price_and_queue_changes(self) -> None:
+        previous = dict(self.book)
+        current = dict(self.book)
+        current["received_monotonic"] = 100.2
+        current["bids"] = [{"price": "92000", "quantity": "15"}]
+        current["asks"] = [{"price": "92001", "quantity": "4"}]
+        result = build_order_flow_snapshot(
+            current, previous_book=previous, now_monotonic=100.3
+        )
+        # Bid queue +5 and ask queue depletion contributes +1.
+        self.assertEqual(result.order_flow_imbalance, 6.0)
+
+    def test_exchange_aggressor_side_takes_precedence(self) -> None:
+        trade = TradePrint.from_mapping({
+            "symbol": "Si-3.27", "price": "92000", "size": "3",
+            "side": "BUY", "timestamp": datetime.now(timezone.utc).isoformat(),
+            "received_monotonic": 100.1,
+        })
+        result = classify_aggressor(trade, best_bid=Decimal("92000"), best_ask=Decimal("92001"))
+        self.assertEqual(result.aggressor, "BUY")
+        self.assertEqual(result.classification, "EXCHANGE")
+        self.assertEqual(result.confidence, 1.0)
+
+    def test_quote_test_and_tick_rule_are_labeled_as_inferred(self) -> None:
+        trade = TradePrint.from_mapping({
+            "symbol": "Si-3.27", "price": "92001", "size": "2",
+            "timestamp": datetime.now(timezone.utc).isoformat(), "received_monotonic": 100.1,
+        })
+        quote = classify_aggressor(trade, best_bid=Decimal("92000"), best_ask=Decimal("92001"))
+        self.assertEqual((quote.aggressor, quote.classification), ("BUY", "QUOTE_TEST"))
+        prior = TradePrint.from_mapping({
+            "symbol": "Si-3.27", "price": "92000", "size": "1",
+            "timestamp": datetime.now(timezone.utc).isoformat(), "received_monotonic": 100.0,
+        })
+        tick = classify_aggressor(
+            TradePrint(trade.symbol, Decimal("92000.5"), Decimal("2"), trade.event_time, 100.1),
+            best_bid=None, best_ask=None, previous_trade=prior,
+        )
+        self.assertEqual((tick.aggressor, tick.classification), ("BUY", "TICK_RULE"))
+
+    def test_ambiguous_trade_is_not_forced_into_buy_or_sell(self) -> None:
+        trade = TradePrint.from_mapping({
+            "symbol": "Si-3.27", "price": "92000.5", "size": "7",
+            "timestamp": datetime.now(timezone.utc).isoformat(), "received_monotonic": 100.1,
+        })
+        result = classify_aggressor(trade, best_bid=Decimal("92000"), best_ask=Decimal("92001"))
+        self.assertIsNone(result.aggressor)
+        self.assertEqual(result.classification, "UNKNOWN")
+
+    def test_trade_delta_excludes_unknown_aggressor_volume(self) -> None:
+        stamp = datetime.now(timezone.utc).isoformat()
+        trades = [
+            {"symbol": "Si-3.27", "price": "92001", "size": "4", "side": "BUY", "timestamp": stamp, "received_monotonic": 100.1},
+            {"symbol": "Si-3.27", "price": "92000", "size": "2", "side": "SELL", "timestamp": stamp, "received_monotonic": 100.2},
+            {"symbol": "Si-3.27", "price": "92000.5", "size": "3", "timestamp": stamp, "received_monotonic": 100.3},
+        ]
+        result = build_order_flow_snapshot(self.book, trades, now_monotonic=100.4)
+        self.assertEqual(result.buy_aggressor_quantity, Decimal("4"))
+        self.assertEqual(result.sell_aggressor_quantity, Decimal("2"))
+        self.assertEqual(result.unknown_aggressor_quantity, Decimal("3"))
+        self.assertEqual(result.trade_delta, Decimal("2"))
+        self.assertAlmostEqual(result.classified_trade_ratio, 6 / 9)
+
+    def test_stale_empty_and_crossed_books_fail_closed(self) -> None:
+        stale = build_order_flow_snapshot(self.book, now_monotonic=105.0)
+        self.assertFalse(stale.valid)
+        self.assertEqual(stale.reason, "STALE_BOOK")
+        empty = dict(self.book, bids=[], asks=[])
+        result = build_order_flow_snapshot(empty, now_monotonic=100.1)
+        self.assertFalse(result.valid)
+        self.assertEqual(result.reason, "EMPTY_OR_CROSSED_BOOK")
+        crossed = dict(self.book, bids=[{"price": "92002", "quantity": "1"}])
+        result = build_order_flow_snapshot(crossed, now_monotonic=100.1)
+        self.assertFalse(result.valid)
+
+    def test_previous_book_units_must_match(self) -> None:
+        previous = dict(self.book, quantity_unit="LOTS")
+        with self.assertRaises(OrderFlowDataError):
+            build_order_flow_snapshot(
+                self.book, previous_book=previous, now_monotonic=100.1
+            )
+
+    def test_delta_without_reconstructed_snapshot_is_rejected(self) -> None:
+        delta = dict(self.book, is_snapshot=False)
+        result = build_order_flow_snapshot(delta, now_monotonic=100.1)
+        self.assertFalse(result.valid)
+        self.assertEqual(result.reason, "DELTA_WITHOUT_RECONSTRUCTED_SNAPSHOT")
+
+
+if __name__ == "__main__":
+    unittest.main()
