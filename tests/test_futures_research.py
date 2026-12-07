@@ -39,9 +39,20 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
     def test_missing_minute_resets_contiguous_structure_history(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
         builder.ingest(self.make_event(0, 5, 100, 100.0))
+        builder.ingest(self.make_event(0, 40, 100.5, 100.5))
         builder.ingest(self.make_event(1, 5, 101, 101.0))
+        builder.ingest(self.make_event(1, 40, 101.5, 101.5))
         builder.ingest(self.make_event(3, 5, 103, 103.0))
+        builder.ingest(self.make_event(3, 40, 103.5, 103.5))
+        builder.ingest(self.make_event(4, 5, 104, 104.0))
         self.assertEqual(len(builder.closed_bars("Si-3.27")), 1)
+
+    def test_underfilled_bar_is_not_emitted(self):
+        builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+        builder.ingest(self.make_event(0, 5, 100, 100.0))
+        closed = builder.ingest(self.make_event(1, 5, 101, 101.0))
+        self.assertIsNone(closed)
+        self.assertEqual(builder.closed_bars("Si-3.27"), ())
 
     def test_out_of_order_exchange_trade_is_rejected(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
