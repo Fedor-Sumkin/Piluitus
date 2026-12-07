@@ -40,7 +40,7 @@ class FinamOrderFlowShadow:
             unit = str(raw_spec.get("quantity_unit") or "").strip().upper()
             book_multiplier = self._positive_int(raw_spec.get("book_lot_size"))
             trade_multiplier = self._positive_int(raw_spec.get("trade_size_multiplier"))
-            if not unit or book_multiplier is None or trade_multiplier is None:
+            if not unit or book_multiplier is None:
                 continue
             self._units[symbol] = {
                 "quantity_unit": unit,
@@ -76,6 +76,10 @@ class FinamOrderFlowShadow:
         if value not in (None, ""):
             return value
         return datetime.now(timezone.utc)
+
+    @property
+    def configured_symbols(self) -> frozenset[str]:
+        return frozenset(self._units)
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
         symbol = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@", 1)[0]
@@ -147,7 +151,7 @@ class FinamOrderFlowShadow:
     def ingest_trade(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
         symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
         spec = self._units.get(symbol)
-        if spec is None:
+        if spec is None or spec.get("trade_size_multiplier") is None:
             self._rejected["unconfigured_trade_unit"] += 1
             return None
         received = float(event.get("received_monotonic") or time.monotonic())
