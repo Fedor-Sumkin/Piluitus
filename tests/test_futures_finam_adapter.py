@@ -71,3 +71,47 @@ def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     assert spec.initial_margin_long is None
     assert spec.initial_margin_short is None
     assert spec.is_tradable is False
+
+
+def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account():
+    import asyncio
+
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="unit-test-token")
+    client.jwt_token = "unit-test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+
+    async def get_assets():
+        return [
+            {
+                "type": "FUTURE",
+                "ticker": "Si-3.27",
+                "mic": "RTSX",
+                "symbol": "Si-3.27@RTSX",
+            },
+            {
+                "type": "STOCK",
+                "ticker": "SBER",
+                "mic": "MISX",
+                "symbol": "SBER@MISX",
+            },
+        ]
+
+    async def get_asset(symbol, account_id=None):
+        assert symbol == "SI-3.27@RTSX"
+        assert account_id == "READONLY-ACCOUNT"
+        return valid_asset()
+
+    async def get_asset_params(symbol, account_id=None):
+        assert symbol == "SI-3.27@RTSX"
+        assert account_id == "READONLY-ACCOUNT"
+        return valid_params()
+
+    client.get_assets = get_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+    assert len(specs) == 1
+    assert specs[0].symbol == "SI-3.27@RTSX"
