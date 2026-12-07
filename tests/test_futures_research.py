@@ -133,6 +133,51 @@ class FuturesResearchShadowTests(unittest.TestCase):
         self.assertEqual(stale_observation.status, "BLOCKED")
         self.assertEqual(stale_observation.reason, "STALE_MARKET_STRUCTURE")
 
+    def test_book_only_mode_never_marks_a_setup_ready_without_trade_units(self):
+        engine = FuturesResearchShadow(
+            {
+                "Si-3.27": {
+                    "quantity_unit": "CONTRACTS",
+                    "book_lot_size": 1,
+                    "price_tick": "1",
+                }
+            },
+            min_bars=8,
+            structure_policy=MarketStructurePolicy(
+                lookback_bars=8, min_bars=8, max_bar_age_sec=120
+            ),
+        )
+        start = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+        received = 200.0
+        observation = None
+        for minute in range(9):
+            for second, price in ((5, 100 + minute), (45, 100 + minute + 0.5)):
+                stamp = (start + timedelta(minutes=minute, seconds=second)).isoformat()
+                received += 1
+                engine.ingest({
+                    "event_type": "ORDER_BOOK",
+                    "ticker": "Si-3.27",
+                    "bid_levels": [[str(price), "20"]],
+                    "ask_levels": [[str(price + 1), "5"]],
+                    "book_valid": True,
+                    "order_book_timestamp": stamp,
+                    "received_monotonic": received,
+                })
+                received += 0.1
+                observation = engine.ingest({
+                    "event_type": "INSTRUMENT_TRADE",
+                    "ticker": "Si-3.27",
+                    "price": str(price),
+                    "size": "1",
+                    "side": "BUY",
+                    "timestamp": stamp,
+                    "received_monotonic": received,
+                })
+        self.assertIsNotNone(observation)
+        self.assertIsNotNone(observation.order_flow)
+        self.assertFalse(observation.order_flow.trade_data_available)
+        self.assertNotEqual(observation.status, "SHADOW_READY")
+
     def test_unconfigured_symbol_is_not_processed(self):
         engine = FuturesResearchShadow({})
         result = engine.ingest({
