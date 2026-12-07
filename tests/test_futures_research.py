@@ -118,7 +118,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
             "received_monotonic": 1.0,
         })
         self.assertIsNone(result)
-        self.assertEqual(engine.diagnostics()["counts"]["unconfigured_or_incomplete"], 1)
+        self.assertEqual(engine.diagnostics()["counts"]["unconfigured_symbol"], 1)
 
 
 if __name__ == "__main__":
