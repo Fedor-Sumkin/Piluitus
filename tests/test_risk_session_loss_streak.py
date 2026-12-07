@@ -145,5 +145,26 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manager._trading_block_reason, "LOSS_STREAK_HARD_STOP")
 
 
+    async def test_open_pnl_provider_is_recomputed_when_risk_snapshot_refreshes(self):
+        manager = RiskManager(initial_deposit=20000.0)
+        live_position_pnl = {"value": -2.75}
+        manager.open_pnl_provider = lambda: live_position_pnl["value"]
+        db = FakeDB({})
+
+        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+            await manager.is_trading_allowed(db, force_refresh=True)
+            self.assertAlmostEqual(manager.open_pnl, -2.75, places=2)
+            self.assertAlmostEqual(manager.total_session_pnl, -2.75, places=2)
+            self.assertAlmostEqual(manager.current_equity, 19997.25, places=2)
+
+            # A market mark changes while no new candidate reaches the LLM.
+            live_position_pnl["value"] = 1.40
+            await manager.is_trading_allowed(db, force_refresh=True)
+
+        self.assertAlmostEqual(manager.open_pnl, 1.40, places=2)
+        self.assertAlmostEqual(manager.total_session_pnl, 1.40, places=2)
+        self.assertAlmostEqual(manager.current_equity, 20001.40, places=2)
+
+
 if __name__ == "__main__":
     unittest.main()

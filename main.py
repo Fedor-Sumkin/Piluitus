@@ -3399,6 +3399,16 @@ async def _start_tables_sync_loop():
         try:
             await asyncio.sleep(1.0)
 
+            # PAPER position PnL is maintained in ExecutionLayer, while the
+            # dashboard balance/equity fields are owned by RiskManager.
+            # Refresh the risk snapshot here as well as on candidate checks:
+            # quiet markets must not leave the displayed floating PnL stale.
+            # is_trading_allowed has its own one-second cache and keeps all
+            # existing loss/drawdown guards active; its bool is an entry decision,
+            # not a reason to suppress dashboard synchronization.
+            if bool(getattr(execution_engine, "paper_mode", False)):
+                await risk_manager.is_trading_allowed(db_manager)
+
             active_positions = await _get_dashboard_open_positions()
             balance = await _refresh_dashboard_balance_snapshot(active_positions)
             raw_closed = getattr(execution_engine, "closed_trades", getattr(execution_engine, "_closed_trades", []))
