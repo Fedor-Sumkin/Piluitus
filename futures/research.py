@@ -183,11 +183,7 @@ class FuturesResearchShadow:
         scenario_policy: ScenarioPolicy | None = None,
     ) -> None:
         self.order_flow = FinamOrderFlowShadow(units)
-        self._configured_symbols = {
-            str(symbol).strip().upper().split("@", 1)[0]
-            for symbol in units
-            if str(symbol).strip()
-        }
+        self._configured_symbols = set(self.order_flow.configured_symbols)
         self.bars = FuturesTradeBarBuilder(
             bar_seconds=bar_seconds, history_bars=history_bars
         )
@@ -215,6 +211,13 @@ class FuturesResearchShadow:
             elif kind == "INSTRUMENT_TRADE":
                 self.bars.ingest(event)
                 snapshot = self.order_flow.ingest_trade(event)
+                if snapshot is None:
+                    # Trade price/time may still build OHLC bars when trade-size
+                    # units are unverified; order-flow delta remains unavailable.
+                    snapshot = self.order_flow.snapshot(
+                        symbol,
+                        now_monotonic=float(event.get("received_monotonic") or 0.0),
+                    )
             else:
                 self._counts["unsupported_event"] += 1
                 return None
