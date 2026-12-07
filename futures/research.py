@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal
 from math import floor, isfinite
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
@@ -173,6 +172,11 @@ class FuturesResearchShadow:
         scenario_policy: ScenarioPolicy | None = None,
     ) -> None:
         self.order_flow = FinamOrderFlowShadow(units)
+        self._configured_symbols = {
+            str(symbol).strip().upper().split("@", 1)[0]
+            for symbol in units
+            if str(symbol).strip()
+        }
         self.bars = FuturesTradeBarBuilder(
             bar_seconds=bar_seconds, history_bars=history_bars
         )
@@ -190,6 +194,9 @@ class FuturesResearchShadow:
         symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
         if not symbol:
             self._counts["missing_symbol"] += 1
+            return None
+        if symbol not in self._configured_symbols:
+            self._counts["unconfigured_symbol"] += 1
             return None
         try:
             if kind == "ORDER_BOOK":
