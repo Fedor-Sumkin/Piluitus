@@ -88,7 +88,8 @@ class FuturesTradeBarBuilder:
         self._closed: dict[str, deque[FuturesBar]] = defaultdict(
             lambda: deque(maxlen=self.history_bars)
         )
-        self._last_received: dict[str, float] = {}\n        self._last_event_time: dict[str, datetime] = {}
+        self._last_received: dict[str, float] = {}
+        self._last_event_time: dict[str, datetime] = {}
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesBar | None:
         symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
