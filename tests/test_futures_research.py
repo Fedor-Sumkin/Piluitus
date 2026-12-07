@@ -77,28 +77,29 @@ class FuturesResearchShadowTests(unittest.TestCase):
         observation = None
         prices = [100, 102, 101, 104, 103, 105, 104, 107, 106]
         for minute, price in enumerate(prices):
-            stamp = (start + timedelta(minutes=minute, seconds=5)).isoformat()
-            received += 1
-            engine.ingest({
-                "event_type": "ORDER_BOOK",
-                "ticker": "Si-3.27",
-                "bid_levels": [[str(price), "20"]],
-                "ask_levels": [[str(price + 1), "5"]],
-                "book_valid": True,
-                "order_book_timestamp": stamp,
-                "received_monotonic": received,
-            })
-            received += 0.1
-            observation = engine.ingest({
-                "event_type": "INSTRUMENT_TRADE",
-                "ticker": "Si-3.27",
-                "price": str(price + 0.5),
-                "size": "1",
-                "side": "BUY",
-                "trade_id": str(minute),
-                "timestamp": stamp,
-                "received_monotonic": received,
-            })
+            for second, traded_price in ((5, price), (45, price + 0.5)):
+                stamp = (start + timedelta(minutes=minute, seconds=second)).isoformat()
+                received += 1
+                engine.ingest({
+                    "event_type": "ORDER_BOOK",
+                    "ticker": "Si-3.27",
+                    "bid_levels": [[str(traded_price), "20"]],
+                    "ask_levels": [[str(traded_price + 1), "5"]],
+                    "book_valid": True,
+                    "order_book_timestamp": stamp,
+                    "received_monotonic": received,
+                })
+                received += 0.1
+                observation = engine.ingest({
+                    "event_type": "INSTRUMENT_TRADE",
+                    "ticker": "Si-3.27",
+                    "price": str(traded_price),
+                    "size": "1",
+                    "side": "BUY",
+                    "trade_id": f"{minute}-{second}",
+                    "timestamp": stamp,
+                    "received_monotonic": received,
+                })
         self.assertIsNotNone(observation)
         self.assertEqual(observation.symbol, "SI-3.27")
         self.assertGreaterEqual(observation.closed_bar_count, 8)
