@@ -1,0 +1,60 @@
+# Piutilus Futures Scalping Modernization
+
+**Working branch:** `futures`  
+**Execution policy:** PAPER only until contract metadata, economics, execution simulation and risk checks pass.
+
+## Design boundary
+
+The existing equity strategy is not enabled for derivatives by changing ticker lists.
+The futures engine will reuse infrastructure only where its semantics are genuinely
+instrument-neutral (market-data transport, logging, diagnostics and selected storage).
+Contract sizing, price increments, tick value, margin, expiry, trading sessions,
+order execution and PnL are futures-specific.
+
+## Stage 1 — Contract domain and trading economics
+
+- Represent each listed contract as a dated instrument, not as a perpetual ticker.
+- Keep price tick, tick value, contract size, quantity step, minimum quantity,
+  long/short initial margin, last trading date and expiry as explicit facts.
+- Preserve the source of every metadata field. Never silently substitute equity
+  LOT_SIZES or infer a missing tick value, margin or expiry.
+- Calculate gross PnL from verified tick value; calculate fees and slippage
+  separately from the account tariff and execution model.
+- Block new entries when tradeability, expiry, tick value or side-specific margin
+  is unconfirmed.
+- Resolve active contract selection and rollover explicitly; never auto-roll an
+  open position.
+
+## Stage 2 — Futures market-data and Order Flow Engine
+
+- Normalize trades, BBO and depth with exchange timestamps and monotonic receive time.
+- Track aggressor-side volume, event-based OFI, queue imbalance, depth changes,
+  spread in ticks, quote/trade freshness and data coverage.
+- Keep contract identity and expiry attached to every event and candidate.
+- Reject crossed, stale, out-of-order or incomplete books; no synthetic executable
+  quotes and no quote-update-as-trade fallback.
+- Calibrate features independently by contract family and liquidity regime.
+
+## Stage 3 — Strategy, risk and PAPER execution
+
+- Begin with one liquid contract family at a time (initial research candidates:
+  Si and IMOEX futures; selection is conditional on current liquidity and contract
+  metadata, not hardcoded as a trading recommendation).
+- Use deterministic setup definitions (trend continuation, pullback continuation,
+  failed breakout/reversal) and a complete net-edge gate before AI review.
+- Keep the model as a structured scenario assessor, not as the source of prices,
+  contract math, position size or risk permission.
+- Simulate queue position, partial fills, adverse selection, latency, fees and
+  slippage conservatively. Mark-to-market and realized PnL must use contract tick
+  value and actual fills.
+- Enforce side-specific margin, portfolio exposure, daily loss, loss-streak,
+  session and expiry controls.
+- Compare out-of-sample results by contract, side, setup and session. No LIVE
+  routing until a pre-registered paper acceptance report passes.
+
+## Current implementation
+
+Stage 1 starts with a provider-neutral validated contract model and deterministic
+tick/PnL/margin functions. It is not connected to order routing. Finam/MOEX
+adapters and account-specific contract discovery are intentionally subsequent
+work, after their exact schemas and field semantics are verified.
