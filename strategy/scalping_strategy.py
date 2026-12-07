@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 
 
@@ -343,11 +344,16 @@ def evaluate_scalping_candidate(
     directional_regime = str(market_context.get("directional_regime") or "DIRECTION_UNAVAILABLE")
     volume_baseline_buckets = int(max(0.0, _number(metrics, "trade_baseline_bucket_count")))
     minimum_volume_buckets = int(max(1.0, _number(metrics, "trade_baseline_min_bucket_count", 4.0)))
-    volume_impulse_confirmed = bool(
+    standard_volume_impulse = bool(
         volume_spike >= 1.5
         and volume_baseline_buckets >= minimum_volume_buckets
         and _number(metrics, "trade_data_ready") >= 0.5
     )
+    pullback_volume_override, pullback_volume_reason = (
+        validate_m1_pullback_volume_override(side, metrics)
+        if not standard_volume_impulse else (False, "STANDARD_VOLUME_IMPULSE")
+    )
+    volume_impulse_confirmed = bool(standard_volume_impulse or pullback_volume_override)
     signed_flow = (flow_imbalance if side == "BUY" else -flow_imbalance) if flow_ready and math.isfinite(flow_imbalance) else math.nan
     signed_momentum = price_change if side == "BUY" else -price_change
     matching_pattern = bool(pattern_confirmed and pattern_side == side)
@@ -504,6 +510,11 @@ def evaluate_scalping_candidate(
         "strategy_eligible": strategy_eligible,
         "strategy_hard_blocks": strategy_hard_blocks,
         "volume_impulse_confirmed": volume_impulse_confirmed,
+        "volume_confirmation_mode": (
+            "M1_PULLBACK_CONFLUENCE" if pullback_volume_override else
+            "VOLUME_IMPULSE" if standard_volume_impulse else "UNCONFIRMED"
+        ),
+        "volume_confirmation_reason": pullback_volume_reason,
         "planned_move_cost_coverage_ratio": round(economic_coverage, 4) if math.isfinite(economic_coverage) else None,
         "economic_edge_available": economic_edge_available,
     }

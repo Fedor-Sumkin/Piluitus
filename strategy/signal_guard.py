@@ -11,6 +11,7 @@ import time
 import os
 from typing import Any
 
+from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import estimate_planned_trade_risk_reward, validate_entry_economics
 from strategy.scalping_strategy import evaluate_scalping_candidate
 
@@ -652,6 +653,7 @@ def validate_signal_evidence(
     metrics: dict[str, Any],
     *,
     pre_llm_evaluation: bool = False,
+    paper_mode: bool = False,
 ) -> tuple[bool, str]:
     """Validate independent entry evidence; top-size depletion is supporting, not mandatory.
 
@@ -749,12 +751,21 @@ def validate_signal_evidence(
         # PRE-LLM may require a stronger impulse, but it cannot admit a
         # candidate below the final execution minimum.
         minimum_volume_spike = max(MIN_VOLUME_SPIKE, configured_pre_llm_volume)
+    volume_confirmation = "VOLUME_IMPULSE"
     if volume_spike < minimum_volume_spike:
-        return False, (
-            f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
-            f"объёма за предыдущие 55 секунд недостаточен: {volume_spike:.2f}× "
-            f"при минимуме {minimum_volume_spike:.2f}×."
+        pullback_ok, pullback_reason = (
+            validate_m1_pullback_volume_override(decision, metrics)
+            if paper_mode else (False, "PAPER_PULLBACK_OVERRIDE_NOT_APPLICABLE")
         )
+        if not pullback_ok:
+            return False, (
+                f"Объём сделок за последние 5 секунд относительно среднего 5-секундного "
+                f"объёма за предыдущие 55 секунд недостаточен: {volume_spike:.2f}× "
+                f"при минимуме {minimum_volume_spike:.2f}×; "
+                f"узкое исключение M1 pullback не подтверждено ({pullback_reason})."
+            )
+        volume_confirmation = "M1_PULLBACK_CONFLUENCE"
+    metrics["entry_volume_confirmation_mode"] = volume_confirmation
 
     price_change = _num(metrics, "price_change_pct")
     pattern_direction = _fresh_bar_pattern_direction(metrics)
@@ -823,8 +834,8 @@ def validate_signal_evidence(
         )
 
     return True, (
-        f"Обязательные условия пройдены: {direction_evidence}, volume_spike={volume_spike:.2f}×, "
-        f"свежий BBO и спред={spread_pct:.3f}%; {size_evidence}."
+        f"Обязательные условия пройдены: {direction_evidence}, volume_spike={volume_spike:.2f}× "
+        f"({volume_confirmation}), свежий BBO и спред={spread_pct:.3f}%; {size_evidence}."
     )
 
 
@@ -1050,6 +1061,8 @@ def validate_paper_strategy_quality(
         "entry_strategy_score": score,
         "entry_strategy_score_min": threshold,
         "entry_strategy_blocks": "|".join(str(item) for item in blocks),
+        "entry_strategy_volume_confirmation_mode": result.get("volume_confirmation_mode"),
+        "entry_strategy_volume_confirmation_reason": result.get("volume_confirmation_reason"),
         "market_regime": regime,
         "directional_regime": directional_regime,
         "strategy_variant": variant,
@@ -1088,7 +1101,8 @@ def validate_entry_evidence(
             return False, pattern_reason
 
     ok, reason = validate_signal_evidence(
-        decision, metrics, pre_llm_evaluation=pre_llm_evaluation
+        decision, metrics, pre_llm_evaluation=pre_llm_evaluation,
+        paper_mode=paper_mode,
     )
     if not ok:
         return ok, reason
