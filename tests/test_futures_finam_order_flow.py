@@ -65,6 +65,16 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
             self.shadow.diagnostics()["rejected"]["unconfigured_book_unit"], 1
         )
 
+    def test_fractional_exchange_lot_size_is_rejected(self) -> None:
+        result = self.shadow.ingest_order_book({
+            **self.book_event(),
+            "bid_levels": [[92000, "2.5"]],
+        })
+        self.assertIsNone(result)
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["malformed_book"], 1
+        )
+
     def test_invalid_provider_book_is_rejected(self) -> None:
         result = self.shadow.ingest_order_book({
             **self.book_event(),
