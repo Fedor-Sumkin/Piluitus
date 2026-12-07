@@ -124,6 +124,20 @@ class FuturesOrderFlowTests(unittest.TestCase):
         result = build_order_flow_snapshot(crossed, now_monotonic=100.1)
         self.assertFalse(result.valid)
 
+    def test_stale_trade_prints_are_excluded_and_reported(self) -> None:
+        stamp = datetime.now(timezone.utc).isoformat()
+        trades = [
+            {"symbol": "Si-3.27", "price": "92001", "size": "5", "side": "BUY", "timestamp": stamp, "received_monotonic": 90.0},
+            {"symbol": "Si-3.27", "price": "92001", "size": "2", "side": "BUY", "timestamp": stamp, "received_monotonic": 99.5},
+        ]
+        result = build_order_flow_snapshot(
+            self.book, trades, now_monotonic=100.0, max_trade_age_sec=2.0
+        )
+        self.assertEqual(result.buy_aggressor_quantity, Decimal("2"))
+        self.assertEqual(result.stale_trade_count, 1)
+        self.assertTrue(result.trade_data_available)
+        self.assertTrue(result.trade_data_fresh)
+
     def test_previous_book_units_must_match(self) -> None:
         previous = dict(self.book, quantity_unit="LOTS")
         with self.assertRaises(OrderFlowDataError):
