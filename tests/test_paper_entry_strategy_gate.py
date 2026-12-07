@@ -123,7 +123,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertEqual(metrics["market_regime"], "TREND")
         self.assertIn("strategy gate PASS", reason)
 
-    def test_neutral_vwap_allows_high_quality_m1_and_fresh_flow_for_both_sides(self):
+    def test_neutral_vwap_high_quality_pattern_is_analysed_for_both_sides(self):
         for direction in ("BUY", "SELL"):
             with self.subTest(direction=direction):
                 metrics = strong_paper_metrics()
@@ -145,7 +145,8 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
                     metrics, direction=direction, require_strategy=False
                 )
                 self.assertTrue(valid, reason)
-                self.assertIn("M1-паттерн высокого качества", reason)
+                self.assertIn("VWAP нейтрален", reason)
+                self.assertEqual(metrics["entry_volume_confirmation_mode"], "ANALYSIS_ONLY_VOLUME")
 
     def test_neutral_vwap_weak_setup_is_analysed_but_not_executed(self):
         weak_pattern = strong_paper_metrics()
