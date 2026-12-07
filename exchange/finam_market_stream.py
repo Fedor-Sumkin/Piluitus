@@ -53,6 +53,14 @@ def _configured_futures_research_symbols() -> set[str]:
             )
             continue
         ticker, mic = candidate.split("@", 1)
+        configured_ticker = str(key or "").strip().upper().split("@", 1)[0]
+        if ticker != configured_ticker:
+            logger.error(
+                "[FUTURES RESEARCH SUBSCRIPTIONS] %s skipped: finam_symbol ticker "
+                "does not match the unit-map key.",
+                str(key),
+            )
+            continue
         if ticker and mic and not any(ch.isspace() for ch in candidate):
             result.add(f"{ticker}@{mic}")
     return result
