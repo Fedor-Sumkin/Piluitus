@@ -12,6 +12,11 @@ from futures.market_structure import (
     MarketStructureDataError,
     analyze_market_structure,
 )
+from futures.research import (
+    FuturesTradeBarBuilder,
+    FuturesResearchShadow,
+    FuturesResearchObservation,
+)
 from futures.scenarios import (
     MarketStructureContext,
     ScenarioPolicy,
@@ -48,6 +53,9 @@ __all__ = [
     "MarketStructurePolicy",
     "MarketStructureDataError",
     "analyze_market_structure",
+    "FuturesTradeBarBuilder",
+    "FuturesResearchShadow",
+    "FuturesResearchObservation",
     "MarketStructureContext",
     "ScenarioPolicy",
     "FuturesScenario",
