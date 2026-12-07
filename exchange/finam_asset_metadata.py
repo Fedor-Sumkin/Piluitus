@@ -433,6 +433,44 @@ class FinamAssetMetadataMixin:
                     symbol,
                 )
                 return None
+
+            # MOEX ISS is the exchange-side source for the fixed tick and last
+            # trading day. A disagreement with Finam is fail-closed.
+            from dataclasses import replace
+            from datetime import date
+            from futures.moex_iss import fetch_moex_futures_security
+
+            secid = symbol.split("@", 1)[0]
+            moex = await fetch_moex_futures_security(secid)
+            if moex is not None:
+                try:
+                    moex_last_trade = date.fromisoformat(moex["last_trade_date"])
+                    moex_tick = moex["price_tick"]
+                    tick_conflict = moex_tick != spec.price_tick
+                    if tick_conflict:
+                        logger.error(
+                            "Futures tick mismatch %s: Finam=%s MOEX=%s; contract is non-tradable.",
+                            symbol, spec.price_tick, moex_tick,
+                        )
+                    spec = replace(
+                        spec,
+                        price_tick=moex_tick,
+                        last_trade_date=moex_last_trade,
+                        is_tradable=spec.is_tradable and not tick_conflict,
+                        metadata_source=(
+                            spec.metadata_source + "+MOEX_ISS_FORTS_RFUD"
+                        ),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    logger.warning(
+                        "MOEX ISS futures metadata invalid for %s; last-trade date remains unconfirmed.",
+                        symbol,
+                    )
+            else:
+                logger.warning(
+                    "MOEX ISS futures metadata unavailable for %s; entry validation will fail closed.",
+                    symbol,
+                )
             return spec
 
         results = await asyncio.gather(
