@@ -59,6 +59,8 @@ class ShadowWalkForwardValidationTests(unittest.TestCase):
             report["folds"][0]["test_by_horizon_side_market_regime"],
         )
         self.assertIn("liquidity_regime=LOW_LIQUIDITY", report["folds"][0]["test_by_liquidity_regime"])
+        self.assertTrue(report["out_of_sample_by_horizon_side_market_regime_variant"])
+        self.assertIn("expectancy_lower_95_pct", first["test_by_horizon_side"]["60s|BUY"])
 
     def test_same_candidate_horizons_never_cross_time_partitions(self):
         report = build_shadow_walk_forward_validation(

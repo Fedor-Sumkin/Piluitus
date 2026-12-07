@@ -65,6 +65,10 @@ from strategy.shadow_validation import (
     build_shadow_cost_sensitivity,
     build_shadow_walk_forward_validation,
 )
+from strategy.entry_calibration import (
+    build_strategy_edge_calibration,
+    evaluate_strategy_edge_calibration,
+)
 from strategy.paper_performance import (
     PAPER_CLOSED_TRADES_STORAGE_KEY,
     PAPER_CLOSED_TRADES_STORAGE_LIMIT,
@@ -823,6 +827,14 @@ def _paper_strategy_quality_gate_enabled() -> bool:
     if not bool(getattr(execution_engine, "paper_mode", False)):
         return False
     return os.getenv("PILUITUS_PAPER_STRATEGY_QUALITY_GATE", "true").strip().lower() not in {
+        "0", "false", "no", "off", "disabled",
+    }
+
+
+def _paper_strategy_edge_calibration_gate_enabled() -> bool:
+    if not bool(getattr(execution_engine, "paper_mode", False)):
+        return False
+    return os.getenv("PILUITUS_PAPER_EDGE_CALIBRATION_GATE", "true").strip().lower() not in {
         "0", "false", "no", "off", "disabled",
     }
 
@@ -2762,6 +2774,38 @@ class MarketWorker:
                             paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
                             require_strategy_quality=_paper_strategy_quality_gate_enabled(),
                         )
+                if (
+                    valid_evidence
+                    and decision in {"BUY", "SELL"}
+                    and _paper_strategy_edge_calibration_gate_enabled()
+                ):
+                    edge_calibration = evaluate_strategy_edge_calibration(
+                        paper_shadow_labels,
+                        side=decision,
+                        market_regime=str(evidence.get("market_regime") or ""),
+                        strategy_variant=str(evidence.get("strategy_variant") or ""),
+                    )
+                    evidence["entry_edge_calibration_status"] = (
+                        "PASS" if edge_calibration.get("eligible") else "BLOCKED"
+                    )
+                    evidence["entry_edge_calibration_cohort"] = edge_calibration.get("cohort_key")
+                    evidence["entry_edge_calibration_reason"] = edge_calibration.get("reason")
+                    if not edge_calibration.get("eligible"):
+                        valid_evidence = False
+                        block_reason = str(edge_calibration.get("message") or (
+                            "PAPER-вход заблокирован: положительное net expectancy стратегии "
+                            "не подтверждено на отдельной проверочной выборке."
+                        ))
+                        logger.warning(
+                            "🧪 [STRATEGY EDGE CALIBRATION] %s %s blocked: cohort=%s reason=%s",
+                            ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
+                            edge_calibration.get("reason") or "NOT_QUALIFIED",
+                        )
+                    else:
+                        logger.info(
+                            "🧪 [STRATEGY EDGE CALIBRATION] %s %s PASS: cohort=%s",
+                            ticker, decision, edge_calibration.get("cohort_key") or "UNKNOWN",
+                        )
                 post_llm_features = build_llm_feature_snapshot(evidence)
                 post_llm_evidence_validation = (
                     "NOT_APPLICABLE"
@@ -3965,6 +4009,16 @@ async def get_paper_shadow_cost_sensitivity(limit: int = 20000):
     }
 
 
+@app.get("/api/v1/paper/strategy/edge-calibration")
+async def get_paper_strategy_edge_calibration():
+    """Read-only side/regime/variant calibration using a purged chronological holdout."""
+    _require_paper_mode()
+    return {
+        "paper_mode": True,
+        **build_strategy_edge_calibration(paper_shadow_labels),
+    }
+
+
 @app.get("/api/v1/paper/research/report")
 async def get_paper_research_report(limit: int = 30):
     """Return a read-only consolidated PAPER research snapshot."""
@@ -4002,6 +4056,7 @@ async def get_paper_research_report(limit: int = 30):
             max_horizon_seconds=600,
             limit=SHADOW_OUTCOMES_STORAGE_LIMIT,
         ),
+        "strategy_edge_calibration": build_strategy_edge_calibration(paper_shadow_labels),
         "shadow_cost_sensitivity": build_shadow_cost_sensitivity(
             paper_shadow_labels,
             scenarios_bps=(0.0, 1.0, 2.0, 5.0),

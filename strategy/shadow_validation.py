@@ -116,6 +116,13 @@ def _summarize(rows: list[dict[str, Any]], candidate_ids: set[str]) -> dict[str,
         if (value := _finite(row.get("llm_confidence"))) is not None
         and 0.0 <= value <= 100.0
     ]
+    expectancy = sum(values) / count if count else None
+    expectancy_std_dev = None
+    expectancy_lower_95 = None
+    if count >= 2 and expectancy is not None:
+        variance = sum((value - expectancy) ** 2 for value in values) / (count - 1)
+        expectancy_std_dev = math.sqrt(max(0.0, variance))
+        expectancy_lower_95 = expectancy - 1.96 * expectancy_std_dev / math.sqrt(count)
     return {
         "candidate_count": len(candidate_ids),
         "observed_label_rows": len(rows),
@@ -132,7 +139,9 @@ def _summarize(rows: list[dict[str, Any]], candidate_ids: set[str]) -> dict[str,
             if confidence_values else None
         ),
         "confidence_observations": len(confidence_values),
-        "expectancy_net_pct": round(sum(values) / count, 6) if count else None,
+        "expectancy_net_pct": round(expectancy, 6) if expectancy is not None else None,
+        "expectancy_std_dev_pct": round(expectancy_std_dev, 6) if expectancy_std_dev is not None else None,
+        "expectancy_lower_95_pct": round(expectancy_lower_95, 6) if expectancy_lower_95 is not None else None,
         "average_win_pct": round(positive_sum / len(wins), 6) if wins else None,
         "average_loss_pct": round(negative_sum / len(losses), 6) if losses else None,
         "profit_factor": round(positive_sum / negative_sum, 4) if negative_sum > 0.0 else None,
@@ -342,6 +351,12 @@ def build_shadow_walk_forward_validation(
             "test_by_horizon_side_market_regime": _metrics_by_regime(
                 test_rows, test_ids, "market_regime", include_horizon_side=True
             ),
+            "train_by_horizon_side_market_regime_variant": _metrics_by_horizon_side_dimensions(
+                train_rows, ("market_regime", "strategy_variant")
+            ),
+            "test_by_horizon_side_market_regime_variant": _metrics_by_horizon_side_dimensions(
+                test_rows, ("market_regime", "strategy_variant")
+            ),
             "test_by_volatility_regime": _metrics_by_regime(test_rows, test_ids, "volatility_regime"),
             "test_by_liquidity_regime": _metrics_by_regime(test_rows, test_ids, "liquidity_regime"),
             "test_by_directional_regime": _metrics_by_regime(test_rows, test_ids, "directional_regime"),
@@ -372,6 +387,9 @@ def build_shadow_walk_forward_validation(
         ),
         "out_of_sample_by_horizon_side_market_regime": _metrics_by_regime(
             all_test_rows, all_test_ids, "market_regime", include_horizon_side=True
+        ),
+        "out_of_sample_by_horizon_side_market_regime_variant": _metrics_by_horizon_side_dimensions(
+            all_test_rows, ("market_regime", "strategy_variant")
         ),
         "out_of_sample_by_volatility_regime": _metrics_by_regime(
             all_test_rows, all_test_ids, "volatility_regime"

@@ -47,6 +47,12 @@ def strong_buy_metrics() -> dict[str, float | str]:
         "_bar_pattern_signal_at_monotonic": time.monotonic(),
         "bar_trend_up": 1.0,
         "bar_trend_down": 0.0,
+        "entry_minimum_favorable_move_pct": 0.05,
+        "entry_target_move_pct": 0.30,
+        "entry_net_edge_pct": 0.25,
+        "entry_net_reward_to_risk": 1.50,
+        "entry_min_net_reward_to_risk": 1.0,
+        "entry_risk_reward_available": 1.0,
     }
 
 
@@ -235,6 +241,9 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertEqual(result["mode"], "SHADOW_ONLY")
         self.assertEqual(result["market_regime"], "TREND")
         self.assertEqual(result["strategy_variant"], "TREND_CONTINUATION")
+        self.assertEqual(result["strategy_variant_id"], "BUY|TREND_CONTINUATION")
+        self.assertEqual(result["strategy_edge_model_version"], 2)
+        self.assertGreater(result["expected_net_edge_pct"], 0.0)
         self.assertTrue(result["volume_impulse_confirmed"])
         self.assertTrue(result["economic_edge_available"])
         self.assertGreater(result["planned_move_cost_coverage_ratio"], 1.0)
@@ -281,11 +290,15 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertIn("fresh_matching_m1_pattern_required", result["strategy_hard_blocks"])
 
     def test_regime_research_track_fails_closed_when_cost_or_volume_history_missing(self) -> None:
-        result = evaluate_scalping_candidate("BUY", strong_buy_metrics())
+        metrics = strong_buy_metrics()
+        metrics.pop("entry_minimum_favorable_move_pct")
+        metrics.pop("entry_target_move_pct")
+        metrics.pop("entry_net_reward_to_risk")
+        result = evaluate_scalping_candidate("BUY", metrics)
         self.assertFalse(result["volume_impulse_confirmed"])
         self.assertFalse(result["economic_edge_available"])
         self.assertFalse(result["strategy_eligible"])
-        self.assertIn("planned_move_vs_full_cost_unavailable", result["strategy_hard_blocks"])
+        self.assertIn("planned_move_vs_full_cost_or_net_rr_unavailable", result["strategy_hard_blocks"])
 
 
 

@@ -421,6 +421,15 @@ class ShadowForwardTracker:
                 if isinstance(shadow_result.get("strategy_eligible"), bool) else None
             ),
             "strategy_variant": str(shadow_result.get("strategy_variant") or "UNAVAILABLE"),
+            "strategy_variant_id": str(
+                shadow_result.get("strategy_variant_id") or f"{side}|UNAVAILABLE"
+            ),
+            "strategy_edge_model_version": int(
+                _number(shadow_result, "strategy_edge_model_version", 0.0)
+            ),
+            "expected_net_edge_pct": shadow_result.get("expected_net_edge_pct"),
+            "net_edge_to_cost_ratio": shadow_result.get("net_edge_to_cost_ratio"),
+            "net_reward_to_risk": shadow_result.get("net_reward_to_risk"),
             "strategy_hard_blocks": [
                 str(item) for item in shadow_result.get("strategy_hard_blocks", [])
                 if str(item).strip()
@@ -797,6 +806,11 @@ class ShadowForwardTracker:
                         "strategy_score_min": row.get("strategy_score_min"),
                         "strategy_eligible": row.get("strategy_eligible"),
                         "strategy_variant": row.get("strategy_variant", "UNAVAILABLE"),
+                        "strategy_variant_id": row.get("strategy_variant_id", f"{side}|UNAVAILABLE"),
+                        "strategy_edge_model_version": row.get("strategy_edge_model_version", 0),
+                        "expected_net_edge_pct": row.get("expected_net_edge_pct"),
+                        "net_edge_to_cost_ratio": row.get("net_edge_to_cost_ratio"),
+                        "net_reward_to_risk": row.get("net_reward_to_risk"),
                         "strategy_hard_blocks": list(row.get("strategy_hard_blocks") or []),
                         "component_points": dict(row.get("component_points") or {}),
                         "shadow_eligible": row["shadow_eligible"],
@@ -1147,6 +1161,8 @@ class ShadowForwardTracker:
             f"strategy_eligibility={strategy_eligibility}",
             f"strategy_variant={strategy_variant}",
             f"side_strategy_variant={side}|{strategy_variant}",
+            f"strategy_variant_id={str(label.get('strategy_variant_id') or f'{side}|{strategy_variant}')}",
+            f"strategy_edge_model_version={int(_number(label, 'strategy_edge_model_version', 0.0))}",
             f"horizon_strategy_variant={horizon}s|{strategy_variant}",
             f"horizon_strategy_score_band={horizon}s|{strategy_score_band}",
             *(f"strategy_hard_block={reason}" for reason in label.get("strategy_hard_blocks", [])),

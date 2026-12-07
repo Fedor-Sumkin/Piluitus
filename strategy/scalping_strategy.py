@@ -365,12 +365,29 @@ def evaluate_scalping_candidate(
     try:
         minimum_favorable_move = float(metrics.get("entry_minimum_favorable_move_pct"))
         planned_target_move = float(metrics.get("entry_target_move_pct"))
-        economic_edge_available = math.isfinite(minimum_favorable_move) and math.isfinite(planned_target_move)
+        net_reward_to_risk = float(metrics.get("entry_net_reward_to_risk"))
+        minimum_net_reward_to_risk = float(metrics.get("entry_min_net_reward_to_risk", 1.0))
+        economic_edge_available = (
+            math.isfinite(minimum_favorable_move)
+            and math.isfinite(planned_target_move)
+            and math.isfinite(net_reward_to_risk)
+            and math.isfinite(minimum_net_reward_to_risk)
+            and minimum_favorable_move > 0.0
+        )
     except (TypeError, ValueError, OverflowError):
         minimum_favorable_move = planned_target_move = math.nan
+        net_reward_to_risk = minimum_net_reward_to_risk = math.nan
         economic_edge_available = False
+    expected_net_edge = (
+        planned_target_move - minimum_favorable_move
+        if economic_edge_available else math.nan
+    )
     economic_coverage = (
         planned_target_move / minimum_favorable_move
+        if economic_edge_available and minimum_favorable_move > 0.0 else math.nan
+    )
+    net_edge_to_cost_ratio = (
+        expected_net_edge / minimum_favorable_move
         if economic_edge_available and minimum_favorable_move > 0.0 else math.nan
     )
     regime_blocks: list[str] = []
@@ -397,9 +414,12 @@ def evaluate_scalping_candidate(
     else:
         regime_blocks.append("market_regime_unavailable")
     if not economic_edge_available or not math.isfinite(economic_coverage):
-        regime_blocks.append("planned_move_vs_full_cost_unavailable")
-    elif planned_target_move <= minimum_favorable_move:
-        regime_blocks.append("planned_move_does_not_cover_full_round_trip_cost")
+        regime_blocks.append("planned_move_vs_full_cost_or_net_rr_unavailable")
+    else:
+        if expected_net_edge <= 0.0:
+            regime_blocks.append("planned_move_does_not_cover_full_round_trip_cost")
+        if net_reward_to_risk < minimum_net_reward_to_risk:
+            regime_blocks.append("net_reward_to_risk_below_minimum")
     strategy_hard_blocks = sorted(set(hard_blocks + regime_blocks))
     strategy_variant = {
         "TREND": "TREND_CONTINUATION",
@@ -407,17 +427,24 @@ def evaluate_scalping_candidate(
         "LOW_LIQUIDITY": "BLOCKED_LOW_LIQUIDITY",
         "HIGH_VOLATILITY": "HIGH_VOLATILITY_CONFIRMED_IMPULSE",
     }.get(market_regime, "UNAVAILABLE")
+    economic_edge_component = (
+        min(25.0, max(0.0, net_edge_to_cost_ratio * 25.0))
+        if economic_edge_available and expected_net_edge > 0.0
+        and net_reward_to_risk >= minimum_net_reward_to_risk else 0.0
+    )
     strategy_score = round(
         (20.0 if matching_pattern else 0.0)
         + (20.0 if volume_impulse_confirmed else 0.0)
         + (20.0 if flow_support else 0.0)
         + (15.0 if queue_support else 0.0)
-        + (25.0 if economic_edge_available and planned_target_move > minimum_favorable_move else 0.0), 2
+        + economic_edge_component, 2
     )
     strategy_score_min = 80.0
     strategy_eligible = not strategy_hard_blocks and strategy_score >= strategy_score_min
+    strategy_variant_id = f"{side}|{strategy_variant}"
     return {
-        "schema_version": 1,
+        "schema_version": 2,
+        "strategy_edge_model_version": 2,
         "side": side,
         "score": score,
         "eligible": eligible,
@@ -454,6 +481,21 @@ def evaluate_scalping_candidate(
         "market_regime": market_regime,
         "directional_regime": directional_regime,
         "strategy_variant": strategy_variant,
+        "strategy_variant_id": strategy_variant_id,
+        "strategy_edge_model_version": 2,
+        "expected_net_edge_pct": (
+            round(expected_net_edge, 6) if economic_edge_available else None
+        ),
+        "net_edge_to_cost_ratio": (
+            round(net_edge_to_cost_ratio, 4) if math.isfinite(net_edge_to_cost_ratio) else None
+        ),
+        "net_reward_to_risk": (
+            round(net_reward_to_risk, 4) if economic_edge_available else None
+        ),
+        "minimum_net_reward_to_risk": (
+            round(minimum_net_reward_to_risk, 4) if economic_edge_available else None
+        ),
+        "economic_edge_component": round(economic_edge_component, 2),
         "strategy_score": strategy_score,
         "strategy_score_min": strategy_score_min,
         "strategy_flow_minimum": minimum_flow_support,

@@ -952,6 +952,21 @@ def validate_paper_market_quality(
         metrics["entry_planned_stop_loss"] = planned_rr.get("planned_stop_loss")
         metrics["entry_planned_take_profit"] = planned_rr.get("planned_take_profit")
         metrics["entry_net_reward_pct"] = planned_rr.get("net_reward_pct")
+        metrics["entry_net_edge_pct"] = (
+            float(planned_rr.get("target_move_pct")) - float(economics.get("minimum_favorable_move_pct"))
+            if (
+                isinstance(planned_rr.get("target_move_pct"), (int, float))
+                and isinstance(economics.get("minimum_favorable_move_pct"), (int, float))
+            ) else None
+        )
+        minimum_move = economics.get("minimum_favorable_move_pct")
+        net_edge = metrics["entry_net_edge_pct"]
+        metrics["entry_net_edge_to_cost_ratio"] = (
+            float(net_edge) / float(minimum_move)
+            if isinstance(net_edge, (int, float)) and isinstance(minimum_move, (int, float))
+            and math.isfinite(float(minimum_move)) and float(minimum_move) > 0.0
+            else None
+        )
         metrics["entry_risk_reward_reason"] = planned_rr.get("reason", "UNAVAILABLE")
     if (
         require_complete_cost_model
