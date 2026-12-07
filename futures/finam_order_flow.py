@@ -99,22 +99,29 @@ class FinamOrderFlowShadow:
                 elif isinstance(row, (list, tuple)) and len(row) >= 2:
                     price, size = row[0], row[1]
                 else:
-                    continue
+                    raise ValueError("malformed Finam depth row")
                 try:
                     raw_quantity = Decimal(str(size))
                     if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
-                        continue
+                        raise ValueError("Finam book size is not a positive whole exchange lot")
                     quantity = raw_quantity * spec["book_lot_size"]
                     result.append({"price": price, "quantity": str(quantity)})
-                except Exception:
-                    continue
+                except (ArithmeticError, TypeError, ValueError):
+                    raise ValueError("malformed Finam depth quantity") from None
             return result
+
+        try:
+            bids = levels(bid_raw)
+            asks = levels(ask_raw)
+        except (TypeError, ValueError):
+            self._rejected["malformed_book"] += 1
+            return None
 
         received = float(event.get("received_monotonic") or time.monotonic())
         book = {
             "symbol": symbol,
-            "bids": levels(bid_raw),
-            "asks": levels(ask_raw),
+            "bids": bids,
+            "asks": asks,
             "timestamp": self._event_time(
                 event.get("order_book_timestamp") or event.get("bid_timestamp") or event.get("ask_timestamp")
             ),
