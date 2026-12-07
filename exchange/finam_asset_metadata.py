@@ -439,36 +439,77 @@ class FinamAssetMetadataMixin:
             from dataclasses import replace
             from datetime import date
             from futures.moex_iss import fetch_moex_futures_security
+            from futures.moex_reference import get_moex_contract_reference
 
             secid = symbol.split("@", 1)[0]
             moex = await fetch_moex_futures_security(secid)
-            if moex is not None:
-                try:
-                    moex_last_trade = date.fromisoformat(moex["last_trade_date"])
-                    moex_tick = moex["price_tick"]
-                    tick_conflict = moex_tick != spec.price_tick
-                    if tick_conflict:
-                        logger.error(
-                            "Futures tick mismatch %s: Finam=%s MOEX=%s; contract is non-tradable.",
-                            symbol, spec.price_tick, moex_tick,
-                        )
+            reference = get_moex_contract_reference(secid)
+            if moex is None and reference is None:
+                logger.warning(
+                    "No verified MOEX contract reference for %s; tick value remains unknown and entry is blocked.",
+                    symbol,
+                )
+                return spec
+
+            try:
+                exchange_tick = (
+                    moex["price_tick"] if moex is not None
+                    else reference["price_tick"]
+                )
+                if reference is not None and exchange_tick != reference["price_tick"]:
+                    logger.error(
+                        "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s; contract is non-tradable.",
+                        symbol, exchange_tick, reference["price_tick"],
+                    )
+                    tick_conflict = True
+                else:
+                    tick_conflict = exchange_tick != spec.price_tick
+
+                size_conflict = bool(
+                    reference is not None
+                    and spec.contract_size is not None
+                    and spec.contract_size != reference["contract_size"]
+                )
+                if tick_conflict or size_conflict:
+                    logger.error(
+                        "Futures specification conflict %s: tick_conflict=%s size_conflict=%s; entry blocked.",
+                        symbol, tick_conflict, size_conflict,
+                    )
+
+                moex_last_trade = (
+                    date.fromisoformat(moex["last_trade_date"])
+                    if moex is not None else spec.last_trade_date
+                )
+                if reference is not None:
                     spec = replace(
                         spec,
-                        price_tick=moex_tick,
+                        price_tick=reference["price_tick"],
+                        tick_value=reference["tick_value"],
+                        tick_value_source=reference["source"],
+                        contract_size=(
+                            spec.contract_size or reference["contract_size"]
+                        ),
+                        is_perpetual=bool(reference["is_perpetual"]),
                         last_trade_date=moex_last_trade,
-                        is_tradable=spec.is_tradable and not tick_conflict,
+                        is_tradable=(
+                            spec.is_tradable and not tick_conflict and not size_conflict
+                        ),
                         metadata_source=(
-                            spec.metadata_source + "+MOEX_ISS_FORTS_RFUD"
+                            spec.metadata_source + "+" + reference["source"]
+                            + ("+MOEX_ISS_FORTS_RFUD" if moex is not None else "")
                         ),
                     )
-                except (KeyError, TypeError, ValueError):
-                    logger.warning(
-                        "MOEX ISS futures metadata invalid for %s; last-trade date remains unconfirmed.",
-                        symbol,
+                elif moex is not None:
+                    spec = replace(
+                        spec,
+                        price_tick=moex["price_tick"],
+                        last_trade_date=moex_last_trade,
+                        is_tradable=spec.is_tradable and not tick_conflict,
+                        metadata_source=spec.metadata_source + "+MOEX_ISS_FORTS_RFUD",
                     )
-            else:
+            except (KeyError, TypeError, ValueError):
                 logger.warning(
-                    "MOEX ISS futures metadata unavailable for %s; entry validation will fail closed.",
+                    "MOEX futures specification invalid for %s; entry validation will fail closed.",
                     symbol,
                 )
             return spec
