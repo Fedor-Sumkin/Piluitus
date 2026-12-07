@@ -55,6 +55,32 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(result.trade_delta, 3)
         self.assertTrue(result.trade_data_fresh)
 
+    def test_book_only_configuration_works_without_assuming_trade_size_units(self) -> None:
+        shadow = FinamOrderFlowShadow({
+            "Si-3.27": {
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 10,
+                "price_tick": "1",
+            }
+        })
+        snapshot = shadow.ingest_order_book(self.book_event())
+        self.assertIsNotNone(snapshot)
+        self.assertTrue(snapshot.valid)
+        self.assertFalse(snapshot.trade_data_available)
+        trade = shadow.ingest_trade({
+            "event_type": "INSTRUMENT_TRADE",
+            "ticker": "SI-3.27",
+            "price": "92001",
+            "size": "3",
+            "side": "BUY",
+            "timestamp": self.stamp,
+            "received_monotonic": 100.2,
+        })
+        self.assertIsNone(trade)
+        self.assertEqual(
+            shadow.diagnostics()["rejected"]["unconfigured_trade_unit"], 1
+        )
+
     def test_unconfigured_contract_is_not_guessed(self) -> None:
         result = self.shadow.ingest_order_book({
             **self.book_event(),
