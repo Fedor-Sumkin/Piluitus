@@ -73,7 +73,35 @@ def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     assert spec.is_tradable is False
 
 
-def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account():
+def test_moex_iss_parser_uses_exact_security_and_last_trade_date():
+    from futures.moex_iss import parse_moex_futures_security
+
+    payload = {
+        "securities": {
+            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE", "LASTDELDATE"],
+            "data": [["Si-3.27", "RFUD", 0, 1, "2027-03-18", "2027-03-19"]],
+        }
+    }
+    result = parse_moex_futures_security(payload, "Si-3.27")
+    assert result is not None
+    assert result["price_tick"] == Decimal("1")
+    assert result["last_trade_date"] == "2027-03-18"
+    assert result["expiration_date"] == "2027-03-19"
+
+
+def test_moex_iss_parser_rejects_mismatched_security():
+    from futures.moex_iss import parse_moex_futures_security
+
+    payload = {
+        "securities": {
+            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
+            "data": [["Eu-3.27", "RFUD", 0, 1, "2027-03-18"]],
+        }
+    }
+    assert parse_moex_futures_security(payload, "Si-3.27") is None
+
+
+def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(monkeypatch):
     import asyncio
 
     from finam_client import FinamBrokerClient
@@ -112,6 +140,20 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account():
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
 
+    async def moex_metadata(symbol):
+        assert symbol == "SI-3.27"
+        return {
+            "symbol": "SI-3.27",
+            "price_tick": Decimal("1"),
+            "last_trade_date": "2027-03-18",
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+
+    monkeypatch.setattr(
+        "futures.moex_iss.fetch_moex_futures_security", moex_metadata
+    )
     specs = asyncio.run(client.get_futures_contract_specs())
     assert len(specs) == 1
     assert specs[0].symbol == "SI-3.27@RTSX"
+    assert specs[0].last_trade_date == date(2027, 3, 18)
+    assert specs[0].is_tradable is True
