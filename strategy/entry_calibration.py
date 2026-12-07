@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from strategy.shadow_label_quality import deduplicate_shadow_labels
 from strategy.shadow_label_quality import finite_number
 
-STRATEGY_EDGE_MODEL_VERSION = 2
+STRATEGY_EDGE_MODEL_VERSION = 3
 DEFAULT_HORIZONS = (60, 180, 300, 600)
 DEFAULT_REQUIRED_HORIZONS = (180, 300)
 

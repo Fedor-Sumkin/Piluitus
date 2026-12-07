@@ -450,7 +450,7 @@ def evaluate_scalping_candidate(
     strategy_variant_id = f"{side}|{strategy_variant}"
     return {
         "schema_version": 2,
-        "strategy_edge_model_version": 2,
+        "strategy_edge_model_version": 3,
         "side": side,
         "score": score,
         "eligible": eligible,
@@ -488,7 +488,7 @@ def evaluate_scalping_candidate(
         "directional_regime": directional_regime,
         "strategy_variant": strategy_variant,
         "strategy_variant_id": strategy_variant_id,
-        "strategy_edge_model_version": 2,
+        "strategy_edge_model_version": 3,
         "expected_net_edge_pct": (
             round(expected_net_edge, 6) if economic_edge_available else None
         ),

@@ -55,7 +55,7 @@ class StrategyEdgeCalibrationTests(unittest.TestCase):
                     "market_regime": "TREND",
                     "strategy_variant": "TREND_CONTINUATION",
                     "strategy_variant_id": "BUY|TREND_CONTINUATION",
-                    "strategy_edge_model_version": 2,
+                    "strategy_edge_model_version": 3,
                     "strategy_eligible": True,
                     "shadow_eligible": True,
                     "entry_time_utc": entry,
@@ -107,7 +107,7 @@ class StrategyEdgeCalibrationTests(unittest.TestCase):
 
     def test_legacy_or_future_label_rows_cannot_qualify(self):
         rows = self.labels()
-        rows = [{**row, "strategy_edge_model_version": 1} for row in rows]
+        rows = [{**row, "strategy_edge_model_version": 2} for row in rows]
         report = build_strategy_edge_calibration(rows)
         self.assertFalse(report["available"])
         self.assertGreater(report["excluded_legacy_or_old_model_rows"], 0)

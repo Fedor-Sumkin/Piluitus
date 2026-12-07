@@ -242,7 +242,7 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertEqual(result["market_regime"], "TREND")
         self.assertEqual(result["strategy_variant"], "TREND_CONTINUATION")
         self.assertEqual(result["strategy_variant_id"], "BUY|TREND_CONTINUATION")
-        self.assertEqual(result["strategy_edge_model_version"], 2)
+        self.assertEqual(result["strategy_edge_model_version"], 3)
         self.assertGreater(result["expected_net_edge_pct"], 0.0)
         self.assertTrue(result["volume_impulse_confirmed"])
         self.assertTrue(result["economic_edge_available"])
@@ -266,6 +266,27 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertEqual(result["directional_regime"], "TREND_UP")
         self.assertFalse(result["strategy_eligible"])
         self.assertIn("high_volatility_direction_not_aligned", result["strategy_hard_blocks"])
+
+    def test_ema_pullback_with_confluence_uses_model_v3_volume_exception(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "volume_spike": 1.10,
+            "bar_pattern_name": "M1_EMA_PULLBACK_BUY",
+            "bar_breakout_up": 0.0,
+            "bar_pullback_buy": 1.0,
+            "trade_history_coverage_sec": 120.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "trade_flow_ready": 1.0,
+            "trade_flow_known_trade_count_30s": 18.0,
+            "trade_flow_known_volume_share_30s": 0.90,
+            "trade_flow_min_known_trades_30s": 3.0,
+            "trade_flow_min_known_volume_share": 0.50,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["strategy_edge_model_version"], 3)
+        self.assertTrue(result["volume_impulse_confirmed"])
+        self.assertEqual(result["volume_confirmation_mode"], "M1_PULLBACK_CONFLUENCE")
 
     def test_ema_trend_without_fresh_m1_pattern_cannot_pass_strategy_gate(self) -> None:
         metrics = strong_buy_metrics()

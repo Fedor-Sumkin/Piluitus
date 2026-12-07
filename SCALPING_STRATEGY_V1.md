@@ -9,6 +9,25 @@ The PAPER run on 2026-11-06 produced three BUY entries (SMLT, LSRG, UWGN), all c
 
 The new evaluator runs beside the baseline and writes `[STRATEGY SHADOW]` records. A bounded in-memory forward tracker now labels each local directional candidate that has a fresh coherent two-sided BBO at +1, +3 and +5 minutes, irrespective of whether the shadow score qualifies, logging executable-side returns, gross/net sensitivity, MFE and MAE as `[STRATEGY SHADOW OUTCOME]`. Candidate and outcome records are hypothetical; the tracker does not submit or alter orders. The score is a deterministic evidence grade, **not a probability of profit**.
 
+## Current strategy-edge model version
+
+The chronological calibration schema is **version 3**. Version 3 introduces a
+narrow PAPER EMA-pullback volume exception: a confirmed same-side closed M1
+EMA pullback may use relative volume from 1.0x only when pattern quality is at
+least 70, the 60-second trade baseline is covered, the aggressor sample has
+sufficient known-side count and volume share, fresh same-side aggressor flow is
+at least 0.20, and the fresh time-weighted queue is at least 0.10 with adequate
+coverage. Range breakouts retain the standard 1.5x relative-volume requirement.
+The exception is applied identically at pre-LLM evidence validation and in the
+regime strategy scorer, while cost/ATR, planned net risk/reward, quote freshness,
+position sizing, and final execution guards remain unchanged.
+
+Version 2 and older forward labels are excluded from version-3 calibration.
+This prevents outcomes generated under the earlier volume rule from being
+pooled with the new setup definition. Version 3 remains experimental; the
+volume exception is not evidence of positive expectancy and does not change
+OFI's research-only status.
+
 ## v1 features and starting weights
 
 | Feature | Weight | Current interpretation |
