@@ -41,6 +41,20 @@ class FuturesResearchSubscriptionTests(unittest.TestCase):
                 _configured_futures_research_symbols(), {"SI-3.27@FORTS"}
             )
 
+    def test_mismatched_finam_symbol_ticker_is_rejected(self):
+        config = {
+            "Si-3.27": {
+                "finam_symbol": "OTHER@FORTS",
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 1,
+                "trade_size_multiplier": 1,
+            }
+        }
+        with patch.dict("os.environ", {
+            "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": json.dumps(config)
+        }):
+            self.assertEqual(_configured_futures_research_symbols(), set())
+
     def test_mic_in_config_key_is_supported(self):
         config = {
             "IMOEXF@FORTS": {
