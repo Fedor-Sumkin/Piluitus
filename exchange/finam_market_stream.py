@@ -22,6 +22,42 @@ JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
+def _configured_futures_research_symbols() -> set[str]:
+    """Return exact Finam instrument IDs explicitly supplied for futures shadow.
+
+    Bare tickers are deliberately not assigned a MIC: futures MIC must come from
+    the Finam asset catalog and is not assumed to be MISX.
+    """
+    raw = os.getenv("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "").strip()
+    if not raw:
+        return set()
+    try:
+        config = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.error(
+            "[FUTURES RESEARCH SUBSCRIPTIONS] invalid unit JSON; no futures "
+            "subscriptions will be added."
+        )
+        return set()
+    if not isinstance(config, dict):
+        return set()
+    result: set[str] = set()
+    for key, spec in config.items():
+        explicit = spec.get("finam_symbol") if isinstance(spec, dict) else None
+        candidate = str(explicit or key or "").strip().upper()
+        if "@" not in candidate:
+            logger.warning(
+                "[FUTURES RESEARCH SUBSCRIPTIONS] %s skipped: exact Finam symbol "
+                "with MIC is required in finam_symbol (e.g. SYMBOL@MIC).",
+                str(key),
+            )
+            continue
+        ticker, mic = candidate.split("@", 1)
+        if ticker and mic and not any(ch.isspace() for ch in candidate):
+            result.add(f"{ticker}@{mic}")
+    return result
+
+
 def _websocket_close_code(exc: BaseException) -> int | None:
     """Read a WebSocket close code across websockets versions."""
     candidates = (
@@ -242,6 +278,7 @@ class FinamMarketStreamMixin:
             len(symbols), len(batches), batch_size,
         )
 
+        futures_research_symbols = _configured_futures_research_symbols()
         self.is_ws_running = True
         backoff = 1
         refresh_token_before_retry = False
@@ -544,11 +581,18 @@ class FinamMarketStreamMixin:
                                 }
                                 position_only_symbols = position_symbols - wanted
                                 wanted.update(position_symbols)
+                                wanted.update(futures_research_symbols)
 
-                                # Trade flow is required only for active Top-15 and open
+                                # Research contracts are explicitly configured and
+                                # subscribed independently of the equity screener Top-N.
+                                trade_wanted = (
+                                    set(normalized_selected[:trade_subscription_top_n])
+                                    | position_symbols
+                                    | futures_research_symbols
+                                )
+                                # Trade flow is required only for active Top-15, open
                                 # positions. Keep a bounded overlap while symbols rotate.
-                                trade_wanted = set(normalized_selected[:trade_subscription_top_n]) | position_symbols
-                                obsolete_trade = trade_subscribed - trade_wanted
+                                # trade_wanted was composed above, including explicitly configured futures.\n                                obsolete_trade = trade_subscribed - trade_wanted
                                 protected_trade = {
                                     symbol for symbol in obsolete_trade
                                     if now_loop - trade_subscribed_since.get(symbol, 0.0) < trade_subscription_min_hold_sec
