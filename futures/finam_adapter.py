@@ -1,0 +1,139 @@
+"""Strict adapter from Finam REST futures metadata to the domain model.
+
+The adapter intentionally leaves tick value and last-trade date unknown unless
+Finam supplies them explicitly. A contract can be discovered without being
+approved for trading.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from futures.contracts import FuturesContractSpec
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if isinstance(value, dict):
+        if "value" in value:
+            value = value.get("value")
+        elif "units" in value:
+            try:
+                value = Decimal(str(value.get("units") or "0")) + (
+                    Decimal(str(value.get("nanos") or 0)) / Decimal("1000000000")
+                )
+            except (InvalidOperation, TypeError, ValueError):
+                return None
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return result if result.is_finite() and result > 0 else None
+
+
+def _date(value: Any) -> date | None:
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, dict):
+        try:
+            year = int(value.get("year") or 0)
+            month = int(value.get("month") or 0)
+            day = int(value.get("day") or 0)
+            return date(year, month, day) if year and month and day else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
+
+
+def _positive_integer(value: Any) -> int | None:
+    try:
+        parsed = Decimal(str(value))
+        if not parsed.is_finite() or parsed <= 0 or parsed != parsed.to_integral_value():
+            return None
+        return int(parsed)
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _price_tick(asset: dict[str, Any]) -> Decimal | None:
+    raw_step = asset.get("min_step")
+    decimals = asset.get("decimals")
+    try:
+        step = Decimal(str(raw_step))
+        precision = int(decimals)
+        if step > 0 and step.is_finite() and 0 <= precision <= 12:
+            return step / (Decimal(10) ** precision)
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def parse_finam_futures_contract(
+    asset: dict[str, Any], params: dict[str, Any]
+) -> FuturesContractSpec | None:
+    """Parse one Finam asset + account-specific params; return None if not a future."""
+    kind = str(asset.get("type") or "").strip().upper()
+    if "FUTURE" not in kind:
+        return None
+
+    ticker = str(asset.get("ticker") or "").strip().upper()
+    mic = str(asset.get("mic") or "").strip().upper()
+    raw_symbol = str(asset.get("symbol") or "").strip().upper()
+    symbol = raw_symbol if "@" in raw_symbol else (
+        f"{ticker}@{mic}" if ticker and mic else ""
+    )
+    if not symbol:
+        return None
+
+    details = _mapping(asset.get("future_details"))
+    price_tick = _price_tick(asset)
+    if price_tick is None:
+        return None
+
+    expiration = _date(details.get("expiration_date")) or _date(asset.get("expiration_date"))
+    last_trade = (
+        _date(details.get("last_trade_date"))
+        or _date(details.get("trade_last_day"))
+        or _date(asset.get("last_trade_date"))
+    )
+    contract_size = _decimal(details.get("contract_size"))
+    long_margin = _decimal(params.get("long_initial_margin"))
+    short_margin = _decimal(params.get("short_initial_margin"))
+    quantity_step = _positive_integer(params.get("trade_lot_size")) or 1
+    currency = str(
+        asset.get("quote_currency")
+        or _mapping(params.get("long_initial_margin")).get("currency_code")
+        or ""
+    ).strip().upper()
+    if not currency:
+        return None
+
+    return FuturesContractSpec(
+        symbol=symbol,
+        exchange=mic or "UNKNOWN",
+        currency=currency,
+        price_tick=price_tick,
+        # Finam GetAsset does not document a monetary tick-value field.
+        # Do not derive it from contract_size: payoff conventions vary.
+        tick_value=None,
+        contract_size=contract_size,
+        quantity_step=quantity_step,
+        minimum_quantity=quantity_step,
+        initial_margin_long=long_margin,
+        initial_margin_short=short_margin,
+        expiration_date=expiration,
+        last_trade_date=last_trade,
+        is_tradable=bool(params.get("is_tradable", params.get("tradeable", False))),
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        tick_value_source="unconfirmed",
+    )
