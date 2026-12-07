@@ -66,8 +66,8 @@ order execution and PnL are futures-specific.
 
 ### Stage 5 implementation checkpoint
 
-- Added a one-minute trade-print bar builder. It emits only completed bars and never fabricates missing minutes; a gap resets contiguous structure history.
-- Added a research orchestrator that combines Finam Order Flow snapshots with closed-bar structure and deterministic setup assessment.
+- Added a one-minute trade-print bar builder. It emits only completed bars after at least two prints, never fabricates missing minutes, and resets contiguous structure history after gaps or underfilled bars.
+- Added a research orchestrator that combines Finam Order Flow snapshots with closed-bar structure and deterministic setup assessment; structure freshness is recalculated on both book and trade events.
 - Wired the orchestrator into the existing Finam INSTRUMENT_TRADE and ORDER_BOOK event consumer. Telemetry is throttled per contract and reports structure, flow, setup and blockers.
 - Configured futures can be subscribed independently of the equity screener only when an exact Finam instrument ID including MIC is supplied as `finam_symbol`; bare tickers are never assigned an assumed MIC.
 - This remains opt-in via verified per-contract unit mappings. It does not change screener decisions, risk permission, PAPER execution or LIVE routing.
