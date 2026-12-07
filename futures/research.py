@@ -137,8 +137,12 @@ class FuturesTradeBarBuilder:
             low=active["low"],
             close=active["close"],
             volume=Decimal("0"),
-            event_time=active["event_time"],
-            received_monotonic=active["received"],
+            # The bar is confirmed closed only when the first print of the next
+            # bucket arrives; timestamp/receive time reflect that confirmation.
+            event_time=datetime.fromtimestamp(
+                (active["bucket"] + 1) * self.bar_seconds, tz=timezone.utc
+            ),
+            received_monotonic=received,
             is_closed=True,
         )
         # A missing minute breaks continuity. Retain the just-closed bar as the
