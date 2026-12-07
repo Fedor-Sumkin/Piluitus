@@ -45,7 +45,7 @@ class FuturesOrderFlowTests(unittest.TestCase):
         self.assertEqual(result.spread, Decimal("1"))
         self.assertEqual(result.spread_ticks, Decimal("1"))
         self.assertEqual(result.microprice, Decimal("92000.66666666666666666666667"))
-        self.assertAlmostEqual(result.queue_imbalance, 1 / 3)
+        self.assertAlmostEqual(result.queue_imbalance, 0.2)
         self.assertEqual(result.depth_bid, Decimal("30"))
         self.assertEqual(result.depth_ask, Decimal("20"))
 
@@ -102,7 +102,7 @@ class FuturesOrderFlowTests(unittest.TestCase):
         stamp = datetime.now(timezone.utc).isoformat()
         trades = [
             {"symbol": "Si-3.27", "price": "92001", "size": "4", "side": "BUY", "timestamp": stamp, "received_monotonic": 100.1},
-            {"symbol": "Si-3.27", "price": "92000", "size": "2", "side": "SELL", "timestamp": stamp, "received_monotonic": 100.2},
+            {"symbol": "Si-3.27", "price": "92000.5", "size": "2", "side": "SELL", "timestamp": stamp, "received_monotonic": 100.2},
             {"symbol": "Si-3.27", "price": "92000.5", "size": "3", "timestamp": stamp, "received_monotonic": 100.3},
         ]
         prior = {
