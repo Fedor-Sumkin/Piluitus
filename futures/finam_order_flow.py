@@ -128,6 +128,9 @@ class FinamOrderFlowShadow:
         except (OrderFlowDataError, TypeError, ValueError):
             self._rejected["malformed_book"] += 1
             return None
+        if not state.valid:
+            self._rejected["malformed_book"] += 1
+            return None
         previous = self._books.get(symbol)
         if previous is not None:
             self._previous_books[symbol] = previous
