@@ -118,6 +118,21 @@ class FuturesResearchShadowTests(unittest.TestCase):
         self.assertIsNotNone(observation.order_flow)
         self.assertIn(observation.status, {"OBSERVE", "BLOCKED", "SHADOW_READY"})
 
+        received += 10.0
+        stale_stamp = (start + timedelta(minutes=9, seconds=5)).isoformat()
+        stale_observation = engine.ingest({
+            "event_type": "ORDER_BOOK",
+            "ticker": "Si-3.27",
+            "bid_levels": [["107", "20"]],
+            "ask_levels": [["108", "5"]],
+            "book_valid": True,
+            "order_book_timestamp": stale_stamp,
+            "received_monotonic": received,
+        })
+        self.assertIsNotNone(stale_observation)
+        self.assertEqual(stale_observation.status, "BLOCKED")
+        self.assertEqual(stale_observation.reason, "STALE_MARKET_STRUCTURE")
+
     def test_unconfigured_symbol_is_not_processed(self):
         engine = FuturesResearchShadow({})
         result = engine.ingest({
