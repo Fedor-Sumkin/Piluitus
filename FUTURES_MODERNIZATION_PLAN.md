@@ -24,6 +24,9 @@ order execution and PnL are futures-specific.
   is unconfirmed.
 - Resolve active contract selection and rollover explicitly; never auto-roll an
   open position.
+- Enrich Finam contract records with exact-symbol MOEX ISS RFUD minimum tick and
+  last trading date. Reject tick disagreements; do not infer monetary tick value
+  from contract size or price increment.
 
 ## Stage 2 — Futures market-data and Order Flow Engine
 
@@ -54,7 +57,10 @@ order execution and PnL are futures-specific.
 
 ## Current implementation
 
-Stage 1 starts with a provider-neutral validated contract model and deterministic
-tick/PnL/margin functions. It is not connected to order routing. Finam/MOEX
-adapters and account-specific contract discovery are intentionally subsequent
-work, after their exact schemas and field semantics are verified.
+Stage 1 now includes the provider-neutral contract model, deterministic
+tick/PnL/margin functions, Finam catalog discovery and account-specific
+GetAsset/GetAssetParams enrichment, plus exact-symbol MOEX ISS RFUD enrichment
+for minimum tick and last trading day. It is not connected to order routing.
+The monetary tick value is intentionally still unconfirmed unless a trusted
+exchange specification source is integrated; therefore entry validation
+continues to block trading.
