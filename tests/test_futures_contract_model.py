@@ -78,3 +78,12 @@ def test_entry_is_blocked_without_expiry_margin_or_tradeability():
     assert validate_contract_for_entry(
         make_spec(initial_margin_long=None), today=date(2026, 12, 7)
     ) == (False, "CONTRACT_MARGIN_UNCONFIRMED")
+
+
+def test_perpetual_contract_does_not_require_expiry_or_rollover_dates():
+    spec = make_spec(
+        expiration_date=None,
+        last_trade_date=None,
+        is_perpetual=True,
+    )
+    assert validate_contract_for_entry(spec, today=date(2026, 12, 7)) == (True, "OK")
