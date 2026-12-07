@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from math import floor, isfinite
+from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
 
 from futures.finam_order_flow import FinamOrderFlowShadow
@@ -117,10 +118,10 @@ class FuturesTradeBarBuilder:
 
         closed = FuturesBar(
             symbol=symbol,
-            open=Decimal(str(active["open"])),
-            high=Decimal(str(active["high"])),
-            low=Decimal(str(active["low"])),
-            close=Decimal(str(active["close"])),
+            open=active["open"],
+            high=active["high"],
+            low=active["low"],
+            close=active["close"],
             volume=Decimal("0"),
             event_time=active["event_time"],
             received_monotonic=active["received"],
@@ -179,8 +180,8 @@ class FuturesResearchShadow:
             if kind == "ORDER_BOOK":
                 snapshot = self.order_flow.ingest_order_book(event)
             elif kind == "INSTRUMENT_TRADE":
-                snapshot = self.order_flow.ingest_trade(event)
                 closed = self.bars.ingest(event)
+                snapshot = self.order_flow.ingest_trade(event)
                 if closed is not None:
                     history = self.bars.closed_bars(symbol)
                     try:
