@@ -38,6 +38,14 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(snapshot.depth_ask, 60)
         self.assertEqual(snapshot.spread_ticks, 1)
 
+    def test_latest_book_exposes_normalized_contract_depth(self) -> None:
+        self.shadow.ingest_order_book(self.book_event())
+        book = self.shadow.latest_book("SI-3.27@RTSX")
+        self.assertIsNotNone(book)
+        self.assertEqual(book.quantity_unit, "CONTRACTS")
+        self.assertEqual(book.bids[0].quantity, 20)
+        self.assertEqual(book.asks[0].quantity, 40)
+
     def test_trade_stream_is_added_to_shadow_delta(self) -> None:
         self.shadow.ingest_order_book(self.book_event())
         result = self.shadow.ingest_trade({
