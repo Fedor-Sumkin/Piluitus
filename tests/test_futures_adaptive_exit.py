@@ -71,3 +71,12 @@ def test_disabled_policy_never_triggers():
     selected = FuturesAdaptiveExitPolicy.from_mapping({"enabled": False})
     state = {}
     assert evaluate_adaptive_exit(observation(-1, -1), position_side="BUY", state=state, policy=selected) is None
+
+
+def test_missing_flow_does_not_retrigger_from_old_weak_samples():
+    selected = policy(weakening_observations=2)
+    state = {}
+    weak = observation(-0.2, -0.1)
+    assert evaluate_adaptive_exit(weak, position_side="BUY", state=state, policy=selected) is None
+    missing = SimpleNamespace(order_flow=None, structure=None, scenario=None)
+    assert evaluate_adaptive_exit(missing, position_side="BUY", state=state, policy=selected) is None

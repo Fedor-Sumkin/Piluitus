@@ -376,16 +376,16 @@ class FuturesPaperExitManager:
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
         exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
         mfe_gross_per_contract = favorable_ticks * spec.tick_value
+        current_mfe_net = mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract
+        prior_mfe_net = state.get("mfe_net_per_contract")
+        best_mfe_net = current_mfe_net if prior_mfe_net is None else max(Decimal(str(prior_mfe_net)), current_mfe_net)
         state.update({
             "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
             "target_price": str(target),
             "mfe_ticks": str(max(Decimal(str(state.get("mfe_ticks", "0"))), favorable_ticks)),
             "mfe_r": str(max(Decimal(str(state.get("mfe_r", "0"))), favorable_ticks / Decimal(profile.stop_distance_ticks))),
             "mae_ticks": str(max(Decimal(str(state.get("mae_ticks", "0"))), adverse_ticks)),
-            "mfe_net_per_contract": str(max(
-                Decimal(str(state.get("mfe_net_per_contract", "0"))),
-                mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract,
-            )),
+            "mfe_net_per_contract": str(best_mfe_net),
         })
         stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
         target_hit = mark >= target if position.side == "BUY" else mark <= target
@@ -438,7 +438,8 @@ class FuturesPaperExitManager:
         revision = int(state.get("revision", 0))
         material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
         order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
-        realized_before = self.store.portfolio_totals()["realized_pnl"]
+        totals_before = self.store.portfolio_totals()
+        realized_net_before = totals_before["realized_pnl"] - totals_before["fees_total"]
         try:
             fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
             report = simulate_futures_market_order(
@@ -467,10 +468,11 @@ class FuturesPaperExitManager:
             state["consecutive_unfilled_attempts"] = 0
             state.pop("exit_pending_since", None)
         if remaining is None:
-            realized_after = self.store.portfolio_totals()["realized_pnl"]
+            totals_after = self.store.portfolio_totals()
+            realized_net_after = totals_after["realized_pnl"] - totals_after["fees_total"]
             self.states.record_outcome(spec.symbol, {
                 "exit_reason": reason,
-                "realized_net_pnl_delta": str(realized_after - realized_before),
+                "realized_net_pnl_delta": str(realized_net_after - realized_net_before),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
                 "mfe_net_per_contract": str(state.get("mfe_net_per_contract", "0")),

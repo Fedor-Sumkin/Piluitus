@@ -120,7 +120,7 @@ def evaluate_adaptive_exit(
     if confirmations >= policy.scenario_reversal_confirmations:
         return {"reason": "SCENARIO_REVERSAL_CONFIRMED", "flow_support": score, "confirmations": confirmations}
     count = policy.weakening_observations
-    if len(scores) >= count and all(value <= policy.flow_support_threshold for value in scores[-count:]):
+    if score is not None and len(scores) >= count and all(value <= policy.flow_support_threshold for value in scores[-count:]):
         return {
             "reason": "ORDER_FLOW_MOMENTUM_WEAKENED",
             "flow_support": score,
