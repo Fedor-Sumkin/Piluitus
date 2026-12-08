@@ -3818,9 +3818,6 @@ async def lifespan(app: FastAPI):
     # Trading workers and the broker stream are started only by explicit UI commands.
     _spawn_background(_start_news_updater(), name="news-updater")
     _spawn_background(_start_tables_sync_loop(), name="tables-sync")
-    if bool(getattr(execution_engine, "paper_mode", True)):
-        _spawn_background(_paper_exit_watchdog_loop(), name="paper-exit-watchdog")
-
     import tg_bot as tb
     tb.global_broker_ref = broker
     tb.global_execution_engine_ref = execution_engine
@@ -3911,6 +3908,8 @@ async def runtime_start(mode: str):
                 detail=("Research Shadow фьючерсов отключён: сначала задайте проверенную "
                         "карту PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON."),
             )
+        if normalized == "equities" and _runtime_worker is None:
+            raise HTTPException(status_code=503, detail="Worker акций не инициализирован.")
         if _runtime_mode_flags[normalized]:
             return {"status": "already_running", "modes": dict(_runtime_mode_flags)}
         _runtime_mode_flags[normalized] = True
@@ -3924,9 +3923,6 @@ async def runtime_start(mode: str):
         ):
             _spawn_runtime_task(_finam_metadata_refresh_loop(), name="finam-metadata-refresh")
         if normalized == "equities":
-            if _runtime_worker is None:
-                _runtime_mode_flags[normalized] = False
-                raise HTTPException(status_code=503, detail="Worker акций не инициализирован.")
             for worker_id in range(1, _runtime_worker_count + 1):
                 async def _run_worker(worker_id: int = worker_id):
                     try:
@@ -3936,6 +3932,9 @@ async def runtime_start(mode: str):
                     except Exception:
                         logger.critical("MarketWorker #%d stopped unexpectedly.", worker_id, exc_info=True)
                 _spawn_runtime_task(_run_worker(), name=f"market-worker-{worker_id}")
+            if not any(t.get_name() == "paper-exit-watchdog" and not t.done()
+                       for t in _runtime_background_tasks):
+                _spawn_runtime_task(_paper_exit_watchdog_loop(), name="paper-exit-watchdog")
         logger.warning("[TRADING MODE] started=%s modes=%s", normalized, _runtime_mode_flags)
     await manager.broadcast(json.dumps({
         "type": "TRADING_RUNTIME", "modes": dict(_runtime_mode_flags)
@@ -3959,6 +3958,12 @@ async def runtime_stop(mode: str):
                 task.cancel()
             if workers:
                 await asyncio.gather(*workers, return_exceptions=True)
+            watchdogs = [t for t in tuple(_runtime_background_tasks)
+                         if t.get_name() == "paper-exit-watchdog"]
+            for task in watchdogs:
+                task.cancel()
+            if watchdogs:
+                await asyncio.gather(*watchdogs, return_exceptions=True)
             metadata_tasks = [t for t in tuple(_runtime_background_tasks)
                               if t.get_name() == "finam-metadata-refresh"]
             for task in metadata_tasks:
