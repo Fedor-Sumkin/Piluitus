@@ -18,6 +18,7 @@ def _spec(**overrides):
         minimum_quantity=1,
         initial_margin_long=Decimal("12000"),
         initial_margin_short=Decimal("12500"),
+        expiration_date=date(2027, 3, 18),
         last_trade_date=date(2027, 3, 18),
         is_tradable=True,
         metadata_source="FINAM+MOEX",
@@ -114,3 +115,11 @@ def test_registry_replace_is_atomic_and_rejects_duplicate_symbols():
         raise AssertionError("duplicate symbols must be rejected")
     assert registry.get("SI-3.27@RTSX") is not None
     assert registry.diagnostics()["count"] == 1
+
+
+def test_registry_blocks_missing_expiration_date():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec(expiration_date=None)])
+    result = registry.readiness("SI-3.27@RTSX")
+    assert not result.ready
+    assert "CONTRACT_EXPIRATION_DATE_UNCONFIRMED" in result.reasons
