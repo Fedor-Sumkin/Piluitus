@@ -161,7 +161,12 @@ order execution and PnL are futures-specific.
 - Added portfolio-wide gates for margin utilization, daily realized loss, consecutive losses and maximum open positions. Decisions return explicit blocker codes.
 - Missing contract metadata, fee assumptions, stale/crossed/non-snapshot books, non-contract quantity units and off-tick quotes fail closed.
 - Added tests for long/short mark direction, fee accounting, equity and margin, stale/invalid data and portfolio limits.
-- The module is not connected to the entry gate or order router yet. Daily realized PnL and loss streak remain explicit caller inputs; calendar/session rollover and account reconciliation must be wired and tested before any PAPER routing.
+- Added `futures/paper_coordinator.py` to combine candidate economics, fresh portfolio marks and portfolio-wide limits in one deterministic entry decision.
+- The coordinator derives equity and available margin from the marked durable portfolio, checks projected margin after the proposed entry, checks projected open-position count, and blocks opposite-direction entries into an already-open contract.
+- The coordinator can build marks directly from the SQLite state store and supplied fresh contract books; missing/stale marks fail closed. It remains a pure decision layer and does not create orders or connect to a broker.
+- Daily realized PnL and consecutive-loss count are still explicit inputs from the session/account risk owner. They must be sourced from durable session-aware trade outcomes before routing; they are not inferred from lifetime realized PnL.
+- Added integration tests for positive eligibility, projected margin, opposite-side conflicts, daily-loss/session blocks and missing-book fail-closed behavior.
+- Still outstanding before PAPER routing: durable session-level realized-PnL/loss-streak aggregation, broker/account reconciliation adapter, order-router integration behind a disabled-by-default PAPER feature flag, and an end-to-end harness covering restart, partial fills and rejected/stuck orders.
 
 ## Futures Web UI — dedicated trading interface
 
