@@ -15,6 +15,13 @@ from futures.contract_registry import FuturesContractRegistry
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import OrderBookState
 from futures.paper_pipeline import FuturesPaperPipelineResult
+from futures.paper_gate import FuturesPaperGatePolicy
+from futures.portfolio_risk import FuturesPortfolioRiskPolicy
+from futures.paper_policy import (
+    FuturesPaperPolicyError,
+    FuturesPaperRiskConfig,
+    calculate_futures_paper_position_size,
+)
 from futures.research import FuturesResearchObservation, FuturesResearchShadow
 from futures.research_paper_bridge import FuturesResearchPaperBridge
 
@@ -29,6 +36,7 @@ class FuturesPaperRuntime:
         registry: FuturesContractRegistry,
         bridge: FuturesResearchPaperBridge,
         max_book_age_sec: float = 1.5,
+        paper_policy_config: Mapping[str, object] | None = None,
     ) -> None:
         if max_book_age_sec <= 0:
             raise ValueError("max_book_age_sec must be positive")
@@ -36,6 +44,27 @@ class FuturesPaperRuntime:
         self.registry = registry
         self.bridge = bridge
         self.max_book_age_sec = float(max_book_age_sec)
+        if paper_policy_config is None:
+            from config import get_futures_paper_config
+            paper_policy_config = get_futures_paper_config()
+        self.policy_error: str | None = None
+        try:
+            self.paper_policy = FuturesPaperRiskConfig.from_mapping(paper_policy_config)
+        except FuturesPaperPolicyError as exc:
+            self.paper_policy = None
+            self.policy_error = str(exc)
+        if self.paper_policy is not None and self.paper_policy.enabled:
+            policy = self.paper_policy
+            self.bridge.pipeline.gate_policy = FuturesPaperGatePolicy(
+                max_risk_per_trade_pct=policy.risk_per_trade_pct,
+                max_margin_utilization_pct=policy.max_margin_utilization_pct,
+            )
+            self.bridge.pipeline.portfolio_policy = FuturesPortfolioRiskPolicy(
+                max_margin_utilization_pct=policy.max_margin_utilization_pct,
+                max_daily_loss_pct=policy.max_daily_loss_pct,
+                max_consecutive_losses=policy.max_consecutive_losses,
+                max_open_positions=policy.max_open_positions,
+            )
 
     def process_observation(
         self,
@@ -60,6 +89,15 @@ class FuturesPaperRuntime:
         latency_ms: Decimal | str | int | float = Decimal("0"),
     ) -> FuturesPaperPipelineResult:
         """Process only if registry facts and the current normalized book agree."""
+        if self.policy_error is not None:
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("FUTURES_PAPER_POLICY_INVALID",), None, None, None, None
+            )
+        if self.paper_policy is None or not self.paper_policy.enabled:
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("FUTURES_PAPER_DISABLED",), None, None, None, None
+            )
+
         symbol = str(getattr(observation, "symbol", "") or "").strip().upper()
         spec = self.registry.get(symbol)
         if spec is None:
@@ -104,19 +142,42 @@ class FuturesPaperRuntime:
                 )
         effective_books[spec.symbol] = paper_book
 
+        try:
+            fee_schedule = self.paper_policy.fee_for(spec.symbol)
+            policy_equity = self.paper_policy.starting_equity
+            sizing = calculate_futures_paper_position_size(
+                config=self.paper_policy,
+                contract=spec,
+                direction=observation.scenario.direction,
+                stop_distance_ticks=stop_distance_ticks,
+                slippage_ticks_per_side=slippage_ticks_per_side,
+                available_margin=policy_equity * self.paper_policy.max_margin_utilization_pct,
+            )
+        except (FuturesPaperPolicyError, AttributeError, TypeError) as exc:
+            reason = "FUTURES_PAPER_SIZING_BLOCKED"
+            if "fee" in str(exc).lower():
+                reason = "FUTURES_PAPER_FEES_UNVERIFIED"
+            elif "tick value" in str(exc).lower() or "margin" in str(exc).lower():
+                reason = "FUTURES_PAPER_CONTRACT_ECONOMICS_UNVERIFIED"
+            return FuturesPaperPipelineResult(
+                "BLOCKED", (reason,), None, None, None, None
+            )
+
+        effective_exit_fees = dict(exit_fee_per_contract)
+        effective_exit_fees[spec.symbol] = fee_schedule.exit_per_contract
         return self.bridge.process_observation(
             observation,
             signal_time=signal_time,
             contract=spec,
-            quantity=quantity,
+            quantity=sizing.quantity,
             stop_distance_ticks=stop_distance_ticks,
-            fee_round_trip_per_contract=fee_round_trip_per_contract,
+            fee_round_trip_per_contract=fee_schedule.round_trip_per_contract,
             slippage_ticks_per_side=slippage_ticks_per_side,
-            execution_fee_per_contract=execution_fee_per_contract,
+            execution_fee_per_contract=fee_schedule.execution_per_contract,
             books=effective_books,
             contracts=effective_contracts,
-            exit_fee_per_contract=exit_fee_per_contract,
-            starting_equity=starting_equity,
+            exit_fee_per_contract=effective_exit_fees,
+            starting_equity=policy_equity,
             session_start=session_start,
             session_end=session_end,
             today=today,
