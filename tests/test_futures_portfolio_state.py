@@ -119,6 +119,18 @@ def test_reconciliation_detects_missing_and_mismatched_positions(tmp_path):
     assert len(result.issues) == 2
 
 
+def test_recent_order_history_is_bounded_and_newest_first(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    for order_id in ("old", "middle", "new"):
+        store.record_order(
+            order_id=order_id, symbol="SI-3.27@RTSX", side="BUY", quantity=1,
+        )
+    rows = store.list_recent_orders(limit=2)
+    assert [row.order_id for row in rows] == ["new", "middle"]
+    with pytest.raises(FuturesPaperStateError, match="between 1 and 500"):
+        store.list_recent_orders(limit=501)
+
+
 def test_stuck_order_detection_ignores_terminal_orders(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     store.record_order(
