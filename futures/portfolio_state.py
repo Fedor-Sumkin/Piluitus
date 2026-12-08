@@ -251,8 +251,17 @@ class FuturesPaperStateStore:
         timestamp = _now_iso()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            existing = db.execute("SELECT 1 FROM fills WHERE fill_id=?", (fill_id,)).fetchone()
+            existing = db.execute("SELECT * FROM fills WHERE fill_id=?", (fill_id,)).fetchone()
             if existing:
+                expected = (
+                    order_id, spec.symbol, side, quantity, str(fill_price), str(fill_fee)
+                )
+                stored = (
+                    existing["order_id"], existing["symbol"], existing["side"],
+                    int(existing["quantity"]), existing["price"], existing["fee"],
+                )
+                if stored != expected:
+                    raise FuturesPaperStateError("fill_id already exists with different fill data")
                 row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
                 db.commit()
                 return FuturesPaperFillResult(fill_id, True, 0, 0, Decimal(0), self._position(row))
