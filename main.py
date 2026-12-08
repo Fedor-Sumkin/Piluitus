@@ -91,6 +91,7 @@ from strategy.signal_diagnostics import classify_guard_reason
 import tg_bot
 from news_parser import MarketNewsParser
 from futures.research import FuturesResearchShadow
+from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 from futures.broker_audit import FuturesBrokerAuditStore
 from futures.portfolio_state import FuturesPaperStateStore
@@ -158,6 +159,7 @@ futures_research_shadow = (
     if _futures_order_flow_units else None
 )
 _futures_research_last_log: dict[str, float] = {}
+_futures_candidate_diagnostics = FuturesResearchDiagnostics(history_limit=100)
 
 if futures_research_shadow is None:
     logger.info(
@@ -188,6 +190,7 @@ def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> No
         observation = futures_research_shadow.ingest(event)
         if observation is None:
             return
+        _futures_candidate_diagnostics.record(observation)
         for outcome in observation.forward_outcomes:
             logger.info(
                 "[FUTURES FORWARD OUTCOME] %s setup=%s direction=%s horizon=%ss "
@@ -3893,7 +3896,8 @@ async def runtime_status():
     return {
         "modes": dict(_runtime_mode_flags),
         "futures_shadow_available": futures_research_shadow is not None,
-        "futures_execution": "SHADOW_ONLY_PIPELINE_NOT_ROUTED",
+        "futures_execution": "SHADOW_ONLY_PAPER_PIPELINE_NOT_ROUTED",
+        "futures_paper_execution_enabled": False,
     }
 
 
@@ -4057,6 +4061,7 @@ async def get_futures_overview():
     )
     if futures_research_shadow is not None:
         research["enabled"] = True
+    research["candidate_diagnostics"] = _futures_candidate_diagnostics.diagnostics()
 
     finam_snapshot = None
     account_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
@@ -4187,6 +4192,17 @@ async def get_futures_overview():
     return {
         "paper_mode": bool(getattr(execution_engine, "paper_mode", True)),
         "execution_enabled": False,
+        "paper_pipeline": {
+            "status": "NOT_ROUTED",
+            "enabled": False,
+            "bridge_available": True,
+            "reasons": [
+                "AUTOMATED_RUNTIME_ROUTING_NOT_ACTIVATED",
+                "VERIFIED_FUTURES_CONTRACT_ECONOMICS_PROVIDER_NOT_CONFIGURED",
+                "FRESH_CONTRACTS_UNIT_BOOK_PROVIDER_NOT_CONNECTED",
+                "PAPER_EXECUTION_REQUIRES_EXPLICIT_OPERATOR_ENABLEMENT",
+            ],
+        },
         "research": research,
         "finam_read_only": finam,
         "broker_audit": broker_audit,
