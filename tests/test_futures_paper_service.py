@@ -1,0 +1,110 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from futures.contracts import FuturesContractSpec
+from futures.order_flow import BookLevel, OrderBookState
+from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
+from futures.paper_service import FuturesPaperExecutionService, FuturesPaperServiceError
+from futures.portfolio_state import FuturesPaperStateStore
+
+
+def make_spec():
+    return FuturesContractSpec(
+        symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("10"),
+        tick_value_source="OFFICIAL_TEST", quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
+        is_tradable=True, metadata_source="TEST",
+    )
+
+
+def make_report(status="FILLED"):
+    fills = (
+        FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
+        FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+    ) if status != "UNFILLED" else ()
+    filled = sum(x.quantity for x in fills)
+    requested = 2 if status == "FILLED" else 3 if status == "PARTIAL" else 1
+    remaining = requested - filled
+    if status == "PARTIAL":
+        requested = 3
+        remaining = 1
+    return FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=requested,
+        filled_quantity=filled, remaining_quantity=remaining, status=status,
+        average_price=Decimal("100.5") if fills else None,
+        total_fee=sum((x.fee for x in fills), Decimal(0)), fills=fills,
+        latency_ms=Decimal("20"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST",
+    )
+
+
+def test_simulated_fills_are_committed_and_restart_replay_is_idempotent(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    service = FuturesPaperExecutionService(FuturesPaperStateStore(path))
+    report = make_report()
+    first = service.commit_report(spec=make_spec(), order_id="paper-order-1", report=report)
+    assert first.order.status == "FILLED"
+    assert first.order.filled_quantity == 2
+    assert all(not x.duplicate for x in first.fills)
+
+    restarted = FuturesPaperExecutionService(FuturesPaperStateStore(path))
+    replay = restarted.commit_report(spec=make_spec(), order_id="paper-order-1", report=report)
+    assert replay.replayed
+    assert all(x.duplicate for x in replay.fills)
+    assert restarted.store.get_position("SI-3.27@RTSX").quantity == 2
+    assert restarted.store.portfolio_totals()["fees_total"] == Decimal("4")
+
+
+def test_partial_simulation_persists_fills_and_cancels_unfilled_remainder(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = FuturesPaperExecutionService(store).commit_report(
+        spec=make_spec(), order_id="partial-order", report=make_report("PARTIAL"),
+    )
+    assert result.order.status == "CANCELLED"
+    assert result.order.filled_quantity == 2
+    assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+
+def test_unfilled_simulation_records_cancelled_order_without_position(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = FuturesPaperExecutionService(store).commit_report(
+        spec=make_spec(), order_id="empty-order", report=make_report("UNFILLED"),
+    )
+    assert result.order.status == "CANCELLED"
+    assert result.order.filled_quantity == 0
+    assert store.list_positions() == ()
+
+
+def test_same_order_id_cannot_be_reused_for_different_report(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    service.commit_report(spec=make_spec(), order_id="paper-order", report=make_report())
+    changed = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="SELL", requested_quantity=2,
+        filled_quantity=2, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("2"),
+        fills=(FuturesPaperFill(2, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="changed",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="different PAPER order"):
+        service.commit_report(spec=make_spec(), order_id="paper-order", report=changed)
+
+
+def test_invalid_report_is_rejected_before_order_or_position_is_created(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    invalid = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=2,
+        filled_quantity=1, remaining_quantity=0, status="PARTIAL",
+        average_price=Decimal("100"), total_fee=Decimal("1"),
+        fills=(FuturesPaperFill(1, Decimal("100"), Decimal("1"), "BOOK_DEPTH"),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="bad",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="conservation"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="bad-order", report=invalid,
+        )
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
