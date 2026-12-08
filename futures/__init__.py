@@ -56,6 +56,15 @@ from futures.portfolio_state import (
     FuturesPaperReconciliation,
     FuturesPaperStateStore,
 )
+from futures.portfolio_risk import (
+    FuturesPortfolioRiskError,
+    FuturesPositionMark,
+    FuturesPortfolioSnapshot,
+    FuturesPortfolioRiskPolicy,
+    FuturesPortfolioRiskDecision,
+    mark_to_market_portfolio,
+    evaluate_portfolio_risk,
+)
 from futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
@@ -110,6 +119,13 @@ __all__ = [
     "FuturesPaperOrder",
     "FuturesPaperReconciliation",
     "FuturesPaperStateStore",
+    "FuturesPortfolioRiskError",
+    "FuturesPositionMark",
+    "FuturesPortfolioSnapshot",
+    "FuturesPortfolioRiskPolicy",
+    "FuturesPortfolioRiskDecision",
+    "mark_to_market_portfolio",
+    "evaluate_portfolio_risk",
     "FuturesEconomicsError",
     "calculate_gross_pnl",
     "calculate_required_margin",
