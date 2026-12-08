@@ -96,6 +96,7 @@ from futures.contract_registry import FuturesContractRegistry
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 from futures.broker_audit import FuturesBrokerAuditStore
 from futures.paper_readiness import build_futures_paper_readiness
+from futures.paper_control import FuturesPaperOperatorControl
 from config import get_futures_paper_config
 from futures.portfolio_state import FuturesPaperStateStore
 
@@ -164,6 +165,7 @@ futures_research_shadow = (
 _futures_research_last_log: dict[str, float] = {}
 _futures_candidate_diagnostics = FuturesResearchDiagnostics(history_limit=100)
 _futures_contract_registry = FuturesContractRegistry()
+_futures_paper_operator_control = FuturesPaperOperatorControl()
 
 if futures_research_shadow is None:
     logger.info(
@@ -4076,6 +4078,31 @@ async def refresh_futures_contract_metadata():
     }
 
 
+@app.get("/api/v1/futures/paper/control")
+async def futures_paper_control_status():
+    return _futures_paper_operator_control.status()
+
+
+@app.post("/api/v1/futures/paper/arm")
+async def futures_paper_control_arm():
+    contract_registry = _futures_contract_registry.diagnostics()
+    for row in contract_registry["contracts"]:
+        book = futures_research_shadow.latest_book(row["symbol"]) if futures_research_shadow is not None else None
+        check = _futures_contract_registry.readiness_with_book(row["symbol"], book, now_monotonic=time_module.monotonic())
+        row["paper_readiness"] = check.ready
+        row["readiness_reasons"] = list(check.reasons)
+    readiness = build_futures_paper_readiness(get_futures_paper_config(), contract_registry["contracts"])
+    try:
+        state = _futures_paper_operator_control.arm(readiness, changed_at=datetime.now().astimezone().isoformat())
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"reason": str(exc), "readiness": readiness}) from exc
+    return {**state, "readiness": readiness}
+
+
+@app.post("/api/v1/futures/paper/disarm")
+async def futures_paper_control_disarm():
+    return _futures_paper_operator_control.disarm(changed_at=datetime.now().astimezone().isoformat())
+
 @app.get("/api/v1/futures/overview")
 async def get_futures_overview():
     """Return futures shadow diagnostics and a separate, read-only Finam snapshot.
@@ -4271,6 +4298,7 @@ async def get_futures_overview():
         "research": research,
         "contract_registry": contract_registry,
         "paper_readiness": paper_readiness,
+        "paper_operator_control": _futures_paper_operator_control.status(),
         "finam_read_only": finam,
         "broker_audit": broker_audit,
         "paper_ledger": paper_ledger,

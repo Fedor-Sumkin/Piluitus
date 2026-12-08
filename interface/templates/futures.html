@@ -58,6 +58,9 @@
       <h2 style="margin-top:16px">Допуск Futures PAPER</h2>
       <div class="muted">Проверка конфигурации, комиссий, спецификаций и свежести стакана. Готовность не запускает торговлю.</div>
       <pre id="paperReadinessData">Проверка ещё не выполнена.</pre>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" id="paperArm" type="button">Разрешить PAPER</button><button class="btn" id="paperDisarm" type="button">Снять разрешение</button></div>
+      <div class="notice" id="paperControlNotice">Разрешение по умолчанию снято. Оно не запускает исполнение.</div>
+      <pre id="paperControlData">DISARMED</pre>
       <h2 style="margin-top:16px">Автоматический PAPER-конвейер</h2>
       <pre id="pipelineData">Автоматическое исполнение отключено.</pre>
     </section>
@@ -113,6 +116,7 @@
       $("paperStatus").className = "status " + statusClass(paper.status);
       $("paperData").textContent = pretty(paper);
       $("paperReadinessData").textContent = pretty(data.paper_readiness || {status:"UNKNOWN", reasons:["PAPER_READINESS_NOT_AVAILABLE"]});
+      renderPaperControl(data.paper_operator_control || {armed:false,status:"DISARMED"});
       $("pipelineData").textContent = pretty(data.paper_pipeline || {
         enabled: false, status: "NOT_ROUTED"
       });
@@ -155,6 +159,30 @@
       button.textContent = "Обновить спецификации";
     }
   });
+  function renderPaperControl(state) {
+    $("paperControlData").textContent = pretty(state);
+    $("paperArm").disabled = !!state.armed;
+    $("paperDisarm").disabled = !state.armed;
+    $("paperControlNotice").textContent = state.armed
+      ? "Разрешение установлено до перезапуска или ручного снятия. Торговля НЕ запущена; заявки не отправляются."
+      : "Разрешение снято. После перезапуска оно всегда сбрасывается. Торговля не запускается автоматически."; 
+  }
+  async function paperControl(action) {
+    const buttons = [$("paperArm"), $("paperDisarm")];
+    buttons.forEach(button => button.disabled = true);
+    try {
+      const response = await fetch("/api/v1/futures/paper/" + action, {method:"POST", headers:{"Accept":"application/json"}});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(JSON.stringify(result.detail || result));
+      renderPaperControl(result);
+      if (result.readiness) $("paperReadinessData").textContent = pretty(result.readiness);
+    } catch (error) {
+      $("paperControlData").textContent = pretty({status:"BLOCKED", reason:String(error)});
+      await refresh();
+    }
+  }
+  $("paperArm").addEventListener("click", () => paperControl("arm"));
+  $("paperDisarm").addEventListener("click", () => paperControl("disarm"));
   $("refresh").addEventListener("click", refresh);
   refresh();
 })();
