@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
+from decimal import Decimal
 
 from app.factory import create_app
 from app.market_data import validate_finam_symbols
 from app.runtime import FuturesRuntime, load_order_flow_units
+from futures.contracts import FuturesContractSpec
 
 
 class FakeBroker:
@@ -19,8 +20,10 @@ class FakeBroker:
 
     async def get_futures_contract_specs(self):
         return [
-            SimpleNamespace(symbol="RIH7@RTSX", exchange="RTSX"),
-            SimpleNamespace(symbol="SBER@MISX", exchange="MISX"),
+            FuturesContractSpec(symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+                                price_tick=Decimal("10"), tick_value=None),
+            FuturesContractSpec(symbol="SBER@MISX", exchange="MISX", currency="RUB",
+                                price_tick=Decimal("0.01"), tick_value=None),
         ]
 
 
@@ -85,15 +88,13 @@ def test_contract_refresh_filters_mic_and_requires_exact_unit_binding() -> None:
     asyncio.run(run())
 
 
-def test_ambiguous_expiries_are_not_subscribed() -> None:
-    units = {
-        "RIH7": {"finam_symbol": "RIH7@RTSX", "quantity_unit": "CONTRACTS", "book_lot_size": 1},
-        "RIH8": {"finam_symbol": "RIH8@RTSX", "quantity_unit": "CONTRACTS", "book_lot_size": 1},
-    }
-    runtime = FuturesRuntime(order_flow_units=units)
+def test_registry_symbol_without_exact_unit_evidence_is_not_subscribed() -> None:
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {"quantity_unit": "CONTRACTS", "book_lot_size": 1}
+    })
     runtime.registry.replace([
-        SimpleNamespace(symbol="RIH7@RTSX", exchange="RTSX"),
-        SimpleNamespace(symbol="RIH8@RTSX", exchange="RTSX"),
+        FuturesContractSpec(symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+                            price_tick=Decimal("10"), tick_value=None),
     ])
     assert runtime.subscription_symbols() == ()
 
