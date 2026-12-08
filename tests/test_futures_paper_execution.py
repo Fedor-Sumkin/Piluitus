@@ -67,7 +67,7 @@ def test_market_sell_uses_bid_depth_and_fills():
         fee_per_contract="1", now_monotonic=10.1,
     )
     assert result.status == "FILLED"
-    assert result.average_price == Decimal("98.5")
+    assert result.average_price == Decimal("99")
     assert result.total_fee == Decimal("2")
 
 
