@@ -19,6 +19,7 @@ from futures.research import (
     FuturesResearchShadow,
     FuturesResearchObservation,
 )
+from futures.paper_runtime import FuturesPaperRuntime
 from futures.research_paper_bridge import (
     FuturesResearchPaperBridgeError,
     FuturesResearchPaperBridge,
@@ -123,6 +124,7 @@ __all__ = [
     "FuturesTradeBarBuilder",
     "FuturesResearchShadow",
     "FuturesResearchObservation",
+    "FuturesPaperRuntime",
     "FuturesResearchPaperBridgeError",
     "FuturesResearchPaperBridge",
     "MarketStructureContext",
