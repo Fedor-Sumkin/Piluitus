@@ -95,7 +95,9 @@ def evaluate_futures_paper_candidate(
         reasons.append("SCENARIO_HAS_BLOCKERS")
     if not scenario.evidence:
         reasons.append("SCENARIO_EVIDENCE_MISSING")
-    if scenario.symbol.strip().upper() != contract.symbol:
+    scenario_symbol = scenario.symbol.strip().upper().split("@", 1)[0]
+    contract_symbol = contract.symbol.strip().upper().split("@", 1)[0]
+    if not scenario_symbol or scenario_symbol != contract_symbol:
         reasons.append("CONTRACT_SCENARIO_SYMBOL_MISMATCH")
 
     contract_ok, contract_reason = validate_contract_for_entry(
