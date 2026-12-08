@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from dataclasses import replace
 from typing import Mapping
 
 from futures.contract_registry import FuturesContractRegistry
+from futures.contracts import FuturesContractSpec
 from futures.order_flow import OrderBookState
 from futures.paper_pipeline import FuturesPaperPipelineResult
 from futures.research import FuturesResearchObservation, FuturesResearchShadow
@@ -46,7 +48,7 @@ class FuturesPaperRuntime:
         slippage_ticks_per_side: Decimal | str | int | float,
         execution_fee_per_contract: Decimal | str | int | float,
         books: Mapping[str, OrderBookState],
-        contracts: Mapping[str, object],
+        contracts: Mapping[str, FuturesContractSpec],
         exit_fee_per_contract: Mapping[str, Decimal | str | int | float],
         starting_equity: Decimal | str | int | float,
         session_start: datetime,
@@ -71,14 +73,19 @@ class FuturesPaperRuntime:
             book,
             now_monotonic=now_monotonic,
             max_book_age_sec=self.max_book_age_sec,
+            today=today,
         )
         if not readiness.ready:
             return FuturesPaperPipelineResult(
                 "BLOCKED", readiness.reasons, None, None, None, None
             )
 
+        # Research Shadow uses the root ticker (e.g. SI-3.27), while the
+        # registry/ledger use the exchange-qualified symbol (e.g. SI-3.27@RTSX).
+        # Preserve the exact contract identity in the PAPER book snapshot.
+        paper_book = replace(book, symbol=spec.symbol)
         effective_books = dict(books)
-        effective_books[spec.symbol] = book
+        effective_books[spec.symbol] = paper_book
         effective_contracts = dict(contracts)
         effective_contracts[spec.symbol] = spec
 
