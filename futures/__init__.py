@@ -42,7 +42,7 @@ from futures.paper_execution import (
     simulate_futures_market_order,
     simulate_futures_passive_limit_fill,
 )
-from futures.paper_service import (
+from futures.paper_pipeline import (\n    FuturesPaperPipelineError,\n    FuturesPaperCandidate,\n    FuturesPaperPipelineResult,\n    FuturesPaperPipeline,\n)\nfrom futures.paper_service import (
     FuturesPaperServiceError,
     FuturesPaperCommitResult,
     FuturesPaperExecutionService,
@@ -130,7 +130,7 @@ __all__ = [
     "FuturesPaperExecutionReport",
     "simulate_futures_market_order",
     "simulate_futures_passive_limit_fill",
-    "FuturesPaperServiceError",
+    "FuturesPaperPipelineError",\n    "FuturesPaperCandidate",\n    "FuturesPaperPipelineResult",\n    "FuturesPaperPipeline",\n    "FuturesPaperServiceError",
     "FuturesPaperCommitResult",
     "FuturesPaperExecutionService",
     "FuturesPaperGateError",
