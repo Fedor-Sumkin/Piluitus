@@ -153,6 +153,29 @@ order execution and PnL are futures-specific.
 - Added regression tests for partial/full closes, fees, weighted average, reversals, margin release, duplicate fills, restart recovery, order status, reconciliation and stale orders.
 - Still required before PAPER routing: run full CI, review account-level risk integration and validate restart/reconciliation behavior under a controlled paper-only end-to-end harness. The state store is a foundation, not a live broker reconciliation adapter.
 
+
+### Stage 3 implementation checkpoint — portfolio mark-to-market and risk controls
+
+- Added futures-specific portfolio valuation using best bid for long positions and best ask for short positions; midpoint pricing is never used for executable liquidation valuation.
+- Net unrealized PnL deducts remaining entry fees and explicitly configured estimated exit fees. Equity, available equity, reserved margin and margin utilization are calculated from durable PAPER state.
+- Added portfolio-wide gates for margin utilization, daily realized loss, consecutive losses and maximum open positions. Decisions return explicit blocker codes.
+- Missing contract metadata, fee assumptions, stale/crossed/non-snapshot books, non-contract quantity units and off-tick quotes fail closed.
+- Added tests for long/short mark direction, fee accounting, equity and margin, stale/invalid data and portfolio limits.
+- The module is not connected to the entry gate or order router yet. Daily realized PnL and loss streak remain explicit caller inputs; calendar/session rollover and account reconciliation must be wired and tested before any PAPER routing.
+
+## Futures Web UI — dedicated trading interface
+
+The existing application already runs one FastAPI process, one lifespan, broker/feed workers and a shared WebSocket manager. Launching a second copy of `main.py` on port 1328 would risk duplicate broker connections, subscriptions, background workers and competing state. Therefore the preferred first implementation is a dedicated futures section inside the existing web application, with a separate page and API namespace:
+
+- Add a clear navigation link from the current dashboard to `/futures`, and a return link from the futures page to the existing dashboard.
+- Create a separate `interface/templates/futures.html` and futures-specific static assets; do not overload the equity dashboard DOM or reuse equity lot/price/PnL assumptions.
+- Add read-only futures endpoints under `/api/v1/futures/*` and a dedicated `/ws/futures` stream. Initial UI must be observational only.
+- Display contract identity/expiry, market-data freshness, scenario/setup and blockers, PAPER orders and fills, open positions, bid/ask mark, realized and net unrealized PnL, estimated exit fees, reserved/available margin, portfolio limits and session state.
+- Keep futures state, identifiers, contract units and PnL isolated from equity PAPER tables. All values must originate from the futures domain services and verified contract metadata.
+- Add responsive mobile layout, clear stale-data/blocked states, connection status and tests for API payloads and WebSocket messages.
+- Do not expose order controls until the futures risk gate, durable state, execution simulator and reconciliation are connected and validated end-to-end.
+- Port 1328 remains an alternative only if a later deployment design extracts a standalone futures service with its own lifecycle, explicit broker subscription ownership and isolated state. Do not run a second copy of the current monolithic application merely to obtain a separate port.
+
 ## Current implementation
 
 Stage 1 now includes the provider-neutral contract model, deterministic
