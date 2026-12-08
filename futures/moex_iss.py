@@ -18,16 +18,15 @@ def canonical_moex_futures_secid(symbol: str) -> str:
     code = str(symbol or "").strip().upper()
     if not code:
         return ""
-    # Finam's compact symbols (SIH7, EUZ6, CRZ6, RIZ6, etc.) are not
-    # MOEX ISS SECIDs. A catalog "name" such as Si-3.27 is required.
-    if re.fullmatch(r"[A-Z0-9]{1,10}[FGHJKMNQUVXZ]\d{1,2}", code):
+    # MOEX ISS is addressed by the short Contract Trading Symbol
+    # (SiH7), not the descriptive product name (Si-3.27).
+    if re.fullmatch(r"SI[FGHJKMNQUVXZ]\d{1,2}", code):
+        return "Si" + code[2:]
+    if re.fullmatch(r"EU[FGHJKMNQUVXZ]\d{1,2}", code):
+        return "Eu" + code[2:]
+    # Descriptive names are not SECIDs and must never be sent as ISS paths.
+    if "-" in code:
         return ""
-    match = re.fullmatch(r"SI-(\d{1,2}\.\d{2})", code)
-    if match:
-        return "Si-" + match.group(1)
-    match = re.fullmatch(r"EU-(\d{1,2}\.\d{2})", code)
-    if match:
-        return "Eu-" + match.group(1)
     return code
 
 

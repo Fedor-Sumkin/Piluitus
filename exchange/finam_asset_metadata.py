@@ -698,16 +698,11 @@ class FinamAssetMetadataMixin:
             reference = get_moex_contract_reference(secid)
             if reference is not None:
                 moex_lookup_metrics["reviewed_reference_matched"] += 1
-            # Finam's compact ticker (for example SIH7) is not necessarily the
-            # MOEX ISS SECID. Its catalog "name" carries the exchange form
-            # (for example Si-3.27); use only that explicit mapping.
-            moex_secid = str(
-                catalog_item.get("name") or asset.get("name") or ""
-            ).strip()
+            # MOEX ISS uses the short Contract Trading Symbol, for example
+            # Finam SIH7 maps to MOEX SiH7; name="Si-3.27" is only a display name.
+            moex_secid = str(secid or "").strip().upper()
             moex = None
-            if not moex_secid:
-                moex_lookup_metrics["catalog_name_missing"] += 1
-            elif reference and reference.get("is_perpetual"):
+            if reference and reference.get("is_perpetual"):
                 moex_lookup_metrics["perpetual_iss_skipped"] += 1
             else:
                 moex_lookup_metrics["iss_attempted"] += 1
