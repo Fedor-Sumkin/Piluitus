@@ -17,6 +17,10 @@ import httpx
 logger = logging.getLogger("Piluitus.FinamGateway")
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
+# Initial Piutilus futures scope: Moscow Exchange derivatives only.
+# Finam's official guide documents a futures symbol with MIC RTSX (e.g. SBERF@RTSX).
+_MOEX_FUTURES_MIC_CODES = frozenset({"RTSX"})
+
 
 class FinamAssetMetadataMixin:
     async def _request_asset_schedule(
@@ -120,7 +124,7 @@ class FinamAssetMetadataMixin:
 
 
     async def get_all_assets(
-        self, *, only_active: bool = True, max_pages: int = 25
+        self, *, only_active: bool = True, max_pages: int = 40
     ) -> list[dict[str, Any]]:
         """Fetch Finam's paginated full asset directory.
 
@@ -141,6 +145,13 @@ class FinamAssetMetadataMixin:
         seen_cursors: set[str] = set()
         seen_symbols: set[str] = set()
         assets: list[dict[str, Any]] = []
+        scan_diagnostics: dict[str, Any] = {
+            "pages_scanned": 0,
+            "asset_count": 0,
+            "page_limit": page_limit,
+            "pagination_truncated": False,
+        }
+        self._finam_all_assets_diagnostics = scan_diagnostics
 
         for page_number in range(page_limit):
             params: dict[str, str] = {}
@@ -164,6 +175,7 @@ class FinamAssetMetadataMixin:
                     logger.warning("Finam AllAssets returned a non-object response.")
                     break
                 rows = payload.get("assets", [])
+                scan_diagnostics["pages_scanned"] += 1
                 if not isinstance(rows, list):
                     logger.warning("Finam AllAssets returned an invalid assets collection.")
                     break
@@ -179,6 +191,7 @@ class FinamAssetMetadataMixin:
                     if identity and identity not in seen_symbols:
                         seen_symbols.add(identity)
                         assets.append(dict(item))
+                scan_diagnostics["asset_count"] = len(assets)
                 next_cursor = str(payload.get("next_cursor") or "").strip()
                 if not next_cursor or next_cursor == "0":
                     break
@@ -206,9 +219,13 @@ class FinamAssetMetadataMixin:
                 )
                 break
         else:
-            logger.warning(
-                "Finam AllAssets pagination reached the configured page limit=%d.",
+            scan_diagnostics["pagination_truncated"] = True
+            scan_diagnostics["asset_count"] = len(assets)
+            logger.info(
+                "Finam AllAssets scan stopped at configured page limit=%d; "
+                "assets=%d; additional pages may remain.",
                 page_limit,
+                len(assets),
             )
 
         logger.info(
@@ -438,7 +455,7 @@ class FinamAssetMetadataMixin:
         request_jwt = self.jwt_token
         for attempt in range(2):
             try:
-                async with httpx.AsyncClient(timeout=3.0) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
                     response = await client.get(url, headers={
                         "Authorization": f"Bearer {self.jwt_token}",
                         "Accept": "application/json",
@@ -450,10 +467,23 @@ class FinamAssetMetadataMixin:
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         continue
-                logger.warning(
-                    "Finam GetAssetParams %s failed: HTTP %s; response=%s",
-                    normalized, exc.response.status_code,
-                    self._safe_response_hint(exc.response),
+                response_hint = self._safe_response_hint(exc.response)
+                if "quote delayed" in response_hint.lower():
+                    logger.info(
+                        "Finam GetAssetParams %s unavailable: provider reports delayed quote; "
+                        "contract remains excluded until parameters are available.",
+                        normalized,
+                    )
+                else:
+                    logger.warning(
+                        "Finam GetAssetParams %s failed: HTTP %s; response=%s",
+                        normalized, exc.response.status_code, response_hint,
+                    )
+                return None
+            except httpx.TimeoutException as exc:
+                logger.info(
+                    "Finam GetAssetParams %s timed out (%s); contract remains excluded.",
+                    normalized, type(exc).__name__,
                 )
                 return None
             except (httpx.RequestError, ValueError, TypeError) as exc:
@@ -485,6 +515,10 @@ class FinamAssetMetadataMixin:
             "normalized_count": 0,
             "type_counts": {},
             "candidate_symbols": [],
+            "target_mics": sorted(_MOEX_FUTURES_MIC_CODES),
+            "excluded_future_count": 0,
+            "excluded_future_mics": {},
+            "catalog_pagination": {},
             "skipped": [],
             "reasons": [],
         }
@@ -515,29 +549,43 @@ class FinamAssetMetadataMixin:
         diagnostics["metadata_account_resolved"] = True
 
         tradable_catalog = await self.get_assets()
-        def _future_rows(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+        def _future_rows(
+            rows: list[dict[str, Any]],
+        ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, int], int]:
             selected: list[tuple[str, dict[str, Any]]] = []
             seen_symbols: set[str] = set()
+            excluded_by_mic: dict[str, int] = {}
+            total_future_rows = 0
             for item in rows:
                 kind = str(item.get("type") or "").strip().upper()
+                if "FUTURE" not in kind:
+                    continue
+                total_future_rows += 1
                 ticker = str(item.get("ticker") or "").strip().upper()
                 mic = str(item.get("mic") or "").strip().upper()
                 raw_symbol = str(item.get("symbol") or "").strip().upper()
-                if "FUTURE" not in kind:
-                    continue
+                symbol_mic = raw_symbol.rsplit("@", 1)[1] if "@" in raw_symbol else ""
+                resolved_mic = mic or symbol_mic
                 full_symbol = raw_symbol if "@" in raw_symbol else (
-                    f"{ticker}@{mic}" if ticker and mic else ""
+                    f"{ticker}@{resolved_mic}" if ticker and resolved_mic else ""
                 )
+                if resolved_mic not in _MOEX_FUTURES_MIC_CODES:
+                    label = resolved_mic or "<MISSING>"
+                    excluded_by_mic[label] = excluded_by_mic.get(label, 0) + 1
+                    continue
                 if full_symbol and full_symbol not in seen_symbols:
                     seen_symbols.add(full_symbol)
                     selected.append((full_symbol, item))
-            return selected
+            return selected, excluded_by_mic, total_future_rows
 
         catalog = [dict(item) for item in tradable_catalog if isinstance(item, dict)]
-        futures = _future_rows(catalog)
+        futures, excluded_mics, total_future_rows = _future_rows(catalog)
         catalog_source = "ASSETS"
         if not futures:
-            all_catalog = await self.get_all_assets(only_active=True)
+            all_catalog = await self.get_all_assets(only_active=True, max_pages=40)
+            diagnostics["catalog_pagination"] = dict(
+                getattr(self, "_finam_all_assets_diagnostics", {})
+            )
             if all_catalog:
                 # The full directory is the discovery source; retain the
                 # account-available entries where both endpoints describe one symbol.
@@ -557,7 +605,7 @@ class FinamAssetMetadataMixin:
                     if key:
                         merged[key] = {**merged.get(key, {}), **item}
                 catalog = list(merged.values())
-                futures = _future_rows(catalog)
+                futures, excluded_mics, total_future_rows = _future_rows(catalog)
                 catalog_source = "ASSETS_ALL_ACTIVE_FALLBACK"
             else:
                 catalog_source = "ASSETS_EMPTY_OR_NO_FUTURES"
@@ -568,7 +616,10 @@ class FinamAssetMetadataMixin:
             str(item.get("type") or "<missing>").strip().upper()
             for item in catalog
         ))
+        diagnostics["future_catalog_count"] = total_future_rows
         diagnostics["future_candidate_count"] = len(futures)
+        diagnostics["excluded_future_count"] = sum(excluded_mics.values())
+        diagnostics["excluded_future_mics"] = dict(sorted(excluded_mics.items()))
         diagnostics["candidate_symbols"] = [
             {
                 "symbol": symbol,
@@ -617,8 +668,9 @@ class FinamAssetMetadataMixin:
             moex = await fetch_moex_futures_security(secid)
             reference = get_moex_contract_reference(secid)
             if moex is None and reference is None:
-                logger.warning(
-                    "No verified MOEX contract reference for %s; tick value remains unknown and entry is blocked.",
+                logger.info(
+                    "No reviewed MOEX tick-value reference for %s; metadata is retained for inspection, "
+                    "but PAPER entry remains blocked until its tick value is verified.",
                     symbol,
                 )
                 return spec, None
@@ -709,9 +761,15 @@ class FinamAssetMetadataMixin:
                 [] if specs else ["FUTURES_FOUND_BUT_METADATA_COULD_NOT_BE_NORMALIZED"]
             ),
         )
+        diagnostics["catalog_pagination"] = dict(
+            getattr(self, "_finam_all_assets_diagnostics", diagnostics.get("catalog_pagination", {}))
+        )
         logger.info(
-            "Finam futures discovery complete: catalog=%d source=%s futures=%d normalized=%d skipped=%s.",
-            len(catalog), catalog_source, len(futures), len(specs), skipped,
+            "Finam futures discovery complete: catalog=%d source=%s futures=%d "
+            "target_mic=%s excluded=%d normalized=%d skipped=%s.",
+            len(catalog), catalog_source, len(futures),
+            ",".join(sorted(_MOEX_FUTURES_MIC_CODES)),
+            diagnostics["excluded_future_count"], len(specs), skipped,
         )
         return specs
 

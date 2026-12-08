@@ -252,6 +252,60 @@ def test_get_all_assets_reads_active_paginated_catalog(monkeypatch):
     assert requests[1][1] == {"only_active": "true", "cursor": "next-page"}
 
 
+def test_futures_discovery_excludes_non_moex_mics_before_metadata_calls(monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+    requested = []
+
+    async def get_assets():
+        return []
+
+    async def get_all_assets(*, only_active=True, max_pages=40):
+        return [
+            {"symbol": "SI-3.27@RTSX", "ticker": "SI-3.27", "mic": "RTSX", "type": "FUTURE"},
+            {"symbol": "NGF27@XNYM", "ticker": "NGF27", "mic": "XNYM", "type": "FUTURE"},
+            {"symbol": "CLF27@XNYM", "ticker": "CLF27", "mic": "XNYM", "type": "FUTURE"},
+            {"symbol": "SBER@MISX", "ticker": "SBER", "mic": "MISX", "type": "STOCK"},
+        ]
+
+    async def get_asset(symbol, account_id=None):
+        requested.append(("asset", symbol))
+        return valid_asset()
+
+    async def get_asset_params(symbol, account_id=None):
+        requested.append(("params", symbol))
+        return valid_params()
+
+    async def moex_metadata(symbol):
+        return {
+            "symbol": symbol, "price_tick": Decimal("1"),
+            "last_trade_date": "2027-03-18",
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+
+    client.get_assets = get_assets
+    client.get_all_assets = get_all_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+    assert len(specs) == 1
+    assert specs[0].symbol == "SI-3.27@RTSX"
+    assert requested == [("asset", "SI-3.27@RTSX"), ("params", "SI-3.27@RTSX")]
+    diagnostics = client._futures_contract_discovery_diagnostics
+    assert diagnostics["target_mics"] == ["RTSX"]
+    assert diagnostics["future_catalog_count"] == 3
+    assert diagnostics["future_candidate_count"] == 1
+    assert diagnostics["excluded_future_count"] == 2
+    assert diagnostics["excluded_future_mics"] == {"XNYM": 2}
+
+
 def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     import asyncio
     from datetime import date

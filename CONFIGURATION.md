@@ -39,6 +39,17 @@
 - PAPER остаётся единственным разрешённым режимом для текущего этапа разработки.
 
 
+
+## Futures contract discovery scope
+
+The initial Futures PAPER discovery universe is restricted to Finam MIC
+`RTSX` (MOEX derivatives). The full Finam active-asset directory may contain
+tens of thousands of instruments from unrelated venues; contracts with other
+MICs (for example `XNYM`) are counted in diagnostics but are not enriched
+through per-contract REST calls. Finam's official guide uses `SBERF@RTSX` as
+its futures-symbol example. Expanding the MIC allowlist requires a separate
+review of the exchange metadata, contract economics and fee model.
+
 ## Futures PAPER risk policy
 
 В `config/settings.json` добавлен отдельный объект `FUTURES_PAPER`. Он
