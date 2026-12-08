@@ -114,7 +114,11 @@ class FuturesResearchPaperBridge:
         if signal_time.tzinfo is None or signal_time.utcoffset() is None:
             raise FuturesResearchPaperBridgeError("signal_time must be timezone-aware")
         symbol = str(observation.symbol or "").strip().upper()
-        if not symbol or symbol != contract.symbol or scenario.symbol.strip().upper() != symbol:
+        if (
+            not symbol
+            or symbol.split("@", 1)[0] != contract.symbol.split("@", 1)[0]
+            or scenario.symbol.strip().upper().split("@", 1)[0] != symbol.split("@", 1)[0]
+        ):
             raise FuturesResearchPaperBridgeError(
                 "research observation, scenario, and contract symbols must match"
             )
