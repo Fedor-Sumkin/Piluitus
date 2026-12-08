@@ -20,7 +20,7 @@ from futures.market_structure import (
     MarketStructureResult,
     analyze_market_structure,
 )
-from futures.order_flow import OrderFlowSnapshot
+from futures.order_flow import OrderBookState, OrderFlowSnapshot
 from futures.scenarios import (
     FuturesScenario,
     ScenarioPolicy,
@@ -291,6 +291,10 @@ class FuturesResearchShadow:
         except (TypeError, ValueError, ArithmeticError):
             self._counts["forward_observation_rejected"] += 1
             return ()
+
+    def latest_book(self, symbol: str) -> OrderBookState | None:
+        """Expose the latest normalized immutable book without creating a signal."""
+        return self.order_flow.latest_book(symbol)
 
     def diagnostics(self) -> dict[str, Any]:
         return {
