@@ -129,7 +129,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(MSK)
         trades = {
             f"TODAY_{i}": {
-                **closed_loss(f"TODAY_{i}", now - timedelta(minutes=5 - i)),
+                **closed_loss(f"TODAY_{i}", now - timedelta(seconds=50 - i)),
                 "mode": "LIVE",
             }
             for i in range(5)
