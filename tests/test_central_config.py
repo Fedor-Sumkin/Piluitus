@@ -30,3 +30,11 @@ def test_secrets_are_never_loaded_from_settings_json(monkeypatch):
     assert config._get_config_value("FINAM_TOKEN", "") == ""
     monkeypatch.setenv("FINAM_TOKEN", "env-secret")
     assert config._get_config_value("FINAM_TOKEN", "") == "env-secret"
+
+
+
+def test_futures_paper_config_is_disabled_by_default_and_returned_as_copy():
+    values = config.get_futures_paper_config()
+    assert values["enabled"] is False
+    values["enabled"] = True
+    assert config.get_futures_paper_config()["enabled"] is False
