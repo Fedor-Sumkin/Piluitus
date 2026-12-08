@@ -112,8 +112,9 @@ class FuturesForwardEvaluator:
                 self._economics[symbol] = FuturesEconomics.from_mapping(config)
             except (TypeError, ValueError) as exc:
                 self._config_errors[symbol] = str(exc)
-        self._active: dict[tuple[str, str, str], _ActiveScenario] = {}
+        self._active: dict[tuple[str, str, str, int], _ActiveScenario] = {}
         self._ready_latch: dict[tuple[str, str, str], bool] = defaultdict(bool)
+        self._sample_sequence = 0
         self._records: deque[ForwardOutcome] = deque(maxlen=max_records)
         self._counts: dict[str, int] = defaultdict(int)
 
@@ -199,8 +200,12 @@ class FuturesForwardEvaluator:
                 economics = self._economics.get(symbol_key)
                 if economics is None:
                     self._counts["missing_economics_config"] += 1
+                elif len(self._active) >= self.max_records:
+                    self._counts["active_sample_capacity_reached"] += 1
                 else:
-                    self._active[key] = _ActiveScenario(
+                    self._sample_sequence += 1
+                    active_key = (*key, self._sample_sequence)
+                    self._active[active_key] = _ActiveScenario(
                         symbol=symbol_key, setup=setup, direction=direction,
                         entry_time=event_at, entry_monotonic=received,
                         entry_price=mark, spread_ticks=spread, economics=economics,
