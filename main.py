@@ -93,6 +93,7 @@ from news_parser import MarketNewsParser
 from futures.research import FuturesResearchShadow
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 from futures.broker_audit import FuturesBrokerAuditStore
+from futures.portfolio_state import FuturesPaperStateStore
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -4014,16 +4015,64 @@ async def get_futures_overview():
             "reasons": ["BROKER_AUDIT_STORAGE_UNAVAILABLE"],
         }
 
+    try:
+        paper_store = FuturesPaperStateStore(
+            PROJECT_ROOT / "data" / "futures_paper.sqlite"
+        )
+        paper_positions = paper_store.list_positions()
+        paper_orders = paper_store.list_orders()
+        paper_totals = paper_store.portfolio_totals()
+        paper_ledger = {
+            "status": "READY",
+            "source": "LOCAL_FUTURES_PAPER_LEDGER",
+            "execution_integration": "SIMULATOR_SERVICE_AVAILABLE_NOT_ROUTED_TO_AUTOMATED_SIGNALS",
+            "positions": [
+                {
+                    "symbol": item.symbol,
+                    "side": item.side,
+                    "quantity": item.quantity,
+                    "average_entry_price": str(item.average_entry_price),
+                    "entry_fees_remaining": str(item.entry_fees_remaining),
+                    "realized_pnl": str(item.realized_pnl),
+                    "margin_reserved": str(item.margin_reserved),
+                    "updated_at": item.updated_at,
+                }
+                for item in paper_positions
+            ],
+            "orders": [
+                {
+                    "symbol": item.symbol,
+                    "side": item.side,
+                    "quantity": item.quantity,
+                    "filled_quantity": item.filled_quantity,
+                    "status": item.status,
+                    "created_at": item.created_at,
+                    "updated_at": item.updated_at,
+                }
+                for item in paper_orders[-50:]
+            ],
+            "totals": {key: str(value) for key, value in paper_totals.items()},
+            "unrealized_pnl": None,
+            "mark_to_market_status": "NOT_AVAILABLE_NO_VERIFIED_FRESH_FUTURES_BOOKS",
+        }
+    except Exception as exc:
+        logger.error("[FUTURES PAPER LEDGER] read failed: %s", type(exc).__name__, exc_info=True)
+        paper_ledger = {
+            "status": "ERROR",
+            "execution_integration": "SIMULATOR_SERVICE_AVAILABLE_NOT_ROUTED_TO_AUTOMATED_SIGNALS",
+            "positions": [],
+            "orders": [],
+            "totals": {},
+            "reasons": ["PAPER_LEDGER_STORAGE_UNAVAILABLE"],
+        }
+
     return {
         "paper_mode": bool(getattr(execution_engine, "paper_mode", True)),
         "execution_enabled": False,
         "research": research,
         "finam_read_only": finam,
         "broker_audit": broker_audit,
-        "paper_ledger": {
-            "status": "NOT_CONNECTED",
-            "message": "FuturesPaperStateStore пока не подключён к фактическому PAPER execution; данные портфеля не подменяются нулевыми значениями.",
-        },
+        "paper_ledger": paper_ledger,
         "portfolio_separation": "BROKER_ACCOUNT_AND_PAPER_LEDGER_ARE_SEPARATE",
     }
 
