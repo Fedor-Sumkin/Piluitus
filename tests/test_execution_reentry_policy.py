@@ -120,7 +120,7 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         db = SimpleNamespace(get_all_daily_trades=AsyncMock(return_value=rows))
         mono_now = 5000.0
         count, remaining = await self.engine._hydrate_stop_loss_cooldown(
-            db, "ALRS", "SELL", now_monotonic=mono_now
+            db, "ALRS", "SELL", now_monotonic=mono_now, now_wall=now_wall
         )
 
         self.assertEqual(count, 3)
