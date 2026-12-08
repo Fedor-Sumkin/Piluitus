@@ -54,6 +54,7 @@ from futures.portfolio_state import (
     FuturesPaperFillResult,
     FuturesPaperOrder,
     FuturesPaperReconciliation,
+    FuturesSessionRiskStats,
     FuturesPaperStateStore,
 )
 from futures.portfolio_risk import (
@@ -123,6 +124,7 @@ __all__ = [
     "FuturesPaperFillResult",
     "FuturesPaperOrder",
     "FuturesPaperReconciliation",
+    "FuturesSessionRiskStats",
     "FuturesPaperStateStore",
     "FuturesPortfolioRiskError",
     "FuturesPositionMark",
