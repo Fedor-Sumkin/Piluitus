@@ -142,8 +142,10 @@ class FuturesPaperRuntime:
                 )
         effective_books[spec.symbol] = paper_book
 
+        effective_exit_fees = dict(exit_fee_per_contract)
         try:
             fee_schedule = self.paper_policy.fee_for(spec.symbol)
+            effective_exit_fees[spec.symbol] = fee_schedule.exit_per_contract
             policy_equity = self.paper_policy.starting_equity
             # Revalue the existing local PAPER portfolio first. Position sizing
             # must use remaining equity/margin, not the full initial allocation.
@@ -177,9 +179,7 @@ class FuturesPaperRuntime:
             return FuturesPaperPipelineResult(
                 "BLOCKED", (reason,), None, None, None, None
             )
-
-        effective_exit_fees = dict(exit_fee_per_contract)
-        effective_exit_fees[spec.symbol] = fee_schedule.exit_per_contract
+ 
         return self.bridge.process_observation(
             observation,
             signal_time=signal_time,
