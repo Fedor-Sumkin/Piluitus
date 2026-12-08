@@ -83,8 +83,12 @@ def _validate_request(
         raise FuturesPaperExecutionError("bid depth is not sorted best-to-worst")
     if tuple(sorted(x.price for x in book.asks)) != tuple(x.price for x in book.asks):
         raise FuturesPaperExecutionError("ask depth is not sorted best-to-worst")
+    if any(level.quantity <= 0 for level in (*book.bids, *book.asks)):
+        raise FuturesPaperExecutionError("book depth quantities must be positive")
     latency = _decimal(latency_ms, "latency_ms", non_negative=True)
     adverse = _decimal(adverse_selection_ticks, "adverse_selection_ticks", non_negative=True)
+    if adverse != adverse.to_integral_value():
+        raise FuturesPaperExecutionError("adverse_selection_ticks must be a whole number of ticks")
     return latency, adverse
 
 
@@ -176,11 +180,9 @@ def simulate_futures_passive_limit_fill(
         raise FuturesPaperExecutionError("limit price is not present in the supplied book")
     if (side == "BUY" and limit >= book.asks[0].price) or (side == "SELL" and limit <= book.bids[0].price):
         raise FuturesPaperExecutionError("marketable limit orders must use the depth-sweep simulator")
-    if queue < 0:
-        raise FuturesPaperExecutionError("queue_ahead must be non-negative")
+    if queue != queue.to_integral_value() or traded != traded.to_integral_value():
+        raise FuturesPaperExecutionError("queue and traded volume must be whole contract quantities")
     fillable = max(Decimal(0), traded - queue)
-    if fillable != fillable.to_integral_value():
-        raise FuturesPaperExecutionError("traded volume must be whole contract quantities")
     filled = min(quantity, int(fillable))
     fills = [FuturesPaperFill(filled, limit, fee * filled, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"
