@@ -44,6 +44,11 @@
       <div class="muted">Только чтение. Данные брокерского счёта не смешиваются с внутренним PAPER-портфелем.</div>
       <pre id="finamData">Нажмите «Обновить данные».</pre>
     </section>
+    <section class="panel">
+      <h2>Futures PAPER ledger <span id="paperStatus" class="status">Ожидание</span></h2>
+      <div class="muted">Локальный журнал симулятора. Реальный счёт Finam сюда не переносится. Нереализованный PnL показывается только при наличии проверенного свежего стакана.</div>
+      <pre id="paperData">Журнал ещё не загружен.</pre>
+    </section>
     <section class="panel wide">
       <h2>История снимков Finam <span id="auditStatus" class="status">Ожидание</span></h2>
       <div class="muted">Сохраняются только время, статус, количество позиций/заявок и коды причин. Идентификаторы, цены и содержимое счёта в журнал не записываются.</div>
@@ -87,6 +92,10 @@
       $("finamStatus").textContent = finam.status || "UNKNOWN";
       $("finamStatus").className = "status " + statusClass(finam.status);
       $("finamData").textContent = pretty(finam);
+      const paper = data.paper_ledger || {};
+      $("paperStatus").textContent = paper.status || "UNKNOWN";
+      $("paperStatus").className = "status " + statusClass(paper.status);
+      $("paperData").textContent = pretty(paper);
       $("auditStatus").textContent = audit.status || "UNKNOWN";
       $("auditStatus").className = "status " + statusClass(audit.status);
       $("brokerAuditData").textContent = pretty({
