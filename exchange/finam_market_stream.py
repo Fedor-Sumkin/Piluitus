@@ -12,6 +12,7 @@ import os
 import re
 import time
 import websockets
+from config import get_setting
 import httpx
 
 logger = logging.getLogger("Piluitus.FinamGateway")
@@ -28,7 +29,7 @@ def _configured_futures_research_symbols() -> set[str]:
     Bare tickers are deliberately not assigned a MIC: futures MIC must come from
     the Finam asset catalog and is not assumed to be MISX.
     """
-    raw = os.getenv("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "").strip()
+    raw = str(get_setting("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "") or "").strip()
     if not raw:
         return set()
     try:
@@ -92,7 +93,7 @@ def _websocket_keepalive_settings() -> tuple[float, float]:
     """Return bounded Finam WebSocket heartbeat settings from the environment."""
     def _read_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
         try:
-            value = float(os.getenv(name, str(default)))
+            value = float(get_setting(name, str(default)))
         except (TypeError, ValueError, OverflowError):
             return default
         if not math.isfinite(value) or value <= 0.0:

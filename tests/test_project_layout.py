@@ -89,3 +89,13 @@ def test_fallback_aof_path_is_anchored_to_project_root() -> None:
 def test_new_knowledge_sources_keep_legacy_ignore_behavior() -> None:
     ignore = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "/data/knowledge/sources/" in ignore
+
+
+def test_futures_configuration_has_no_equity_or_vllm_runtime_surface():
+    import json
+    settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["FUTURES_PAPER"]["enabled"] is False
+    assert not any(key.startswith(("PILUITUS_AI_", "PILUITUS_PAPER_", "PILUITUS_M1_", "VLLM_")) for key in settings)
+    source = (PROJECT_ROOT / "config.py").read_text(encoding="utf-8")
+    for legacy_name in ("TICKERS_TO_TRADE", "LOT_SIZES", "RSS_FEEDS", "VLLM_ENDPOINT", "TRADE_DEPOSIT"):
+        assert legacy_name not in source

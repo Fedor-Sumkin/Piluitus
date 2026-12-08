@@ -41,3 +41,14 @@ def test_futures_paper_config_is_returned_as_isolated_deep_copy():
     values.setdefault("execution_profiles", {})["__test__"] = {"verified": True}
     assert config.get_futures_paper_config()["enabled"] is original_enabled
     assert "__test__" not in config.get_futures_paper_config().get("execution_profiles", {})
+
+
+def test_futures_paper_is_disarmed_and_legacy_ai_settings_are_absent():
+    values = json.loads((Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8"))
+    assert values["FUTURES_PAPER"]["enabled"] is False
+    assert values["FUTURES_PAPER"]["fees"] == {}
+    assert values["FUTURES_PAPER"]["execution_profiles"] == {}
+    assert values["FUTURES_PAPER"]["exit_profiles"] == {}
+    assert "VLLM_ENDPOINT" not in values
+    assert "PILUITUS_AI_WORKERS" not in values
+    assert "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO" not in values
