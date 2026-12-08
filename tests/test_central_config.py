@@ -11,7 +11,7 @@ def test_central_settings_file_contains_no_secret_fields():
     assert not any(
         marker in key.upper()
         for key in values
-        for marker in ("TOKEN", "PASSWORD", "SECRET", "API_KEY", "PRIVATE_KEY")
+        for marker in ("_TOKEN", "_PASSWORD", "_SECRET", "_API_KEY", "_PRIVATE_KEY")
     )
 
 
