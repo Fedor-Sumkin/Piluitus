@@ -91,7 +91,7 @@ def _run(runtime):
     return runtime.process_observation(
         _observation(),
         signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
-        quantity=2, stop_distance_ticks=2,
+        quantity=999, stop_distance_ticks=2,
         fee_round_trip_per_contract=Decimal("4"),
         slippage_ticks_per_side=Decimal("1"),
         execution_fee_per_contract=Decimal("2"),
