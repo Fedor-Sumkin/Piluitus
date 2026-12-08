@@ -63,6 +63,15 @@ def test_parser_rejects_contract_without_fixed_price_tick():
     ) is None
 
 
+def test_parser_rejects_missing_or_invalid_contract_quantity_step():
+    assert parse_finam_futures_contract(
+        valid_asset(), {key: value for key, value in valid_params().items() if key != "trade_lot_size"}
+    ) is None
+    assert parse_finam_futures_contract(
+        valid_asset(), valid_params(trade_lot_size="1.5")
+    ) is None
+
+
 def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     spec = parse_finam_futures_contract(
         valid_asset(), {"is_tradable": False, "trade_lot_size": "1"}
