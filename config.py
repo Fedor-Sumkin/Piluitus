@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import json
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -11,6 +12,35 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)   # .env необязателен – если нет, просто читаем системные переменные
+
+# Non-secret runtime parameters live in config/settings.json. Secrets are read
+# exclusively from process environment / .env and are never loaded from JSON.
+SETTINGS_FILE = BASE_DIR / "config" / "settings.json"
+try:
+    with SETTINGS_FILE.open("r", encoding="utf-8") as _settings_stream:
+        _SETTINGS_VALUES = json.load(_settings_stream)
+    if not isinstance(_SETTINGS_VALUES, dict):
+        raise ValueError("root value must be a JSON object")
+except FileNotFoundError:
+    _SETTINGS_VALUES = {}
+except (OSError, json.JSONDecodeError, ValueError) as exc:
+    raise RuntimeError(f"Не удалось загрузить конфигурацию {SETTINGS_FILE}: {exc}") from exc
+
+_SECRET_ENV_NAME = __import__("re").compile(
+    r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", __import__("re").I
+)
+
+
+def _get_config_value(name: str, default: object = None) -> str | object:
+    """Resolve non-secret settings from JSON; keep credentials in environment only."""
+    key = str(name)
+    if _SECRET_ENV_NAME.search(key):
+        return os.environ.get(key, default)
+    configured = _SETTINGS_VALUES.get(key)
+    if configured is not None and str(configured) != "":
+        return str(configured)
+    return os.environ.get(key, default)
+
 
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
     """Fail closed unless a supported external source accompanies an explicit unit."""
@@ -148,7 +178,7 @@ RSS_FEEDS: list[str] = [
 
 
 def _env_flag(name: str, default: bool = True) -> bool:
-    value = os.getenv(name)
+    value = _get_config_value(name)
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
