@@ -109,9 +109,9 @@ def simulate_futures_market_order(
     side: Literal["BUY", "SELL"],
     quantity: int,
     fee_per_contract: Decimal | str | int | float,
+    now_monotonic: float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
     adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
-    now_monotonic: float,
     max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
     """Sweep available depth; apply explicit adverse selection, never invent size."""
@@ -146,8 +146,8 @@ def simulate_futures_passive_limit_fill(
     queue_ahead: Decimal | str | int | float,
     traded_volume_at_price: Decimal | str | int | float,
     fee_per_contract: Decimal | str | int | float,
-    latency_ms: Decimal | str | int | float = Decimal("0"),
     now_monotonic: float,
+    latency_ms: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
     """Fill a resting limit only from observed prints beyond explicit queue ahead.
