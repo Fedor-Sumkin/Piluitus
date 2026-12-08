@@ -4244,12 +4244,21 @@ async def get_futures_overview():
             "status": "NOT_ROUTED",
             "enabled": False,
             "bridge_available": True,
-            "reasons": [
+            "contract_registry_count": contract_registry["count"],
+            "paper_ready_contract_count": contract_registry["paper_ready_count"],
+            "reasons": list(dict.fromkeys([
                 "AUTOMATED_RUNTIME_ROUTING_NOT_ACTIVATED",
-                "VERIFIED_FUTURES_CONTRACT_ECONOMICS_PROVIDER_NOT_CONFIGURED",
-                "FRESH_CONTRACTS_UNIT_BOOK_PROVIDER_NOT_CONNECTED",
+                *(
+                    ["CONTRACT_METADATA_NOT_REFRESHED"]
+                    if contract_registry["count"] == 0 else []
+                ),
+                *(
+                    ["NO_CONTRACT_WITH_COMPLETE_ECONOMICS_AND_FRESH_BOOK"]
+                    if contract_registry["count"] > 0
+                    and contract_registry["paper_ready_count"] == 0 else []
+                ),
                 "PAPER_EXECUTION_REQUIRES_EXPLICIT_OPERATOR_ENABLEMENT",
-            ],
+            ])),
         },
         "research": research,
         "contract_registry": contract_registry,
