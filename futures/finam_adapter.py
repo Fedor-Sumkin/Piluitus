@@ -55,6 +55,15 @@ def _date(value: Any) -> date | None:
         return None
 
 
+def _explicit_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, Decimal)) and value in (0, 1):
+        return bool(value)
+    normalized = str(value or "").strip().lower()
+    return normalized in {"1", "true", "yes", "on", "enabled"}
+
+
 def _positive_integer(value: Any) -> int | None:
     try:
         parsed = Decimal(str(value))
@@ -135,7 +144,7 @@ def parse_finam_futures_contract(
         initial_margin_short=short_margin,
         expiration_date=expiration,
         last_trade_date=last_trade,
-        is_tradable=bool(params.get("is_tradable", params.get("tradeable", False))),
+        is_tradable=_explicit_bool(params.get("is_tradable", params.get("tradeable", False))),
         metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
         tick_value_source="unconfirmed",
     )
