@@ -46,6 +46,20 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(result.net_markout_ticks, -4)
         self.assertEqual(self.observe(215, 105, self.ready)[0].horizon_seconds, 180)
 
+    def test_book_confirmed_setup_enters_on_first_later_trade_print(self):
+        self.engine.observe(
+            symbol="Si-3.27", scenario=self.ready, price=None,
+            timestamp=self.start.isoformat(), received_monotonic=100,
+            spread_ticks="2", is_trade=False,
+        )
+        self.assertEqual(self.engine.diagnostics()["pending_setups"], 1)
+        self.assertEqual(self.engine.diagnostics()["active_samples"], 0)
+        self.observe(5, 100, self.ready)
+        self.assertEqual(self.engine.diagnostics()["active_samples"], 1)
+        result = self.observe(65, 101, self.ready)
+        self.assertEqual(result[0].horizon_seconds, 60)
+        self.assertEqual(result[0].entry_price, 100)
+
     def test_sell_direction_and_adverse_excursion(self):
         sell = SimpleNamespace(status="SHADOW_READY", setup="FAILED_BREAKOUT", direction="SELL")
         self.observe(0, 100, sell)
