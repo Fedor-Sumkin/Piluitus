@@ -4020,7 +4020,7 @@ async def get_futures_overview():
             PROJECT_ROOT / "data" / "futures_paper.sqlite"
         )
         paper_positions = paper_store.list_positions()
-        paper_orders = paper_store.list_orders()
+        paper_orders = paper_store.list_recent_orders(limit=50)
         paper_totals = paper_store.portfolio_totals()
         paper_ledger = {
             "status": "READY",
@@ -4049,7 +4049,7 @@ async def get_futures_overview():
                     "created_at": item.created_at,
                     "updated_at": item.updated_at,
                 }
-                for item in paper_orders[-50:]
+                for item in paper_orders
             ],
             "totals": {key: str(value) for key, value in paper_totals.items()},
             "unrealized_pnl": None,
