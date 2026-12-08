@@ -7,6 +7,7 @@ deterministic fill IDs so retrying the same report after a restart is idempotent
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from futures.contracts import FuturesContractSpec
 from futures.paper_execution import (
@@ -56,6 +57,10 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("execution report side is invalid")
         if report.requested_quantity <= 0:
             raise FuturesPaperServiceError("execution report requested quantity must be positive")
+        try:
+            spec.validate_quantity(report.requested_quantity)
+        except ValueError as exc:
+            raise FuturesPaperServiceError(str(exc)) from None
         if report.filled_quantity < 0 or report.remaining_quantity < 0:
             raise FuturesPaperServiceError("execution report quantities cannot be negative")
         if report.filled_quantity + report.remaining_quantity != report.requested_quantity:
@@ -70,8 +75,34 @@ class FuturesPaperExecutionService:
         )
         if report.status != expected_status:
             raise FuturesPaperServiceError("execution report status is inconsistent with its quantities")
-        if any(fill.quantity <= 0 for fill in report.fills):
-            raise FuturesPaperServiceError("execution report contains a non-positive fill quantity")
+        if any(
+            isinstance(fill.quantity, bool)
+            or not isinstance(fill.quantity, int)
+            or fill.quantity <= 0
+            or fill.quantity % spec.quantity_step
+            for fill in report.fills
+        ):
+            raise FuturesPaperServiceError("execution report contains an invalid contract quantity")
+        for fill in report.fills:
+            try:
+                price = Decimal(str(fill.price))
+                fee = Decimal(str(fill.fee))
+            except (InvalidOperation, TypeError, ValueError):
+                raise FuturesPaperServiceError("execution report contains invalid price or fee") from None
+            if not price.is_finite() or price <= 0 or price % spec.price_tick:
+                raise FuturesPaperServiceError("execution report contains an invalid or off-tick fill price")
+            if not fee.is_finite() or fee < 0:
+                raise FuturesPaperServiceError("execution report contains an invalid fill fee")
+        try:
+            total_fee = Decimal(str(report.total_fee))
+        except (InvalidOperation, TypeError, ValueError):
+            raise FuturesPaperServiceError("execution report total_fee is invalid") from None
+        if not total_fee.is_finite() or total_fee < 0:
+            raise FuturesPaperServiceError("execution report total_fee is invalid")
+        if report.filled_quantity and report.average_price is None:
+            raise FuturesPaperServiceError("filled execution report is missing average_price")
+        if not report.filled_quantity and report.average_price is not None:
+            raise FuturesPaperServiceError("unfilled execution report cannot have average_price")
 
         existing = self.store.get_order(order_key)
         if existing is not None and (
