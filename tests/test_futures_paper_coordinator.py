@@ -9,6 +9,7 @@ from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_gate import FuturesPaperGatePolicy
 from futures.portfolio_risk import FuturesPortfolioRiskPolicy, mark_to_market_portfolio
 from futures.portfolio_state import FuturesPaperStateStore
+from futures.reconciliation import ExternalPosition, FuturesAccountSnapshot
 from futures.paper_coordinator import (
     build_integrated_futures_paper_decision,
     evaluate_integrated_futures_paper_entry,
