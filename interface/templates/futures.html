@@ -45,6 +45,11 @@
       <pre id="finamData">Нажмите «Обновить данные».</pre>
     </section>
     <section class="panel wide">
+      <h2>История снимков Finam <span id="auditStatus" class="status">Ожидание</span></h2>
+      <div class="muted">Сохраняются только время, статус, количество позиций/заявок и коды причин. Идентификаторы, цены и содержимое счёта в журнал не записываются.</div>
+      <pre id="brokerAuditData">История ещё не загружена.</pre>
+    </section>
+    <section class="panel wide">
       <h2>Ограничения безопасности</h2>
       <div class="metrics">
         <div class="metric"><small>Отправка заявок</small><strong>Отключена</strong></div>
@@ -72,6 +77,7 @@
       const data = await response.json();
       const research = data.research || {};
       const finam = data.finam_read_only || {};
+      const audit = data.broker_audit || {};
       const researchStatus = research.enabled ? "ENABLED" : "DISABLED";
       $("researchStatus").textContent = researchStatus === "ENABLED" ? "Активен" : "Отключён";
       $("researchStatus").className = "status " + statusClass(researchStatus);
@@ -81,6 +87,13 @@
       $("finamStatus").textContent = finam.status || "UNKNOWN";
       $("finamStatus").className = "status " + statusClass(finam.status);
       $("finamData").textContent = pretty(finam);
+      $("auditStatus").textContent = audit.status || "UNKNOWN";
+      $("auditStatus").className = "status " + statusClass(audit.status);
+      $("brokerAuditData").textContent = pretty({
+        history: audit.history || [],
+        storage_reasons: audit.reasons || [],
+        paper_ledger: data.paper_ledger || {}
+      });
       $("updated").textContent = "Обновлено: " + new Date().toLocaleString();
     } catch (error) {
       $("researchStatus").textContent = "Ошибка";
