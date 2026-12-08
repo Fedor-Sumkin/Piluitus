@@ -21,6 +21,7 @@ def make_contract(**overrides):
         price_tick=Decimal("1"), tick_value=Decimal("10"),
         tick_value_source="OFFICIAL_TEST", quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
+        expiration_date=date(2027, 3, 15), last_trade_date=date(2027, 3, 12),
         is_tradable=True, metadata_source="TEST",
     )
     values.update(overrides)
