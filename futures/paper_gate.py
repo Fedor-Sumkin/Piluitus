@@ -91,6 +91,10 @@ def evaluate_futures_paper_candidate(
         reasons.append("SCENARIO_NOT_SHADOW_READY")
     if not scenario.setup:
         reasons.append("SETUP_UNCONFIRMED")
+    if scenario.blockers:
+        reasons.append("SCENARIO_HAS_BLOCKERS")
+    if not scenario.evidence:
+        reasons.append("SCENARIO_EVIDENCE_MISSING")
     if scenario.symbol.strip().upper() != contract.symbol:
         reasons.append("CONTRACT_SCENARIO_SYMBOL_MISMATCH")
 
@@ -106,9 +110,9 @@ def evaluate_futures_paper_candidate(
     if not risk.market_data_fresh:
         reasons.append("MARKET_DATA_NOT_FRESH")
 
-    if isinstance(risk.consecutive_losses, bool) or risk.consecutive_losses < 0:
+    if isinstance(risk.consecutive_losses, bool) or not isinstance(risk.consecutive_losses, int) or risk.consecutive_losses < 0:
         raise FuturesPaperGateError("consecutive_losses must be a non-negative integer")
-    if isinstance(risk.max_consecutive_losses, bool) or risk.max_consecutive_losses <= 0:
+    if isinstance(risk.max_consecutive_losses, bool) or not isinstance(risk.max_consecutive_losses, int) or risk.max_consecutive_losses <= 0:
         raise FuturesPaperGateError("max_consecutive_losses must be a positive integer")
     if risk.consecutive_losses >= risk.max_consecutive_losses:
         reasons.append("LOSS_STREAK_LIMIT_REACHED")
