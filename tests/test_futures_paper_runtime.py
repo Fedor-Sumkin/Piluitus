@@ -103,6 +103,16 @@ def test_runtime_blocks_unverified_contract_or_missing_book(tmp_path):
     assert store.list_orders() == ()
 
 
+
+def test_runtime_blocks_expired_contract_before_pipeline(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(last_trade_date=date(2026, 12, 7)), book=_book()
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert "CONTRACT_EXPIRED" in result.reasons
+    assert store.list_orders() == ()
+
 def test_runtime_blocks_stale_book(tmp_path):
     runtime, store = _runtime(tmp_path, spec=_spec(), book=_book(received=90.0))
     result = _run(runtime)
