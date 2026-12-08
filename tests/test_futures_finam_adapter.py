@@ -131,9 +131,10 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
         return [
             {
                 "type": "FUTURE",
-                "ticker": "Si-3.27",
+                "ticker": "SIH7",
+                "name": "Si-3.27",
                 "mic": "RTSX",
-                "symbol": "Si-3.27@RTSX",
+                "symbol": "SIH7@RTSX",
             },
             {
                 "type": "STOCK",
@@ -144,12 +145,12 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
         ]
 
     async def get_asset(symbol, account_id=None):
-        assert symbol == "SI-3.27@RTSX"
+        assert symbol == "SIH7@RTSX"
         assert account_id == "READONLY-ACCOUNT"
         return valid_asset()
 
     async def get_asset_params(symbol, account_id=None):
-        assert symbol == "SI-3.27@RTSX"
+        assert symbol == "SIH7@RTSX"
         assert account_id == "READONLY-ACCOUNT"
         return valid_params()
 
@@ -371,8 +372,9 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
 def test_moex_iss_symbol_restores_canonical_currency_contract_case():
     from futures.moex_iss import canonical_moex_futures_secid
 
-    assert canonical_moex_futures_secid("SIH7") == "SiH7"
-    assert canonical_moex_futures_secid("EUZ6") == "EuZ6"
-    assert canonical_moex_futures_secid("CRZ6") == "CRZ6"
+    assert canonical_moex_futures_secid("SIH7") == ""
+    assert canonical_moex_futures_secid("EUZ6") == ""
+    assert canonical_moex_futures_secid("CRZ6") == ""
     assert canonical_moex_futures_secid("SI-3.27") == "Si-3.27"
+    assert canonical_moex_futures_secid("EU-12.26") == "Eu-12.26"
 

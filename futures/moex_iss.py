@@ -18,12 +18,10 @@ def canonical_moex_futures_secid(symbol: str) -> str:
     code = str(symbol or "").strip().upper()
     if not code:
         return ""
-    match = re.fullmatch(r"SI([FGHJKMNQUVXZ]\d{1,2})", code)
-    if match:
-        return "Si" + match.group(1)
-    match = re.fullmatch(r"EU([FGHJKMNQUVXZ]\d{1,2})", code)
-    if match:
-        return "Eu" + match.group(1)
+    # Finam's compact symbols (SIH7, EUZ6, CRZ6, RIZ6, etc.) are not
+    # MOEX ISS SECIDs. A catalog "name" such as Si-3.27 is required.
+    if re.fullmatch(r"[A-Z0-9]{1,10}[FGHJKMNQUVXZ]\d{1,2}", code):
+        return ""
     match = re.fullmatch(r"SI-(\d{1,2}\.\d{2})", code)
     if match:
         return "Si-" + match.group(1)
@@ -86,6 +84,8 @@ async def fetch_moex_futures_security(
     if not normalized or len(normalized) > 40:
         return None
     request_secid = canonical_moex_futures_secid(normalized)
+    if not request_secid:
+        return None
     url = (
         "https://iss.moex.com/iss/engines/futures/markets/forts/"
         f"boards/RFUD/securities/{quote(request_secid, safe='')}.json"

@@ -688,8 +688,16 @@ class FinamAssetMetadataMixin:
             from futures.moex_reference import get_moex_contract_reference
 
             secid = symbol.split("@", 1)[0]
-            moex = await fetch_moex_futures_security(secid)
             reference = get_moex_contract_reference(secid)
+            # Finam's compact ticker (for example SIH7) is not necessarily the
+            # MOEX ISS SECID. Its catalog "name" carries the exchange form
+            # (for example Si-3.27); use only that explicit mapping.
+            moex_secid = str(
+                catalog_item.get("name") or asset.get("name") or ""
+            ).strip()
+            moex = None
+            if moex_secid and not (reference and reference.get("is_perpetual")):
+                moex = await fetch_moex_futures_security(moex_secid)
             if moex is None and reference is None:
                 logger.info(
                     "No reviewed MOEX tick-value reference for %s; metadata is retained for inspection, "
