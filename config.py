@@ -41,7 +41,7 @@ except (OSError, json.JSONDecodeError, ValueError) as exc:
 
 
 _SECRET_ENV_NAME = re.compile(
-    r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I
+    r"(?:^|_)(?:TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)$", re.I
 )
 
 
