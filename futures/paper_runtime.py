@@ -16,7 +16,7 @@ from futures.contracts import FuturesContractSpec
 from futures.order_flow import OrderBookState
 from futures.paper_pipeline import FuturesPaperPipelineResult
 from futures.paper_gate import FuturesPaperGatePolicy
-from futures.portfolio_risk import FuturesPortfolioRiskPolicy
+from futures.portfolio_risk import FuturesPortfolioRiskPolicy, mark_to_market_portfolio
 from futures.paper_policy import (
     FuturesPaperPolicyError,
     FuturesPaperRiskConfig,
@@ -145,13 +145,28 @@ class FuturesPaperRuntime:
         try:
             fee_schedule = self.paper_policy.fee_for(spec.symbol)
             policy_equity = self.paper_policy.starting_equity
+            # Revalue the existing local PAPER portfolio first. Position sizing
+            # must use remaining equity/margin, not the full initial allocation.
+            paper_positions = self.bridge.pipeline.store.list_positions()
+            for position in paper_positions:
+                position_fees = self.paper_policy.fee_for(position.symbol)
+                effective_exit_fees[position.symbol] = position_fees.exit_per_contract
+            portfolio = mark_to_market_portfolio(
+                store=self.bridge.pipeline.store,
+                contracts=effective_contracts,
+                books=effective_books,
+                exit_fee_per_contract=effective_exit_fees,
+                starting_equity=policy_equity,
+                now_monotonic=now_monotonic,
+                max_book_age_sec=self.max_book_age_sec,
+            )
             sizing = calculate_futures_paper_position_size(
                 config=self.paper_policy,
                 contract=spec,
                 direction=observation.scenario.direction,
                 stop_distance_ticks=stop_distance_ticks,
                 slippage_ticks_per_side=slippage_ticks_per_side,
-                available_margin=policy_equity * self.paper_policy.max_margin_utilization_pct,
+                available_margin=max(Decimal("0"), portfolio.available_equity),
             )
         except (FuturesPaperPolicyError, AttributeError, TypeError) as exc:
             reason = "FUTURES_PAPER_SIZING_BLOCKED"
