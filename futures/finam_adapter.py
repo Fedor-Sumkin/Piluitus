@@ -109,7 +109,9 @@ def parse_finam_futures_contract(
     contract_size = _decimal(details.get("contract_size"))
     long_margin = _decimal(params.get("long_initial_margin"))
     short_margin = _decimal(params.get("short_initial_margin"))
-    quantity_step = _positive_integer(params.get("trade_lot_size")) or 1
+    quantity_step = _positive_integer(params.get("trade_lot_size"))
+    if quantity_step is None:
+        return None
     currency = str(
         asset.get("quote_currency")
         or _mapping(params.get("long_initial_margin")).get("currency_code")
