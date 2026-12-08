@@ -5,8 +5,7 @@ import sqlite3
 import pytest
 
 from futures.contracts import FuturesContractSpec
-from futures.paper_state import FuturesPaperStateError
-from futures.portfolio_state import FuturesPaperStateStore
+from futures.portfolio_state import FuturesPaperStateError, FuturesPaperStateStore
 
 
 def make_spec(**overrides):
