@@ -81,7 +81,7 @@ class FuturesContractRegistry:
         key = str(symbol or "").strip().upper()
         if book is None:
             reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
-        elif book.symbol != key:
+        elif book.symbol.strip().upper().split("@", 1)[0] != key.split("@", 1)[0]:
             reasons.append("BOOK_SYMBOL_MISMATCH")
         elif book.quantity_unit != "CONTRACTS":
             reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
