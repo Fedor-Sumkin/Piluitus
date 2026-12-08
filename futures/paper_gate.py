@@ -137,15 +137,19 @@ def evaluate_futures_paper_candidate(
     slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
     price = _decimal(entry_price, "entry_price", positive=True)
 
-    try:
-        contract.validate_quantity(quantity)
-    except ValueError:
+    quantity_valid = isinstance(quantity, int) and not isinstance(quantity, bool) and quantity > 0
+    if quantity_valid:
+        try:
+            contract.validate_quantity(quantity)
+        except ValueError:
+            reasons.append("INVALID_CONTRACT_QUANTITY")
+    else:
         reasons.append("INVALID_CONTRACT_QUANTITY")
 
     if price % contract.price_tick != 0:
         reasons.append("ENTRY_PRICE_NOT_TICK_ALIGNED")
 
-    if contract.tick_value is not None:
+    if contract.tick_value is not None and quantity_valid:
         estimated_risk = (
             Decimal(stop_distance_ticks) * contract.tick_value * quantity
             + fee * quantity
@@ -156,12 +160,13 @@ def evaluate_futures_paper_candidate(
     else:
         reasons.append("CONTRACT_TICK_VALUE_UNCONFIRMED")
 
-    try:
-        required_margin = calculate_required_margin(contract, quantity, scenario.direction or "")
-        if required_margin > margin_budget:
-            reasons.append("MARGIN_EXCEEDS_AVAILABLE_BUDGET")
-    except (ValueError, TypeError):
-        reasons.append("CONTRACT_MARGIN_UNCONFIRMED_OR_QUANTITY_INVALID")
+    if quantity_valid:
+        try:
+            required_margin = calculate_required_margin(contract, quantity, scenario.direction or "")
+            if required_margin > margin_budget:
+                reasons.append("MARGIN_EXCEEDS_AVAILABLE_BUDGET")
+        except (ValueError, TypeError):
+            reasons.append("CONTRACT_MARGIN_UNCONFIRMED_OR_QUANTITY_INVALID")
 
     if reasons:
         return FuturesPaperGateResult(
