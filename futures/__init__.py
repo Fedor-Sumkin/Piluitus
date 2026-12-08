@@ -20,6 +20,13 @@ from futures.research import (
     FuturesResearchObservation,
 )
 from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_policy import (
+    FuturesPaperPolicyError,
+    FuturesPaperFeeSchedule,
+    FuturesPaperRiskConfig,
+    FuturesPaperSizingResult,
+    calculate_futures_paper_position_size,
+)
 from futures.research_paper_bridge import (
     FuturesResearchPaperBridgeError,
     FuturesResearchPaperBridge,
@@ -125,6 +132,11 @@ __all__ = [
     "FuturesResearchShadow",
     "FuturesResearchObservation",
     "FuturesPaperRuntime",
+    "FuturesPaperPolicyError",
+    "FuturesPaperFeeSchedule",
+    "FuturesPaperRiskConfig",
+    "FuturesPaperSizingResult",
+    "calculate_futures_paper_position_size",
     "FuturesResearchPaperBridgeError",
     "FuturesResearchPaperBridge",
     "MarketStructureContext",
