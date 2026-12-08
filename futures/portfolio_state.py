@@ -229,7 +229,10 @@ class FuturesPaperStateStore:
             if current is None or current.side == side:
                 old_qty = current.quantity if current else 0
                 remaining_qty = old_qty + quantity
-                average = ((current.average_entry_price * old_qty + fill_price * quantity) / remaining_qty)
+                average = (
+                    fill_price if current is None
+                    else (current.average_entry_price * old_qty + fill_price * quantity) / remaining_qty
+                )
                 entry_fees = (current.entry_fees_remaining if current else Decimal(0)) + fill_fee
                 position_realized = current.realized_pnl if current else Decimal(0)
                 opened = quantity
