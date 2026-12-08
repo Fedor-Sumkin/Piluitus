@@ -129,5 +129,15 @@
   "ATR_MULTIPLIER": "1.5",
   "LOG_LEVEL": "INFO",
   "PILUITUS_PENDING_BBO_TTL_SEC": "1.5",
-  "PILUITUS_BBO_EXIT_MAX_AGE_SEC": "2.0"
+  "PILUITUS_BBO_EXIT_MAX_AGE_SEC": "2.0",
+  "FUTURES_PAPER": {
+    "enabled": false,
+    "starting_equity": null,
+    "risk_per_trade_pct": null,
+    "max_daily_loss_pct": null,
+    "max_margin_utilization_pct": null,
+    "max_consecutive_losses": null,
+    "max_open_positions": null,
+    "fees": {}
+  }
 }
