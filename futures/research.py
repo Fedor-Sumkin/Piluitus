@@ -275,6 +275,9 @@ class FuturesResearchShadow:
         self, event: Mapping[str, Any], symbol: str, scenario: FuturesScenario | None,
         snapshot: OrderFlowSnapshot, kind: str,
     ) -> tuple[ForwardOutcome, ...]:
+        if not snapshot.valid or snapshot.spread_ticks is None:
+            self.forward.invalidate(symbol)
+            return ()
         try:
             return self.forward.observe(
                 symbol=symbol,
