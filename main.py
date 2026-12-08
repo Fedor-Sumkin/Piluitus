@@ -175,6 +175,18 @@ def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> No
         observation = futures_research_shadow.ingest(event)
         if observation is None:
             return
+        for outcome in observation.forward_outcomes:
+            logger.info(
+                "[FUTURES FORWARD OUTCOME] %s setup=%s direction=%s horizon=%ss "
+                "elapsed=%.1fs gross_ticks=%s MFE=%s MAE=%s spread_cost=%s "
+                "slippage_cost=%s fee_cost=%s net_ticks=%s net_value=%s",
+                outcome.symbol, outcome.setup, outcome.direction,
+                outcome.horizon_seconds, outcome.elapsed_seconds,
+                outcome.gross_markout_ticks, outcome.mfe_ticks, outcome.mae_ticks,
+                outcome.spread_cost_ticks, outcome.slippage_cost_ticks,
+                outcome.fee_cost_ticks, outcome.net_markout_ticks,
+                outcome.net_markout_value,
+            )
         now = time_module.monotonic()
         if now - _futures_research_last_log.get(observation.symbol, 0.0) < 15.0:
             return
