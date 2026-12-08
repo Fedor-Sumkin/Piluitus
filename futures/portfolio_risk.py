@@ -31,6 +31,16 @@ def _decimal(value: object, name: str, *, positive: bool = False) -> Decimal:
     return result
 
 
+def _signed_decimal(value: object, name: str) -> Decimal:
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise FuturesPortfolioRiskError(f"{name} must be numeric") from None
+    if not result.is_finite():
+        raise FuturesPortfolioRiskError(f"{name} must be finite")
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesPositionMark:
     symbol: str
@@ -154,7 +164,7 @@ def evaluate_portfolio_risk(
     policy: FuturesPortfolioRiskPolicy = FuturesPortfolioRiskPolicy(),
 ) -> FuturesPortfolioRiskDecision:
     """Evaluate portfolio-wide limits before any additional PAPER entry."""
-    daily_pnl = _decimal(daily_realized_pnl, "daily_realized_pnl")
+    daily_pnl = _signed_decimal(daily_realized_pnl, "daily_realized_pnl")
     margin_pct = _decimal(policy.max_margin_utilization_pct, "max_margin_utilization_pct", positive=True)
     daily_pct = _decimal(policy.max_daily_loss_pct, "max_daily_loss_pct", positive=True)
     if margin_pct > 1 or daily_pct > 1:
