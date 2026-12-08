@@ -65,7 +65,7 @@ from futures.portfolio_risk import (
     mark_to_market_portfolio,
     evaluate_portfolio_risk,
 )
-from futures.economics import (
+from futures.paper_coordinator import (\n    FuturesIntegratedPaperDecision,\n    evaluate_integrated_futures_paper_entry,\n    build_integrated_futures_paper_decision,\n)\nfrom futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
     calculate_required_margin,
