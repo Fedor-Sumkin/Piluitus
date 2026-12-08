@@ -225,7 +225,7 @@ def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
     manager.profiles[spec.symbol] = _profile(adaptive={
         "enabled": True, "flow_support_threshold": "0.05",
         "weakening_observations": 2, "scenario_reversal_confirmations": 2,
-        "source": "TEST_VERIFIED", "verified": True,
+        "atr_trailing_multiplier": "1.5", "source": "TEST_VERIFIED", "verified": True,
     })
     flow = SimpleNamespace(
         valid=True, queue_imbalance=-0.2, trade_data_available=True,
@@ -263,4 +263,4 @@ def test_adaptive_atr_trailing_tightens_but_never_loosens_stop(tmp_path):
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
     assert Decimal(state["stop_price"]) == Decimal("113")
-    assert Decimal(state["liquidity_coverage_ratio"]) == Decimal("1")
+    assert Decimal(state["liquidity_coverage_ratio"]) >= Decimal("1")

@@ -122,7 +122,7 @@ An optional `adaptive` object can be added inside an exact-contract
 `exit_profiles` entry. It is disabled unless `enabled: true` is explicitly
 set. When enabled it requires a non-empty `source`, `verified: true`,
 `flow_support_threshold` (-1…1), `weakening_observations` (2…6), and
-`scenario_reversal_confirmations` (1…4). The exit manager uses only fresh,
+`scenario_reversal_confirmations` (1…4), and `atr_trailing_multiplier` (positive). The exit manager uses only fresh,
 valid Research Shadow flow/structure observations and requires consecutive
 confirmation; missing or stale features do not create an exit signal.
 
