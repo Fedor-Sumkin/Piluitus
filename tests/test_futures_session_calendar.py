@@ -15,7 +15,7 @@ def _profile(**changes):
             "2": [{"start": "10:00", "end": "18:50"}],
             "3": [{"start": "10:00", "end": "18:50"}],
             "4": [{"start": "10:00", "end": "18:50"}],
-            "6": [{"start": "19:00", "end": "23:50", "end_day_offset": 1}],
+            "6": [{"start": "19:00", "end": "03:50", "end_day_offset": 1}],
         },
         "holidays": [],
         "special_sessions": {},
@@ -41,7 +41,7 @@ def test_resolves_overnight_session_from_previous_session_date():
     )
     assert result["status"] == "OPEN"
     assert result["session_date"] == "2026-12-07"
-    assert result["session_end"] == "2026-12-08T23:50:00+03:00"
+    assert result["session_end"] == "2026-12-08T03:50:00+03:00"
 
 
 def test_holiday_and_special_session_override_weekly_schedule():
