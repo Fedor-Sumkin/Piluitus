@@ -7,6 +7,7 @@ from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_pipeline import FuturesPaperPipeline
 from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_policy import FuturesPaperRiskConfig
 from futures.portfolio_state import FuturesPaperStateStore
 from futures.research import FuturesResearchObservation
 from futures.research_paper_bridge import FuturesResearchPaperBridge
@@ -62,8 +63,27 @@ def _runtime(tmp_path, spec=None, book=None):
     registry = FuturesContractRegistry()
     if spec is not None:
         registry.replace([spec])
+    policy = {
+        "enabled": True,
+        "starting_equity": "100000",
+        "risk_per_trade_pct": "0.00016",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "fees": {
+            "SI-3.27@RTSX": {
+                "round_trip_per_contract": "4",
+                "execution_per_contract": "2",
+                "exit_per_contract": "2",
+                "source": "TEST_VERIFIED_TARIFF",
+                "verified": True,
+            }
+        },
+    }
     return FuturesPaperRuntime(
-        research=Research(), registry=registry, bridge=bridge
+        research=Research(), registry=registry, bridge=bridge,
+        paper_policy_config=policy,
     ), store
 
 
@@ -134,3 +154,48 @@ def test_runtime_uses_registry_spec_and_shadow_book_for_paper_pipeline(tmp_path)
     result = _run(runtime)
     assert result.status == "PAPER_FILLED"
     assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+def test_runtime_blocks_when_central_paper_policy_is_disabled(tmp_path):
+    class Research:
+        def latest_book(self, symbol):
+            return _book()
+
+    store = FuturesPaperStateStore(tmp_path / "disabled.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    bridge = FuturesResearchPaperBridge(pipeline)
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    runtime = FuturesPaperRuntime(
+        research=Research(), registry=registry, bridge=bridge,
+        paper_policy_config={"enabled": False},
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("FUTURES_PAPER_DISABLED",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    runtime.paper_policy = FuturesPaperRiskConfig.from_mapping({
+        "enabled": True,
+        "starting_equity": "100000",
+        "risk_per_trade_pct": "0.00016",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "fees": {
+            "OTHER@RTSX": {
+                "round_trip_per_contract": "4",
+                "execution_per_contract": "2",
+                "exit_per_contract": "2",
+                "source": "TEST",
+                "verified": True,
+            }
+        },
+    })
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("FUTURES_PAPER_FEES_UNVERIFIED",)
+    assert store.list_orders() == ()
