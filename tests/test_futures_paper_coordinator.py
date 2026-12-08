@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -124,6 +124,8 @@ def test_builder_fails_closed_on_missing_fresh_book(tmp_path):
             contract=make_contract(), scenario=make_scenario(), quantity=1,
             entry_price="110", stop_distance_ticks=10,
             fee_round_trip_per_contract="5", slippage_ticks_per_side="0.5",
-            daily_realized_pnl="0", consecutive_losses=0,
+            daily_realized_pnl="999999", consecutive_losses=99,
+            session_start=datetime.now(timezone.utc) - timedelta(hours=1),
+            session_end=datetime.now(timezone.utc) + timedelta(hours=1),
             session_open=True, market_data_fresh=True, today=date(2026, 12, 8),
         )
