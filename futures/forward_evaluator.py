@@ -89,6 +89,7 @@ class _ActiveScenario:
     setup: str
     direction: str
     entry_time: datetime
+    last_event_time: datetime
     entry_monotonic: float
     entry_price: Decimal
     spread_ticks: Decimal
@@ -173,10 +174,11 @@ class FuturesForwardEvaluator:
         for active_key, active in list(self._active.items()):
             if active.symbol != symbol_key:
                 continue
-            if received <= active.last_monotonic or event_at <= active.entry_time:
+            if received <= active.last_monotonic or event_at <= active.last_event_time:
                 self._counts["out_of_order_mark"] += 1
                 continue
             active.last_monotonic = received
+            active.last_event_time = event_at
             signed_ticks = (
                 (mark - active.entry_price) / active.economics.price_tick
                 * (Decimal("1") if active.direction == "BUY" else Decimal("-1"))
@@ -232,8 +234,9 @@ class FuturesForwardEvaluator:
                     active_key = (*key, self._sample_sequence)
                     self._active[active_key] = _ActiveScenario(
                         symbol=symbol_key, setup=setup, direction=direction,
-                        entry_time=event_at, entry_monotonic=received,
-                        entry_price=mark, spread_ticks=spread, economics=economics,
+                        entry_time=event_at, last_event_time=event_at,
+                        entry_monotonic=received, entry_price=mark,
+                        spread_ticks=spread, economics=economics,
                         completed_horizons=set(), last_monotonic=received,
                     )
                     self._counts["scenario_samples_started"] += 1
