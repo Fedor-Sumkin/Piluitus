@@ -69,10 +69,10 @@ def test_position_size_obeys_stop_risk_margin_and_quantity_step():
         stop_distance_ticks=10, slippage_ticks_per_side="0.5",
         available_margin="200000",
     )
-    assert result.quantity == 48
+    assert result.quantity == 16
     assert result.estimated_risk_per_contract == Decimal("115")
-    assert result.estimated_total_risk == Decimal("5520")
-    assert result.estimated_total_margin == Decimal("576000")
+    assert result.estimated_total_risk == Decimal("1840")
+    assert result.estimated_total_margin == Decimal("192000")
 
 
 def test_position_size_rounds_down_to_quantity_step():
@@ -81,7 +81,7 @@ def test_position_size_rounds_down_to_quantity_step():
         direction="SELL", stop_distance_ticks=10,
         slippage_ticks_per_side="0", available_margin="1000000",
     )
-    assert result.quantity == 40
+    assert result.quantity == 20
 
 
 def test_rejects_unverified_tick_value_and_too_small_budget():
