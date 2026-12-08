@@ -153,6 +153,14 @@ class FuturesPaperStateStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_trade_outcomes_closed_at
                     ON trade_outcomes(closed_at, close_fill_id);
+                CREATE TABLE IF NOT EXISTS realized_events (
+                    fill_id TEXT PRIMARY KEY,
+                    symbol TEXT NOT NULL,
+                    realized_pnl_delta TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_realized_events_occurred_at
+                    ON realized_events(occurred_at, fill_id);
                 INSERT OR IGNORE INTO account(singleton, realized_pnl, fees_total)
                 VALUES(1, '0', '0');
             """)
@@ -285,6 +293,11 @@ class FuturesPaperStateStore:
                 "INSERT INTO fills(fill_id,order_id,symbol,side,quantity,price,fee,applied_at) VALUES(?,?,?,?,?,?,?,?)",
                 (fill_id, order_id, spec.symbol, side, quantity, str(fill_price), str(fill_fee), timestamp),
             )
+            if closed:
+                db.execute(
+                    "INSERT INTO realized_events(fill_id,symbol,realized_pnl_delta,occurred_at) VALUES(?,?,?,?)",
+                    (fill_id, spec.symbol, str(realized_delta), timestamp),
+                )
             if closed_trade_pnl is not None:
                 db.execute(
                     "INSERT INTO trade_outcomes(close_fill_id,symbol,realized_pnl,closed_at) VALUES(?,?,?,?)",
@@ -411,23 +424,30 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("session_end must be after session_start")
         start_iso, end_iso = start.isoformat(), end.isoformat()
         with self._connect() as db:
-            rows = db.execute(
+            outcomes = db.execute(
                 """SELECT close_fill_id, realized_pnl, closed_at
                    FROM trade_outcomes
                    WHERE closed_at >= ? AND closed_at < ?
                    ORDER BY closed_at, close_fill_id""",
                 (start_iso, end_iso),
             ).fetchall()
-        pnl_values = [Decimal(row["realized_pnl"]) for row in rows]
+            events = db.execute(
+                """SELECT realized_pnl_delta FROM realized_events
+                   WHERE occurred_at >= ? AND occurred_at < ?
+                   ORDER BY occurred_at, fill_id""",
+                (start_iso, end_iso),
+            ).fetchall()
+        outcome_values = [Decimal(row["realized_pnl"]) for row in outcomes]
+        event_values = [Decimal(row["realized_pnl_delta"]) for row in events]
         streak = 0
-        for value in reversed(pnl_values):
+        for value in reversed(outcome_values):
             if value < 0:
                 streak += 1
             else:
                 break
         return FuturesSessionRiskStats(
-            realized_pnl=sum(pnl_values, Decimal(0)),
-            completed_trades=len(pnl_values),
+            realized_pnl=sum(event_values, Decimal(0)),
+            completed_trades=len(outcome_values),
             consecutive_losses=streak,
         )
 
