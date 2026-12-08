@@ -1,0 +1,99 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from futures.contracts import FuturesContractSpec
+from futures.paper_policy import (
+    FuturesPaperPolicyError,
+    FuturesPaperRiskConfig,
+    calculate_futures_paper_position_size,
+)
+
+
+def _contract(**changes):
+    values = dict(
+        symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("10"),
+        tick_value_source="OFFICIAL_MOEX_SPEC", quantity_step=2,
+        minimum_quantity=2, initial_margin_long=Decimal("12000"),
+        initial_margin_short=Decimal("12500"), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )
+    values.update(changes)
+    return FuturesContractSpec(**values)
+
+
+def _config(**changes):
+    raw = {
+        "enabled": True,
+        "starting_equity": "1000000",
+        "risk_per_trade_pct": "0.005",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "fees": {
+            "SI-3.27@RTSX": {
+                "round_trip_per_contract": "5",
+                "execution_per_contract": "2.5",
+                "exit_per_contract": "2.5",
+                "source": "FINAM_OFFICIAL_TARIFF",
+                "verified": True,
+            }
+        },
+    }
+    raw.update(changes)
+    return FuturesPaperRiskConfig.from_mapping(raw)
+
+
+def test_disabled_is_safe_default_and_does_not_load_risk_values():
+    result = FuturesPaperRiskConfig.from_mapping({"enabled": False})
+    assert result.enabled is False
+    assert result.fees == {}
+
+
+def test_enabled_config_requires_all_values_and_verified_fees():
+    with pytest.raises(FuturesPaperPolicyError, match="missing required"):
+        FuturesPaperRiskConfig.from_mapping({"enabled": True})
+    with pytest.raises(FuturesPaperPolicyError, match="not explicitly verified"):
+        _config(fees={"SI-3.27@RTSX": {
+            "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+            "exit_per_contract": "2.5", "source": "FINAM", "verified": False,
+        }})
+
+
+def test_position_size_obeys_stop_risk_margin_and_quantity_step():
+    result = calculate_futures_paper_position_size(
+        config=_config(), contract=_contract(), direction="BUY",
+        stop_distance_ticks=10, slippage_ticks_per_side="0.5",
+        available_margin="200000",
+    )
+    assert result.quantity == 48
+    assert result.estimated_risk_per_contract == Decimal("115")
+    assert result.estimated_total_risk == Decimal("5520")
+    assert result.estimated_total_margin == Decimal("576000")
+
+
+def test_position_size_rounds_down_to_quantity_step():
+    result = calculate_futures_paper_position_size(
+        config=_config(), contract=_contract(quantity_step=5, minimum_quantity=5),
+        direction="SELL", stop_distance_ticks=10,
+        slippage_ticks_per_side="0", available_margin="1000000",
+    )
+    assert result.quantity == 40
+
+
+def test_rejects_unverified_tick_value_and_too_small_budget():
+    with pytest.raises(FuturesPaperPolicyError, match="tick value"):
+        calculate_futures_paper_position_size(
+            config=_config(), contract=_contract(tick_value_source="unknown"),
+            direction="BUY", stop_distance_ticks=10,
+            slippage_ticks_per_side="0", available_margin="200000",
+        )
+    with pytest.raises(FuturesPaperPolicyError, match="minimum contract"):
+        calculate_futures_paper_position_size(
+            config=_config(), contract=_contract(), direction="BUY",
+            stop_distance_ticks=10000, slippage_ticks_per_side="0",
+            available_margin="1000",
+        )
