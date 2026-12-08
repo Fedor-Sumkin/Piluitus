@@ -40,10 +40,12 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(result.gross_markout_ticks, 1)
         self.assertEqual(result.mfe_ticks, 1)
         self.assertEqual(result.mae_ticks, 0)
-        self.assertEqual(result.spread_cost_ticks, 2)
+        self.assertEqual(result.entry_spread_ticks, 2)
+        self.assertEqual(result.exit_spread_ticks, 2)
+        self.assertEqual(result.spread_cost_ticks, 4)
         self.assertEqual(result.slippage_cost_ticks, 1)
         self.assertEqual(result.fee_cost_ticks, 2)
-        self.assertEqual(result.net_markout_ticks, -4)
+        self.assertEqual(result.net_markout_ticks, -6)
         self.assertEqual(self.observe(215, 105, self.ready)[0].horizon_seconds, 180)
 
     def test_book_confirmed_setup_enters_on_first_later_trade_print(self):
