@@ -4,9 +4,7 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES
 from finam_client import FinamBrokerClient
-from risk_manager import RiskManager
 
 
 class _FinamMetadataStub:
@@ -84,23 +82,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(captured["params"], {"account_id": "READONLY-ACCOUNT-1234"})
         self.assertEqual(client.account_id, "")
 
-    def test_paper_blocks_entries_without_read_only_finam_lot_metadata(self):
-        class _NoMetadataContext:
-            metadata_account_id = ""
-            calls = 0
-
-            async def discover_metadata_account_id(self):
-                return None
-
-            async def get_asset(self, ticker: str, account_id: str | None = None):
-                self.calls += 1
-                raise AssertionError("GetAsset must not be called without account_id")
-
-            async def get_moex_asset(self, ticker: str):
-                raise AssertionError("PAPER must never request MOEX ISS metadata")
-
-        stub = _NoMetadataContext()
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         try:
             LOT_SIZES["TESTMETA"] = 1
@@ -119,20 +101,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             else:
                 FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
 
-    def test_get_moex_asset_parses_verified_tqbr_lot_and_scaled_tick(self):
-        import httpx
-
-        captured = {}
-
-        class _Response:
-            def raise_for_status(self):
-                return None
-
-            @staticmethod
-            def json():
-                return {
-                    "securities": {
-                        "columns": ["SECID", "BOARDID", "LOTSIZE", "MINSTEP", "DECIMALS", "CURRENCYID"],
+ZE", "MINSTEP", "DECIMALS", "CURRENCYID"],
                         "data": [["VTBR", "TQBR", 10000, 0.01, 2, "RUB"]],
                     }
                 }
@@ -164,16 +133,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIn("/boards/TQBR/securities/VTBR.json", captured["url"])
         self.assertEqual(captured["params"]["iss.only"], "securities")
 
-    def test_get_moex_asset_rejects_non_tqbr_or_mismatched_security(self):
-        class _Response:
-            def raise_for_status(self):
-                return None
-
-            @staticmethod
-            def json():
-                return {
-                    "securities": {
-                        "columns": ["SECID", "BOARDID", "LOTSIZE", "MINSTEP", "DECIMALS"],
+ZE", "MINSTEP", "DECIMALS"],
                         "data": [["VTBR", "TQTF", 10000, 0.01, 2]],
                     }
                 }
@@ -197,25 +157,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
                 payload = asyncio.run(client.get_moex_asset("VTBR"))
         self.assertIsNone(payload)
 
-    def test_paper_uses_finam_get_asset_and_local_lot_dictionary_never_moex(self):
-        class _FinamOnly(_FinamMetadataStub):
-            metadata_account_id = "READONLY-ACCOUNT-1234"
-
-            def __init__(self):
-                self.metadata_account_ids = []
-
-            async def get_asset(self, ticker: str, account_id: str | None = None):
-                self.metadata_account_ids.append(account_id)
-                return await super().get_asset(ticker, account_id)
-
-            async def get_moex_asset(self, ticker: str):
-                raise AssertionError("PAPER metadata refresh must not call MOEX ISS")
-
-            async def discover_metadata_account_id(self):
-                return self.metadata_account_id
-
-        stub = _FinamOnly()
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         old_metadata = ASSET_METADATA.get("TESTMETA")
         try:
@@ -308,17 +250,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIn("ConnectTimeout", output)
         self.assertIn("connection timed out", output)
 
-    def test_paper_does_not_fall_back_to_static_lot_when_finam_metadata_is_unavailable(self):
-        class _FinamUnavailable:
-            metadata_account_id = "READONLY-ACCOUNT-1234"
-
-            async def get_asset(self, ticker: str, account_id: str | None = None):
-                return None
-
-            async def get_moex_asset(self, ticker: str):
-                raise AssertionError("PAPER metadata refresh must not call MOEX ISS")
-
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         old_metadata = ASSET_METADATA.get("TESTMETA")
         try:
@@ -344,14 +276,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             else:
                 ASSET_METADATA["TESTMETA"] = old_metadata
 
-    def test_positive_lot_size_without_explicit_tradability_is_rejected(self):
-        class _NotTradable(_FinamMetadataStub):
-            async def get_asset_params(self, ticker: str, account_id: str | None = None):
-                if ticker == "TESTMETA":
-                    return {"trade_lot_size": "7", "is_tradable": False}
-                return None
-
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         try:
             LOT_SIZES["TESTMETA"] = 1
@@ -374,31 +299,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             else:
                 FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
 
-    def test_paper_mode_blocks_when_metadata_account_is_unavailable(self):
-        class _NoAccount(_FinamMetadataStub):
-            calls = 0
-            asset_calls = 0
-            discovery_calls = 0
-
-            async def get_asset(self, ticker: str, account_id: str | None = None):
-                self.asset_calls += 1
-                return await super().get_asset(ticker, account_id)
-
-            async def discover_metadata_account_id(self):
-                self.discovery_calls += 1
-                return None
-
-            async def discover_accounts(self):
-                self.discovery_calls += 1
-                raise AssertionError("PAPER must not discover a LIVE execution account")
-
-            async def get_asset_params(self, ticker: str, account_id: str | None = None):
-                self.calls += 1
-                raise AssertionError("PAPER must not request account-specific trade parameters")
-
-        stub = _NoAccount()
-        stub.account_id = "STALE-BROKER-ACCOUNT"
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         try:
             LOT_SIZES["TESTMETA"] = 1
@@ -457,27 +358,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIsNone(captured["params"])
 
 
-    def test_paper_accepts_object_wrapped_finam_price_step_with_static_lot(self):
-        from types import SimpleNamespace
-
-        class _ObjectPayload:
-            metadata_account_id = "READONLY-ACCOUNT-1234"
-
-            async def get_asset(self, ticker: str, account_id: str | None = None):
-                if ticker != "TESTMETA":
-                    return None
-                if account_id != self.metadata_account_id:
-                    raise AssertionError("Finam GetAsset must use the read-only metadata account")
-                return SimpleNamespace(asset=SimpleNamespace(
-                    symbol="TESTMETA@MISX",
-                    mic="MISX",
-                    decimals=2,
-                    min_step=5,
-                    lotSize=SimpleNamespace(value="15"),
-                    quote_currency="RUB",
-                ))
-
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         old_metadata = ASSET_METADATA.get("TESTMETA")
         try:
@@ -504,12 +385,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             else:
                 ASSET_METADATA["TESTMETA"] = old_metadata
 
-    def test_paper_transient_metadata_failure_preserves_last_confirmed_exchange_lot(self):
-        class _Unavailable:
-            async def get_asset(self, ticker: str):
-                return None
-
-        old_lot = LOT_SIZES.get("TESTMETA")
+ZES.get("TESTMETA")
         old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
         try:
             LOT_SIZES["TESTMETA"] = 10

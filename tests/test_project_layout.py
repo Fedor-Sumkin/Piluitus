@@ -21,20 +21,26 @@ def test_futures_entrypoints_and_single_page_console() -> None:
     assert not (templates / "futures.html").exists()
 
 
-def test_legacy_equity_trading_packages_are_absent() -> None:
-    for package in ("strategy", "execution", "risk", "portfolio"):
+def test_legacy_equity_trading_and_ai_packages_are_absent() -> None:
+    for package in ("strategy", "execution", "risk", "portfolio", "ai"):
         assert not (PROJECT_ROOT / package).exists()
     for module in (
         "candidate_recovery.py", "execution_layer.py", "pnl_exporter.py",
         "portfolio_metrics.py", "risk_limits.py", "risk_manager.py",
         "scalping_strategy.py", "screener.py", "screener_funnel.py",
         "shadow_outcomes.py", "signal_guard.py", "minute_bar_patterns.py",
+        "ai_engine.py", "vllm_client.py", "knowledge_parser.py",
+        "rag_prompt_utils.py", "news_parser.py",
     ):
         assert not (PROJECT_ROOT / module).exists()
 
 
-def test_equity_historical_ticks_are_not_part_of_futures_branch() -> None:
+def test_legacy_data_pipelines_are_absent_but_reference_sources_are_preserved() -> None:
     assert not (PROJECT_ROOT / "data" / "historical_ticks").exists()
+    assert not (PROJECT_ROOT / "tools" / "data").exists()
+    assert not (PROJECT_ROOT / "tools" / "knowledge").exists()
+    assert not (PROJECT_ROOT / "tools" / "maintenance").exists()
+    assert (PROJECT_ROOT / "data" / "knowledge" / "sources").is_dir()
 
 
 def test_patch_implementations_and_legacy_launchers_exist() -> None:
@@ -72,23 +78,6 @@ def test_gitignore_covers_virtualenv_bytecode_and_runtime_logs() -> None:
         "live_market_logs/", "*.log", "test-logs/piluitus_session_*.txt",
     ):
         assert pattern in ignore
-
-
-def test_legacy_clean_rag_command_is_disabled_without_touching_runtime_knowledge(tmp_path: Path) -> None:
-    knowledge_path = PROJECT_ROOT / "data" / "knowledge" / "ai_market_knowledge.json"
-    before = knowledge_path.read_bytes()
-    result = subprocess.run(
-        [sys.executable, str(PROJECT_ROOT / "clean_rag.py")],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=20,
-        check=False,
-    )
-    assert result.returncode == 2
-    assert "DISABLED:" in result.stdout
-    assert knowledge_path.read_bytes() == before
 
 
 def test_fallback_aof_path_is_anchored_to_project_root() -> None:
