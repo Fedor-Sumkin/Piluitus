@@ -167,6 +167,15 @@ else:
         ", ".join(sorted(_futures_order_flow_units)),
     )
 
+    _forward_diagnostics = futures_research_shadow.forward.diagnostics()
+    logger.info(
+        "[FUTURES FORWARD EVALUATOR] horizons=%s economics_configured=%s "
+        "economics_config_errors=%s; no orders or PAPER/LIVE decisions are affected.",
+        _forward_diagnostics["horizons_seconds"],
+        ",".join(_forward_diagnostics["configured_symbols"]) or "none",
+        _forward_diagnostics["economics_config_errors"] or "none",
+    )
+
 
 def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> None:
     if futures_research_shadow is None:
