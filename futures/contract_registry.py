@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from math import isfinite
 from threading import RLock
 from typing import Iterable
 
@@ -96,6 +97,13 @@ class FuturesContractRegistry:
         base = self.readiness(symbol, today=today)
         reasons = list(base.reasons)
         key = str(symbol or "").strip().upper()
+        if (
+            not isfinite(float(now_monotonic))
+            or not isfinite(float(max_book_age_sec))
+            or max_book_age_sec <= 0
+        ):
+            reasons.append("BOOK_FRESHNESS_POLICY_INVALID")
+            return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
         if book is None:
             reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
         elif book.symbol.strip().upper().split("@", 1)[0] != key.split("@", 1)[0]:
