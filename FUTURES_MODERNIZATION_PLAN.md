@@ -121,6 +121,27 @@ order execution and PnL are futures-specific.
   reconciliation state. Only after those are independently tested should this
   gate be considered for PAPER routing.
 
+### Stage 3 implementation checkpoint — conservative PAPER execution simulator
+
+- Added a pure market-order depth sweep using only the supplied reconstructed
+  book snapshot. It reports per-level fills, weighted average price, explicit
+  per-contract fees, filled/remaining quantity and partial/unfilled status.
+- Added explicit adverse-selection price adjustment and latency metadata. These
+  are caller-supplied assumptions, not fabricated measurements or hidden
+  delays; calibration must come from observed feed/order timing.
+- Added passive-limit simulation that requires a visible same-side price level,
+  explicit queue-ahead quantity and observed traded volume at that price.
+  Cancellations ahead are not assumed, and elapsed time alone never creates fills.
+- Rejects stale/crossed/non-snapshot books, non-contract quantity units,
+  fractional contract depth, off-tick prices and marketable orders passed to
+  the passive-limit path. The simulator has no broker or order-router access.
+- Added regression tests for depth sweeps, partial fills, bid/ask direction,
+  queue depletion, zero fills, stale books, unit mismatches and invalid ticks.
+- Still outstanding before any PAPER routing: validate fee tariff wiring,
+  latency/adverse-selection calibration, portfolio-level margin reservation,
+  durable position state and restart reconciliation. This simulator is not yet
+  evidence of realistic live fill quality and must remain research/PAPER-only.
+
 ## Current implementation
 
 Stage 1 now includes the provider-neutral contract model, deterministic
