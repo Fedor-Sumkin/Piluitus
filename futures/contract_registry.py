@@ -77,6 +77,8 @@ class FuturesContractRegistry:
             reasons.append("CONTRACT_TICK_VALUE_UNCONFIRMED")
         if spec.initial_margin_long is None or spec.initial_margin_short is None:
             reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
+        if not spec.is_perpetual and spec.expiration_date is None:
+            reasons.append("CONTRACT_EXPIRATION_DATE_UNCONFIRMED")
         if not spec.is_perpetual and spec.last_trade_date is None:
             reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
         elif today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
