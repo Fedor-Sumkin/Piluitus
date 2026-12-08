@@ -138,7 +138,8 @@
     "max_margin_utilization_pct": null,
     "max_consecutive_losses": null,
     "max_open_positions": null,
-    "fees": {}
+    "fees": {},
+    "execution_profiles": {}
   },
   "FUTURES_SESSIONS": {}
 }

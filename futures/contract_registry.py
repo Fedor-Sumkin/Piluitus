@@ -118,6 +118,11 @@ class FuturesContractRegistry:
             reasons.append("BOOK_STALE")
         return FuturesContractReadiness(key, not reasons, tuple(dict.fromkeys(reasons)))
 
+    def all_specs(self) -> tuple[FuturesContractSpec, ...]:
+        """Return an immutable snapshot of verified contract metadata."""
+        with self._lock:
+            return tuple(self._specs.values())
+
     def diagnostics(self) -> dict:
         with self._lock:
             specs = tuple(self._specs.values())

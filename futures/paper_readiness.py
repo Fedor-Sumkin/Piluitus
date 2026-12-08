@@ -1,7 +1,7 @@
 """Combined readiness diagnostics for the isolated futures PAPER pipeline.
 
 A contract is start-ready only when its contract/book, verified fees and exact
-contract-specific verified exchange session profile are all present.
+contract-specific verified exchange session profile and explicit execution assumptions are present.
 """
 from __future__ import annotations
 
@@ -50,12 +50,31 @@ def build_futures_paper_readiness(
                 row_reasons.append("VERIFIED_FEE_SCHEDULE_MISSING")
         else:
             row_reasons.append("PAPER_POLICY_DISABLED")
+        execution_profiles = config.get("execution_profiles", {})
+        execution_profile = execution_profiles.get(symbol) if isinstance(execution_profiles, Mapping) else None
+        execution_verified = False
+        if isinstance(execution_profile, Mapping):
+            stop_ticks = execution_profile.get("stop_distance_ticks")
+            slippage_ticks = execution_profile.get("slippage_ticks_per_side")
+            try:
+                stop_valid = isinstance(stop_ticks, int) and not isinstance(stop_ticks, bool) and stop_ticks > 0
+                slippage_value = float(slippage_ticks)
+                slippage_valid = slippage_value >= 0 and slippage_value < float("inf")
+            except (TypeError, ValueError, OverflowError):
+                stop_valid = slippage_valid = False
+            execution_verified = (
+                execution_profile.get("verified") is True
+                and bool(str(execution_profile.get("source") or "").strip())
+                and stop_valid and slippage_valid
+            )
+        if not execution_verified:
+            row_reasons.append("VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID")
         session_status = calendar.profile_status(symbol)
         if not session_status["ready"]:
             row_reasons.append(str(session_status["reason"]))
         contract_ready = bool(
             policy.enabled and raw.get("paper_readiness") and fee_verified
-            and session_status["ready"]
+            and session_status["ready"] and execution_verified
         )
         if contract_ready:
             ready_count += 1
@@ -65,6 +84,7 @@ def build_futures_paper_readiness(
             "contract_and_book_ready": bool(raw.get("paper_readiness")),
             "verified_fees": fee_verified,
             "verified_session_calendar": bool(session_status["ready"]),
+            "verified_execution_profile": execution_verified,
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),
             "reasons": list(dict.fromkeys(row_reasons)),
