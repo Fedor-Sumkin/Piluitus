@@ -5,8 +5,8 @@ Monetary tick value is deliberately not inferred from MINSTEP or contract size.
 """
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
@@ -18,16 +18,16 @@ def canonical_moex_futures_secid(symbol: str) -> str:
     code = str(symbol or "").strip().upper()
     if not code:
         return ""
-    match = re.fullmatch(r"SI([FGHJKMNQUVXZ]\\d{1,2})", code)
+    match = re.fullmatch(r"SI([FGHJKMNQUVXZ]\d{1,2})", code)
     if match:
         return "Si" + match.group(1)
-    match = re.fullmatch(r"EU([FGHJKMNQUVXZ]\\d{1,2})", code)
+    match = re.fullmatch(r"EU([FGHJKMNQUVXZ]\d{1,2})", code)
     if match:
         return "Eu" + match.group(1)
-    match = re.fullmatch(r"SI-(\\d{1,2}\\.\\d{2})", code)
+    match = re.fullmatch(r"SI-(\d{1,2}\.\d{2})", code)
     if match:
         return "Si-" + match.group(1)
-    match = re.fullmatch(r"EU-(\\d{1,2}\\.\\d{2})", code)
+    match = re.fullmatch(r"EU-(\d{1,2}\.\d{2})", code)
     if match:
         return "Eu-" + match.group(1)
     return code
