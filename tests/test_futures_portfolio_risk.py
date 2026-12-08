@@ -112,7 +112,7 @@ def test_portfolio_limits_block_new_entries(tmp_path):
     open_long(store)
     marked = snapshot(store)
     decision = evaluate_portfolio_risk(
-        snapshot=marked, daily_realized_pnl="-3000", consecutive_losses=5,
+        snapshot=marked, daily_realized_pnl="-4000", consecutive_losses=5,
         policy=FuturesPortfolioRiskPolicy(
             max_margin_utilization_pct=Decimal("0.10"),
             max_daily_loss_pct=Decimal("0.03"),
