@@ -163,6 +163,7 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
             "symbol": "SI-3.27",
             "price_tick": Decimal("1"),
             "last_trade_date": "2027-03-18",
+            "expiration_date": "2027-03-19",
             "metadata_source": "MOEX_ISS_FORTS_RFUD",
         }
 
@@ -173,6 +174,7 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
     assert len(specs) == 1
     assert specs[0].symbol == "SI-3.27@RTSX"
     assert specs[0].last_trade_date == date(2027, 3, 18)
+    assert specs[0].expiration_date == date(2027, 3, 19)
     assert specs[0].is_tradable is True
     assert specs[0].tick_value == Decimal("1")
     assert specs[0].tick_value_source == "MOEX_OFFICIAL_FX_FUTURES_PARAMETERS"
@@ -181,18 +183,34 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
 def test_moex_reference_only_contains_explicitly_supported_futures():
     from futures.moex_reference import get_moex_contract_reference
 
-    si = get_moex_contract_reference("Si-3.27")
-    cny = get_moex_contract_reference("CNY-3.27")
+    si = get_moex_contract_reference("SIH7")
+    eu = get_moex_contract_reference("EUZ6")
+    cr = get_moex_contract_reference("CRZ6")
+    cny_perpetual = get_moex_contract_reference("CNYRUBF")
+    eur_perpetual = get_moex_contract_reference("EURRUBF")
+    usd_perpetual = get_moex_contract_reference("USDRUBF")
+    sber_perpetual = get_moex_contract_reference("SBERF")
+    gazp_perpetual = get_moex_contract_reference("GAZPF")
     imoexf = get_moex_contract_reference("IMOEXF")
 
+    for reference in (si, eu, cr, cny_perpetual, eur_perpetual, usd_perpetual, sber_perpetual, gazp_perpetual, imoexf):
+        assert reference is not None
     assert si["tick_value"] == Decimal("1")
     assert si["contract_size"] == Decimal("1000")
-    assert cny["price_tick"] == Decimal("0.0005")
-    assert cny["tick_value"] == Decimal("5")
+    assert eu["price_tick"] == Decimal("1")
+    assert eu["tick_value"] == Decimal("1")
+    assert cr["price_tick"] == Decimal("0.001")
+    assert cr["tick_value"] == Decimal("1")
+    assert cr["contract_size"] == Decimal("1000")
+    assert cny_perpetual["tick_value"] == Decimal("1")
+    assert eur_perpetual["tick_value"] == Decimal("10")
+    assert usd_perpetual["tick_value"] == Decimal("10")
+    assert sber_perpetual["contract_size"] == Decimal("100")
+    assert gazp_perpetual["tick_value"] == Decimal("1")
     assert imoexf["price_tick"] == Decimal("0.5")
     assert imoexf["tick_value"] == Decimal("5")
     assert imoexf["is_perpetual"] is True
-    assert get_moex_contract_reference("UNKNOWN-3.27") is None
+    assert get_moex_contract_reference("UNKNOWNZ6") is None
 
 
 
@@ -349,3 +367,12 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     assert specs[0].symbol == "SI-3.27@RTSX"
     assert client._futures_contract_discovery_diagnostics["catalog_source"] == "ASSETS_ALL_ACTIVE_FALLBACK"
     assert client._futures_contract_discovery_diagnostics["future_candidate_count"] == 1
+
+def test_moex_iss_symbol_restores_canonical_currency_contract_case():
+    from futures.moex_iss import canonical_moex_futures_secid
+
+    assert canonical_moex_futures_secid("SIH7") == "SiH7"
+    assert canonical_moex_futures_secid("EUZ6") == "EuZ6"
+    assert canonical_moex_futures_secid("CRZ6") == "CRZ6"
+    assert canonical_moex_futures_secid("SI-3.27") == "Si-3.27"
+

@@ -699,15 +699,21 @@ class FinamAssetMetadataMixin:
                 return spec, None
 
             try:
-                exchange_tick = moex["price_tick"] if moex is not None else reference["price_tick"]
+                exchange_tick = (
+                    moex["price_tick"] if moex is not None
+                    else reference["price_tick"] if reference is not None
+                    else spec.price_tick
+                )
+                # Compare every available source independently. A matching ISS
+                # row must not hide a conflict between Finam and the reviewed
+                # family reference.
+                tick_conflict = exchange_tick != spec.price_tick
                 if reference is not None and exchange_tick != reference["price_tick"]:
                     tick_conflict = True
                     logger.error(
                         "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s.",
                         symbol, exchange_tick, reference["price_tick"],
                     )
-                else:
-                    tick_conflict = exchange_tick != spec.price_tick
                 size_conflict = bool(
                     reference is not None
                     and spec.contract_size is not None
@@ -720,8 +726,14 @@ class FinamAssetMetadataMixin:
                     )
 
                 moex_last_trade = (
-                    date.fromisoformat(moex["last_trade_date"])
-                    if moex is not None else spec.last_trade_date
+                    date.fromisoformat(str(moex["last_trade_date"])[:10])
+                    if moex is not None and moex.get("last_trade_date")
+                    else spec.last_trade_date
+                )
+                moex_expiration = (
+                    date.fromisoformat(str(moex["expiration_date"])[:10])
+                    if moex is not None and moex.get("expiration_date")
+                    else spec.expiration_date
                 )
                 if reference is not None:
                     spec = replace(
@@ -731,6 +743,7 @@ class FinamAssetMetadataMixin:
                         tick_value_source=reference["source"],
                         contract_size=spec.contract_size or reference["contract_size"],
                         is_perpetual=bool(reference["is_perpetual"]),
+                        expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
                         is_tradable=spec.is_tradable and not tick_conflict and not size_conflict,
                         metadata_source=(
@@ -742,6 +755,7 @@ class FinamAssetMetadataMixin:
                     spec = replace(
                         spec,
                         price_tick=moex["price_tick"],
+                        expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
                         is_tradable=spec.is_tradable and not tick_conflict,
                         metadata_source=spec.metadata_source + "+MOEX_ISS_FORTS_RFUD",
@@ -776,12 +790,27 @@ class FinamAssetMetadataMixin:
                     if len(diagnostics["skipped"]) < 30:
                         diagnostics["skipped"].append({"symbol": symbol, "reason": reason})
 
+        pagination_truncated = bool(
+            diagnostics.get("catalog_pagination", {}).get("pagination_truncated")
+        )
         diagnostics.update(
-            status="COMPLETE" if specs else "NO_CONTRACTS_NORMALIZED",
+            status=(
+                "PARTIAL_CATALOG" if specs and pagination_truncated
+                else "COMPLETE" if specs
+                else "NO_CONTRACTS_NORMALIZED"
+            ),
             normalized_count=len(specs),
             skipped_counts=skipped,
+            verified_spec_counts={
+                "tick_value": sum(spec.tick_value is not None for spec in specs),
+                "last_trade_date": sum(spec.last_trade_date is not None for spec in specs),
+                "expiration_date": sum(spec.expiration_date is not None for spec in specs),
+                "perpetual": sum(spec.is_perpetual for spec in specs),
+            },
             reasons=(
-                [] if specs else ["FUTURES_FOUND_BUT_METADATA_COULD_NOT_BE_NORMALIZED"]
+                ["FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED"] if pagination_truncated
+                else [] if specs
+                else ["FUTURES_FOUND_BUT_METADATA_COULD_NOT_BE_NORMALIZED"]
             ),
         )
         diagnostics["catalog_pagination"] = dict(
