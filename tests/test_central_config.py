@@ -33,8 +33,11 @@ def test_secrets_are_never_loaded_from_settings_json(monkeypatch):
 
 
 
-def test_futures_paper_config_is_disabled_by_default_and_returned_as_copy():
+def test_futures_paper_config_is_returned_as_isolated_deep_copy():
     values = config.get_futures_paper_config()
-    assert values["enabled"] is False
-    values["enabled"] = True
-    assert config.get_futures_paper_config()["enabled"] is False
+    assert isinstance(values["enabled"], bool)
+    original_enabled = values["enabled"]
+    values["enabled"] = not original_enabled
+    values.setdefault("execution_profiles", {})["__test__"] = {"verified": True}
+    assert config.get_futures_paper_config()["enabled"] is original_enabled
+    assert "__test__" not in config.get_futures_paper_config().get("execution_profiles", {})

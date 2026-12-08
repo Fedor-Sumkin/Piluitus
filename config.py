@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import json
+import copy
 import re
 from pathlib import Path
 from dotenv import load_dotenv
@@ -66,20 +67,20 @@ def get_setting(name: str, default: object = None) -> str | object:
 
 
 def get_futures_paper_config() -> dict[str, object]:
-    """Return a copy of the dedicated futures PAPER policy object."""
+    """Return an isolated deep copy of the dedicated futures PAPER policy."""
     value = _SETTINGS_VALUES.get("FUTURES_PAPER", {})
     if not isinstance(value, dict):
         raise RuntimeError("FUTURES_PAPER must be a JSON object in config/settings.json")
-    return dict(value)
+    return copy.deepcopy(value)
 
 
 
 def get_futures_session_config() -> dict[str, object]:
-    """Return a copy of exact-symbol verified futures session profiles."""
+    """Return an isolated deep copy of exact-symbol verified session profiles."""
     value = _SETTINGS_VALUES.get("FUTURES_SESSIONS", {})
     if not isinstance(value, dict):
         raise RuntimeError("FUTURES_SESSIONS must be a JSON object in config/settings.json")
-    return dict(value)
+    return copy.deepcopy(value)
 
 
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
