@@ -97,7 +97,7 @@ from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotErr
 from futures.broker_audit import FuturesBrokerAuditStore
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.paper_control import FuturesPaperOperatorControl
-from config import get_futures_paper_config
+from config import get_futures_paper_config, get_futures_session_config
 from futures.portfolio_state import FuturesPaperStateStore
 
 # --------------------------------------------------------------
@@ -4091,7 +4091,7 @@ async def futures_paper_control_arm():
         check = _futures_contract_registry.readiness_with_book(row["symbol"], book, now_monotonic=time_module.monotonic())
         row["paper_readiness"] = check.ready
         row["readiness_reasons"] = list(check.reasons)
-    readiness = build_futures_paper_readiness(get_futures_paper_config(), contract_registry["contracts"])
+    readiness = build_futures_paper_readiness(get_futures_paper_config(), contract_registry["contracts"], get_futures_session_config())
     try:
         state = _futures_paper_operator_control.arm(readiness, changed_at=datetime.now().astimezone().isoformat())
     except ValueError as exc:
@@ -4140,7 +4140,7 @@ async def get_futures_overview():
         1 for row in contract_registry["contracts"] if row["paper_readiness"]
     )
     paper_readiness = build_futures_paper_readiness(
-        get_futures_paper_config(), contract_registry["contracts"]
+        get_futures_paper_config(), contract_registry["contracts"], get_futures_session_config()
     )
 
     finam_snapshot = None

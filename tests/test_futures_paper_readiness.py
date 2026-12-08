@@ -24,6 +24,23 @@ def _config(enabled=True):
     }
 
 
+def _sessions(verified=True):
+    return {
+        "SI-3.27@RTSX": {
+            "timezone": "Europe/Moscow",
+            "source": "MOEX_OFFICIAL_SCHEDULE",
+            "verified": verified,
+            "weekly_sessions": {
+                "0": [{"start": "10:00", "end": "18:50"}],
+                "1": [{"start": "10:00", "end": "18:50"}],
+                "2": [{"start": "10:00", "end": "18:50"}],
+                "3": [{"start": "10:00", "end": "18:50"}],
+                "4": [{"start": "10:00", "end": "18:50"}],
+            },
+        }
+    }
+
+
 def test_default_disabled_policy_never_reports_execution_ready():
     result = build_futures_paper_readiness({"enabled": False}, [])
     assert result["status"] == "DISABLED"
@@ -39,26 +56,39 @@ def test_invalid_enabled_policy_fails_closed_with_reason():
     assert result["execution_started"] is False
 
 
-def test_contract_requires_fresh_book_and_verified_fees():
+def test_contract_requires_fresh_book_verified_fees_and_session_calendar():
     rows = [
         {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
         {"symbol": "BR-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
         {"symbol": "RI-3.27@RTSX", "paper_readiness": False, "readiness_reasons": ["STALE_BOOK"]},
     ]
-    result = build_futures_paper_readiness(_config(), rows)
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
     assert result["status"] == "READY_FOR_EXPLICIT_START"
     assert result["ready_contract_count"] == 1
     assert result["contracts"][0]["verified_fees"] is True
+    assert result["contracts"][0]["verified_session_calendar"] is True
     assert "VERIFIED_FEE_SCHEDULE_MISSING" in result["contracts"][1]["reasons"]
+    assert "SESSION_CALENDAR_MISSING" in result["contracts"][1]["reasons"]
     assert "STALE_BOOK" in result["contracts"][2]["reasons"]
     assert result["execution_started"] is False
+
+
+def test_missing_or_unverified_session_profile_blocks_contract():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    missing = build_futures_paper_readiness(_config(), rows)
+    assert missing["status"] == "BLOCKED"
+    assert "SESSION_CALENDAR_MISSING" in missing["contracts"][0]["reasons"]
+    unverified = build_futures_paper_readiness(_config(), rows, _sessions(verified=False))
+    assert unverified["status"] == "BLOCKED"
+    assert "SESSION_CALENDAR_UNVERIFIED" in unverified["contracts"][0]["reasons"]
 
 
 def test_enabled_policy_without_any_ready_contract_is_blocked():
     result = build_futures_paper_readiness(
         _config(),
         [{"symbol": "SI-3.27@RTSX", "paper_readiness": False, "readiness_reasons": ["STALE_BOOK"]}],
+        _sessions(),
     )
     assert result["status"] == "BLOCKED"
     assert result["ready_contract_count"] == 0
-    assert "NO_CONTRACT_WITH_VERIFIED_FEES_AND_FRESH_BOOK" in result["reasons"]
+    assert "NO_CONTRACT_WITH_VERIFIED_FEES_BOOK_AND_SESSION" in result["reasons"]

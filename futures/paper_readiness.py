@@ -1,8 +1,7 @@
 """Combined readiness diagnostics for the isolated futures PAPER pipeline.
 
-This module never starts execution. It reports whether the configured policy,
-verified per-contract fees, contract metadata and fresh market books satisfy
-the minimum prerequisites for a future explicit operator start.
+A contract is start-ready only when its contract/book, verified fees and exact
+contract-specific verified exchange session profile are all present.
 """
 from __future__ import annotations
 
@@ -10,11 +9,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
+from futures.session_calendar import FuturesSessionCalendar
 
 
 def build_futures_paper_readiness(
     config: Mapping[str, object],
     contracts: Sequence[Mapping[str, Any]],
+    session_calendars: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return safe, serializable readiness diagnostics without side effects."""
     reasons: list[str] = []
@@ -22,19 +23,15 @@ def build_futures_paper_readiness(
         policy = FuturesPaperRiskConfig.from_mapping(config)
     except FuturesPaperPolicyError as exc:
         return {
-            "status": "INVALID_CONFIGURATION",
-            "enabled": False,
-            "execution_started": False,
-            "execution_routed": False,
+            "status": "INVALID_CONFIGURATION", "enabled": False,
+            "execution_started": False, "execution_routed": False,
             "reasons": ["FUTURES_PAPER_POLICY_INVALID"],
-            "configuration_error": str(exc),
-            "ready_contract_count": 0,
-            "contracts": [],
+            "configuration_error": str(exc), "ready_contract_count": 0, "contracts": [],
         }
 
     if not policy.enabled:
         reasons.append("FUTURES_PAPER_DISABLED")
-
+    calendar = FuturesSessionCalendar(session_calendars or {})
     contract_rows: list[dict[str, Any]] = []
     ready_count = 0
     for raw in contracts:
@@ -53,32 +50,37 @@ def build_futures_paper_readiness(
                 row_reasons.append("VERIFIED_FEE_SCHEDULE_MISSING")
         else:
             row_reasons.append("PAPER_POLICY_DISABLED")
-        ready = bool(policy.enabled and raw.get("paper_readiness") and fee_verified)
-        if ready:
+        session_status = calendar.profile_status(symbol)
+        if not session_status["ready"]:
+            row_reasons.append(str(session_status["reason"]))
+        contract_ready = bool(
+            policy.enabled and raw.get("paper_readiness") and fee_verified
+            and session_status["ready"]
+        )
+        if contract_ready:
             ready_count += 1
         contract_rows.append({
             "symbol": symbol,
-            "ready": ready,
+            "ready": contract_ready,
             "contract_and_book_ready": bool(raw.get("paper_readiness")),
             "verified_fees": fee_verified,
+            "verified_session_calendar": bool(session_status["ready"]),
+            "session_calendar_source": session_status.get("source"),
+            "session_timezone": session_status.get("timezone"),
             "reasons": list(dict.fromkeys(row_reasons)),
         })
 
     if not contracts:
         reasons.append("CONTRACT_METADATA_NOT_REFRESHED")
     elif ready_count == 0:
-        reasons.append("NO_CONTRACT_WITH_VERIFIED_FEES_AND_FRESH_BOOK")
-
+        reasons.append("NO_CONTRACT_WITH_VERIFIED_FEES_BOOK_AND_SESSION")
     status = "READY_FOR_EXPLICIT_START" if policy.enabled and ready_count else (
         "DISABLED" if not policy.enabled else "BLOCKED"
     )
     return {
-        "status": status,
-        "enabled": policy.enabled,
-        "execution_started": False,
-        "execution_routed": False,
-        "ready_contract_count": ready_count,
-        "contract_count": len(contract_rows),
+        "status": status, "enabled": policy.enabled,
+        "execution_started": False, "execution_routed": False,
+        "ready_contract_count": ready_count, "contract_count": len(contract_rows),
         "risk_limits": {
             "starting_equity": str(policy.starting_equity) if policy.starting_equity is not None else None,
             "risk_per_trade_pct": str(policy.risk_per_trade_pct) if policy.risk_per_trade_pct is not None else None,
@@ -87,7 +89,6 @@ def build_futures_paper_readiness(
             "max_consecutive_losses": policy.max_consecutive_losses,
             "max_open_positions": policy.max_open_positions,
         },
-        "contracts": contract_rows,
-        "reasons": reasons,
+        "contracts": contract_rows, "reasons": reasons,
         "operator_start_required": True,
     }

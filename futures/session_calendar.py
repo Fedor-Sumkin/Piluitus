@@ -1,0 +1,205 @@
+"""Verified, contract-specific MOEX futures session calendar.
+
+No exchange hours are embedded in code. A profile is usable only when its
+operator-supplied source is named and explicitly verified.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from math import isfinite
+from typing import Any, Mapping
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesSessionWindow:
+    session_date: date
+    start: datetime
+    end: datetime
+
+
+def _parse_clock(value: object, field: str) -> time:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be HH:MM")
+    try:
+        parsed = time.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{field} must be HH:MM") from None
+    if parsed.second or parsed.microsecond or parsed.tzinfo is not None:
+        raise ValueError(f"{field} must use minute precision without timezone")
+    return parsed
+
+
+def _parse_sessions(raw: object) -> tuple[tuple[time, time, int], ...]:
+    if not isinstance(raw, list):
+        raise ValueError("sessions must be a list")
+    result = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ValueError("each session must be an object")
+        start = _parse_clock(item.get("start"), "start")
+        end = _parse_clock(item.get("end"), "end")
+        offset = item.get("end_day_offset", 0)
+        if isinstance(offset, bool) or offset not in (0, 1):
+            raise ValueError("end_day_offset must be 0 or 1")
+        start_min = start.hour * 60 + start.minute
+        end_min = end.hour * 60 + end.minute
+        if (offset == 0 and end_min <= start_min) or (offset == 1 and end_min >= start_min):
+            raise ValueError("session end and end_day_offset are inconsistent")
+        result.append((start, end, int(offset)))
+    return tuple(result)
+
+
+class FuturesSessionCalendar:
+    """Resolve sessions only from exact-symbol, explicitly verified profiles."""
+
+    def __init__(self, profiles: Mapping[str, Any] | None = None) -> None:
+        self._profiles: dict[str, dict[str, Any]] = {}
+        self._errors: dict[str, str] = {}
+        if profiles is None:
+            profiles = {}
+        if not isinstance(profiles, Mapping):
+            raise ValueError("FUTURES_SESSIONS must be an object")
+        for raw_symbol, raw_profile in profiles.items():
+            symbol = str(raw_symbol or "").strip().upper()
+            if not symbol or not isinstance(raw_profile, Mapping):
+                continue
+            try:
+                self._profiles[symbol] = self._validate_profile(raw_profile)
+            except (TypeError, ValueError, ZoneInfoNotFoundError) as exc:
+                self._errors[symbol] = str(exc)
+
+    @staticmethod
+    def _validate_profile(raw: Mapping[str, Any]) -> dict[str, Any]:
+        timezone_name = str(raw.get("timezone") or "").strip()
+        if not timezone_name:
+            raise ValueError("SESSION_TIMEZONE_REQUIRED")
+        zone = ZoneInfo(timezone_name)
+        source = str(raw.get("source") or "").strip()
+        if not source:
+            raise ValueError("SESSION_SOURCE_REQUIRED")
+        verified = raw.get("verified")
+        if not isinstance(verified, bool):
+            raise ValueError("SESSION_VERIFIED_MUST_BE_BOOLEAN")
+        weekly = raw.get("weekly_sessions")
+        if not isinstance(weekly, Mapping):
+            raise ValueError("WEEKLY_SESSIONS_REQUIRED")
+        parsed_weekly: dict[int, tuple[tuple[time, time, int], ...]] = {}
+        for raw_day, raw_sessions in weekly.items():
+            try:
+                day = int(raw_day)
+            except (TypeError, ValueError):
+                raise ValueError("WEEKDAY_MUST_BE_0_TO_6") from None
+            if str(day) != str(raw_day) or day < 0 or day > 6:
+                raise ValueError("WEEKDAY_MUST_BE_0_TO_6")
+            parsed_weekly[day] = _parse_sessions(raw_sessions)
+        holidays_raw = raw.get("holidays", [])
+        if not isinstance(holidays_raw, list):
+            raise ValueError("HOLIDAYS_MUST_BE_A_LIST")
+        holidays = set()
+        for value in holidays_raw:
+            try:
+                holidays.add(date.fromisoformat(str(value)))
+            except ValueError:
+                raise ValueError("HOLIDAY_DATE_INVALID") from None
+        special_raw = raw.get("special_sessions", {})
+        if not isinstance(special_raw, Mapping):
+            raise ValueError("SPECIAL_SESSIONS_MUST_BE_AN_OBJECT")
+        special: dict[date, tuple[tuple[time, time, int], ...]] = {}
+        for raw_date, raw_sessions in special_raw.items():
+            try:
+                special_date = date.fromisoformat(str(raw_date))
+            except ValueError:
+                raise ValueError("SPECIAL_SESSION_DATE_INVALID") from None
+            special[special_date] = _parse_sessions(raw_sessions)
+        return {
+            "timezone_name": timezone_name,
+            "zone": zone,
+            "source": source,
+            "verified": verified,
+            "weekly": parsed_weekly,
+            "holidays": holidays,
+            "special": special,
+        }
+
+    def profile_status(self, symbol: str) -> dict[str, Any]:
+        key = str(symbol or "").strip().upper()
+        if key in self._errors:
+            return {"ready": False, "reason": "SESSION_CALENDAR_INVALID", "detail": self._errors[key]}
+        profile = self._profiles.get(key)
+        if profile is None:
+            return {"ready": False, "reason": "SESSION_CALENDAR_MISSING"}
+        if not profile["verified"]:
+            return {"ready": False, "reason": "SESSION_CALENDAR_UNVERIFIED"}
+        if not profile["weekly"] and not profile["special"]:
+            return {"ready": False, "reason": "SESSION_SCHEDULE_EMPTY"}
+        return {"ready": True, "reason": None, "source": profile["source"], "timezone": profile["timezone_name"]}
+
+    @staticmethod
+    def _local_datetime(day: date, clock: time, zone: ZoneInfo) -> datetime:
+        value = datetime.combine(day, clock, tzinfo=zone)
+        # Reject nonexistent local wall times rather than silently shifting them.
+        if value.astimezone(ZoneInfo("UTC")).astimezone(zone).replace(tzinfo=None) != value.replace(tzinfo=None):
+            raise ValueError("SESSION_TIME_NONEXISTENT_IN_TIMEZONE")
+        return value
+
+    def _windows_for_date(self, profile: Mapping[str, Any], session_date: date) -> list[FuturesSessionWindow]:
+        if session_date in profile["holidays"]:
+            return []
+        sessions = profile["special"].get(
+            session_date, profile["weekly"].get(session_date.weekday(), ())
+        )
+        zone = profile["zone"]
+        windows = []
+        for start_clock, end_clock, day_offset in sessions:
+            start = self._local_datetime(session_date, start_clock, zone)
+            end_date = session_date + timedelta(days=day_offset)
+            end = self._local_datetime(end_date, end_clock, zone)
+            if end <= start:
+                raise ValueError("SESSION_WINDOW_INVALID")
+            windows.append(FuturesSessionWindow(session_date, start, end))
+        return windows
+
+    def resolve(self, symbol: str, now: datetime) -> dict[str, Any]:
+        """Return the active/next verified window; unknown data always means closed."""
+        key = str(symbol or "").strip().upper()
+        status = self.profile_status(key)
+        if not status["ready"]:
+            return {
+                "symbol": key, "status": "UNKNOWN", "is_open": False,
+                "reason": status["reason"], "session_start": None,
+                "session_end": None, "next_open_at": None,
+            }
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        profile = self._profiles[key]
+        local_now = now.astimezone(profile["zone"])
+        windows: list[FuturesSessionWindow] = []
+        for offset in range(-1, 9):
+            day = local_now.date() + timedelta(days=offset)
+            windows.extend(self._windows_for_date(profile, day))
+        windows.sort(key=lambda item: item.start)
+        active = [item for item in windows if item.start <= local_now < item.end]
+        if len(active) > 1:
+            return {
+                "symbol": key, "status": "UNKNOWN", "is_open": False,
+                "reason": "SESSION_WINDOWS_OVERLAP", "session_start": None,
+                "session_end": None, "next_open_at": None,
+            }
+        if active:
+            window = active[0]
+            return {
+                "symbol": key, "status": "OPEN", "is_open": True,
+                "reason": "SESSION_OPEN", "session_date": window.session_date.isoformat(),
+                "session_start": window.start.isoformat(), "session_end": window.end.isoformat(),
+                "next_open_at": None, "source": profile["source"],
+            }
+        upcoming = next((item for item in windows if item.start > local_now), None)
+        return {
+            "symbol": key, "status": "CLOSED", "is_open": False,
+            "reason": "OUTSIDE_VERIFIED_SESSION", "session_date": None,
+            "session_start": None, "session_end": None,
+            "next_open_at": upcoming.start.isoformat() if upcoming else None,
+            "source": profile["source"],
+        }

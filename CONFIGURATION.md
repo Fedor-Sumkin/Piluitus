@@ -73,3 +73,23 @@ Finam не получает заявок, а брокерский счёт не 
 автоматически. Для активации политики нужны подтверждённые тарифы и заполнение
 всех обязательных значений; пока объект выключен, входы гарантированно
 блокируются.
+
+
+## Futures exchange session calendars
+
+`FUTURES_SESSIONS` is an exact-contract-symbol mapping and is empty by
+default. A contract cannot pass Futures PAPER readiness without its own
+verified profile. Never copy a schedule to another contract unless the
+exchange's instrument schedule confirms it.
+
+Each profile requires `timezone`, a non-empty `source`, boolean `verified`,
+and `weekly_sessions` keyed by weekday (Monday=0 … Sunday=6). Each session
+contains `start`, `end` in local `HH:MM` and optional
+`end_day_offset` (0 for same-day, 1 for an overnight session). A date in
+`holidays` closes the session whose local start date is that date.
+`special_sessions` replaces that weekday's schedule for the exact date; an
+empty list means closed.
+
+The calendar resolves only explicitly configured exact contract symbols.
+Missing, malformed or unverified schedules fail closed. No MOEX hours,
+holidays, early closes or session rollover are inferred by the application.

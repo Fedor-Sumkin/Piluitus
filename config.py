@@ -73,6 +73,15 @@ def get_futures_paper_config() -> dict[str, object]:
     return dict(value)
 
 
+
+def get_futures_session_config() -> dict[str, object]:
+    """Return a copy of exact-symbol verified futures session profiles."""
+    value = _SETTINGS_VALUES.get("FUTURES_SESSIONS", {})
+    if not isinstance(value, dict):
+        raise RuntimeError("FUTURES_SESSIONS must be a JSON object in config/settings.json")
+    return dict(value)
+
+
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
     """Fail closed unless a supported external source accompanies an explicit unit."""
     requested = str(requested_unit or "unknown").strip().lower()

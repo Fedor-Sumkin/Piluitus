@@ -139,5 +139,6 @@
     "max_consecutive_losses": null,
     "max_open_positions": null,
     "fees": {}
-  }
+  },
+  "FUTURES_SESSIONS": {}
 }
