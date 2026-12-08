@@ -34,7 +34,21 @@ from futures.order_flow import (
     classify_aggressor,
     build_order_flow_snapshot,
 )
-from futures.paper_execution import (\n    FuturesPaperExecutionError,\n    FuturesPaperFill,\n    FuturesPaperExecutionReport,\n    simulate_futures_market_order,\n    simulate_futures_passive_limit_fill,\n)\nfrom futures.paper_gate import (\n    FuturesPaperGateError,\n    FuturesPaperRiskState,\n    FuturesPaperGatePolicy,\n    FuturesPaperGateResult,\n    evaluate_futures_paper_candidate,\n)\nfrom futures.economics import (
+from futures.paper_execution import (
+    FuturesPaperExecutionError,
+    FuturesPaperFill,
+    FuturesPaperExecutionReport,
+    simulate_futures_market_order,
+    simulate_futures_passive_limit_fill,
+)
+from futures.paper_gate import (
+    FuturesPaperGateError,
+    FuturesPaperRiskState,
+    FuturesPaperGatePolicy,
+    FuturesPaperGateResult,
+    evaluate_futures_paper_candidate,
+)
+from futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
     calculate_required_margin,
@@ -72,7 +86,17 @@ __all__ = [
     "OrderFlowSnapshot",
     "classify_aggressor",
     "build_order_flow_snapshot",
-    "FuturesPaperExecutionError",\n    "FuturesPaperFill",\n    "FuturesPaperExecutionReport",\n    "simulate_futures_market_order",\n    "simulate_futures_passive_limit_fill",\n    "FuturesPaperGateError",\n    "FuturesPaperRiskState",\n    "FuturesPaperGatePolicy",\n    "FuturesPaperGateResult",\n    "evaluate_futures_paper_candidate",\n    "FuturesEconomicsError",
+    "FuturesPaperExecutionError",
+    "FuturesPaperFill",
+    "FuturesPaperExecutionReport",
+    "simulate_futures_market_order",
+    "simulate_futures_passive_limit_fill",
+    "FuturesPaperGateError",
+    "FuturesPaperRiskState",
+    "FuturesPaperGatePolicy",
+    "FuturesPaperGateResult",
+    "evaluate_futures_paper_candidate",
+    "FuturesEconomicsError",
     "calculate_gross_pnl",
     "calculate_required_margin",
     "round_to_tick",
