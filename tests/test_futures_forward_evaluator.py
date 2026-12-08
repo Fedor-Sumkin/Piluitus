@@ -54,6 +54,15 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(result.gross_markout_ticks, 1)
         self.assertEqual(result.mae_ticks, 3)
 
+    def test_late_print_does_not_backfill_missed_horizons(self):
+        self.observe(0, 100, self.ready)
+        outcomes = self.observe(200, 105)
+        self.assertEqual(outcomes, ())
+        diagnostics = self.engine.diagnostics()
+        self.assertEqual(diagnostics["counts"]["horizon_60_missed"], 1)
+        self.assertEqual(diagnostics["counts"]["horizon_180_missed"], 1)
+        self.assertEqual(diagnostics["active_samples"], 0)
+
     def test_missing_fee_or_tick_value_fails_closed(self):
         engine = FuturesForwardEvaluator({
             "Si-3.27": {"price_tick": "1", "tick_value": "1"}
