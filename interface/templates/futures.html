@@ -104,7 +104,10 @@
       $("symbols").textContent = (research.symbols_with_structure || []).length;
       $("count").textContent = Object.keys(research.closed_bar_counts || {}).length;
       $("researchData").textContent = pretty(research);
-      $("contractData").textContent = pretty(data.contract_registry || {count:0, contracts:[]});
+      $("contractData").textContent = pretty({
+        registry: data.contract_registry || {count:0, contracts:[]},
+        discovery: data.futures_contract_discovery || {status:"NOT_RUN"}
+      });
       $("candidateData").textContent = pretty(research.candidate_diagnostics || {
         retained: 0, recent: [], reason: "NO_RESEARCH_OBSERVATIONS"
       });

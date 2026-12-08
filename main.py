@@ -4069,12 +4069,25 @@ async def read_futures_page():
 
 @app.post("/api/v1/futures/contracts/refresh")
 async def refresh_futures_contract_metadata():
-    """Refresh read-only Finam/MOEX contract metadata; never enables execution."""
-    if not getattr(broker, "jwt_token", ""):
-        raise HTTPException(
-            status_code=409,
-            detail={"reason": "FINAM_SESSION_NOT_AUTHENTICATED"},
-        )
+    """Authenticate read-only and refresh Finam/MOEX metadata; never starts trading."""
+    # The Futures page must be able to inspect specifications before the
+    # operator starts the futures market-data runtime. Authentication alone
+    # obtains a JWT; it does not start a stream, worker or order route.
+    if not str(getattr(broker, "jwt_token", "") or "").strip():
+        try:
+            await broker.connect()
+        except Exception as exc:
+            logger.error(
+                "[FUTURES CONTRACT METADATA] Finam authentication failed: %s",
+                type(exc).__name__,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "reason": "FINAM_AUTHENTICATION_FAILED",
+                    "error_type": type(exc).__name__,
+                },
+            ) from exc
     try:
         specs = await broker.get_futures_contract_specs()
         count = _futures_contract_registry.replace(specs)
@@ -4082,13 +4095,19 @@ async def refresh_futures_contract_metadata():
         logger.error("[FUTURES CONTRACT METADATA] refresh failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502,
-            detail={"reason": "FUTURES_CONTRACT_METADATA_REFRESH_FAILED"},
+            detail={
+                "reason": "FUTURES_CONTRACT_METADATA_REFRESH_FAILED",
+                "error_type": type(exc).__name__,
+            },
         ) from exc
     return {
-        "status": "REFRESHED",
+        "status": "REFRESHED" if count else "EMPTY",
         "count": count,
         "registry": _futures_contract_registry.diagnostics(),
+        "discovery": getattr(broker, "_futures_contract_discovery_diagnostics", {}),
         "execution_enabled": False,
+        "execution_started": False,
+        "execution_routed": False,
     }
 
 
@@ -4440,6 +4459,10 @@ async def get_futures_overview():
         },
         "research": research,
         "contract_registry": contract_registry,
+        "futures_contract_discovery": getattr(broker, "_futures_contract_discovery_diagnostics", {
+            "status": "NOT_RUN",
+            "reasons": ["CONTRACT_METADATA_REFRESH_NOT_RUN"],
+        }),
         "paper_readiness": paper_readiness,
         "paper_operator_control": _futures_paper_operator_control.status(),
         "paper_worker": _futures_paper_worker.status(),

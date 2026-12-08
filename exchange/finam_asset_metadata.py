@@ -118,6 +118,105 @@ class FinamAssetMetadataMixin:
                 return []
         return []
 
+
+    async def get_all_assets(
+        self, *, only_active: bool = True, max_pages: int = 25
+    ) -> list[dict[str, Any]]:
+        """Fetch Finam's paginated full asset directory.
+
+        The directory can include active instruments that are not returned by
+        /v1/assets for the current trading permissions. This is discovery only:
+        account-specific GetAssetParams remains the tradability authority.
+        """
+        if not self.jwt_token:
+            return []
+        try:
+            page_limit = int(max_pages)
+        except (TypeError, ValueError, OverflowError):
+            page_limit = 25
+        page_limit = min(50, max(1, page_limit))
+        url = f"{self.base_url}/v1/assets/all"
+        request_jwt = self.jwt_token
+        cursor = ""
+        seen_cursors: set[str] = set()
+        seen_symbols: set[str] = set()
+        assets: list[dict[str, Any]] = []
+
+        for page_number in range(page_limit):
+            params: dict[str, str] = {}
+            if only_active:
+                params["only_active"] = "true"
+            if cursor:
+                params["cursor"] = cursor
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
+                    response = await client.get(
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {self.jwt_token}",
+                            "Accept": "application/json",
+                        },
+                        params=params,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                if not isinstance(payload, dict):
+                    logger.warning("Finam AllAssets returned a non-object response.")
+                    break
+                rows = payload.get("assets", [])
+                if not isinstance(rows, list):
+                    logger.warning("Finam AllAssets returned an invalid assets collection.")
+                    break
+                for item in rows:
+                    if not isinstance(item, dict):
+                        continue
+                    ticker = str(item.get("ticker") or "").strip().upper()
+                    mic = str(item.get("mic") or "").strip().upper()
+                    symbol = str(item.get("symbol") or "").strip().upper()
+                    if not symbol and ticker and mic:
+                        symbol = f"{ticker}@{mic}"
+                    identity = symbol or str(item.get("id") or "").strip()
+                    if identity and identity not in seen_symbols:
+                        seen_symbols.add(identity)
+                        assets.append(dict(item))
+                next_cursor = str(payload.get("next_cursor") or "").strip()
+                if not next_cursor or next_cursor == "0":
+                    break
+                if next_cursor == cursor or next_cursor in seen_cursors:
+                    logger.warning(
+                        "Finam AllAssets pagination stopped: repeated cursor detected."
+                    )
+                    break
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 401 and page_number == 0:
+                    if await self._refresh_auth_if_unchanged(request_jwt):
+                        request_jwt = self.jwt_token
+                        continue
+                logger.warning(
+                    "Finam AllAssets unavailable: HTTP %s; available asset catalog remains the fallback.",
+                    exc.response.status_code,
+                )
+                break
+            except (httpx.RequestError, ValueError, TypeError) as exc:
+                logger.warning(
+                    "Finam AllAssets request failed (%s); available asset catalog remains the fallback.",
+                    type(exc).__name__,
+                )
+                break
+        else:
+            logger.warning(
+                "Finam AllAssets pagination reached the configured page limit=%d.",
+                page_limit,
+            )
+
+        logger.info(
+            "Finam AllAssets discovery complete: active_assets=%d pages_scanned<=%d.",
+            len(assets), page_limit,
+        )
+        return assets
+
     async def get_moex_asset(self, ticker: str) -> dict[str, Any] | None:
         """Fetch public MOEX TQBR security metadata without a Finam brokerage account.
 
@@ -366,15 +465,32 @@ class FinamAssetMetadataMixin:
         return None
 
     async def get_futures_contract_specs(self) -> list[Any]:
-        """Discover current Finam futures and enrich them with account-specific params.
+        """Discover Finam futures and enrich them with account-specific params.
 
-        Returns domain specs even when some fields are unknown. Such specs are
-        informational only: validate_contract_for_entry will fail closed until
-        tick value, margin and last-trade date are confirmed.
+        First use the account-available asset directory. If it contains no
+        futures, consult the full active directory (/v1/assets/all). Discovery
+        never implies tradability; GetAssetParams and verified MOEX metadata
+        remain required before any contract can pass PAPER readiness.
         """
+        from collections import Counter
         from futures.finam_adapter import parse_finam_futures_contract
 
+        diagnostics: dict[str, Any] = {
+            "status": "STARTED",
+            "authenticated": bool(self.jwt_token),
+            "metadata_account_resolved": False,
+            "catalog_source": None,
+            "catalog_asset_count": 0,
+            "future_candidate_count": 0,
+            "normalized_count": 0,
+            "type_counts": {},
+            "candidate_symbols": [],
+            "skipped": [],
+            "reasons": [],
+        }
+        self._futures_contract_discovery_diagnostics = diagnostics
         if not self.jwt_token:
+            diagnostics.update(status="BLOCKED", reasons=["FINAM_SESSION_NOT_AUTHENTICATED"])
             logger.warning("Finam futures discovery skipped: JWT is unavailable.")
             return []
 
@@ -388,27 +504,90 @@ class FinamAssetMetadataMixin:
             if callable(discover):
                 account_id = str(await discover() or "").strip()
         if not account_id or account_id == "UNKNOWN_ACCOUNT":
+            diagnostics.update(
+                status="BLOCKED",
+                reasons=["FINAM_METADATA_ACCOUNT_CONTEXT_NOT_RESOLVED"],
+            )
             logger.error(
                 "Finam futures discovery blocked: no session-authorized metadata account."
             )
             return []
+        diagnostics["metadata_account_resolved"] = True
 
-        catalog = await self.get_assets()
-        futures = []
-        seen: set[str] = set()
-        for item in catalog:
-            kind = str(item.get("type") or "").upper()
-            symbol = str(item.get("symbol") or "").strip().upper()
-            ticker = str(item.get("ticker") or "").strip().upper()
-            mic = str(item.get("mic") or "").strip().upper()
-            if "FUTURE" not in kind:
-                continue
-            full_symbol = symbol if "@" in symbol else (
-                f"{ticker}@{mic}" if ticker and mic else ""
+        tradable_catalog = await self.get_assets()
+        def _future_rows(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+            selected: list[tuple[str, dict[str, Any]]] = []
+            seen_symbols: set[str] = set()
+            for item in rows:
+                kind = str(item.get("type") or "").strip().upper()
+                ticker = str(item.get("ticker") or "").strip().upper()
+                mic = str(item.get("mic") or "").strip().upper()
+                raw_symbol = str(item.get("symbol") or "").strip().upper()
+                if "FUTURE" not in kind:
+                    continue
+                full_symbol = raw_symbol if "@" in raw_symbol else (
+                    f"{ticker}@{mic}" if ticker and mic else ""
+                )
+                if full_symbol and full_symbol not in seen_symbols:
+                    seen_symbols.add(full_symbol)
+                    selected.append((full_symbol, item))
+            return selected
+
+        catalog = [dict(item) for item in tradable_catalog if isinstance(item, dict)]
+        futures = _future_rows(catalog)
+        catalog_source = "ASSETS"
+        if not futures:
+            all_catalog = await self.get_all_assets(only_active=True)
+            if all_catalog:
+                # The full directory is the discovery source; retain the
+                # account-available entries where both endpoints describe one symbol.
+                merged: dict[str, dict[str, Any]] = {}
+                for item in all_catalog:
+                    ticker = str(item.get("ticker") or "").strip().upper()
+                    mic = str(item.get("mic") or "").strip().upper()
+                    symbol = str(item.get("symbol") or "").strip().upper()
+                    key = symbol or (f"{ticker}@{mic}" if ticker and mic else str(item.get("id") or ""))
+                    if key:
+                        merged[key] = dict(item)
+                for item in catalog:
+                    ticker = str(item.get("ticker") or "").strip().upper()
+                    mic = str(item.get("mic") or "").strip().upper()
+                    symbol = str(item.get("symbol") or "").strip().upper()
+                    key = symbol or (f"{ticker}@{mic}" if ticker and mic else str(item.get("id") or ""))
+                    if key:
+                        merged[key] = {**merged.get(key, {}), **item}
+                catalog = list(merged.values())
+                futures = _future_rows(catalog)
+                catalog_source = "ASSETS_ALL_ACTIVE_FALLBACK"
+            else:
+                catalog_source = "ASSETS_EMPTY_OR_NO_FUTURES"
+
+        diagnostics["catalog_source"] = catalog_source
+        diagnostics["catalog_asset_count"] = len(catalog)
+        diagnostics["type_counts"] = dict(Counter(
+            str(item.get("type") or "<missing>").strip().upper()
+            for item in catalog
+        ))
+        diagnostics["future_candidate_count"] = len(futures)
+        diagnostics["candidate_symbols"] = [
+            {
+                "symbol": symbol,
+                "name": str(item.get("name") or "")[:120],
+                "type": str(item.get("type") or ""),
+                "mic": str(item.get("mic") or ""),
+            }
+            for symbol, item in futures[:100]
+        ]
+        if not futures:
+            diagnostics.update(
+                status="EMPTY_CATALOG",
+                reasons=["NO_FUTURES_IN_FINAM_ACTIVE_ASSET_CATALOG"],
             )
-            if full_symbol and full_symbol not in seen:
-                seen.add(full_symbol)
-                futures.append((full_symbol, item))
+            logger.warning(
+                "Finam futures discovery found no futures: catalog=%d source=%s types=%s.",
+                len(catalog), catalog_source, diagnostics["type_counts"],
+            )
+            return []
 
         semaphore = asyncio.Semaphore(4)
 
@@ -418,24 +597,17 @@ class FinamAssetMetadataMixin:
                     self.get_asset(symbol, account_id=account_id),
                     self.get_asset_params(symbol, account_id=account_id),
                 )
-            if not isinstance(asset, dict) or not isinstance(params, dict):
-                logger.warning(
-                    "Finam futures metadata incomplete for %s; contract excluded from tradable discovery.",
-                    symbol,
-                )
-                return None
+            if not isinstance(asset, dict):
+                return None, "GET_ASSET_UNAVAILABLE"
+            if not isinstance(params, dict):
+                return None, "GET_ASSET_PARAMS_UNAVAILABLE"
             merged = dict(catalog_item)
             merged.update(asset)
             spec = parse_finam_futures_contract(merged, params)
             if spec is None:
-                logger.warning(
-                    "Finam futures metadata for %s could not be normalized; contract skipped.",
-                    symbol,
-                )
-                return None
+                return None, "FINAM_METADATA_NORMALIZATION_FAILED"
 
-            # MOEX ISS is the exchange-side source for the fixed tick and last
-            # trading day. A disagreement with Finam is fail-closed.
+            # MOEX ISS is the exchange-side source for tick and last-trading-day facts.
             from dataclasses import replace
             from datetime import date
             from futures.moex_iss import fetch_moex_futures_security
@@ -449,22 +621,18 @@ class FinamAssetMetadataMixin:
                     "No verified MOEX contract reference for %s; tick value remains unknown and entry is blocked.",
                     symbol,
                 )
-                return spec
+                return spec, None
 
             try:
-                exchange_tick = (
-                    moex["price_tick"] if moex is not None
-                    else reference["price_tick"]
-                )
+                exchange_tick = moex["price_tick"] if moex is not None else reference["price_tick"]
                 if reference is not None and exchange_tick != reference["price_tick"]:
+                    tick_conflict = True
                     logger.error(
-                        "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s; contract is non-tradable.",
+                        "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s.",
                         symbol, exchange_tick, reference["price_tick"],
                     )
-                    tick_conflict = True
                 else:
                     tick_conflict = exchange_tick != spec.price_tick
-
                 size_conflict = bool(
                     reference is not None
                     and spec.contract_size is not None
@@ -472,7 +640,7 @@ class FinamAssetMetadataMixin:
                 )
                 if tick_conflict or size_conflict:
                     logger.error(
-                        "Futures specification conflict %s: tick_conflict=%s size_conflict=%s; entry blocked.",
+                        "Futures specification conflict %s: tick_conflict=%s size_conflict=%s.",
                         symbol, tick_conflict, size_conflict,
                     )
 
@@ -486,14 +654,10 @@ class FinamAssetMetadataMixin:
                         price_tick=reference["price_tick"],
                         tick_value=reference["tick_value"],
                         tick_value_source=reference["source"],
-                        contract_size=(
-                            spec.contract_size or reference["contract_size"]
-                        ),
+                        contract_size=spec.contract_size or reference["contract_size"],
                         is_perpetual=bool(reference["is_perpetual"]),
                         last_trade_date=moex_last_trade,
-                        is_tradable=(
-                            spec.is_tradable and not tick_conflict and not size_conflict
-                        ),
+                        is_tradable=spec.is_tradable and not tick_conflict and not size_conflict,
                         metadata_source=(
                             spec.metadata_source + "+" + reference["source"]
                             + ("+MOEX_ISS_FORTS_RFUD" if moex is not None else "")
@@ -512,25 +676,42 @@ class FinamAssetMetadataMixin:
                     "MOEX futures specification invalid for %s; entry validation will fail closed.",
                     symbol,
                 )
-            return spec
+            return spec, None
 
         results = await asyncio.gather(
             *(enrich(symbol, item) for symbol, item in futures),
             return_exceptions=True,
         )
-        specs = []
+        specs: list[Any] = []
+        skipped: dict[str, int] = {}
         for (symbol, _), result in zip(futures, results):
             if isinstance(result, Exception):
+                reason = "ENRICHMENT_EXCEPTION:" + type(result).__name__
+                skipped[reason] = skipped.get(reason, 0) + 1
                 logger.warning(
                     "Finam futures metadata lookup failed for %s (%s).",
                     symbol, type(result).__name__,
                 )
-            elif result is not None:
-                specs.append(result)
+            else:
+                spec, reason = result
+                if spec is not None:
+                    specs.append(spec)
+                elif reason:
+                    skipped[reason] = skipped.get(reason, 0) + 1
+                    if len(diagnostics["skipped"]) < 30:
+                        diagnostics["skipped"].append({"symbol": symbol, "reason": reason})
 
+        diagnostics.update(
+            status="COMPLETE" if specs else "NO_CONTRACTS_NORMALIZED",
+            normalized_count=len(specs),
+            skipped_counts=skipped,
+            reasons=(
+                [] if specs else ["FUTURES_FOUND_BUT_METADATA_COULD_NOT_BE_NORMALIZED"]
+            ),
+        )
         logger.info(
-            "Finam futures discovery complete: catalog=%d futures=%d normalized=%d.",
-            len(catalog), len(futures), len(specs),
+            "Finam futures discovery complete: catalog=%d source=%s futures=%d normalized=%d skipped=%s.",
+            len(catalog), catalog_source, len(futures), len(specs), skipped,
         )
         return specs
 

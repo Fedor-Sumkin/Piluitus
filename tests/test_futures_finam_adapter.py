@@ -193,3 +193,105 @@ def test_moex_reference_only_contains_explicitly_supported_futures():
     assert imoexf["tick_value"] == Decimal("5")
     assert imoexf["is_perpetual"] is True
     assert get_moex_contract_reference("UNKNOWN-3.27") is None
+
+
+
+def test_get_all_assets_reads_active_paginated_catalog(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    responses = [
+        {
+            "assets": [{
+                "symbol": "SI-3.27@RTSX", "ticker": "SI-3.27",
+                "mic": "RTSX", "type": "FUTURE",
+            }],
+            "next_cursor": "next-page",
+        },
+        {
+            "assets": [{
+                "symbol": "CNY-3.27@RTSX", "ticker": "CNY-3.27",
+                "mic": "RTSX", "type": "FUTURE",
+            }],
+            "next_cursor": "",
+        },
+    ]
+    requests = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            requests.append((url, dict(params or {})))
+            return Response(responses[len(requests) - 1])
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+
+    assets = asyncio.run(client.get_all_assets(only_active=True))
+    assert [item["ticker"] for item in assets] == ["SI-3.27", "CNY-3.27"]
+    assert requests[0][1] == {"only_active": "true"}
+    assert requests[1][1] == {"only_active": "true", "cursor": "next-page"}
+
+
+def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
+    import asyncio
+    from datetime import date
+    from decimal import Decimal
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+
+    async def get_assets():
+        return [{"symbol": "SBER@MISX", "ticker": "SBER", "mic": "MISX", "type": "STOCK"}]
+
+    async def get_all_assets(*, only_active=True, max_pages=25):
+        return [{
+            "symbol": "Si-3.27@RTSX", "ticker": "Si-3.27",
+            "mic": "RTSX", "type": "FUTURE",
+        }]
+
+    async def get_asset(symbol, account_id=None):
+        return valid_asset()
+
+    async def get_asset_params(symbol, account_id=None):
+        return valid_params()
+
+    async def moex_metadata(symbol):
+        return {
+            "symbol": symbol, "price_tick": Decimal("1"),
+            "last_trade_date": "2027-03-18",
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+
+    client.get_assets = get_assets
+    client.get_all_assets = get_all_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+    assert len(specs) == 1
+    assert specs[0].symbol == "SI-3.27@RTSX"
+    assert client._futures_contract_discovery_diagnostics["catalog_source"] == "ASSETS_ALL_ACTIVE_FALLBACK"
+    assert client._futures_contract_discovery_diagnostics["future_candidate_count"] == 1
