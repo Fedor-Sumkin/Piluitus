@@ -243,6 +243,7 @@ class FuturesResearchShadow:
             return None
 
         if snapshot is None:
+            self.forward.invalidate(symbol)
             self._counts["unconfigured_or_incomplete"] += 1
             return None
         structure = self._latest_structure.get(symbol)
@@ -274,16 +275,15 @@ class FuturesResearchShadow:
         self, event: Mapping[str, Any], symbol: str, scenario: FuturesScenario | None,
         snapshot: OrderFlowSnapshot, kind: str,
     ) -> tuple[ForwardOutcome, ...]:
-        if kind != "INSTRUMENT_TRADE":
-            return ()
         try:
             return self.forward.observe(
                 symbol=symbol,
                 scenario=scenario,
                 price=event.get("price"),
-                timestamp=event.get("timestamp"),
+                timestamp=(event.get("timestamp") or event.get("order_book_timestamp")),
                 received_monotonic=float(event.get("received_monotonic") or 0.0),
                 spread_ticks=snapshot.spread_ticks,
+                is_trade=(kind == "INSTRUMENT_TRADE"),
             )
         except (TypeError, ValueError, ArithmeticError):
             self._counts["forward_observation_rejected"] += 1
