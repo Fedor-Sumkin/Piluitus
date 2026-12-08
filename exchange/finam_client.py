@@ -521,6 +521,52 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                 return False
             return bool(self.jwt_token)
 
+    async def get_orders(self, account_id: str) -> dict[str, Any] | None:
+        """Read active account orders through the documented REST GET endpoint only."""
+        account = str(account_id or "").strip()
+        if not self.jwt_token or not account:
+            return None
+        url = f"{self.base_url}/v1/accounts/{url_quote(account, safe='')}/orders"
+        request_jwt = self.jwt_token
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    response = await client.get(
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {self.jwt_token}",
+                            "Accept": "application/json",
+                        },
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("orders"), list):
+                    logger.warning(
+                        "Finam active orders response has an unexpected schema for %s.",
+                        self._mask_account_id(account),
+                    )
+                    return None
+                return payload
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 401 and attempt == 0:
+                    if await self._refresh_auth_if_unchanged(request_jwt):
+                        continue
+                logger.warning(
+                    "Finam active orders unavailable for %s: HTTP %s; response=%s",
+                    self._mask_account_id(account),
+                    exc.response.status_code,
+                    self._safe_response_hint(exc.response),
+                )
+                return None
+            except (httpx.RequestError, ValueError, TypeError) as exc:
+                logger.warning(
+                    "Finam active orders request failed for %s: %s",
+                    self._mask_account_id(account),
+                    type(exc).__name__,
+                )
+                return None
+        return None
+
     async def place_order(self, ticker: str, lots: int, side: str, price: float, client_id: str):
         """Fail closed until order payload is validated against the account's current REST schema."""
         if self.is_demo is False:
