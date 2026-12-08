@@ -78,6 +78,23 @@ def test_unfilled_simulation_records_cancelled_order_without_position(tmp_path):
     assert store.list_positions() == ()
 
 
+def test_invalid_fill_price_is_rejected_before_order_creation(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    invalid = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=1,
+        filled_quantity=1, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100.5"), total_fee=Decimal("1"),
+        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH"),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="bad price",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="off-tick"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="bad-price-order", report=invalid,
+        )
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
+
+
 def test_same_order_id_cannot_be_reused_for_different_report(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     service = FuturesPaperExecutionService(store)
