@@ -36,6 +36,7 @@ class FuturesAccountSnapshot:
     complete: bool
     positions: tuple[ExternalPosition, ...]
     orders: tuple[ExternalOrder, ...]
+    reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
