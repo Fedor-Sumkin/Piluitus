@@ -204,6 +204,12 @@ class FuturesPaperStateStore:
             row = db.execute("SELECT * FROM positions WHERE symbol = ?", (symbol.strip().upper(),)).fetchone()
         return self._position(row)
 
+    def get_order(self, order_id: str) -> FuturesPaperOrder | None:
+        """Return one durable PAPER order by its local simulator ID."""
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM orders WHERE order_id = ?", (str(order_id or "").strip(),)).fetchone()
+        return self._order(row)
+
     def list_positions(self) -> tuple[FuturesPaperPosition, ...]:
         with self._connect() as db:
             rows = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
@@ -367,12 +373,19 @@ class FuturesPaperStateStore:
         now = _now_iso()
         created = created_at or now
         with self._connect() as db:
-            db.execute(
-                "INSERT INTO orders(order_id,symbol,side,quantity,filled_quantity,status,created_at,updated_at) "
-                "VALUES(?,?,?,?,0,?,?,?)",
-                (order_id, symbol, side, quantity, status, created, now),
-            )
-            row = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
+            if existing is not None:
+                if (existing["symbol"], existing["side"], int(existing["quantity"])) != (symbol, side, quantity):
+                    raise FuturesPaperStateError("order_id already exists with different order parameters")
+                row = existing
+            else:
+                db.execute(
+                    "INSERT INTO orders(order_id,symbol,side,quantity,filled_quantity,status,created_at,updated_at) "
+                    "VALUES(?,?,?,?,0,?,?,?)",
+                    (order_id, symbol, side, quantity, status, created, now),
+                )
+                row = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
         result = self._order(row)
         assert result is not None
         return result
