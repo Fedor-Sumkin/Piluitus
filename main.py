@@ -95,6 +95,8 @@ from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.contract_registry import FuturesContractRegistry
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 from futures.broker_audit import FuturesBrokerAuditStore
+from futures.paper_readiness import build_futures_paper_readiness
+from config import get_futures_paper_config
 from futures.portfolio_state import FuturesPaperStateStore
 
 # --------------------------------------------------------------
@@ -4110,6 +4112,9 @@ async def get_futures_overview():
     contract_registry["paper_ready_count"] = sum(
         1 for row in contract_registry["contracts"] if row["paper_readiness"]
     )
+    paper_readiness = build_futures_paper_readiness(
+        get_futures_paper_config(), contract_registry["contracts"]
+    )
 
     finam_snapshot = None
     account_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
@@ -4265,6 +4270,7 @@ async def get_futures_overview():
         },
         "research": research,
         "contract_registry": contract_registry,
+        "paper_readiness": paper_readiness,
         "finam_read_only": finam,
         "broker_audit": broker_audit,
         "paper_ledger": paper_ledger,

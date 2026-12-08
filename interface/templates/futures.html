@@ -55,6 +55,9 @@
       <h2>Futures PAPER ledger <span id="paperStatus" class="status">Ожидание</span></h2>
       <div class="muted">Локальный журнал симулятора. Реальный счёт Finam сюда не переносится. Нереализованный PnL показывается только при наличии проверенного свежего стакана.</div>
       <pre id="paperData">Журнал ещё не загружен.</pre>
+      <h2 style="margin-top:16px">Допуск Futures PAPER</h2>
+      <div class="muted">Проверка конфигурации, комиссий, спецификаций и свежести стакана. Готовность не запускает торговлю.</div>
+      <pre id="paperReadinessData">Проверка ещё не выполнена.</pre>
       <h2 style="margin-top:16px">Автоматический PAPER-конвейер</h2>
       <pre id="pipelineData">Автоматическое исполнение отключено.</pre>
     </section>
@@ -109,6 +112,7 @@
       $("paperStatus").textContent = paper.status || "UNKNOWN";
       $("paperStatus").className = "status " + statusClass(paper.status);
       $("paperData").textContent = pretty(paper);
+      $("paperReadinessData").textContent = pretty(data.paper_readiness || {status:"UNKNOWN", reasons:["PAPER_READINESS_NOT_AVAILABLE"]});
       $("pipelineData").textContent = pretty(data.paper_pipeline || {
         enabled: false, status: "NOT_ROUTED"
       });

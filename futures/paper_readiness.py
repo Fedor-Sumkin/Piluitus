@@ -1,0 +1,93 @@
+"""Combined readiness diagnostics for the isolated futures PAPER pipeline.
+
+This module never starts execution. It reports whether the configured policy,
+verified per-contract fees, contract metadata and fresh market books satisfy
+the minimum prerequisites for a future explicit operator start.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
+
+
+def build_futures_paper_readiness(
+    config: Mapping[str, object],
+    contracts: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Return safe, serializable readiness diagnostics without side effects."""
+    reasons: list[str] = []
+    try:
+        policy = FuturesPaperRiskConfig.from_mapping(config)
+    except FuturesPaperPolicyError as exc:
+        return {
+            "status": "INVALID_CONFIGURATION",
+            "enabled": False,
+            "execution_started": False,
+            "execution_routed": False,
+            "reasons": ["FUTURES_PAPER_POLICY_INVALID"],
+            "configuration_error": str(exc),
+            "ready_contract_count": 0,
+            "contracts": [],
+        }
+
+    if not policy.enabled:
+        reasons.append("FUTURES_PAPER_DISABLED")
+
+    contract_rows: list[dict[str, Any]] = []
+    ready_count = 0
+    for raw in contracts:
+        symbol = str(raw.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        row_reasons = [str(item) for item in raw.get("readiness_reasons", [])]
+        if not bool(raw.get("paper_readiness")):
+            row_reasons = row_reasons or ["CONTRACT_OR_BOOK_NOT_READY"]
+        fee_verified = False
+        if policy.enabled:
+            try:
+                policy.fee_for(symbol)
+                fee_verified = True
+            except FuturesPaperPolicyError:
+                row_reasons.append("VERIFIED_FEE_SCHEDULE_MISSING")
+        else:
+            row_reasons.append("PAPER_POLICY_DISABLED")
+        ready = bool(policy.enabled and raw.get("paper_readiness") and fee_verified)
+        if ready:
+            ready_count += 1
+        contract_rows.append({
+            "symbol": symbol,
+            "ready": ready,
+            "contract_and_book_ready": bool(raw.get("paper_readiness")),
+            "verified_fees": fee_verified,
+            "reasons": list(dict.fromkeys(row_reasons)),
+        })
+
+    if not contracts:
+        reasons.append("CONTRACT_METADATA_NOT_REFRESHED")
+    elif ready_count == 0:
+        reasons.append("NO_CONTRACT_WITH_VERIFIED_FEES_AND_FRESH_BOOK")
+
+    status = "READY_FOR_EXPLICIT_START" if policy.enabled and ready_count else (
+        "DISABLED" if not policy.enabled else "BLOCKED"
+    )
+    return {
+        "status": status,
+        "enabled": policy.enabled,
+        "execution_started": False,
+        "execution_routed": False,
+        "ready_contract_count": ready_count,
+        "contract_count": len(contract_rows),
+        "risk_limits": {
+            "starting_equity": str(policy.starting_equity) if policy.starting_equity is not None else None,
+            "risk_per_trade_pct": str(policy.risk_per_trade_pct) if policy.risk_per_trade_pct is not None else None,
+            "max_daily_loss_pct": str(policy.max_daily_loss_pct) if policy.max_daily_loss_pct is not None else None,
+            "max_margin_utilization_pct": str(policy.max_margin_utilization_pct) if policy.max_margin_utilization_pct is not None else None,
+            "max_consecutive_losses": policy.max_consecutive_losses,
+            "max_open_positions": policy.max_open_positions,
+        },
+        "contracts": contract_rows,
+        "reasons": reasons,
+        "operator_start_required": True,
+    }
