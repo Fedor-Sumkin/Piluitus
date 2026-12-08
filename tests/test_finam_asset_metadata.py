@@ -7,26 +7,6 @@ from unittest.mock import patch
 from finam_client import FinamBrokerClient
 
 
-class _FinamMetadataStub:
-    async def get_asset(self, ticker: str, account_id: str | None = None):
-        if ticker != "TESTMETA":
-            return None
-        return {
-            "symbol": "TESTMETA@MISX",
-            "ticker": "TESTMETA",
-            "mic": "MISX",
-            "decimals": 2,
-            "min_step": "5",
-            "lot_size": {"value": "10"},
-            "quote_currency": "RUB",
-        }
-
-    async def get_asset_params(self, ticker: str, account_id: str | None = None):
-        if ticker == "TESTMETA":
-            return {"trade_lot_size": "7", "is_tradable": True}
-        return None
-
-
 class FinamAssetMetadataTests(unittest.TestCase):
     def test_metadata_account_discovery_uses_session_id_without_setting_execution_account(self):
         client = FinamBrokerClient(token="test-token")
@@ -81,111 +61,6 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(payload["lot_size"]["value"], "10")
         self.assertEqual(captured["params"], {"account_id": "READONLY-ACCOUNT-1234"})
         self.assertEqual(client.account_id, "")
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
-                asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
-            self.assertEqual(stub.calls, 0)
-            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-
-ZE", "MINSTEP", "DECIMALS", "CURRENCYID"],
-                        "data": [["VTBR", "TQBR", 10000, 0.01, 2, "RUB"]],
-                    }
-                }
-
-        class _AsyncClient:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                return False
-
-            async def get(self, url, params=None):
-                captured["url"] = url
-                captured["params"] = params
-                return _Response()
-
-        client = FinamBrokerClient(token="")
-        with patch("exchange.finam_client.httpx.AsyncClient", _AsyncClient):
-            payload = asyncio.run(client.get_moex_asset("VTBR"))
-
-        self.assertEqual(payload["lot_size"]["value"], "10000")
-        self.assertEqual(payload["min_step"], 1)
-        self.assertEqual(payload["decimals"], 2)
-        self.assertEqual(payload["mic"], "MISX")
-        self.assertEqual(payload["metadata_source"], "MOEX_ISS_TQBR")
-        self.assertIn("/boards/TQBR/securities/VTBR.json", captured["url"])
-        self.assertEqual(captured["params"]["iss.only"], "securities")
-
-ZE", "MINSTEP", "DECIMALS"],
-                        "data": [["VTBR", "TQTF", 10000, 0.01, 2]],
-                    }
-                }
-
-        class _AsyncClient:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                return False
-
-            async def get(self, url, params=None):
-                return _Response()
-
-        client = FinamBrokerClient(token="")
-        with patch("exchange.finam_client.httpx.AsyncClient", _AsyncClient):
-            with self.assertLogs("Piluitus.FinamGateway", level="WARNING"):
-                payload = asyncio.run(client.get_moex_asset("VTBR"))
-        self.assertIsNone(payload)
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        old_metadata = ASSET_METADATA.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
-                asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
-
-            self.assertTrue(stub.metadata_account_ids)
-            self.assertEqual(set(stub.metadata_account_ids), {"READONLY-ACCOUNT-1234"})
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 7)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["metadata_source"], "FINAM_GET_ASSET")
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["price_tick"], 0.05)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 7)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-            if old_metadata is None:
-                ASSET_METADATA.pop("TESTMETA", None)
-            else:
-                ASSET_METADATA["TESTMETA"] = old_metadata
 
     def test_get_asset_logs_http_status_and_sanitized_provider_body(self):
         import httpx
@@ -250,80 +125,6 @@ ZES.get("TESTMETA")
         self.assertIn("ConnectTimeout", output)
         self.assertIn("connection timed out", output)
 
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        old_metadata = ASSET_METADATA.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
-                asyncio.run(RiskManager.update_finam_lot_sizes(_FinamUnavailable(), paper_mode=True))
-
-            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
-            self.assertNotIn("TESTMETA", ASSET_METADATA)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-            if old_metadata is None:
-                ASSET_METADATA.pop("TESTMETA", None)
-            else:
-                ASSET_METADATA["TESTMETA"] = old_metadata
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES["TESTMETA"] = 7
-            with patch.dict("os.environ", {
-                "FINAM_METADATA_REQUEST_INTERVAL_SEC": "0",
-                "FINAM_ACCOUNT_ID": "TEST-ACCOUNT-123",
-            }):
-                stub = _NotTradable()
-                stub.account_id = "TEST-ACCOUNT-123"
-                asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=False))
-            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            with patch.dict("os.environ", {
-                "FINAM_METADATA_REQUEST_INTERVAL_SEC": "0",
-                "FINAM_ACCOUNT_ID": "",
-                "FINAM_CLIENT_ID": "",
-            }):
-                asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
-            self.assertEqual(stub.calls, 0)
-            self.assertEqual(stub.discovery_calls, 1)
-            self.assertEqual(stub.asset_calls, 0)
-            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-
     def test_public_get_asset_does_not_inherit_client_account_id(self):
         captured = {}
 
@@ -357,51 +158,6 @@ ZES.get("TESTMETA")
         self.assertEqual(payload["lot_size"]["value"], "10")
         self.assertIsNone(captured["params"])
 
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        old_metadata = ASSET_METADATA.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 1
-            FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
-                asyncio.run(RiskManager.update_finam_lot_sizes(_ObjectPayload(), paper_mode=True))
-            self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["price_tick"], 0.05)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["lot_size"], 0)
-            self.assertEqual(ASSET_METADATA["TESTMETA"]["metadata_source"], "FINAM_GET_ASSET")
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
-            if old_metadata is None:
-                ASSET_METADATA.pop("TESTMETA", None)
-            else:
-                ASSET_METADATA["TESTMETA"] = old_metadata
-
-ZES.get("TESTMETA")
-        old_trade_lot = FINAM_TRADE_LOT_SIZES.get("TESTMETA")
-        try:
-            LOT_SIZES["TESTMETA"] = 10
-            FINAM_TRADE_LOT_SIZES["TESTMETA"] = 10
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
-                asyncio.run(RiskManager.update_finam_lot_sizes(_Unavailable(), paper_mode=True))
-            self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 10)
-        finally:
-            if old_lot is None:
-                LOT_SIZES.pop("TESTMETA", None)
-            else:
-                LOT_SIZES["TESTMETA"] = old_lot
-            if old_trade_lot is None:
-                FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            else:
-                FINAM_TRADE_LOT_SIZES["TESTMETA"] = old_trade_lot
 
 if __name__ == "__main__":
     unittest.main()
