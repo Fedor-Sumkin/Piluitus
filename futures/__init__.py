@@ -5,6 +5,7 @@ from futures.finam_adapter import parse_finam_futures_contract
 from futures.moex_iss import fetch_moex_futures_security, parse_moex_futures_security
 from futures.moex_reference import get_moex_contract_reference
 from futures.finam_order_flow import FinamOrderFlowShadow
+from futures.forward_evaluator import FuturesForwardEvaluator, FuturesEconomics, ForwardOutcome
 from futures.market_structure import (
     FuturesBar,
     MarketStructureResult,
@@ -48,6 +49,9 @@ __all__ = [
     "parse_moex_futures_security",
     "get_moex_contract_reference",
     "FinamOrderFlowShadow",
+    "FuturesForwardEvaluator",
+    "FuturesEconomics",
+    "ForwardOutcome",
     "FuturesBar",
     "MarketStructureResult",
     "MarketStructurePolicy",
