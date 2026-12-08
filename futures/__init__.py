@@ -48,6 +48,14 @@ from futures.paper_gate import (
     FuturesPaperGateResult,
     evaluate_futures_paper_candidate,
 )
+from futures.portfolio_state import (
+    FuturesPaperStateError,
+    FuturesPaperPosition,
+    FuturesPaperFillResult,
+    FuturesPaperOrder,
+    FuturesPaperReconciliation,
+    FuturesPaperStateStore,
+)
 from futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
@@ -96,6 +104,12 @@ __all__ = [
     "FuturesPaperGatePolicy",
     "FuturesPaperGateResult",
     "evaluate_futures_paper_candidate",
+    "FuturesPaperStateError",
+    "FuturesPaperPosition",
+    "FuturesPaperFillResult",
+    "FuturesPaperOrder",
+    "FuturesPaperReconciliation",
+    "FuturesPaperStateStore",
     "FuturesEconomicsError",
     "calculate_gross_pnl",
     "calculate_required_margin",
