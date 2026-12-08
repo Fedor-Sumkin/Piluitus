@@ -4244,10 +4244,13 @@ async def get_futures_overview():
             "status": "NOT_ROUTED",
             "enabled": False,
             "bridge_available": True,
+            "verified_runtime_adapter_available": True,
+            "runtime_status": "AVAILABLE_NOT_STARTED",
             "contract_registry_count": contract_registry["count"],
             "paper_ready_contract_count": contract_registry["paper_ready_count"],
             "reasons": list(dict.fromkeys([
                 "AUTOMATED_RUNTIME_ROUTING_NOT_ACTIVATED",
+                "FUTURES_PAPER_RISK_AND_FEE_POLICY_NOT_CONFIGURED",
                 *(
                     ["CONTRACT_METADATA_NOT_REFRESHED"]
                     if contract_registry["count"] == 0 else []
