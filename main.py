@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from dotenv import load_dotenv
-from datetime import datetime, time
+from datetime import date, datetime, time, timezone
 from uuid import uuid4
 from fastapi.templating import Jinja2Templates
 from config import (
@@ -97,6 +97,11 @@ from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotErr
 from futures.broker_audit import FuturesBrokerAuditStore
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.paper_control import FuturesPaperOperatorControl
+from futures.paper_worker import FuturesPaperWorker
+from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_pipeline import FuturesPaperPipeline, FuturesPaperPipelineResult
+from futures.research_paper_bridge import FuturesResearchPaperBridge
+from futures.session_calendar import FuturesSessionCalendar
 from config import get_futures_paper_config, get_futures_session_config
 from futures.portfolio_state import FuturesPaperStateStore
 
@@ -166,6 +171,7 @@ _futures_research_last_log: dict[str, float] = {}
 _futures_candidate_diagnostics = FuturesResearchDiagnostics(history_limit=100)
 _futures_contract_registry = FuturesContractRegistry()
 _futures_paper_operator_control = FuturesPaperOperatorControl()
+_futures_paper_worker = FuturesPaperWorker()
 
 if futures_research_shadow is None:
     logger.info(
@@ -197,6 +203,13 @@ def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> No
         if observation is None:
             return
         _futures_candidate_diagnostics.record(observation)
+        paper_result = _futures_paper_worker.process_observation(observation)
+        if paper_result is not None:
+            logger.info(
+                "[FUTURES PAPER WORKER] symbol=%s status=%s reasons=%s",
+                observation.symbol, getattr(paper_result, "status", "UNKNOWN"),
+                getattr(paper_result, "reasons", ()),
+            )
         for outcome in observation.forward_outcomes:
             logger.info(
                 "[FUTURES FORWARD OUTCOME] %s setup=%s direction=%s horizon=%ss "
@@ -4078,30 +4091,136 @@ async def refresh_futures_contract_metadata():
     }
 
 
+def _futures_paper_readiness_snapshot():
+    contract_registry = _futures_contract_registry.diagnostics()
+    for row in contract_registry["contracts"]:
+        book = futures_research_shadow.latest_book(row["symbol"]) if futures_research_shadow is not None else None
+        check = _futures_contract_registry.readiness_with_book(
+            row["symbol"], book, now_monotonic=time_module.monotonic()
+        )
+        row["paper_readiness"] = check.ready
+        row["readiness_reasons"] = list(check.reasons)
+    readiness = build_futures_paper_readiness(
+        get_futures_paper_config(), contract_registry["contracts"], get_futures_session_config()
+    )
+    return contract_registry, readiness
+
+
+def _build_futures_paper_processor():
+    if futures_research_shadow is None:
+        raise ValueError("FUTURES_RESEARCH_SHADOW_NOT_CONFIGURED")
+    paper_config = get_futures_paper_config()
+    execution_profiles = paper_config.get("execution_profiles", {})
+    if not isinstance(execution_profiles, dict):
+        raise ValueError("FUTURES_PAPER_EXECUTION_PROFILES_INVALID")
+    session_calendar = FuturesSessionCalendar(get_futures_session_config())
+    store = FuturesPaperStateStore(PROJECT_ROOT / "data" / "futures_paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    bridge = FuturesResearchPaperBridge(pipeline)
+    runtime = FuturesPaperRuntime(
+        research=futures_research_shadow,
+        registry=_futures_contract_registry,
+        bridge=bridge,
+        paper_policy_config=paper_config,
+    )
+    if runtime.policy_error or runtime.paper_policy is None or not runtime.paper_policy.enabled:
+        raise ValueError("FUTURES_PAPER_POLICY_NOT_READY")
+
+    def process(observation):
+        now = datetime.now(timezone.utc)
+        symbol = str(observation.symbol).strip().upper()
+        spec = _futures_contract_registry.get(symbol)
+        if spec is None:
+            return FuturesPaperPipelineResult("BLOCKED", ("CONTRACT_METADATA_MISSING",), None, None, None, None)
+        profile = execution_profiles.get(spec.symbol)
+        if not isinstance(profile, dict) or profile.get("verified") is not True:
+            return FuturesPaperPipelineResult("BLOCKED", ("VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID",), None, None, None, None)
+        session = session_calendar.resolve(spec.symbol, now)
+        if session.get("status") != "OPEN":
+            return FuturesPaperPipelineResult("BLOCKED", (str(session.get("reason") or "SESSION_NOT_OPEN"),), None, None, None, None)
+        session_start = datetime.fromisoformat(session["session_start"])
+        session_end = datetime.fromisoformat(session["session_end"])
+        contracts = {item.symbol: item for item in _futures_contract_registry.all_specs()}
+        contracts[spec.symbol] = spec
+        books = {}
+        exit_fees = {}
+        positions = store.list_positions()
+        symbols_needed = {spec.symbol, *(item.symbol for item in positions)}
+        for contract_symbol in symbols_needed:
+            contract_spec = _futures_contract_registry.get(contract_symbol)
+            if contract_spec is None:
+                return FuturesPaperPipelineResult("BLOCKED", ("OPEN_POSITION_CONTRACT_METADATA_MISSING",), None, None, None, None)
+            contracts[contract_spec.symbol] = contract_spec
+            book = futures_research_shadow.latest_book(contract_spec.symbol)
+            if book is not None:
+                books[contract_spec.symbol] = book
+            try:
+                exit_fees[contract_spec.symbol] = runtime.paper_policy.fee_for(contract_spec.symbol).exit_per_contract
+            except Exception:
+                return FuturesPaperPipelineResult("BLOCKED", ("OPEN_POSITION_EXIT_FEE_UNVERIFIED",), None, None, None, None)
+        fee = runtime.paper_policy.fee_for(spec.symbol)
+        return runtime.process_observation(
+            observation,
+            signal_time=now,
+            quantity=spec.minimum_quantity,
+            stop_distance_ticks=profile["stop_distance_ticks"],
+            fee_round_trip_per_contract=fee.round_trip_per_contract,
+            slippage_ticks_per_side=profile["slippage_ticks_per_side"],
+            execution_fee_per_contract=fee.execution_per_contract,
+            books=books,
+            contracts=contracts,
+            exit_fee_per_contract=exit_fees,
+            starting_equity=runtime.paper_policy.starting_equity,
+            session_start=session_start,
+            session_end=session_end,
+            today=date.fromisoformat(session["session_date"]),
+            session_open=True,
+            now_monotonic=time_module.monotonic(),
+        )
+    return process
+
+
 @app.get("/api/v1/futures/paper/control")
 async def futures_paper_control_status():
-    return _futures_paper_operator_control.status()
+    return {**_futures_paper_operator_control.status(), "worker": _futures_paper_worker.status()}
 
 
 @app.post("/api/v1/futures/paper/arm")
 async def futures_paper_control_arm():
-    contract_registry = _futures_contract_registry.diagnostics()
-    for row in contract_registry["contracts"]:
-        book = futures_research_shadow.latest_book(row["symbol"]) if futures_research_shadow is not None else None
-        check = _futures_contract_registry.readiness_with_book(row["symbol"], book, now_monotonic=time_module.monotonic())
-        row["paper_readiness"] = check.ready
-        row["readiness_reasons"] = list(check.reasons)
-    readiness = build_futures_paper_readiness(get_futures_paper_config(), contract_registry["contracts"], get_futures_session_config())
+    _, readiness = _futures_paper_readiness_snapshot()
     try:
         state = _futures_paper_operator_control.arm(readiness, changed_at=datetime.now().astimezone().isoformat())
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"reason": str(exc), "readiness": readiness}) from exc
-    return {**state, "readiness": readiness}
+    return {**state, "readiness": readiness, "worker": _futures_paper_worker.status()}
+
+
+@app.post("/api/v1/futures/paper/start")
+async def futures_paper_control_start():
+    _, readiness = _futures_paper_readiness_snapshot()
+    try:
+        processor = _build_futures_paper_processor()
+        state = _futures_paper_worker.start(
+            armed=_futures_paper_operator_control.status()["armed"],
+            readiness=readiness,
+            processor=processor,
+            started_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"reason": str(exc), "readiness": readiness, "worker": _futures_paper_worker.status()}) from exc
+    return {"worker": state, "operator_control": _futures_paper_operator_control.status(), "readiness": readiness}
+
+
+@app.post("/api/v1/futures/paper/stop")
+async def futures_paper_control_stop():
+    state = _futures_paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
+    return {"worker": state, "operator_control": _futures_paper_operator_control.status()}
 
 
 @app.post("/api/v1/futures/paper/disarm")
 async def futures_paper_control_disarm():
-    return _futures_paper_operator_control.disarm(changed_at=datetime.now().astimezone().isoformat())
+    _futures_paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
+    return {**_futures_paper_operator_control.disarm(changed_at=datetime.now().astimezone().isoformat()), "worker": _futures_paper_worker.status()}
 
 @app.get("/api/v1/futures/overview")
 async def get_futures_overview():
@@ -4228,7 +4347,7 @@ async def get_futures_overview():
         paper_ledger = {
             "status": "READY",
             "source": "LOCAL_FUTURES_PAPER_LEDGER",
-            "execution_integration": "SIMULATOR_SERVICE_AVAILABLE_NOT_ROUTED_TO_AUTOMATED_SIGNALS",
+            "execution_integration": "EVENT_DRIVEN_LOCAL_PAPER_WORKER",
             "positions": [
                 {
                     "symbol": item.symbol,
@@ -4273,15 +4392,15 @@ async def get_futures_overview():
         "paper_mode": bool(getattr(execution_engine, "paper_mode", True)),
         "execution_enabled": False,
         "paper_pipeline": {
-            "status": "NOT_ROUTED",
-            "enabled": False,
+            "status": _futures_paper_worker.status()["status"],
+            "enabled": _futures_paper_worker.status()["running"],
             "bridge_available": True,
             "verified_runtime_adapter_available": True,
             "runtime_status": "AVAILABLE_NOT_STARTED",
             "contract_registry_count": contract_registry["count"],
             "paper_ready_contract_count": contract_registry["paper_ready_count"],
             "reasons": list(dict.fromkeys([
-                "AUTOMATED_RUNTIME_ROUTING_NOT_ACTIVATED",
+                "PAPER_WORKER_REQUIRES_EXPLICIT_START",
                 "FUTURES_PAPER_RISK_AND_FEE_POLICY_NOT_CONFIGURED",
                 *(
                     ["CONTRACT_METADATA_NOT_REFRESHED"]
@@ -4299,6 +4418,7 @@ async def get_futures_overview():
         "contract_registry": contract_registry,
         "paper_readiness": paper_readiness,
         "paper_operator_control": _futures_paper_operator_control.status(),
+        "paper_worker": _futures_paper_worker.status(),
         "finam_read_only": finam,
         "broker_audit": broker_audit,
         "paper_ledger": paper_ledger,

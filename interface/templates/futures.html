@@ -58,7 +58,7 @@
       <h2 style="margin-top:16px">Допуск Futures PAPER</h2>
       <div class="muted">Проверка конфигурации, комиссий, спецификаций и свежести стакана. Готовность не запускает торговлю.</div>
       <pre id="paperReadinessData">Проверка ещё не выполнена.</pre>
-      <div class="actions" style="margin-top:12px"><button class="btn primary" id="paperArm" type="button">Разрешить PAPER</button><button class="btn" id="paperDisarm" type="button">Снять разрешение</button></div>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" id="paperArm" type="button">Разрешить PAPER</button><button class="btn primary" id="paperStart" type="button">Запустить PAPER</button><button class="btn" id="paperStop" type="button">Остановить PAPER</button><button class="btn" id="paperDisarm" type="button">Снять разрешение</button></div>
       <div class="notice" id="paperControlNotice">Разрешение по умолчанию снято. Оно не запускает исполнение.</div>
       <pre id="paperControlData">DISARMED</pre>
       <h2 style="margin-top:16px">Автоматический PAPER-конвейер</h2>
@@ -163,12 +163,16 @@
     $("paperControlData").textContent = pretty(state);
     $("paperArm").disabled = !!state.armed;
     $("paperDisarm").disabled = !state.armed;
-    $("paperControlNotice").textContent = state.armed
-      ? "Разрешение установлено до перезапуска или ручного снятия. Торговля НЕ запущена; заявки не отправляются."
-      : "Разрешение снято. После перезапуска оно всегда сбрасывается. Торговля не запускается автоматически."; 
+    const running = !!(state.worker && state.worker.running);
+    $("paperStart").disabled = !state.armed || running;
+    $("paperStop").disabled = !running;
+    $("paperControlNotice").textContent = running
+      ? "PAPER запущен: обрабатываются SHADOW_READY сигналы в локальном симуляторе. Брокерские заявки не отправляются."
+      : (state.armed ? "Разрешение установлено. Для запуска нажмите «Запустить PAPER»; исполнения пока нет."
+      : "Разрешение снято. После перезапуска worker всегда остановлен.");
   }
   async function paperControl(action) {
-    const buttons = [$("paperArm"), $("paperDisarm")];
+    const buttons = [$("paperArm"), $("paperStart"), $("paperStop"), $("paperDisarm")];
     buttons.forEach(button => button.disabled = true);
     try {
       const response = await fetch("/api/v1/futures/paper/" + action, {method:"POST", headers:{"Accept":"application/json"}});
@@ -182,6 +186,8 @@
     }
   }
   $("paperArm").addEventListener("click", () => paperControl("arm"));
+  $("paperStart").addEventListener("click", () => paperControl("start"));
+  $("paperStop").addEventListener("click", () => paperControl("stop"));
   $("paperDisarm").addEventListener("click", () => paperControl("disarm"));
   $("refresh").addEventListener("click", refresh);
   refresh();
