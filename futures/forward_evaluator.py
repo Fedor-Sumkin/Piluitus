@@ -218,6 +218,9 @@ class FuturesForwardEvaluator:
                 self._active.pop(active_key, None)
 
         if key is not None:
+            for latch_key in list(self._ready_latch):
+                if latch_key[0] == symbol_key and latch_key != key:
+                    self._ready_latch[latch_key] = False
             if not self._ready_latch[key]:
                 economics = self._economics.get(symbol_key)
                 if economics is None:
