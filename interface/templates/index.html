@@ -193,6 +193,23 @@
     </style>
 </head>
 <body>
+    <section class="panel" style="margin-bottom:16px;border:1px solid #334155;">
+      <div class="panel-title">УПРАВЛЕНИЕ ТОРГОВЫМИ РЕЖИМАМИ</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div style="padding:12px;background:#111827;border-radius:8px;flex:1;min-width:220px;">
+          <b>Акции · PAPER</b><div id="equities-runtime-status">Остановлено</div>
+          <button id="equities-start" data-mode="equities" data-action="start" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Запустить акции</button>
+          <button id="equities-stop" data-mode="equities" data-action="stop" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Остановить</button>
+        </div>
+        <div style="padding:12px;background:#111827;border-radius:8px;flex:1;min-width:220px;">
+          <b>Фьючерсы · Research Shadow</b><div id="futures-runtime-status">Остановлено</div>
+          <button id="futures-start" data-mode="futures" data-action="start" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Запустить фьючерсы</button>
+          <button id="futures-stop" data-mode="futures" data-action="stop" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Остановить</button>
+          <small style="display:block;margin-top:8px;color:#94a3b8;">Сейчас включается сбор и анализ данных. Автоматические PAPER-сделки ещё не подключены.</small>
+        </div>
+      </div>
+      <div id="runtime-control-message" style="margin-top:10px;color:#94a3b8;">Веб-интерфейс работает отдельно. Торговля выключена.</div>
+    </section>
     <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
         <a href="/futures" style="color:#93c5fd;text-decoration:none;border:1px solid #334155;border-radius:7px;padding:8px 12px;background:#131a26;">📈 FUTURES</a>
         <a href="/maintenance" style="color:#93c5fd;text-decoration:none;border:1px solid #334155;border-radius:7px;padding:8px 12px;background:#131a26;">🛠 СВЕРКА И ОБСЛУЖИВАНИЕ PAPER</a>
@@ -299,6 +316,27 @@
     const wsUrl = `${wsScheme}://${window.location.host}/ws/frontend`;
     let ws = null;
     let tradingSessionStartedAtMs = null;
+    function renderRuntimeModes(modes, futuresAvailable = true) {
+      ["equities","futures"].forEach(mode => {
+        const active = Boolean(modes && modes[mode]);
+        const status = document.getElementById(mode + "-runtime-status");
+        if (status) status.textContent = active ? (mode === "futures" ? "Активен · Shadow" : "Активен · PAPER") : "Остановлено";
+        const start = document.getElementById(mode + "-start");
+        const stop = document.getElementById(mode + "-stop");
+        if (start) start.disabled = active || (mode === "futures" && !futuresAvailable);
+        if (stop) stop.disabled = !active;
+      });
+    }
+    async function refreshRuntimeModes() {
+      try { const r = await fetch("/api/v1/runtime/status"); const d = await r.json(); renderRuntimeModes(d.modes || {}, d.futures_shadow_available); }
+      catch (_) { document.getElementById("runtime-control-message").textContent = "Не удалось получить состояние режимов."; }
+    }
+    async function setTradingMode(mode, action) {
+      const msg = document.getElementById("runtime-control-message"); msg.textContent = "Выполняется команда...";
+      try { const r = await fetch("/api/v1/runtime/" + mode + "/" + action, {method:"POST"}); const d = await r.json(); if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status)); renderRuntimeModes(d.modes || {}, true); msg.textContent = mode === "futures" && action === "start" ? "Research Shadow фьючерсов активен; автосделки отключены." : "Команда выполнена."; }
+      catch (e) { msg.textContent = "Ошибка: " + e.message; await refreshRuntimeModes(); }
+    }
+    refreshRuntimeModes();
 
     function renderTradingSessionDuration() {
         const element = document.getElementById("trading-session-duration");
@@ -385,6 +423,9 @@
                 
             case "TRADING_STATUS":
                 if (msg.status) updateTradingStatusUI(msg.status);
+                break;
+            case "TRADING_RUNTIME":
+                renderRuntimeModes(msg.modes || {});
                 break;
 
             case "NEWS_UPDATE":
