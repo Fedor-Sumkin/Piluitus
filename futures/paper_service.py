@@ -18,7 +18,6 @@ from futures.paper_execution import (
 from futures.portfolio_state import (
     FuturesPaperFillResult,
     FuturesPaperOrder,
-    FuturesPaperStateError,
     FuturesPaperStateStore,
 )
 
@@ -61,14 +60,16 @@ class FuturesPaperExecutionService:
             spec.validate_quantity(report.requested_quantity)
         except ValueError as exc:
             raise FuturesPaperServiceError(str(exc)) from None
-        if report.filled_quantity < 0 or report.remaining_quantity < 0:
-            raise FuturesPaperServiceError("execution report quantities cannot be negative")
+        for value, name in (
+            (report.filled_quantity, "filled_quantity"),
+            (report.remaining_quantity, "remaining_quantity"),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise FuturesPaperServiceError(f"execution report {name} must be a non-negative integer")
         if report.filled_quantity + report.remaining_quantity != report.requested_quantity:
             raise FuturesPaperServiceError("execution report quantity conservation failed")
         if sum(fill.quantity for fill in report.fills) != report.filled_quantity:
             raise FuturesPaperServiceError("execution report fill details do not match filled quantity")
-        if sum((fill.fee for fill in report.fills), start=report.total_fee * 0) != report.total_fee:
-            raise FuturesPaperServiceError("execution report fill fees do not match total_fee")
         expected_status = (
             "FILLED" if report.filled_quantity == report.requested_quantity
             else "PARTIAL" if report.filled_quantity else "UNFILLED"
@@ -99,6 +100,8 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("execution report total_fee is invalid") from None
         if not total_fee.is_finite() or total_fee < 0:
             raise FuturesPaperServiceError("execution report total_fee is invalid")
+        if sum((Decimal(str(fill.fee)) for fill in report.fills), Decimal(0)) != total_fee:
+            raise FuturesPaperServiceError("execution report fill fees do not match total_fee")
         if report.filled_quantity and report.average_price is None:
             raise FuturesPaperServiceError("filled execution report is missing average_price")
         if not report.filled_quantity and report.average_price is not None:
