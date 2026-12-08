@@ -114,3 +114,19 @@ activation/buffer, trailing activation/distance, partial-profit activation and
 fraction, and an exit retry interval. Missing or unverified profiles block
 PAPER readiness. Exit fills are simulated only from fresh CONTRACTS-unit book
 depth; no fill is assumed when depth is absent or insufficient.
+
+
+### Futures PAPER adaptive exit policy
+
+An optional `adaptive` object can be added inside an exact-contract
+`exit_profiles` entry. It is disabled unless `enabled: true` is explicitly
+set. When enabled it requires a non-empty `source`, `verified: true`,
+`flow_support_threshold` (-1…1), `weakening_observations` (2…6), and
+`scenario_reversal_confirmations` (1…4). The exit manager uses only fresh,
+valid Research Shadow flow/structure observations and requires consecutive
+confirmation; missing or stale features do not create an exit signal.
+
+The PAPER exit journal stores maximum favorable/adverse excursion (MFE/MAE),
+MFE in R and estimated net-per-contract terms, plus realized net PnL at final
+close. Repeated unfilled exit attempts and elapsed pending time are surfaced as
+diagnostics; these warnings do not fabricate fills or send broker orders.

@@ -15,6 +15,7 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_
 from pathlib import Path
 from typing import Any, Mapping
 
+from futures.adaptive_exit import FuturesAdaptiveExitPolicy, evaluate_adaptive_exit
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import OrderBookState
 from futures.paper_execution import simulate_futures_market_order
@@ -59,6 +60,7 @@ class FuturesPaperExitProfile:
     retry_interval_sec: Decimal
     source: str
     verified: bool
+    adaptive_policy: FuturesAdaptiveExitPolicy
 
     @classmethod
     def from_mapping(cls, symbol: str, raw: Mapping[str, Any]) -> "FuturesPaperExitProfile":
@@ -87,6 +89,7 @@ class FuturesPaperExitProfile:
             retry_interval_sec=_decimal(raw.get("retry_interval_sec"), "retry_interval_sec", positive=True),
             source=source,
             verified=True,
+            adaptive_policy=FuturesAdaptiveExitPolicy.from_mapping(raw.get("adaptive")),
         )
 
 
@@ -103,6 +106,12 @@ class FuturesPaperExitStateStore:
                     symbol TEXT PRIMARY KEY,
                     payload_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS futures_paper_exit_outcomes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 )
             """)
 
@@ -145,6 +154,27 @@ class FuturesPaperExitStateStore:
     def delete(self, symbol: str) -> None:
         with self._lock, self._connect() as db:
             db.execute("DELETE FROM futures_paper_exit_state WHERE symbol=?", (str(symbol).strip().upper(),))
+
+    def record_outcome(self, symbol: str, outcome: Mapping[str, Any]) -> None:
+        payload = json.dumps(dict(outcome), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        with self._lock, self._connect() as db:
+            db.execute(
+                "INSERT INTO futures_paper_exit_outcomes(symbol,payload_json,created_at) VALUES(?,?,?)",
+                (str(symbol).strip().upper(), payload, datetime.now(timezone.utc).isoformat()),
+            )
+
+    def list_outcomes(self, limit: int = 20) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise FuturesPaperExitError("outcome limit must be between 1 and 200")
+        with self._lock, self._connect() as db:
+            rows = db.execute(
+                "SELECT symbol,payload_json,created_at FROM futures_paper_exit_outcomes ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {"symbol": row["symbol"], "created_at": row["created_at"], **json.loads(row["payload_json"])}
+            for row in rows
+        ]
 
     def list_states(self) -> dict[str, dict[str, Any]]:
         with self._lock, self._connect() as db:
@@ -191,10 +221,38 @@ class FuturesPaperExitManager:
             return {
                 "counts": dict(self._counts),
                 "open_exit_states": len(self.states.list_states()),
+                "recent_outcomes": self.states.list_outcomes(10),
+                "stuck_exits": self._stuck_exit_diagnostics(),
                 "last_result": dict(self._last_result) if self._last_result else None,
                 "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
                 "execution_routed": False,
             }
+
+    def _stuck_exit_diagnostics(self) -> list[dict[str, Any]]:
+        now = datetime.now(timezone.utc)
+        stuck = []
+        for symbol, state in self.states.list_states().items():
+            policy = self.profiles.get(symbol)
+            if policy is None:
+                continue
+            adaptive = policy.adaptive_policy
+            attempts = int(state.get("consecutive_unfilled_attempts", 0))
+            since = state.get("exit_pending_since")
+            if not since:
+                continue
+            try:
+                age = max(0.0, (now - datetime.fromisoformat(since)).total_seconds())
+            except (TypeError, ValueError):
+                age = 0.0
+            if attempts >= adaptive.stuck_exit_attempt_threshold or age >= adaptive.stuck_exit_age_sec:
+                stuck.append({
+                    "symbol": symbol, "attempts": attempts,
+                    "pending_age_sec": round(age, 2),
+                    "last_reason": state.get("last_reason"),
+                    "last_status": state.get("last_status"),
+                    "diagnostic": "EXIT_REQUIRES_ATTENTION",
+                })
+        return stuck
 
     def _initial_state(self, position, profile: FuturesPaperExitProfile, spec: FuturesContractSpec) -> dict[str, Any]:
         entry = position.average_entry_price
@@ -218,7 +276,7 @@ class FuturesPaperExitManager:
             "last_reason": "INITIALIZED", "last_status": "READY",
         }
 
-    def process_symbol(self, symbol: str, *, now: datetime, now_monotonic: float) -> dict[str, Any]:
+    def process_symbol(self, symbol: str, *, now: datetime, now_monotonic: float, observation: Any = None) -> dict[str, Any]:
         key = str(symbol or "").strip().upper().split("@", 1)[0]
         if now.tzinfo is None or now.utcoffset() is None:
             raise FuturesPaperExitError("now must be timezone-aware")
@@ -313,9 +371,21 @@ class FuturesPaperExitManager:
                 state["trailing_armed"] = True
         stop_rounding = ROUND_CEILING if position.side == "BUY" else ROUND_FLOOR
         stop = (stop / spec.price_tick).to_integral_value(rounding=stop_rounding) * spec.price_tick
+        favorable_ticks = max(Decimal(0), (high - entry) / spec.price_tick if position.side == "BUY" else (entry - low) / spec.price_tick)
+        adverse_ticks = max(Decimal(0), (entry - low) / spec.price_tick if position.side == "BUY" else (high - entry) / spec.price_tick)
+        entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
+        exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
+        mfe_gross_per_contract = favorable_ticks * spec.tick_value
         state.update({
             "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
             "target_price": str(target),
+            "mfe_ticks": str(max(Decimal(str(state.get("mfe_ticks", "0"))), favorable_ticks)),
+            "mfe_r": str(max(Decimal(str(state.get("mfe_r", "0"))), favorable_ticks / Decimal(profile.stop_distance_ticks))),
+            "mae_ticks": str(max(Decimal(str(state.get("mae_ticks", "0"))), adverse_ticks)),
+            "mfe_net_per_contract": str(max(
+                Decimal(str(state.get("mfe_net_per_contract", "0"))),
+                mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract,
+            )),
         })
         stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
         target_hit = mark >= target if position.side == "BUY" else mark <= target
@@ -323,6 +393,16 @@ class FuturesPaperExitManager:
             return self._execute_exit(position, spec, paper_book, state, "STOP_LOSS", position.quantity, profile, now, now_monotonic)
         if target_hit:
             return self._execute_exit(position, spec, paper_book, state, "TAKE_PROFIT", position.quantity, profile, now, now_monotonic)
+        adaptive = evaluate_adaptive_exit(
+            observation, position_side=position.side, state=state,
+            policy=profile.adaptive_policy,
+        )
+        if adaptive is not None:
+            state["adaptive_exit"] = dict(adaptive)
+            return self._execute_exit(
+                position, spec, paper_book, state, adaptive["reason"],
+                position.quantity, profile, now, now_monotonic,
+            )
         if not state["partial_taken"] and profile.partial_profit_fraction > 0 and r_multiple >= profile.partial_profit_arm_r:
             raw_qty = int((Decimal(position.quantity) * profile.partial_profit_fraction).to_integral_value(rounding=ROUND_DOWN))
             qty = (raw_qty // spec.quantity_step) * spec.quantity_step
@@ -358,6 +438,7 @@ class FuturesPaperExitManager:
         revision = int(state.get("revision", 0))
         material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
         order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+        realized_before = self.store.portfolio_totals()["realized_pnl"]
         try:
             fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
             report = simulate_futures_market_order(
@@ -376,7 +457,27 @@ class FuturesPaperExitManager:
         state["last_reason"] = reason
         state["last_status"] = report.status
         remaining = self.store.get_position(spec.symbol)
+        if report.filled_quantity < report.requested_quantity:
+            state["consecutive_unfilled_attempts"] = (
+                int(state.get("consecutive_unfilled_attempts", 0)) + 1
+                if report.filled_quantity == 0 else 0
+            )
+            state.setdefault("exit_pending_since", now.isoformat())
+        else:
+            state["consecutive_unfilled_attempts"] = 0
+            state.pop("exit_pending_since", None)
         if remaining is None:
+            realized_after = self.store.portfolio_totals()["realized_pnl"]
+            self.states.record_outcome(spec.symbol, {
+                "exit_reason": reason,
+                "realized_net_pnl_delta": str(realized_after - realized_before),
+                "mfe_ticks": str(state.get("mfe_ticks", "0")),
+                "mfe_r": str(state.get("mfe_r", "0")),
+                "mfe_net_per_contract": str(state.get("mfe_net_per_contract", "0")),
+                "mae_ticks": str(state.get("mae_ticks", "0")),
+                "filled_quantity": report.filled_quantity,
+                "average_exit_price": str(report.average_price) if report.average_price is not None else None,
+            })
             self.states.delete(spec.symbol)
         else:
             if reason == "PARTIAL_PROFIT" and report.filled_quantity > 0:

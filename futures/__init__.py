@@ -20,6 +20,7 @@ from futures.research import (
     FuturesResearchObservation,
 )
 from futures.paper_runtime import FuturesPaperRuntime
+from futures.adaptive_exit import FuturesAdaptiveExitError, FuturesAdaptiveExitPolicy, evaluate_adaptive_exit
 from futures.paper_exit_manager import (
     FuturesPaperExitError,
     FuturesPaperExitProfile,
@@ -138,6 +139,9 @@ __all__ = [
     "FuturesResearchShadow",
     "FuturesResearchObservation",
     "FuturesPaperRuntime",
+    "FuturesAdaptiveExitError",
+    "FuturesAdaptiveExitPolicy",
+    "evaluate_adaptive_exit",
     "FuturesPaperExitError",
     "FuturesPaperExitProfile",
     "FuturesPaperExitStateStore",

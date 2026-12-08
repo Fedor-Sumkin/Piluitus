@@ -139,3 +139,16 @@ def test_exit_stop_distance_must_match_entry_execution_profile():
     config["exit_profiles"]["SI-3.27@RTSX"]["stop_distance_ticks"] = 9
     result = build_futures_paper_readiness(config, rows, _sessions())
     assert result["status"] == "BLOCKED"
+
+
+def test_enabled_adaptive_exit_policy_requires_verified_profile():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["exit_profiles"]["SI-3.27@RTSX"]["adaptive"] = {
+        "enabled": True, "flow_support_threshold": 0.05,
+        "weakening_observations": 3, "scenario_reversal_confirmations": 2,
+        "source": "TEST", "verified": False,
+    }
+    result = build_futures_paper_readiness(config, rows, _sessions())
+    assert result["status"] == "BLOCKED"
+    assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]

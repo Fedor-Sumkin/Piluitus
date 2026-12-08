@@ -4141,6 +4141,7 @@ def _build_futures_paper_processor():
             observation.symbol,
             now=datetime.now(timezone.utc),
             now_monotonic=time_module.monotonic(),
+            observation=observation,
         )
         if result.get("status") not in {"NO_OPEN_POSITION", "MANAGED"}:
             logger.info("[FUTURES PAPER EXIT] %s", result)

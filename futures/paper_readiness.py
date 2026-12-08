@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from futures.adaptive_exit import FuturesAdaptiveExitError, FuturesAdaptiveExitPolicy
 from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
 from futures.session_calendar import FuturesSessionCalendar
 
@@ -82,6 +83,7 @@ def build_futures_paper_readiness(
                 numeric_valid = all(float(exit_profile.get(name)) > 0 and float(exit_profile.get(name)) < float("inf") for name in numeric_fields)
                 fraction = float(exit_profile.get("partial_profit_fraction"))
                 buffer_ticks = exit_profile.get("breakeven_buffer_ticks")
+                adaptive = FuturesAdaptiveExitPolicy.from_mapping(exit_profile.get("adaptive"))
                 exit_verified = (
                     exit_profile.get("verified") is True
                     and bool(str(exit_profile.get("source") or "").strip())
@@ -89,8 +91,9 @@ def build_futures_paper_readiness(
                     and stop_exit > 0 and stop_exit == stop_entry
                     and isinstance(buffer_ticks, int) and not isinstance(buffer_ticks, bool) and buffer_ticks >= 0
                     and 0 <= fraction < 1 and numeric_valid
+                    and (not adaptive.enabled or adaptive.verified)
                 )
-            except (TypeError, ValueError, OverflowError):
+            except (TypeError, ValueError, OverflowError, FuturesAdaptiveExitError):
                 exit_verified = False
         if not exit_verified:
             row_reasons.append("VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID")

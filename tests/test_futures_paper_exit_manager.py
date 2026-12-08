@@ -193,3 +193,49 @@ def test_exit_retries_after_depth_partial_fill_without_losing_remaining_position
     second = manager.process_symbol("SI-3.27", now=now.replace(second=2), now_monotonic=102.1)
     assert second["status"] == "EXIT_FILLED"
     assert store.get_position(spec.symbol) is None
+
+
+def test_mfe_mae_are_persisted_without_exit(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(105,106))
+    result = manager.process_symbol(
+        "SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+    )
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert Decimal(state["mfe_ticks"]) == Decimal("5")
+    assert Decimal(state["mfe_r"]) == Decimal("0.5")
+    assert Decimal(state["mae_ticks"]) == Decimal("0")
+
+
+def test_final_exit_writes_mfe_vs_realized_pnl_outcome(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(121,122))
+    result = manager.process_symbol(
+        "SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+    )
+    assert result["status"] == "EXIT_FILLED"
+    outcomes = manager.states.list_outcomes()
+    assert len(outcomes) == 1
+    assert outcomes[0]["exit_reason"] == "TAKE_PROFIT"
+    assert Decimal(outcomes[0]["mfe_ticks"]) >= Decimal("21")
+    assert "realized_net_pnl_delta" in outcomes[0]
+
+
+def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(105,106))
+    manager.profiles[spec.symbol] = _profile(adaptive={
+        "enabled": True, "flow_support_threshold": "0.05",
+        "weakening_observations": 2, "scenario_reversal_confirmations": 2,
+        "source": "TEST_VERIFIED", "verified": True,
+    })
+    flow = SimpleNamespace(
+        valid=True, queue_imbalance=-0.2, trade_data_available=True,
+        trade_data_fresh=True, trade_imbalance=-0.1,
+    )
+    observation = SimpleNamespace(order_flow=flow, structure=None, scenario=None)
+    now = datetime(2026,12,8,10,tzinfo=timezone.utc)
+    first = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1, observation=observation)
+    assert first["status"] == "MANAGED"
+    manager.research.book = _book(105,106,received=101)
+    second = manager.process_symbol("SI-3.27", now=now, now_monotonic=101.1, observation=observation)
+    assert second["reason"] == "ORDER_FLOW_MOMENTUM_WEAKENED"
+    assert second["status"] == "EXIT_FILLED"
