@@ -176,6 +176,11 @@ class FinamOrderFlowShadow:
         self._trades[symbol].append(trade)
         return self.snapshot(symbol, now_monotonic=received)
 
+    def latest_book(self, symbol: str) -> OrderBookState | None:
+        """Return the latest normalized immutable book for diagnostics/PAPER checks."""
+        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        return self._books.get(key)
+
     def snapshot(self, symbol: str, *, now_monotonic: float | None = None) -> OrderFlowSnapshot | None:
         key = str(symbol or "").strip().upper().split("@", 1)[0]
         book = self._books.get(key)
