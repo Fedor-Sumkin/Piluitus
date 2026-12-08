@@ -101,7 +101,7 @@ class FuturesPaperExitStateStore:
         self._lock = threading.RLock()
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
-            db.execute("""
+            db.executescript("""
                 CREATE TABLE IF NOT EXISTS futures_paper_exit_state (
                     symbol TEXT PRIMARY KEY,
                     payload_json TEXT NOT NULL,
