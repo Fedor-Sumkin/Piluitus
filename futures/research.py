@@ -1,0 +1,309 @@
+"""End-to-end, research-only futures signal assembly.
+
+Completed one-minute bars are built from exchange trade prints. Structure and
+order-flow are combined only in shadow mode; this module never routes orders.
+"""
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from math import floor, isfinite
+from decimal import Decimal, InvalidOperation
+from typing import Any, Mapping
+
+from futures.finam_order_flow import FinamOrderFlowShadow
+from futures.forward_evaluator import FuturesForwardEvaluator, ForwardOutcome
+from futures.market_structure import (
+    FuturesBar,
+    MarketStructurePolicy,
+    MarketStructureResult,
+    analyze_market_structure,
+)
+from futures.order_flow import OrderBookState, OrderFlowSnapshot
+from futures.scenarios import (
+    FuturesScenario,
+    ScenarioPolicy,
+    assess_futures_scenario,
+)
+
+
+def _event_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, Mapping) and value.get("seconds") is not None:
+        seconds = float(value["seconds"]) + float(value.get("nanos", 0) or 0) / 1e9
+        result = datetime.fromtimestamp(seconds, tz=timezone.utc)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        epoch = float(value)
+        if not isfinite(epoch):
+            raise ValueError("trade timestamp is not finite")
+        if epoch >= 1e18:
+            epoch /= 1e9
+        elif epoch >= 1e15:
+            epoch /= 1e6
+        elif epoch >= 1e12:
+            epoch /= 1e3
+        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    elif isinstance(value, str) and value.strip():
+        raw = value.strip()
+        try:
+            epoch = float(raw)
+            if epoch >= 1e18:
+                epoch /= 1e9
+            elif epoch >= 1e15:
+                epoch /= 1e6
+            elif epoch >= 1e12:
+                epoch /= 1e3
+            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        except ValueError:
+            result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    else:
+        raise ValueError("trade timestamp is missing")
+    if result.tzinfo is None:
+        result = result.replace(tzinfo=timezone.utc)
+    return result.astimezone(timezone.utc)
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesResearchObservation:
+    symbol: str
+    status: str
+    reason: str
+    closed_bar_count: int
+    structure: MarketStructureResult | None
+    order_flow: OrderFlowSnapshot | None
+    scenario: FuturesScenario | None
+    forward_outcomes: tuple[ForwardOutcome, ...] = ()
+
+
+class FuturesTradeBarBuilder:
+    """Build sparse, completed bars from prints; never synthesize empty minutes."""
+
+    def __init__(
+        self, *, bar_seconds: int = 60, history_bars: int = 180,
+        min_trades_per_bar: int = 2,
+    ) -> None:
+        if bar_seconds < 10 or history_bars < 8 or min_trades_per_bar < 1:
+            raise ValueError("invalid bar builder configuration")
+        self.bar_seconds = int(bar_seconds)
+        self.history_bars = int(history_bars)
+        self.min_trades_per_bar = int(min_trades_per_bar)
+        self._active: dict[str, dict[str, Any]] = {}
+        self._closed: dict[str, deque[FuturesBar]] = defaultdict(
+            lambda: deque(maxlen=self.history_bars)
+        )
+        self._last_received: dict[str, float] = {}
+        self._last_event_time: dict[str, datetime] = {}
+
+    def ingest(self, event: Mapping[str, Any]) -> FuturesBar | None:
+        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        if not symbol:
+            raise ValueError("trade symbol is missing")
+        try:
+            price = Decimal(str(event.get("price")))
+            received = float(event.get("received_monotonic") or 0.0)
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("trade price or receive timestamp is invalid") from None
+        if not price.is_finite() or price <= 0 or not isfinite(received) or received <= 0:
+            raise ValueError("trade price or receive timestamp is invalid")
+        previous_received = self._last_received.get(symbol)
+        if previous_received is not None and received <= previous_received:
+            raise ValueError("trade receive timestamps must increase")
+        event_time = _event_datetime(event.get("timestamp"))
+        previous_event_time = self._last_event_time.get(symbol)
+        if previous_event_time is not None and event_time <= previous_event_time:
+            raise ValueError("exchange trade timestamps must strictly increase")
+        bucket = floor(event_time.timestamp() / self.bar_seconds)
+        self._last_received[symbol] = received
+        self._last_event_time[symbol] = event_time
+        active = self._active.get(symbol)
+        if active is None:
+            self._active[symbol] = {
+                "bucket": bucket, "open": price, "high": price, "low": price,
+                "close": price, "event_time": event_time, "received": received,
+                "ticks": 1,
+            }
+            return None
+        if bucket < active["bucket"]:
+            raise ValueError("out-of-order exchange trade timestamp")
+        if bucket == active["bucket"]:
+            active["high"] = max(active["high"], price)
+            active["low"] = min(active["low"], price)
+            active["close"] = price
+            active["ticks"] += 1
+            active["event_time"] = event_time
+            active["received"] = received
+            return None
+
+        closed: FuturesBar | None = None
+        if active["ticks"] >= self.min_trades_per_bar:
+            closed = FuturesBar(
+                symbol=symbol,
+                open=active["open"],
+                high=active["high"],
+                low=active["low"],
+                close=active["close"],
+                volume=Decimal("0"),
+                # The bar is confirmed closed only when the first print of the next
+                # bucket arrives; timestamp/receive time reflect that confirmation.
+                event_time=datetime.fromtimestamp(
+                    (active["bucket"] + 1) * self.bar_seconds, tz=timezone.utc
+                ),
+                received_monotonic=received,
+                is_closed=True,
+            )
+        # A missing minute or an underfilled bar breaks continuity; never bridge it.
+        gap_detected = bucket - active["bucket"] > 1
+        if gap_detected or closed is None:
+            self._closed[symbol].clear()
+        elif closed is not None:
+            self._closed[symbol].append(closed)
+        self._active[symbol] = {
+            "bucket": bucket, "open": price, "high": price, "low": price,
+            "close": price, "event_time": event_time, "received": received,
+            "ticks": 1,
+        }
+        return closed
+
+    def closed_bars(self, symbol: str) -> tuple[FuturesBar, ...]:
+        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        return tuple(self._closed.get(key, ()))
+
+
+class FuturesResearchShadow:
+    """Combine Finam order-flow and trade-built OHLC structure without execution."""
+
+    def __init__(
+        self,
+        units: Mapping[str, Mapping[str, Any]],
+        *,
+        bar_seconds: int = 60,
+        history_bars: int = 180,
+        min_bars: int = 8,
+        structure_policy: MarketStructurePolicy | None = None,
+        scenario_policy: ScenarioPolicy | None = None,
+    ) -> None:
+        self.order_flow = FinamOrderFlowShadow(units)
+        self.forward = FuturesForwardEvaluator(units)
+        self._configured_symbols = set(self.order_flow.configured_symbols)
+        self.bars = FuturesTradeBarBuilder(
+            bar_seconds=bar_seconds, history_bars=history_bars
+        )
+        self.structure_policy = structure_policy or MarketStructurePolicy(
+            lookback_bars=min(history_bars, 20),
+            min_bars=min_bars,
+            max_bar_age_sec=max(90.0, float(bar_seconds) * 2.0),
+        )
+        self.scenario_policy = scenario_policy or ScenarioPolicy()
+        self._latest_structure: dict[str, MarketStructureResult] = {}
+        self._counts: dict[str, int] = defaultdict(int)
+
+    def ingest(self, event: Mapping[str, Any]) -> FuturesResearchObservation | None:
+        kind = str(event.get("event_type") or "").strip().upper()
+        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        if not symbol:
+            self._counts["missing_symbol"] += 1
+            return None
+        if symbol not in self._configured_symbols:
+            self._counts["unconfigured_symbol"] += 1
+            return None
+        try:
+            if kind == "ORDER_BOOK":
+                snapshot = self.order_flow.ingest_order_book(event)
+            elif kind == "INSTRUMENT_TRADE":
+                self.bars.ingest(event)
+                snapshot = self.order_flow.ingest_trade(event)
+                if snapshot is None:
+                    # Trade price/time may still build OHLC bars when trade-size
+                    # units are unverified; order-flow delta remains unavailable.
+                    snapshot = self.order_flow.snapshot(
+                        symbol,
+                        now_monotonic=float(event.get("received_monotonic") or 0.0),
+                    )
+            else:
+                self._counts["unsupported_event"] += 1
+                return None
+
+            history = self.bars.closed_bars(symbol)
+            if len(history) < self.structure_policy.min_bars:
+                self._latest_structure.pop(symbol, None)
+            else:
+                try:
+                    self._latest_structure[symbol] = analyze_market_structure(
+                        history,
+                        now_monotonic=float(event.get("received_monotonic") or 0.0),
+                        policy=self.structure_policy,
+                    )
+                except (ValueError, ArithmeticError):
+                    self._latest_structure.pop(symbol, None)
+                    self._counts["structure_rejected"] += 1
+        except (ValueError, TypeError, ArithmeticError):
+            self._counts["malformed_event"] += 1
+            return None
+
+        if snapshot is None:
+            self.forward.invalidate(symbol)
+            self._counts["unconfigured_or_incomplete"] += 1
+            return None
+        structure = self._latest_structure.get(symbol)
+        if structure is None:
+            self._counts["waiting_for_closed_bars"] += 1
+            forward_outcomes = self._observe_forward(event, symbol, None, snapshot, kind)
+            return FuturesResearchObservation(
+                symbol, "OBSERVE", "WAITING_FOR_CLOSED_BARS",
+                len(self.bars.closed_bars(symbol)), None, snapshot, None, forward_outcomes,
+            )
+        if len(self.bars.closed_bars(symbol)) < self.structure_policy.min_bars:
+            self._counts["insufficient_bars"] += 1
+            forward_outcomes = self._observe_forward(event, symbol, None, snapshot, kind)
+            return FuturesResearchObservation(
+                symbol, "OBSERVE", "INSUFFICIENT_CLOSED_BARS",
+                len(self.bars.closed_bars(symbol)), structure, snapshot, None, forward_outcomes,
+            )
+        scenario = assess_futures_scenario(
+            snapshot, structure.context, self.scenario_policy
+        )
+        self._counts[scenario.status.lower()] += 1
+        forward_outcomes = self._observe_forward(event, symbol, scenario, snapshot, kind)
+        return FuturesResearchObservation(
+            symbol, scenario.status, scenario.reason,
+            len(self.bars.closed_bars(symbol)), structure, snapshot, scenario, forward_outcomes,
+        )
+
+    def _observe_forward(
+        self, event: Mapping[str, Any], symbol: str, scenario: FuturesScenario | None,
+        snapshot: OrderFlowSnapshot, kind: str,
+    ) -> tuple[ForwardOutcome, ...]:
+        if not snapshot.valid or snapshot.spread_ticks is None:
+            self.forward.invalidate(symbol)
+            return ()
+        try:
+            return self.forward.observe(
+                symbol=symbol,
+                scenario=scenario,
+                price=event.get("price"),
+                timestamp=(event.get("timestamp") or event.get("order_book_timestamp")),
+                received_monotonic=float(event.get("received_monotonic") or 0.0),
+                spread_ticks=snapshot.spread_ticks,
+                is_trade=(kind == "INSTRUMENT_TRADE"),
+            )
+        except (TypeError, ValueError, ArithmeticError):
+            self._counts["forward_observation_rejected"] += 1
+            return ()
+
+    def latest_book(self, symbol: str) -> OrderBookState | None:
+        """Expose the latest normalized immutable book without creating a signal."""
+        return self.order_flow.latest_book(symbol)
+
+    def diagnostics(self) -> dict[str, Any]:
+        return {
+            "counts": dict(self._counts),
+            "order_flow": self.order_flow.diagnostics(),
+            "forward_evaluator": self.forward.diagnostics(),
+            "symbols_with_structure": sorted(self._latest_structure),
+            "closed_bar_counts": {
+                symbol: len(self.bars.closed_bars(symbol))
+                for symbol in sorted(self._latest_structure)
+            },
+        }

@@ -1,0 +1,89 @@
+"""MOEX ISS futures metadata adapter.
+
+ISS is used for exchange-side minimum tick and last-trading-day facts.
+Monetary tick value is deliberately not inferred from MINSTEP or contract size.
+"""
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+
+def parse_moex_futures_security(
+    payload: dict[str, Any], expected_symbol: str
+) -> dict[str, Any] | None:
+    block = payload.get("securities")
+    if not isinstance(block, dict):
+        return None
+    columns = block.get("columns")
+    rows = block.get("data")
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        return None
+
+    expected = str(expected_symbol or "").strip().upper()
+    for row in rows:
+        if isinstance(row, dict):
+            record = row
+        elif isinstance(row, (list, tuple)) and len(row) == len(columns):
+            record = dict(zip(columns, row))
+        else:
+            continue
+        secid = str(record.get("SECID") or "").strip().upper()
+        board = str(record.get("BOARDID") or "RFUD").strip().upper()
+        if secid != expected or board != "RFUD":
+            continue
+        try:
+            tick = Decimal(str(record.get("MINSTEP")))
+            decimals = int(record.get("DECIMALS"))
+            if not tick.is_finite() or tick <= 0 or decimals < 0 or decimals > 12:
+                return None
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            return None
+        last_trade_date = str(record.get("LASTTRADEDATE") or "").strip()
+        if not last_trade_date:
+            return None
+        return {
+            "symbol": secid,
+            "board": board,
+            "price_tick": tick,
+            "decimals": decimals,
+            "last_trade_date": last_trade_date,
+            "expiration_date": str(record.get("LASTDELDATE") or "").strip() or None,
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+    return None
+
+
+async def fetch_moex_futures_security(
+    symbol: str, *, timeout_sec: float = 6.0
+) -> dict[str, Any] | None:
+    """Fetch one exact RFUD contract row from public MOEX ISS."""
+    normalized = str(symbol or "").strip().upper()
+    if not normalized or len(normalized) > 40:
+        return None
+    url = (
+        "https://iss.moex.com/iss/engines/futures/markets/forts/"
+        f"boards/RFUD/securities/{quote(normalized, safe='')}.json"
+    )
+    params = {
+        "iss.meta": "off",
+        "iss.only": "securities",
+        "securities.columns": (
+            "SECID,BOARDID,SHORTNAME,SECNAME,DECIMALS,MINSTEP,"
+            "LASTTRADEDATE,LASTDELDATE"
+        ),
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec, connect=3.0),
+            headers={"Accept": "application/json", "User-Agent": "PILUITUS-futures-metadata/1.0"},
+        ) as client:
+            response = await client.get(url, params=params)
+            response.raise_for_status()
+            payload = response.json()
+        return parse_moex_futures_security(payload, normalized) if isinstance(payload, dict) else None
+    except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError):
+        return None

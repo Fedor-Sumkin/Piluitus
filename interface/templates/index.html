@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>PILUITUS v3.0 — Промышленный HFT Терминал</title>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --panel-bg: #131a26;
+            --text-color: #e2e8f0;
+            --border-color: #1e293b;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-blue: #3b82f6;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        html { width: 100%; min-width: 320px; }
+        body {
+            width: 100%; min-width: 320px;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+        .grid-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+        }
+        .panel-title {
+            font-size: 16px;
+            font-weight: bold;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .balance-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 15px;
+        }
+        .balance-card {
+            background: #1e293b;
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .balance-value {
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+        .balance-profit-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .balance-profit-rub {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .exposure-guard {
+            margin-top: 10px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(100, 116, 139, 0.12);
+            color: var(--text-secondary, #94a3b8);
+            font-size: 12px;
+            line-height: 1.5;
+        }
+        .exposure-guard.warning {
+            background: rgba(239, 68, 68, 0.12);
+            color: var(--accent-red, #ef4444);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+        th, td {
+            padding: 8px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 14px;
+        }
+        th { color: #94a3b8; }
+        .panel { min-width: 0; }
+        .panel:has(table) { overflow-x: auto; }
+        table { min-width: 720px; }
+        button, a { touch-action: manipulation; }
+        button { min-height: 40px; }
+        .verdict-item {
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+            font-size: 13px;
+            border-left: 4px solid #64748b;
+            background: #1a2333;
+        }
+        .verdict-item.buy { border-left-color: var(--accent-green); }
+        .verdict-item.sell { border-left-color: var(--accent-red); }
+        .verdict-item.hold { border-left-color: #64748b; }
+        .verdict-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:7px; }
+        .verdict-chip { display:inline-block; padding:3px 7px; border-radius:5px; font-size:11px; font-weight:700; background:rgba(100,116,139,.18); color:#cbd5e1; }
+        .verdict-chip.good { background:rgba(16,185,129,.16); color:var(--accent-green); }
+        .verdict-chip.bad { background:rgba(239,68,68,.16); color:var(--accent-red); }
+        .verdict-chip.pending { background:rgba(59,130,246,.16); color:#93c5fd; }
+        .verdict-detail { margin-top:6px; line-height:1.45; overflow-wrap:anywhere; }
+        .verdict-detail.muted { color:#94a3b8; font-size:12px; }
+        .verdict-detail.reason { color:#cbd5e1; font-size:12px; }
+        .news-item {
+            font-size: 13px;
+            padding: 6px 0;
+            border-bottom: 1px dashed var(--border-color);
+        }
+        .badge {
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .badge.positive { background: rgba(16, 185, 129, 0.2); color: var(--accent-green); }
+        .badge.negative { background: rgba(239, 68, 68, 0.2); color: var(--accent-red); }
+        .badge.neutral { background: rgba(100, 116, 139, 0.2); color: #94a3b8; }
+            .trading-status-panel {
+            display:flex; align-items:flex-start; gap:14px; padding:14px 16px;
+            margin:0 0 20px; border:1px solid var(--border-color); border-radius:10px;
+            background:#172131;
+        }
+        .trading-status-indicator {
+            width:12px; height:12px; flex:0 0 12px; margin-top:5px;
+            border-radius:50%; background:#64748b;
+            box-shadow:0 0 0 4px rgba(100,116,139,.14);
+        }
+        .trading-status-panel.active { border-color:rgba(16,185,129,.45); }
+        .trading-status-panel.active .trading-status-indicator {
+            background:#10b981; box-shadow:0 0 0 4px rgba(16,185,129,.16);
+        }
+        .trading-status-panel.paused { border-color:rgba(245,158,11,.5); }
+        .trading-status-panel.paused .trading-status-indicator {
+            background:#f59e0b; box-shadow:0 0 0 4px rgba(245,158,11,.16);
+        }
+        .trading-status-panel.stopped { border-color:rgba(239,68,68,.5); }
+        .trading-status-panel.stopped .trading-status-indicator {
+            background:#ef4444; box-shadow:0 0 0 4px rgba(239,68,68,.16);
+        }
+        .trading-status-panel.connecting .trading-status-indicator,
+        .trading-status-panel.checking .trading-status-indicator {
+            background:#60a5fa; box-shadow:0 0 0 4px rgba(96,165,250,.16);
+        }
+        .trading-status-content { min-width:0; flex:1; }
+        .trading-status-title { font-weight:800; font-size:15px; line-height:1.4; }
+        .trading-status-message { margin-top:4px; color:#cbd5e1; font-size:13px; line-height:1.5; }
+        .trading-status-meta { margin-top:7px; color:#94a3b8; font-size:11px; line-height:1.45; }
+        @media (max-width: 900px) {
+            body { padding: 12px; }
+            .grid-container { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+            .balance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+            .balance-card:last-child { grid-column: 1 / -1; }
+            .panel { padding: 12px; }
+            .panel-title { gap: 8px; align-items: flex-start; font-size: 14px; }
+            th, td { padding: 7px; font-size: 12px; white-space: nowrap; }
+            .trading-status-panel { padding: 12px; margin-bottom: 12px; }
+            .trading-status-title { font-size: 14px; }
+        }
+        @media (max-width: 480px) {
+            body { padding: 8px; }
+            .balance-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+            .balance-card:last-child { grid-column: auto; }
+            .balance-value { font-size: 18px; overflow-wrap: anywhere; }
+            .balance-profit-row { gap: 6px; }
+            .balance-profit-rub { font-size: 13px; }
+            .panel { padding: 10px; border-radius: 7px; }
+            .panel-title { font-size: 12px; }
+            #verdicts-list, #news-feed { max-height: 320px !important; }
+            .trading-status-meta { overflow-wrap: anywhere; }
+            body > div:first-child { justify-content: stretch !important; }
+            body > div:first-child a { width: 100%; text-align: center; }
+        }
+    </style>
+</head>
+<body>
+    <section class="panel" style="margin-bottom:16px;border:1px solid #334155;">
+      <div class="panel-title">УПРАВЛЕНИЕ ТОРГОВЫМИ РЕЖИМАМИ</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div style="padding:12px;background:#111827;border-radius:8px;flex:1;min-width:220px;">
+          <b>Акции · PAPER</b><div id="equities-runtime-status">Остановлено</div>
+          <button id="equities-start" data-mode="equities" data-action="start" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Запустить акции</button>
+          <button id="equities-stop" data-mode="equities" data-action="stop" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Остановить</button>
+        </div>
+        <div style="padding:12px;background:#111827;border-radius:8px;flex:1;min-width:220px;">
+          <b>Фьючерсы · Research Shadow</b><div id="futures-runtime-status">Остановлено</div>
+          <button id="futures-start" data-mode="futures" data-action="start" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Запустить фьючерсы</button>
+          <button id="futures-stop" data-mode="futures" data-action="stop" onclick="setTradingMode(this.dataset.mode,this.dataset.action)">Остановить</button>
+          <small style="display:block;margin-top:8px;color:#94a3b8;">Сейчас включается сбор и анализ данных. Автоматические PAPER-сделки ещё не подключены.</small>
+        </div>
+      </div>
+      <div id="runtime-control-message" style="margin-top:10px;color:#94a3b8;">Веб-интерфейс работает отдельно. Торговля выключена.</div>
+    </section>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+        <a href="/futures" style="color:#93c5fd;text-decoration:none;border:1px solid #334155;border-radius:7px;padding:8px 12px;background:#131a26;">📈 FUTURES</a>
+        <a href="/maintenance" style="color:#93c5fd;text-decoration:none;border:1px solid #334155;border-radius:7px;padding:8px 12px;background:#131a26;">🛠 СВЕРКА И ОБСЛУЖИВАНИЕ PAPER</a>
+    </div>
+
+    <!-- ВЕРХНЯЯ ПАНЕЛЬ: БАЛАНСЫ -->
+    <div class="panel" style="margin-bottom: 20px;">
+        <div class="panel-title">💰 МОНИТОРИНГ КАПИТАЛА И ЭФФЕКТИВНОСТИ ИИ</div>
+        <div class="balance-grid">
+            <div class="balance-card">
+                <div>Свободные средства (депозит + реализованный PnL − активы по цене покупки)</div>
+                <div id="balance-margin" class="balance-value">0.00 ₽</div>
+            </div>
+            <div class="balance-card">
+                <div>Текущие активы (по цене покупки, без переоценки)</div>
+                <div id="balance-margin-used" class="balance-value" style="color: var(--accent-blue);">0.00 ₽</div>
+            </div>
+            <div class="balance-card">
+                <div>Прибыль / убыток от торговли</div>
+                <div class="balance-profit-row">
+                    <span id="balance-pnl-percent" class="balance-value" style="color: var(--accent-green);">0.00 %</span>
+                    <span id="balance-pnl-rub" class="balance-profit-rub" style="color: var(--accent-green);">0,00 ₽</span>
+                </div>
+            </div>
+        </div>
+        <div id="balance-exposure-guard" class="exposure-guard" role="status">
+            Лимит задействования капитала: до 15% депозита; одна позиция — до 5%.
+        </div>
+    </div>
+
+    <section id="trading-status-panel" class="trading-status-panel checking" role="status" aria-live="polite">
+        <span id="trading-status-indicator" class="trading-status-indicator" aria-hidden="true"></span>
+        <div class="trading-status-content">
+            <div id="trading-status-title" class="trading-status-title">Ожидание статуса торговой системы</div>
+            <div id="trading-status-message" class="trading-status-message">Получаем состояние рыночного потока и риск-ограничений.</div>
+            <div id="trading-status-meta" class="trading-status-meta">Режим: — · Finam WS: — · Убыточная серия: —</div>
+            <div id="trading-session-duration" class="trading-status-meta">Длительность текущей сессии: —</div>
+        </div>
+    </section>
+
+    <div class="grid-container">
+        <!-- ЛЕВАЯ СТОРОНА: ВЕРДИКТЫ ИИ -->
+        <div class="panel">
+            <div class="panel-title">🧠 ВЕРДИКТЫ КОНСИЛИУМА (ЖИВОЙ ПОТОК)</div>
+            <div id="verdicts-list" style="max-height: 400px; overflow-y: auto;">
+                <div style="color: #64748b; font-style: italic;">Ожидание первого HFT_SPIKE сигнала...</div>
+            </div>
+        </div>
+
+        <!-- ПРАВАЯ СТОРОНА: МЕДИА-СЕНТИМЕНТ -->
+        <div class="panel">
+            <div class="panel-title">📰 МЕДИА-СЕНТИМЕНТ МОСБИРЖИ (RAG НОВОСТИ)</div>
+            <div id="news-feed" style="max-height: 400px; overflow-y: auto;">
+                <div style="color: #64748b; font-style: italic;">Сбор новостных RSS-лент...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ТАБЛИЦА АКТИВНЫХ ПОЗИЦИЙ -->
+    <div class="panel" style="margin-bottom: 20px;">
+        <div class="panel-title">🟢 АКТИВНЫЕ ВИРТУАЛЬНЫЕ ПОЗИЦИИ (ОЗУ)</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID Ордера</th>
+                    <th>Тикер</th>
+                    <th>Направление</th>
+                    <th>Объем (Шт)</th>
+                    <th>Цена входа</th>
+                    <th>Текущая цена</th>
+                    <th>Текущий PnL</th>
+                    <th>Уровни SL / TP</th>
+                </tr>
+            </thead>
+            <tbody id="active-positions-table">
+                <tr><td colspan="8" style="color: #64748b; text-align: center;">Нет активных позиций в ОЗУ</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- ЖУРНАЛ СДЕЛКА -->
+    <div class="panel">
+        <div class="panel-title">💾 ЖУРНАЛ ЗАКРЫТЫХ СДЕЛОК (trading_journal.json)</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID Ордера</th>
+                    <th>Тикер</th>
+                    <th>Направление</th>
+                    <th>Вход -> Выход</th>
+                    <th>Результат %</th>
+                    <th>Чистый Финрез</th>
+                    <th>Причина закрытия</th>
+                </tr>
+            </thead>
+            <tbody id="closed-trades-table">
+                <tr><td colspan="7" style="color: #64748b; text-align: center;">История закрытых сделок пуста</td></tr>
+            </tbody>
+        </table>
+    </div>
+<script>
+    // Автоматически определяем адрес хоста для бесперебойной связи по веб-сокетам
+    const wsScheme = window.location.protocol === "https:" ? "wss" : "ws";
+    const wsUrl = `${wsScheme}://${window.location.host}/ws/frontend`;
+    let ws = null;
+    let tradingSessionStartedAtMs = null;
+    function renderRuntimeModes(modes, futuresAvailable = true) {
+      ["equities","futures"].forEach(mode => {
+        const active = Boolean(modes && modes[mode]);
+        const status = document.getElementById(mode + "-runtime-status");
+        if (status) status.textContent = active ? (mode === "futures" ? "Активен · Shadow" : "Активен · PAPER") : "Остановлено";
+        const start = document.getElementById(mode + "-start");
+        const stop = document.getElementById(mode + "-stop");
+        if (start) start.disabled = active || (mode === "futures" && !futuresAvailable);
+        if (stop) stop.disabled = !active;
+      });
+    }
+    async function refreshRuntimeModes() {
+      try { const r = await fetch("/api/v1/runtime/status"); const d = await r.json(); renderRuntimeModes(d.modes || {}, d.futures_shadow_available); }
+      catch (_) { document.getElementById("runtime-control-message").textContent = "Не удалось получить состояние режимов."; }
+    }
+    async function setTradingMode(mode, action) {
+      const msg = document.getElementById("runtime-control-message"); msg.textContent = "Выполняется команда...";
+      try { const r = await fetch("/api/v1/runtime/" + mode + "/" + action, {method:"POST"}); const d = await r.json(); if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status)); renderRuntimeModes(d.modes || {}, true); msg.textContent = mode === "futures" && action === "start" ? "Research Shadow фьючерсов активен; автосделки отключены." : "Команда выполнена."; }
+      catch (e) { msg.textContent = "Ошибка: " + e.message; await refreshRuntimeModes(); }
+    }
+    refreshRuntimeModes();
+
+    function renderTradingSessionDuration() {
+        const element = document.getElementById("trading-session-duration");
+        if (!element) return;
+        if (!Number.isFinite(tradingSessionStartedAtMs)) {
+            element.textContent = "Длительность текущей сессии: —";
+            return;
+        }
+        const elapsed = Math.max(0, Math.floor((Date.now() - tradingSessionStartedAtMs) / 1000));
+        const days = Math.floor(elapsed / 86400);
+        const hours = Math.floor((elapsed % 86400) / 3600);
+        const minutes = Math.floor((elapsed % 3600) / 60);
+        const seconds = elapsed % 60;
+        const clock = [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+        const duration = days > 0 ? `${days} дн. ${clock}` : clock;
+        element.textContent = `Длительность текущей сессии: ${duration}`;
+    }
+    setInterval(renderTradingSessionDuration, 1000);
+
+    // Все обработчики назначаются при каждом подключении, включая reconnect.
+    function connectWebSocket() {
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = function() {
+        console.log("🟢 Реактивный HFT-шлюз PILUITUS v3.0 успешно подключен.");
+    };
+
+    ws.onmessage = function(event) {
+        const msg = JSON.parse(event.data);
+        
+        switch(msg.type) {
+            case "INIT_DATA":
+                // 1. Ликвидация Бага №2: Мгновенное заполнение баланса при старте страницы
+                if (msg.balance) updateBalanceUI(msg.balance);
+                if (msg.trading_status) updateTradingStatusUI(msg.trading_status);
+                
+                // 2. Ликвидация Бага №1: Заполнение ленты новостей из кэша Redis при F5
+                if (msg.news) updateNewsUI(msg.news);
+                
+                // 3. Ликвидация Бага №3: Восстановление всей цепочки вердиктов консилиума из Redis ОЗУ
+                if (msg.verdicts_history) {
+                    const vList = document.getElementById("verdicts-list");
+                    if (msg.verdicts_history.length > 0) vList.innerHTML = "";
+                    // Сортировка по времени события; legacy-записи без ISO остаются ниже новых.
+                    msg.verdicts_history.slice().sort((a, b) => {
+                        const ta = Date.parse(a.timestamp_iso || "");
+                        const tb = Date.parse(b.timestamp_iso || "");
+                        if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
+                        if (Number.isFinite(ta)) return -1;
+                        if (Number.isFinite(tb)) return 1;
+                        return String(b.timestamp || "").localeCompare(String(a.timestamp || ""));
+                    }).forEach(verdict => appendVerdictUI(verdict, false));
+                }
+                
+                // 4. Ликвидация Бага №4: Мгновенный рендеринг таблиц позиций из ОЗУ ExecutionEngine
+                if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
+                if (msg.closed_trades) updateClosedTradesTable(msg.closed_trades);
+                break;
+                
+            case "MARKET_UPDATE":
+                // Обработка живого HFT-тика вердикта от MarketWorker
+                const liveVerdict = {
+                    ...msg,
+                    timestamp: msg.timestamp || new Date().toLocaleTimeString()
+                };
+                appendVerdictUI(liveVerdict, true);
+
+                // Прокидываем живой баланс из тикового воркера.
+                if (msg.balance) updateBalanceUI(msg.balance);
+                break;
+
+            case "EXECUTION_UPDATE":
+                updateVerdictExecutionUI(msg);
+                if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
+                if (msg.balance) updateBalanceUI(msg.balance);
+                break;
+
+            case "TABLES_UPDATE":
+                // Таблицы и оценка задействованного капитала обновляются каждую секунду.
+                if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
+                if (msg.closed_trades) updateClosedTradesTable(msg.closed_trades);
+                if (msg.balance) updateBalanceUI(msg.balance);
+                break;
+                
+            case "TRADING_STATUS":
+                if (msg.status) updateTradingStatusUI(msg.status);
+                break;
+            case "TRADING_RUNTIME":
+                renderRuntimeModes(msg.modes || {});
+                break;
+
+            case "NEWS_UPDATE":
+                // Живое обновление макро-ленты от асинхронного NewsParser (Баг №1)
+                if (msg.news) updateNewsUI(msg.news);
+                break;
+        }
+    };
+
+    ws.onclose = function() {
+        const panel = document.getElementById("trading-status-panel");
+        panel.className = "trading-status-panel connecting";
+        document.getElementById("trading-status-title").textContent = "Нет связи с сервером веб-панели";
+        document.getElementById("trading-status-message").textContent = "Обновление статуса торговли временно недоступно. Это состояние соединения панели, а не подтверждение остановки торгового процесса.";
+        document.getElementById("trading-status-meta").textContent = "Ожидается переподключение к серверу интерфейса.";
+        console.log("🛑 Соединение со шлюзом потеряно. Попытка переподключения через 3 сек...");
+        setTimeout(connectWebSocket, 3000);
+    };
+    ws.onerror = function(error) {
+        console.warn("⚠️ Ошибка WebSocket шлюза.", error);
+    };
+    }
+
+    connectWebSocket();
+
+    function updateTradingStatusUI(data) {
+        const panel = document.getElementById("trading-status-panel");
+        const title = document.getElementById("trading-status-title");
+        const message = document.getElementById("trading-status-message");
+        const meta = document.getElementById("trading-status-meta");
+        const startedAt = Date.parse(String(data.session_started_at || ""));
+        tradingSessionStartedAtMs = Number.isFinite(startedAt) ? startedAt : null;
+        renderTradingSessionDuration();
+        const status = String(data.status || "CHECKING").toUpperCase();
+        const cssStatus = ["ACTIVE", "PAUSED", "STOPPED", "CONNECTING", "CHECKING"].includes(status)
+            ? status.toLowerCase() : "checking";
+        panel.className = `trading-status-panel ${cssStatus}`;
+        title.textContent = String(data.title || "Статус торговой системы не определён");
+        message.textContent = String(data.message || "Нет подробной информации о текущем состоянии.");
+        const modeText = data.mode === "LIVE" ? "LIVE" : "PAPER";
+        const marketText = data.market_connected
+            ? "Finam WS: подключён"
+            : (data.market_stream_running ? "Finam WS: переподключение" : "Finam WS: не подключён");
+        const losses = Number.isFinite(Number(data.loss_streak)) ? Math.max(0, Number(data.loss_streak)) : 0;
+        const limit = Number.isFinite(Number(data.loss_streak_limit)) ? Math.max(1, Number(data.loss_streak_limit)) : 5;
+        const metaParts = [`Режим: ${modeText}`, marketText, `Убыточная серия: ${losses}/${limit}`];
+        const remaining = Number(data.pause_remaining_seconds);
+        if (status === "PAUSED" && Number.isFinite(remaining) && remaining > 0) {
+            metaParts.push(`Осталось паузы: ${Math.ceil(remaining)} сек.`);
+        }
+        meta.textContent = metaParts.join(" · ");
+    }
+
+    function updateBalanceUI(data) {
+        // Используем фактический депозит, переданный backend; fallback только для старого API.
+        const initialDepositValue = Number(data.initial_deposit);
+        const START_DEPOSIT = Number.isFinite(initialDepositValue) && initialDepositValue > 0
+            ? initialDepositValue : 100000.0;
+
+        // Извлекаем чистые метрики из ОЗУ риск-менеджера
+        const equityValue = Number(data.equity);
+        const equity = Number.isFinite(equityValue) && equityValue > 0 ? equityValue : START_DEPOSIT;
+        const pnlValue = Number(data.pnl);
+        const pnlRub = Number.isFinite(pnlValue) ? pnlValue : 0;
+        const usedValue = Number(data.margin_used);
+        const moneyInAssets = Number.isFinite(usedValue) && usedValue >= 0
+            ? usedValue
+            : Math.max(0, equity - (Number.isFinite(Number(data.free_margin)) ? Number(data.free_margin) : equity));
+        const freeValue = Number(data.free_margin);
+        const freeMargin = Number.isFinite(freeValue)
+            ? freeValue
+            : (START_DEPOSIT - moneyInAssets);
+
+        // Баланс и активы считаются по цене приобретения, а не по последней рыночной цене.
+        const balanceEl = document.getElementById("balance-margin");
+        balanceEl.innerText = freeMargin.toLocaleString() + " ₽";
+        balanceEl.style.color = freeMargin < 0 ? "var(--accent-red)" : "";
+
+        // Текущие активы = цена входа × количество открытых акций.
+        document.getElementById("balance-margin-used").innerText = moneyInAssets.toLocaleString() + " ₽";
+
+        // 3. Правый блок: Процент чистой прибыли с торгов активами
+        // Математика: (Текущий Финрез / Стартовый Депозит) * 100
+        const pnlPercent = (pnlRub / START_DEPOSIT) * 100.0;
+        
+        const pnlPercentEl = document.getElementById("balance-pnl-percent");
+        pnlPercentEl.innerText = (pnlPercent >= 0 ? "+" : "") + pnlPercent.toFixed(2) + " %";
+        pnlPercentEl.style.color = pnlPercent >= 0 ? "var(--accent-green)" : "var(--accent-red)";
+
+        const pnlRubEl = document.getElementById("balance-pnl-rub");
+        const pnlRubText = (pnlRub >= 0 ? "+" : "−")
+            + Math.abs(pnlRub).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+            + " ₽";
+        pnlRubEl.innerText = pnlRubText;
+        pnlRubEl.style.color = pnlRub >= 0 ? "var(--accent-green)" : "var(--accent-red)";
+
+        const capRaw = Number(data.exposure_cap);
+        const exposureCap = Number.isFinite(capRaw) && capRaw >= 0 ? capRaw : START_DEPOSIT * 0.15;
+        const singleRaw = Number(data.single_position_cap);
+        const singleCap = Number.isFinite(singleRaw) && singleRaw >= 0 ? singleRaw : START_DEPOSIT * 0.05;
+        const exposureGuard = document.getElementById("balance-exposure-guard");
+        const unresolvedCount = Number(data.unreconciled_positions_count) || 0;
+        const usedPct = START_DEPOSIT > 0 ? (moneyInAssets / START_DEPOSIT) * 100 : 0;
+        if (unresolvedCount > 0) {
+            exposureGuard.classList.add("warning");
+            exposureGuard.innerText = `ВНИМАНИЕ: ${unresolvedCount} старых PAPER-позиций требуют сверки. Их себестоимость учтена в активах; новые входы заблокированы.`;
+        } else if (moneyInAssets > exposureCap) {
+            exposureGuard.classList.add("warning");
+            exposureGuard.innerText = `Лимит задействования превышен: ${moneyInAssets.toLocaleString()} ₽ из ${exposureCap.toLocaleString()} ₽ (${usedPct.toFixed(1)}% депозита). Новые входы должны блокироваться до снижения экспозиции.`;
+        } else {
+            exposureGuard.classList.remove("warning");
+            exposureGuard.innerText = `Задействовано ${moneyInAssets.toLocaleString()} ₽ из лимита ${exposureCap.toLocaleString()} ₽ (${usedPct.toFixed(1)}% депозита); одна позиция — до ${singleCap.toLocaleString()} ₽.`;
+        }
+    }
+
+    function appendVerdictUI(data, prepend = true) {
+        const list = document.getElementById("verdicts-list");
+        if (list.innerText.includes("Ожидание первого")) list.innerHTML = "";
+
+        const verdictId = String(data.verdict_id || `legacy-${data.timestamp || ""}-${data.ticker || ""}-${data.price || ""}`);
+        const existing = Array.from(list.querySelectorAll(".verdict-item"))
+            .find(node => node.dataset.verdictId === verdictId);
+        const item = existing || document.createElement("div");
+        item.dataset.verdictId = verdictId;
+
+        const decision = String(data.decision || "HOLD").toUpperCase();
+        const candidateDecision = String(data.candidate_decision || decision).toUpperCase();
+        const signalStatus = String(data.signal_status || (decision === "HOLD" ? "NO_ENTRY" : "APPROVED"));
+        const executionStatus = String(data.execution_status || "NOT_REQUESTED");
+        item._verdictSnapshot = { ...(item._verdictSnapshot || {}), ...data };
+        const confidence = data.confidence == null ? null : Number(data.confidence);
+        const cls = decision.toLowerCase();
+        item.className = `verdict-item ${cls}`;
+        item.replaceChildren();
+
+        const header = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = `⏰ [${data.timestamp || "—"}] ${data.ticker || "—"}`;
+        header.appendChild(title);
+        const price = document.createElement("span");
+        const priceValue = Number(data.price);
+        price.textContent = ` | ЦЕНА: ${Number.isFinite(priceValue) ? priceValue : "—"} ₽`;
+        header.appendChild(price);
+        item.appendChild(header);
+
+        const chips = document.createElement("div");
+        chips.className = "verdict-meta";
+        const addChip = (label, kind = "") => {
+            const chip = document.createElement("span");
+            chip.className = `verdict-chip ${kind}`.trim();
+            chip.textContent = label;
+            chips.appendChild(chip);
+        };
+
+        if (signalStatus === "APPROVED") {
+            addChip(`СИГНАЛ ДОПУЩЕН: ${decision}${Number.isFinite(confidence) ? ` (${confidence.toFixed(0)}%)` : ""}`, decision === "BUY" ? "good" : "bad");
+        } else if (signalStatus === "BLOCKED") {
+            const candidateSource = data.decision_source === "RISK_MANAGER" ? "ЛОКАЛЬНЫЙ КАНДИДАТ" : "КАНДИДАТ ИИ";
+            const candidateLabel = `${candidateSource}: ${candidateDecision}${Number.isFinite(confidence) ? ` (${confidence.toFixed(0)}%)` : ""}`;
+            addChip(candidateLabel, "pending");
+            addChip("ВХОД НЕ ДОПУЩЕН", "bad");
+        } else {
+            addChip("HOLD — НЕТ НАПРАВЛЕННОГО ВХОДА");
+        }
+
+        const executionLabels = {
+            NOT_REQUESTED: ["ИСПОЛНЕНИЕ: НЕ ЗАПРАШИВАЛОСЬ", ""],
+            PENDING: ["ИСПОЛНЕНИЕ: ОЖИДАЕТ РЕЗУЛЬТАТА", "pending"],
+            OPENED: ["ИСПОЛНЕНИЕ: PAPER-ПОЗИЦИЯ ОТКРЫТА", "good"],
+            ACCEPTED: ["ИСПОЛНЕНИЕ: ЗАЯВКА ПРИНЯТА БРОКЕРОМ", "pending"],
+            BLOCKED: ["ИСПОЛНЕНИЕ: ЗАБЛОКИРОВАНО", "bad"],
+            FAILED: ["ИСПОЛНЕНИЕ: ОШИБКА", "bad"]
+        };
+        const executionLabel = executionLabels[executionStatus] || [`ИСПОЛНЕНИЕ: ${executionStatus}`, ""];
+        addChip(executionLabel[0], executionLabel[1]);
+        item.appendChild(chips);
+
+        const tactic = document.createElement("div");
+        tactic.className = "verdict-detail";
+        tactic.textContent = `📝 Тактика: ${data.tactic_opinion || "Нет измеряемого пояснения."}`;
+        item.appendChild(tactic);
+
+        const reason = document.createElement("div");
+        reason.className = "verdict-detail muted";
+        reason.textContent = `🧐 Проверка: ${data.signal_reason || data.critic_opinion || "Дополнительных замечаний нет."}`;
+        item.appendChild(reason);
+
+        if (executionStatus !== "NOT_REQUESTED") {
+            const execution = document.createElement("div");
+            execution.className = "verdict-detail reason";
+            const executedLots = data.executed_lots == null ? "" : `; фактически ${data.executed_lots} лот(а)`;
+            const executedShares = data.executed_shares == null ? "" : ` (${data.executed_shares} шт)`;
+            const notional = data.actual_notional_rub == null ? "" : ` на ${Number(data.actual_notional_rub).toLocaleString("ru-RU")} ₽`;
+            const planned = executionStatus === "PENDING" && data.requested_notional_rub != null
+                ? `; запрошено ${data.requested_lots} лот(а) на ${Number(data.requested_notional_rub).toLocaleString("ru-RU")} ₽` : "";
+            const orderId = data.order_id ? `; ID ${data.order_id}` : "";
+            execution.textContent = `📦 ${data.execution_message || "Статус исполнения обновляется."}${planned}${executedLots}${executedShares}${notional}${orderId}`;
+            item.appendChild(execution);
+        }
+
+        if (!existing) {
+            if (prepend) list.insertBefore(item, list.firstChild);
+            else list.appendChild(item);
+        }
+    }
+
+    function updateVerdictExecutionUI(data) {
+        const verdictId = String(data.verdict_id || "");
+        if (!verdictId) return;
+        const list = document.getElementById("verdicts-list");
+        const card = Array.from(list.querySelectorAll(".verdict-item"))
+            .find(node => node.dataset.verdictId === verdictId);
+        if (!card) return;
+        // Patch and re-render from the card's stored snapshot; never inject HTML from the model.
+        const snapshot = card._verdictSnapshot || {};
+        Object.assign(snapshot, data);
+        card._verdictSnapshot = snapshot;
+        appendVerdictUI(snapshot, false);
+    }
+
+    function updateNewsUI(newsArray) {
+        const feed = document.getElementById("news-feed");
+        if (!newsArray || newsArray.length === 0) return;
+        feed.innerHTML = "";
+        
+        newsArray.forEach(item => {
+            const sm = (item.sentiment || "NEUTRAL").toLowerCase();
+            const div = document.createElement("div");
+            div.className = "news-item";
+            div.innerHTML = `
+                <span>🕒 [${item.time || ''}] </span>
+                <span class="badge ${sm}">${item.sentiment}</span>
+                <b>${item.ticker ? '['+item.ticker+']' : ''}</b> ${item.title}
+                <div style="color:#64748b; font-size:12px; margin-left:15px;">💡 ${item.impact_reason || ''}</div>
+            `;
+            feed.appendChild(div);
+        });
+    }
+
+    function updateActivePositionsTable(positions) {
+        const tbody = document.getElementById("active-positions-table");
+        if (!positions || positions.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="8" style="color: #64748b; text-align: center;">Нет active виртуальных позиций в ОЗУ</td></tr>`;
+            return;
+        }
+        
+        tbody.innerHTML = "";
+        positions.forEach(pos => {
+            const tr = document.createElement("tr");
+            const sideCls = pos.side === "BUY" ? "var(--accent-green)" : "var(--accent-red)";
+            const pnlCls = pos.pnl >= 0 ? "var(--accent-green)" : "var(--accent-red)";
+            
+            tr.innerHTML = `
+                <td><code>${pos.id}</code></td>
+                <td><b>${pos.ticker}</b></td>
+                <td style="color:${sideCls}; font-weight:bold;">${pos.side}</td>
+                <td>${pos.lots} лот (${pos.volume} шт)</td>
+                <td>${pos.entry_price} ₽</td>
+                <td>${pos.current_price} ₽</td>
+                <td style="color:${pnlCls}; font-weight:bold;">${pos.pnl > 0 ? '+' : ''}${pos.pnl} ₽ (${pos.pnl_percent > 0 ? '+' : ''}${pos.pnl_percent}%)</td>
+                <td><span style="color:var(--accent-red)">SL: ${pos.stop_loss}</span> / <span style="color:var(--accent-green)">TP: ${pos.take_profit}</span></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function updateClosedTradesTable(trades) {
+        const tbody = document.getElementById("closed-trades-table");
+        if (!trades || trades.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="7" style="color: #64748b; text-align: center;">История закрытых сделок пуста</td></tr>`;
+            return;
+        }
+        
+        tbody.innerHTML = "";
+        // Выводим в обратном порядке (свежие сверху)
+        trades.slice().reverse().forEach(trade => {
+            const tr = document.createElement("tr");
+            const pnlCls = trade.pnl >= 0 ? "var(--accent-green)" : "var(--accent-red)";
+            const reasonCls = trade.exit_reason === "TAKE_PROFIT" ? "var(--accent-green)" : trade.exit_reason === "STOP_LOSS" ? "var(--accent-red)" : "#94a3b8";
+            
+            const excursionText = `MFE ${Number(trade.max_favorable_excursion_pct || 0).toFixed(3)}% / MAE ${Number(trade.max_adverse_excursion_pct || 0).toFixed(3)}%`;
+            const atrText = Number(trade.atr_at_entry || 0) > 0
+                ? `ATR M1 ${Number(trade.atr_at_entry).toFixed(4)} (${trade.atr_periods_at_entry || 0} диапазонов); SL ${Number(trade.stop_distance_pct || 0).toFixed(3)}%`
+                : 'ATR M1 не записан';
+            const executionText = trade.exit_price_source
+                ? `${trade.exit_price_source}; BBO ${Number(trade.exit_bbo_age_sec || 0).toFixed(2)} сек.; спред ${Number(trade.exit_spread_pct || 0).toFixed(3)}%`
+                : 'Исполнение по исторической модели';
+            const heldText = Number.isFinite(Number(trade.time_in_trade_sec))
+                ? `${Number(trade.time_in_trade_sec).toFixed(0)} сек.` : '—';
+            const detailTitle = `${atrText}; ${executionText}; ${excursionText}; удержание ${heldText}; trigger ${trade.trigger_price ?? '—'}; fill-vs-trigger ${trade.fill_vs_trigger_pct ?? '—'}%`;
+            tr.innerHTML = `
+                <td><code>${trade.id}</code></td>
+                <td><b>${trade.ticker}</b></td>
+                <td style="color:${trade.side==='BUY'?'var(--accent-green)':'var(--accent-red)'}; font-weight:bold;">${trade.side}</td>
+                <td>${trade.entry_price} ₽ → ${trade.exit_price} ₽</td>
+                <td style="color:${pnlCls};">${trade.pnl_percent > 0 ? '+' : ''}${trade.pnl_percent}%</td>
+                <td style="color:${pnlCls}; font-weight:bold;">${trade.pnl > 0 ? '+' : ''}${trade.pnl} ₽</td>
+                <td title="${detailTitle}"><span class="badge" style="background:rgba(30,41,59,0.5); color:${reasonCls}">${trade.exit_reason}</span><div style="font-size:10px;color:#94a3b8;margin-top:3px">${excursionText}</div></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+</script>
+</body>
+</html>

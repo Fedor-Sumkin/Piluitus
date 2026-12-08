@@ -1,0 +1,201 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+
+from futures.contract_registry import FuturesContractRegistry
+from futures.contracts import FuturesContractSpec
+from futures.order_flow import BookLevel, OrderBookState
+from futures.paper_pipeline import FuturesPaperPipeline
+from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_policy import FuturesPaperRiskConfig
+from futures.portfolio_state import FuturesPaperStateStore
+from futures.research import FuturesResearchObservation
+from futures.research_paper_bridge import FuturesResearchPaperBridge
+from futures.scenarios import FuturesScenario
+
+
+def _spec(**changes):
+    values = dict(
+        symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("1"),
+        tick_value_source="MOEX_OFFICIAL_FX_FUTURES_PARAMETERS",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18), is_tradable=True,
+        metadata_source="FINAM+MOEX",
+    )
+    values.update(changes)
+    return FuturesContractSpec(**values)
+
+
+def _book(received=100.0):
+    return OrderBookState(
+        symbol="SI-3.27",
+        bids=(BookLevel(Decimal("100"), Decimal("5")),),
+        asks=(BookLevel(Decimal("101"), Decimal("5")),),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=received, quantity_unit="CONTRACTS",
+        is_snapshot=True, source="FINAM_ORDER_BOOK",
+    )
+
+
+def _observation():
+    scenario = FuturesScenario(
+        symbol="SI-3.27", setup="TREND_CONTINUATION", direction="BUY",
+        status="SHADOW_READY", reason="TEST", evidence=("FLOW_CONFIRMED",),
+        blockers=(), order_flow_source="TEST", structure_source="TEST",
+    )
+    return FuturesResearchObservation(
+        symbol="SI-3.27", status="SHADOW_READY", reason="TEST",
+        closed_bar_count=10, structure=SimpleNamespace(context=object()),
+        order_flow=SimpleNamespace(valid=True), scenario=scenario,
+    )
+
+
+def _runtime(tmp_path, spec=None, book=None):
+    class Research:
+        def latest_book(self, symbol):
+            return book
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    bridge = FuturesResearchPaperBridge(pipeline)
+    registry = FuturesContractRegistry()
+    if spec is not None:
+        registry.replace([spec])
+    policy = {
+        "enabled": True,
+        "starting_equity": "100000",
+        "risk_per_trade_pct": "0.00016",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "fees": {
+            "SI-3.27@RTSX": {
+                "round_trip_per_contract": "4",
+                "execution_per_contract": "2",
+                "exit_per_contract": "2",
+                "source": "TEST_VERIFIED_TARIFF",
+                "verified": True,
+            }
+        },
+    }
+    return FuturesPaperRuntime(
+        research=Research(), registry=registry, bridge=bridge,
+        paper_policy_config=policy,
+    ), store
+
+
+def _run(runtime):
+    return runtime.process_observation(
+        _observation(),
+        signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        quantity=999, stop_distance_ticks=2,
+        fee_round_trip_per_contract=Decimal("4"),
+        slippage_ticks_per_side=Decimal("1"),
+        execution_fee_per_contract=Decimal("2"),
+        books={}, contracts={}, exit_fee_per_contract={},
+        starting_equity=Decimal("100000"),
+        session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
+        session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
+        today=date(2026, 12, 8), session_open=True, now_monotonic=100.5,
+    )
+
+
+def test_runtime_blocks_missing_contract_metadata_without_ledger_mutation(tmp_path):
+    runtime, store = _runtime(tmp_path, book=_book())
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("CONTRACT_METADATA_MISSING",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_blocks_unverified_contract_or_missing_book(tmp_path):
+    runtime, store = _runtime(
+        tmp_path,
+        spec=_spec(tick_value=None, tick_value_source="unconfirmed"),
+        book=_book(),
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert "CONTRACT_TICK_VALUE_UNCONFIRMED" in result.reasons
+    assert store.list_orders() == ()
+
+
+
+def test_runtime_blocks_expired_contract_before_pipeline(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(last_trade_date=date(2026, 12, 7)), book=_book()
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert "CONTRACT_EXPIRED" in result.reasons
+    assert store.list_orders() == ()
+
+def test_runtime_blocks_stale_book(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book(received=90.0))
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert "BOOK_STALE" in result.reasons
+    assert store.list_orders() == ()
+
+
+def test_runtime_resolves_root_ticker_and_qualifies_book_for_ledger(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    result = _run(runtime)
+    assert result.status == "PAPER_FILLED"
+    assert result.report.symbol == "SI-3.27@RTSX"
+    assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+
+def test_runtime_uses_registry_spec_and_shadow_book_for_paper_pipeline(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    result = _run(runtime)
+    assert result.status == "PAPER_FILLED"
+    assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+def test_runtime_blocks_when_central_paper_policy_is_disabled(tmp_path):
+    class Research:
+        def latest_book(self, symbol):
+            return _book()
+
+    store = FuturesPaperStateStore(tmp_path / "disabled.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    bridge = FuturesResearchPaperBridge(pipeline)
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    runtime = FuturesPaperRuntime(
+        research=Research(), registry=registry, bridge=bridge,
+        paper_policy_config={"enabled": False},
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("FUTURES_PAPER_DISABLED",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    runtime.paper_policy = FuturesPaperRiskConfig.from_mapping({
+        "enabled": True,
+        "starting_equity": "100000",
+        "risk_per_trade_pct": "0.00016",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "fees": {
+            "OTHER@RTSX": {
+                "round_trip_per_contract": "4",
+                "execution_per_contract": "2",
+                "exit_per_contract": "2",
+                "source": "TEST",
+                "verified": True,
+            }
+        },
+    })
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("FUTURES_PAPER_FEES_UNVERIFIED",)
+    assert store.list_orders() == ()
