@@ -4208,13 +4208,13 @@ async def futures_paper_control_start():
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"reason": str(exc), "readiness": readiness, "worker": _futures_paper_worker.status()}) from exc
-    return {"worker": state, "operator_control": _futures_paper_operator_control.status(), "readiness": readiness}
+    return {**_futures_paper_operator_control.status(), "worker": state, "readiness": readiness}
 
 
 @app.post("/api/v1/futures/paper/stop")
 async def futures_paper_control_stop():
     state = _futures_paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
-    return {"worker": state, "operator_control": _futures_paper_operator_control.status()}
+    return {**_futures_paper_operator_control.status(), "worker": state}
 
 
 @app.post("/api/v1/futures/paper/disarm")
@@ -4396,12 +4396,12 @@ async def get_futures_overview():
             "enabled": _futures_paper_worker.status()["running"],
             "bridge_available": True,
             "verified_runtime_adapter_available": True,
-            "runtime_status": "AVAILABLE_NOT_STARTED",
+            "runtime_status": _futures_paper_worker.status()["status"],
             "contract_registry_count": contract_registry["count"],
             "paper_ready_contract_count": contract_registry["paper_ready_count"],
             "reasons": list(dict.fromkeys([
                 "PAPER_WORKER_REQUIRES_EXPLICIT_START",
-                "FUTURES_PAPER_RISK_AND_FEE_POLICY_NOT_CONFIGURED",
+                *([] if paper_readiness["enabled"] else ["FUTURES_PAPER_RISK_AND_FEE_POLICY_NOT_CONFIGURED"]),
                 *(
                     ["CONTRACT_METADATA_NOT_REFRESHED"]
                     if contract_registry["count"] == 0 else []
@@ -4411,7 +4411,7 @@ async def get_futures_overview():
                     if contract_registry["count"] > 0
                     and contract_registry["paper_ready_count"] == 0 else []
                 ),
-                "PAPER_EXECUTION_REQUIRES_EXPLICIT_OPERATOR_ENABLEMENT",
+                *([] if _futures_paper_worker.status()["running"] else ["PAPER_EXECUTION_REQUIRES_EXPLICIT_OPERATOR_START"]),
             ])),
         },
         "research": research,

@@ -58,6 +58,8 @@ def build_futures_paper_readiness(
             slippage_ticks = execution_profile.get("slippage_ticks_per_side")
             try:
                 stop_valid = isinstance(stop_ticks, int) and not isinstance(stop_ticks, bool) and stop_ticks > 0
+                if isinstance(slippage_ticks, bool):
+                    raise ValueError("boolean slippage is invalid")
                 slippage_value = float(slippage_ticks)
                 slippage_valid = slippage_value >= 0 and slippage_value < float("inf")
             except (TypeError, ValueError, OverflowError):
