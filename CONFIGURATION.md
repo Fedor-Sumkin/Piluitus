@@ -93,3 +93,13 @@ empty list means closed.
 The calendar resolves only explicitly configured exact contract symbols.
 Missing, malformed or unverified schedules fail closed. No MOEX hours,
 holidays, early closes or session rollover are inferred by the application.
+
+
+### Futures PAPER execution profiles
+
+`FUTURES_PAPER.execution_profiles` is an exact qualified-contract-symbol map
+and is empty by default. Each enabled contract requires a profile with:
+`stop_distance_ticks` (positive integer), `slippage_ticks_per_side`
+(non-negative explicit value), a non-empty `source`, and `verified: true`.
+These are operator-confirmed PAPER model assumptions, not exchange facts.
+Missing or unverified profiles block arming and starting the worker.

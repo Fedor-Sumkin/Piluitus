@@ -116,7 +116,7 @@
       $("paperStatus").className = "status " + statusClass(paper.status);
       $("paperData").textContent = pretty(paper);
       $("paperReadinessData").textContent = pretty(data.paper_readiness || {status:"UNKNOWN", reasons:["PAPER_READINESS_NOT_AVAILABLE"]});
-      renderPaperControl(data.paper_operator_control || {armed:false,status:"DISARMED"});
+      renderPaperControl({...((data.paper_operator_control) || {armed:false,status:"DISARMED"}), worker:data.paper_worker || {running:false,status:"STOPPED"}});
       $("pipelineData").textContent = pretty(data.paper_pipeline || {
         enabled: false, status: "NOT_ROUTED"
       });

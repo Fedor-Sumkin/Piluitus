@@ -4161,7 +4161,7 @@ def _build_futures_paper_processor():
         fee = runtime.paper_policy.fee_for(spec.symbol)
         return runtime.process_observation(
             observation,
-            signal_time=now,
+            signal_time=(futures_research_shadow.bars.closed_bars(symbol)[-1].event_time if futures_research_shadow.bars.closed_bars(symbol) else now),
             quantity=spec.minimum_quantity,
             stop_distance_ticks=profile["stop_distance_ticks"],
             fee_round_trip_per_contract=fee.round_trip_per_contract,

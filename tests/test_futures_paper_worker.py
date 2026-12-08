@@ -1,9 +1,9 @@
-from types import SimpleNamespace
+from futures.research import FuturesResearchObservation
 import pytest
 from futures.paper_worker import FuturesPaperWorker
 
 def obs(status="SHADOW_READY"):
-    return SimpleNamespace(status=status, symbol="SI-3.27")
+    return FuturesResearchObservation("SI-3.27", status, "TEST", 0, None, None, None)
 
 def ready():
     return {"status":"READY_FOR_EXPLICIT_START","enabled":True,"ready_contract_count":1}

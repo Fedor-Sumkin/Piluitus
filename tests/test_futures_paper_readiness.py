@@ -12,6 +12,9 @@ def _config(enabled=True):
         "max_margin_utilization_pct": "0.25",
         "max_consecutive_losses": 5,
         "max_open_positions": 2,
+        "execution_profiles": {
+            "SI-3.27@RTSX": {"stop_distance_ticks": 8, "slippage_ticks_per_side": "1", "source": "TEST_VERIFIED_EXECUTION_MODEL", "verified": True}
+        },
         "fees": {
             "SI-3.27@RTSX": {
                 "round_trip_per_contract": "5",
@@ -92,3 +95,17 @@ def test_enabled_policy_without_any_ready_contract_is_blocked():
     assert result["status"] == "BLOCKED"
     assert result["ready_contract_count"] == 0
     assert "NO_CONTRACT_WITH_VERIFIED_FEES_BOOK_AND_SESSION" in result["reasons"]
+
+
+def test_missing_or_unverified_execution_profile_blocks_contract():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["execution_profiles"] = {}
+    missing = build_futures_paper_readiness(config, rows, _sessions())
+    assert missing["status"] == "BLOCKED"
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in missing["contracts"][0]["reasons"]
+    config["execution_profiles"] = {
+        "SI-3.27@RTSX": {"stop_distance_ticks": 8, "slippage_ticks_per_side": "1", "source": "TEST", "verified": False}
+    }
+    unverified = build_futures_paper_readiness(config, rows, _sessions())
+    assert unverified["status"] == "BLOCKED"
