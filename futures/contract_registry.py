@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from threading import RLock
 from typing import Iterable
@@ -43,15 +43,29 @@ class FuturesContractRegistry:
             self._updated_at = datetime.now(timezone.utc)
             return len(normalized)
 
+    @staticmethod
+    def _base_symbol(symbol: str) -> str:
+        return str(symbol or "").strip().upper().split("@", 1)[0]
+
     def get(self, symbol: str) -> FuturesContractSpec | None:
         key = str(symbol or "").strip().upper()
+        base = self._base_symbol(key)
         with self._lock:
-            return self._specs.get(key)
+            exact = self._specs.get(key)
+            if exact is not None:
+                return exact
+            matches = [
+                spec for spec in self._specs.values()
+                if self._base_symbol(spec.symbol) == base
+            ]
+        # A root ticker may resolve only when it maps to exactly one contract.
+        return matches[0] if len(matches) == 1 else None
 
-    def readiness(self, symbol: str) -> FuturesContractReadiness:
+    def readiness(
+        self, symbol: str, *, today: date | None = None
+    ) -> FuturesContractReadiness:
         key = str(symbol or "").strip().upper()
-        with self._lock:
-            spec = self._specs.get(key)
+        spec = self.get(key)
         if spec is None:
             return FuturesContractReadiness(key, False, ("CONTRACT_METADATA_MISSING",))
 
@@ -64,6 +78,8 @@ class FuturesContractRegistry:
             reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
         if not spec.is_perpetual and spec.last_trade_date is None:
             reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
+        elif today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
+            reasons.append("CONTRACT_EXPIRED")
         if not spec.metadata_source or spec.metadata_source == "unknown":
             reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
         return FuturesContractReadiness(key, not reasons, tuple(reasons))
@@ -75,8 +91,9 @@ class FuturesContractRegistry:
         *,
         now_monotonic: float,
         max_book_age_sec: float = 1.5,
+        today: date | None = None,
     ) -> FuturesContractReadiness:
-        base = self.readiness(symbol)
+        base = self.readiness(symbol, today=today)
         reasons = list(base.reasons)
         key = str(symbol or "").strip().upper()
         if book is None:
