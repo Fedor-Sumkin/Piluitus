@@ -131,6 +131,7 @@ class FuturesForwardEvaluator:
                 self._config_errors[symbol] = str(exc)
         self._active: dict[tuple[str, str, str, int], _ActiveScenario] = {}
         self._ready_latch: dict[tuple[str, str, str], bool] = defaultdict(bool)
+        self._pending: dict[str, tuple[str, str, datetime]] = {}
         self._sample_sequence = 0
         self._records: deque[ForwardOutcome] = deque(maxlen=max_records)
         self._counts: dict[str, int] = defaultdict(int)
@@ -144,13 +145,14 @@ class FuturesForwardEvaluator:
         timestamp: Any,
         received_monotonic: float,
         spread_ticks: Any,
+        is_trade: bool = True,
     ) -> tuple[ForwardOutcome, ...]:
         symbol_key = str(symbol or "").strip().upper().split("@", 1)[0]
         if not symbol_key:
             self._counts["missing_symbol"] += 1
             return ()
         try:
-            mark = _decimal(price, "price", positive=True)
+            mark = _decimal(price, "price", positive=True) if is_trade else None
             spread = _decimal(spread_ticks, "spread_ticks")
             event_at = _event_time(timestamp)
             received = float(received_monotonic)
@@ -172,7 +174,7 @@ class FuturesForwardEvaluator:
         # Update existing samples before opening a new episode; this prevents
         # the confirming print from being counted as forward performance.
         for active_key, active in list(self._active.items()):
-            if active.symbol != symbol_key:
+            if active.symbol != symbol_key or not is_trade or mark is None:
                 continue
             if received <= active.last_monotonic or event_at <= active.last_event_time:
                 self._counts["out_of_order_mark"] += 1
@@ -223,34 +225,53 @@ class FuturesForwardEvaluator:
             for latch_key in list(self._ready_latch):
                 if latch_key[0] == symbol_key and latch_key != key:
                     self._ready_latch[latch_key] = False
+            pending = self._pending.get(symbol_key)
             if not self._ready_latch[key]:
-                economics = self._economics.get(symbol_key)
-                if economics is None:
+                # Confirmation is latched at the current event. A trade print
+                # that contributed to the signal is never reused as the entry.
+                self._pending[symbol_key] = (setup, direction, event_at)
+                if symbol_key not in self._economics:
                     self._counts["missing_economics_config"] += 1
-                elif len(self._active) >= self.max_records:
-                    self._counts["active_sample_capacity_reached"] += 1
-                else:
-                    self._sample_sequence += 1
-                    active_key = (*key, self._sample_sequence)
-                    self._active[active_key] = _ActiveScenario(
-                        symbol=symbol_key, setup=setup, direction=direction,
-                        entry_time=event_at, last_event_time=event_at,
-                        entry_monotonic=received, entry_price=mark,
-                        spread_ticks=spread, economics=economics,
-                        completed_horizons=set(), last_monotonic=received,
-                    )
-                    self._counts["scenario_samples_started"] += 1
                 self._ready_latch[key] = True
+            elif pending is not None and pending[:2] == (setup, direction) and is_trade and mark is not None:
+                confirmed_at = pending[2]
+                if event_at > confirmed_at:
+                    economics = self._economics.get(symbol_key)
+                    if economics is not None and len(self._active) < self.max_records:
+                        self._sample_sequence += 1
+                        active_key = (*key, self._sample_sequence)
+                        self._active[active_key] = _ActiveScenario(
+                            symbol=symbol_key, setup=setup, direction=direction,
+                            entry_time=event_at, last_event_time=event_at,
+                            entry_monotonic=received, entry_price=mark,
+                            spread_ticks=spread, economics=economics,
+                            completed_horizons=set(), last_monotonic=received,
+                        )
+                        self._counts["scenario_samples_started"] += 1
+                    elif len(self._active) >= self.max_records:
+                        self._counts["active_sample_capacity_reached"] += 1
+                    self._pending.pop(symbol_key, None)
         else:
+            self._pending.pop(symbol_key, None)
             for latch_key in list(self._ready_latch):
                 if latch_key[0] == symbol_key:
                     self._ready_latch[latch_key] = False
         return tuple(completed)
 
+    def invalidate(self, symbol: str) -> None:
+        """Cancel an unentered setup after an invalid/stale market-data event."""
+        symbol_key = str(symbol or "").strip().upper().split("@", 1)[0]
+        self._pending.pop(symbol_key, None)
+        for latch_key in list(self._ready_latch):
+            if latch_key[0] == symbol_key:
+                self._ready_latch[latch_key] = False
+        self._counts["invalidated_pending_setups"] += 1
+
     def diagnostics(self) -> dict[str, Any]:
         return {
             "counts": dict(self._counts),
             "active_samples": len(self._active),
+            "pending_setups": len(self._pending),
             "configured_symbols": sorted(self._economics),
             "economics_config_errors": dict(self._config_errors),
             "records_retained": len(self._records),
