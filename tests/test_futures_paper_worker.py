@@ -48,3 +48,21 @@ def test_processor_error_is_counted():
     worker.start(armed=True, readiness=ready(), processor=lambda x: 1/0, started_at="now")
     assert worker.process_observation(obs()) is None
     assert worker.status()["counts"]["errors"]==1
+
+
+def test_position_manager_runs_even_when_observation_is_not_entry_ready():
+    from futures.research import FuturesResearchObservation
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True,
+        readiness=ready(),
+        processor=lambda item: {"status": "PAPER_FILLED"},
+        position_manager=lambda item: calls.append(item) or {"status": "MANAGED"},
+        started_at="now",
+    )
+    blocked = FuturesResearchObservation("SI-3.27", "WAITING", "not ready", 0, None, None, None)
+    worker.process_observation(blocked)
+    assert len(calls) == 1
+    assert worker.status()["counts"]["position_checks"] == 1
+    assert worker.status()["counts"]["signals_processed"] == 0

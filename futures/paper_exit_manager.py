@@ -203,10 +203,12 @@ class FuturesPaperExitManager:
         if position.side == "BUY":
             stop = entry - risk
             target = entry + risk * profile.take_profit_r
+            target = (target / spec.price_tick).to_integral_value(rounding=ROUND_CEILING) * spec.price_tick
         else:
             stop = entry + risk
             target = entry - risk * profile.take_profit_r
-        if stop <= 0 or target <= 0 or stop % spec.price_tick or target % spec.price_tick:
+            target = (target / spec.price_tick).to_integral_value(rounding=ROUND_FLOOR) * spec.price_tick
+        if stop <= 0 or target <= 0 or stop % spec.price_tick:
             raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_TICK_ALIGNED")
         return {
             "side": position.side, "entry_price": str(entry), "initial_risk": str(risk),
@@ -227,6 +229,8 @@ class FuturesPaperExitManager:
         )
         if position is None:
             return {"symbol": key, "status": "NO_OPEN_POSITION"}
+        with self._lock:
+            self._counts["positions_checked"] += 1
         spec = self.contracts.get(position.symbol)
         profile = self.profiles.get(position.symbol)
         if spec is None or profile is None:
@@ -281,14 +285,14 @@ class FuturesPaperExitManager:
         stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
         target_hit = mark >= target if position.side == "BUY" else mark <= target
         if stop_hit:
-            return self._execute_exit(position, spec, paper_book, state, "STOP_LOSS", position.quantity, profile, now_monotonic)
+            return self._execute_exit(position, spec, paper_book, state, "STOP_LOSS", position.quantity, profile, now, now_monotonic)
         if target_hit:
-            return self._execute_exit(position, spec, paper_book, state, "TAKE_PROFIT", position.quantity, profile, now_monotonic)
+            return self._execute_exit(position, spec, paper_book, state, "TAKE_PROFIT", position.quantity, profile, now, now_monotonic)
         if not state["partial_taken"] and profile.partial_profit_fraction > 0 and r_multiple >= profile.partial_profit_arm_r:
             raw_qty = int((Decimal(position.quantity) * profile.partial_profit_fraction).to_integral_value(rounding=ROUND_DOWN))
             qty = (raw_qty // spec.quantity_step) * spec.quantity_step
             if qty >= spec.minimum_quantity and position.quantity - qty >= spec.minimum_quantity:
-                return self._execute_exit(position, spec, paper_book, state, "PARTIAL_PROFIT", qty, profile, now_monotonic)
+                return self._execute_exit(position, spec, paper_book, state, "PARTIAL_PROFIT", qty, profile, now, now_monotonic)
             state["partial_taken"] = True
             state["last_reason"] = "PARTIAL_SKIPPED_BELOW_MINIMUM"
         self.states.save(spec.symbol, state)
@@ -303,12 +307,10 @@ class FuturesPaperExitManager:
 
     def _record(self, status: str, symbol: str, reason: str) -> None:
         with self._lock:
-            self._counts["positions_checked"] += 1
             self._last_result = {"symbol": symbol, "status": status, "reason": reason}
 
     def _execute_exit(self, position, spec, book: OrderBookState, state: dict[str, Any], reason: str,
-                      quantity: int, profile: FuturesPaperExitProfile, now_monotonic: float) -> dict[str, Any]:
-        now = datetime.now(timezone.utc)
+                      quantity: int, profile: FuturesPaperExitProfile, now: datetime, now_monotonic: float) -> dict[str, Any]:
         last_attempt = state.get("last_attempt_at")
         if last_attempt:
             try:

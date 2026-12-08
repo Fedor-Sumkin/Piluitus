@@ -152,3 +152,43 @@ def test_exit_state_survives_restart(tmp_path):
         }}, session_calendar=_sessions(),
     )
     assert restarted.states.get(spec.symbol)["stop_price"] == "90"
+
+
+def test_breakeven_and_trailing_stop_only_move_in_protective_direction(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(108,109))
+    now = datetime(2026,12,8,10,tzinfo=timezone.utc)
+    result = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert state["breakeven_armed"] is True
+    assert Decimal(state["stop_price"]) == Decimal("100")
+    manager.research.book = _book(116,117,received=101.0)
+    result = manager.process_symbol("SI-3.27", now=now, now_monotonic=101.1)
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert state["trailing_armed"] is True
+    assert Decimal(state["stop_price"]) >= Decimal("108")
+
+
+def test_exit_retries_after_depth_partial_fill_without_losing_remaining_position(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89,90))
+    manager.research.book = _book(89,90)
+    manager.research.book = OrderBookState(
+        symbol="SI-3.27", bids=(BookLevel(Decimal("89"), Decimal("1")),),
+        asks=(BookLevel(Decimal("90"), Decimal("10")),),
+        event_time=datetime(2026,12,8,10,tzinfo=timezone.utc),
+        received_monotonic=100.0, quantity_unit="CONTRACTS",
+    )
+    now = datetime(2026,12,8,10,tzinfo=timezone.utc)
+    first = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    assert first["filled_quantity"] == 1
+    assert store.get_position(spec.symbol).quantity == 3
+    manager.research.book = OrderBookState(
+        symbol="SI-3.27", bids=(BookLevel(Decimal("88"), Decimal("10")),),
+        asks=(BookLevel(Decimal("89"), Decimal("10")),),
+        event_time=datetime(2026,12,8,10,0,2,tzinfo=timezone.utc),
+        received_monotonic=102.0, quantity_unit="CONTRACTS",
+    )
+    second = manager.process_symbol("SI-3.27", now=now.replace(second=2), now_monotonic=102.1)
+    assert second["status"] == "EXIT_FILLED"
+    assert store.get_position(spec.symbol) is None
