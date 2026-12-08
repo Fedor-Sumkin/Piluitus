@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from math import isfinite
 from typing import Literal
 
 from futures.contracts import FuturesContractSpec
@@ -72,8 +73,16 @@ def _validate_request(
         raise FuturesPaperExecutionError("book quantity unit must be CONTRACTS; convert lots explicitly upstream")
     if not book.is_snapshot or not book.valid:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
-    if max_book_age_sec <= 0 or now_monotonic < book.received_monotonic or now_monotonic - book.received_monotonic > max_book_age_sec:
+    if (not isfinite(float(now_monotonic)) or not isfinite(float(max_book_age_sec)) or max_book_age_sec <= 0
+            or book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
+            or now_monotonic - book.received_monotonic > max_book_age_sec):
         raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
+    if any(level.price % spec.price_tick != 0 for level in (*book.bids, *book.asks)):
+        raise FuturesPaperExecutionError("book contains prices not aligned to contract tick")
+    if tuple(sorted((x.price for x in book.bids), reverse=True)) != tuple(x.price for x in book.bids):
+        raise FuturesPaperExecutionError("bid depth is not sorted best-to-worst")
+    if tuple(sorted(x.price for x in book.asks)) != tuple(x.price for x in book.asks):
+        raise FuturesPaperExecutionError("ask depth is not sorted best-to-worst")
     latency = _decimal(latency_ms, "latency_ms", non_negative=True)
     adverse = _decimal(adverse_selection_ticks, "adverse_selection_ticks", non_negative=True)
     return latency, adverse
@@ -165,6 +174,8 @@ def simulate_futures_passive_limit_fill(
     level = next((x for x in same_side if x.price == limit), None)
     if level is None:
         raise FuturesPaperExecutionError("limit price is not present in the supplied book")
+    if (side == "BUY" and limit >= book.asks[0].price) or (side == "SELL" and limit <= book.bids[0].price):
+        raise FuturesPaperExecutionError("marketable limit orders must use the depth-sweep simulator")
     if queue < 0:
         raise FuturesPaperExecutionError("queue_ahead must be non-negative")
     fillable = max(Decimal(0), traded - queue)
