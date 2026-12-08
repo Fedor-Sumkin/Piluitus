@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from futures.finam_account import (
     FinamSnapshotError,
     build_finam_account_snapshot,
+    fetch_finam_account_snapshot,
 )
 
 
@@ -128,15 +129,6 @@ def test_missing_read_only_account_id_is_rejected():
 
     try:
         asyncio.run(fetch_finam_account_snapshot(client=Client(), account_id=""))
-    except NameError:
-        # The import assertion below is kept explicit to catch missing export.
-        from futures.finam_account import fetch_finam_account_snapshot
-        try:
-            asyncio.run(fetch_finam_account_snapshot(client=Client(), account_id=""))
-        except FinamSnapshotError as exc:
-            assert "ACCOUNT_ID_REQUIRED" in str(exc)
-        else:
-            raise AssertionError("empty account ID must fail closed")
     except FinamSnapshotError as exc:
         assert "ACCOUNT_ID_REQUIRED" in str(exc)
     else:
