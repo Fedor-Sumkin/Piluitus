@@ -48,7 +48,7 @@ def test_finam_snapshot_removes_theoretical_remaining_active_order_quantity():
     assert snapshot.complete is True
     assert [(p.symbol, p.side, p.quantity) for p in snapshot.positions] == [
         ("RI-3.27", "SELL", 3),
-        ("Si-3.27", "BUY", 3),
+        ("SI-3.27", "BUY", 3),
     ]
     assert len(snapshot.orders) == 2
     assert snapshot.orders[0].status == "PARTIAL"
@@ -90,10 +90,8 @@ def test_fractional_contract_quantity_is_rejected_fail_closed():
             account_payload={"positions": [{"symbol": "Si-3.27", "quantity": {"value": "1.5"}}]},
             orders_payload={"orders": []},
         )
-    except FinamSnapshotError as exc:
-        assert "NOT_INTEGER_CONTRACTS" in str(exc)
-    else:
-        raise AssertionError("fractional futures contract quantity must be rejected")
+    assert snapshot.complete is False
+    assert "POSITION_QUANTITY_NOT_INTEGER_CONTRACTS" in snapshot.reasons
 
 
 def test_active_order_quantity_must_reconcile_to_initial_quantity():
@@ -113,7 +111,5 @@ def test_active_order_quantity_must_reconcile_to_initial_quantity():
                 "remaining_quantity": {"value": "1"},
             }]},
         )
-    except FinamSnapshotError as exc:
-        assert "CONSERVATION" in str(exc)
-    else:
-        raise AssertionError("inconsistent order quantities must be rejected")
+    assert snapshot.complete is False
+    assert "ORDER_QUANTITY_CONSERVATION_FAILED" in snapshot.reasons
