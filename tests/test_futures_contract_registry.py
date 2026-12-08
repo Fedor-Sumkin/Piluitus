@@ -80,6 +80,29 @@ def test_registry_requires_fresh_contracts_unit_book():
     assert "BOOK_STALE" in stale.reasons
 
 
+
+def test_registry_resolves_root_symbol_only_when_unique():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    assert registry.get("SI-3.27") == registry.get("SI-3.27@RTSX")
+
+
+def test_registry_rejects_ambiguous_root_symbol():
+    registry = FuturesContractRegistry()
+    registry.replace([
+        _spec(),
+        _spec(symbol="SI-3.27@OTHER"),
+    ])
+    assert registry.get("SI-3.27") is None
+
+
+def test_registry_blocks_expired_contract():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec(last_trade_date=date(2026, 12, 7))])
+    result = registry.readiness("SI-3.27", today=date(2026, 12, 8))
+    assert not result.ready
+    assert "CONTRACT_EXPIRED" in result.reasons
+
 def test_registry_replace_is_atomic_and_rejects_duplicate_symbols():
     registry = FuturesContractRegistry()
     registry.replace([_spec()])
