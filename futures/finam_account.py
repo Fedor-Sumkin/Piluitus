@@ -17,15 +17,35 @@ from futures.reconciliation import (
 )
 
 
-_ACTIVE_STATUS_MAP = {
-    "ORDER_STATUS_NEW": "NEW",
-    "ORDER_STATUS_PENDING_NEW": "NEW",
-    "ORDER_STATUS_PARTIALLY_FILLED": "PARTIAL",
-    "ORDER_STATUS_PENDING_CANCEL": "CANCEL_PENDING",
-    "ORDER_STATUS_FORWARDING": "WORKING",
-    "ORDER_STATUS_WAIT": "WORKING",
-    "ORDER_STATUS_WATCHING": "WORKING",
-    "ORDER_STATUS_SUSPENDED": "WORKING",
+_ORDER_STATUS_MAP = {
+    "ORDER_STATUS_NEW": ("NEW", True),
+    "ORDER_STATUS_PENDING_NEW": ("NEW", True),
+    "ORDER_STATUS_PARTIALLY_FILLED": ("PARTIAL", True),
+    "ORDER_STATUS_PENDING_CANCEL": ("CANCEL_PENDING", True),
+    "ORDER_STATUS_SUSPENDED": ("WORKING", True),
+    "ORDER_STATUS_FORWARDING": ("WORKING", True),
+    "ORDER_STATUS_WAIT": ("WORKING", True),
+    "ORDER_STATUS_WATCHING": ("WORKING", True),
+    "ORDER_STATUS_DONE_FOR_DAY": ("WORKING", True),
+    "ORDER_STATUS_LINK_WAIT": ("WORKING", True),
+    "ORDER_STATUS_SL_GUARD_TIME": ("WORKING", True),
+    "ORDER_STATUS_SL_FORWARDING": ("WORKING", True),
+    "ORDER_STATUS_TP_GUARD_TIME": ("WORKING", True),
+    "ORDER_STATUS_TP_FORWARDING": ("WORKING", True),
+    "ORDER_STATUS_TP_CORRECTION": ("WORKING", True),
+    "ORDER_STATUS_TP_CORR_GUARD_TIME": ("WORKING", True),
+    "ORDER_STATUS_FILLED": ("FILLED", False),
+    "ORDER_STATUS_EXECUTED": ("FILLED", False),
+    "ORDER_STATUS_SL_EXECUTED": ("FILLED", False),
+    "ORDER_STATUS_TP_EXECUTED": ("FILLED", False),
+    "ORDER_STATUS_CANCELED": ("CANCELLED", False),
+    "ORDER_STATUS_REPLACED": ("CANCELLED", False),
+    "ORDER_STATUS_REJECTED": ("REJECTED", False),
+    "ORDER_STATUS_DENIED_BY_BROKER": ("REJECTED", False),
+    "ORDER_STATUS_REJECTED_BY_EXCHANGE": ("REJECTED", False),
+    "ORDER_STATUS_FAILED": ("REJECTED", False),
+    "ORDER_STATUS_EXPIRED": ("EXPIRED", False),
+    "ORDER_STATUS_DISABLED": ("CANCELLED", False),
 }
 _SIDE_MAP = {"SIDE_BUY": "BUY", "SIDE_SELL": "SELL"}
 
@@ -76,18 +96,25 @@ def build_finam_account_snapshot(
     account = _unwrap(account_payload)
     raw_positions = account.get("positions")
     raw_orders = orders_payload.get("orders")
-    if not isinstance(raw_positions, list) or not isinstance(raw_orders, list):
+    missing = []
+    if not isinstance(raw_positions, list):
+        missing.append("ACCOUNT_POSITIONS_MISSING")
+    if not isinstance(raw_orders, list):
+        missing.append("ACCOUNT_ORDERS_MISSING")
+    if missing:
         return FuturesAccountSnapshot(
             source="FINAM_READ_ONLY",
             observed_at=observed,
             complete=False,
             positions=(),
             orders=(),
+            reasons=tuple(missing),
         )
 
     signed_positions: dict[str, Decimal] = {}
     normalized_orders: list[ExternalOrder] = []
     complete = True
+    reasons: list[str] = []
 
     try:
         for raw in raw_positions:
@@ -111,12 +138,14 @@ def build_finam_account_snapshot(
             symbol = str(order.get("symbol") or "").strip().upper()
             side = _SIDE_MAP.get(str(order.get("side") or "").upper())
             status_raw = str(raw.get("status") or "").upper()
-            status = _ACTIVE_STATUS_MAP.get(status_raw)
+            status_info = _ORDER_STATUS_MAP.get(status_raw)
             if not order_id or not symbol or side is None:
                 raise FinamSnapshotError("ORDER_ID_SYMBOL_OR_SIDE_INVALID")
-            if status is None:
+            if status_info is None:
                 complete = False
+                reasons.append(f"ORDER_STATUS_UNSUPPORTED:{status_raw or 'MISSING'}")
                 continue
+            status, contributes_theoretical_qty = status_info
 
             initial_raw = raw.get("initial_quantity") or order.get("quantity")
             total = _integer_quantity(initial_raw, "ORDER_INITIAL_QUANTITY", allow_zero=False)
@@ -133,8 +162,9 @@ def build_finam_account_snapshot(
                 filled_quantity=filled,
                 status=status,
             ))
-            signed_remaining = Decimal(remaining) * (1 if side == "BUY" else -1)
-            signed_positions[symbol] = signed_positions.get(symbol, Decimal(0)) - signed_remaining
+            if contributes_theoretical_qty:
+                signed_remaining = Decimal(remaining) * (1 if side == "BUY" else -1)
+                signed_positions[symbol] = signed_positions.get(symbol, Decimal(0)) - signed_remaining
 
         positions: list[ExternalPosition] = []
         for symbol, signed in sorted(signed_positions.items()):
@@ -145,8 +175,9 @@ def build_finam_account_snapshot(
                 side="BUY" if signed > 0 else "SELL",
                 quantity=abs(int(signed)),
             ))
-    except FinamSnapshotError:
+    except FinamSnapshotError as exc:
         complete = False
+        reasons.append(str(exc))
         positions = []
         normalized_orders = []
 
@@ -156,6 +187,7 @@ def build_finam_account_snapshot(
         complete=complete,
         positions=tuple(positions),
         orders=tuple(normalized_orders),
+        reasons=tuple(reasons),
     )
 
 
@@ -176,6 +208,7 @@ async def fetch_finam_account_snapshot(
             complete=False,
             positions=(),
             orders=(),
+            reasons=("FINAM_ACCOUNT_OR_ORDERS_RESPONSE_INVALID",),
         )
     return build_finam_account_snapshot(
         account_payload=account_payload,
