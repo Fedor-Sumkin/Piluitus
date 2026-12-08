@@ -34,7 +34,7 @@ from futures.order_flow import (
     classify_aggressor,
     build_order_flow_snapshot,
 )
-from futures.economics import (
+from futures.paper_gate import (\n    FuturesPaperGateError,\n    FuturesPaperRiskState,\n    FuturesPaperGatePolicy,\n    FuturesPaperGateResult,\n    evaluate_futures_paper_candidate,\n)\nfrom futures.economics import (
     FuturesEconomicsError,
     calculate_gross_pnl,
     calculate_required_margin,
@@ -72,7 +72,7 @@ __all__ = [
     "OrderFlowSnapshot",
     "classify_aggressor",
     "build_order_flow_snapshot",
-    "FuturesEconomicsError",
+    "FuturesPaperGateError",\n    "FuturesPaperRiskState",\n    "FuturesPaperGatePolicy",\n    "FuturesPaperGateResult",\n    "evaluate_futures_paper_candidate",\n    "FuturesEconomicsError",
     "calculate_gross_pnl",
     "calculate_required_margin",
     "round_to_tick",
