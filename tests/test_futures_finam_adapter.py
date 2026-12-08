@@ -342,7 +342,15 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     async def get_assets():
         return [{"symbol": "SBER@MISX", "ticker": "SBER", "mic": "MISX", "type": "STOCK"}]
 
-    async def get_all_assets(*, only_active=True, max_pages=25):
+    async def get_all_assets(*, only_active=True, max_pages=50):
+        assert only_active is True
+        assert max_pages == 50
+        client._finam_all_assets_diagnostics = {
+            "pages_scanned": 50,
+            "page_limit": 50,
+            "asset_count": 150000,
+            "pagination_truncated": True,
+        }
         return [{
             "symbol": "Si-3.27@RTSX", "ticker": "Si-3.27",
             "mic": "RTSX", "type": "FUTURE",
@@ -371,7 +379,10 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     assert len(specs) == 1
     assert specs[0].symbol == "SI-3.27@RTSX"
     assert client._futures_contract_discovery_diagnostics["catalog_source"] == "ASSETS_ALL_ACTIVE_FALLBACK"
-    assert client._futures_contract_discovery_diagnostics["future_candidate_count"] == 1
+    diagnostics = client._futures_contract_discovery_diagnostics
+    assert diagnostics["future_candidate_count"] == 1
+    assert diagnostics["status"] == "PARTIAL_CATALOG"
+    assert "FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED" in diagnostics["reasons"]
 
 def test_moex_iss_symbol_restores_canonical_currency_contract_case():
     from futures.moex_iss import canonical_moex_futures_secid

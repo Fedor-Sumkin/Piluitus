@@ -124,7 +124,7 @@ class FinamAssetMetadataMixin:
 
 
     async def get_all_assets(
-        self, *, only_active: bool = True, max_pages: int = 40
+        self, *, only_active: bool = True, max_pages: int = 50
     ) -> list[dict[str, Any]]:
         """Fetch Finam's paginated full asset directory.
 
@@ -605,7 +605,7 @@ class FinamAssetMetadataMixin:
         futures, excluded_mics, total_future_rows = _future_rows(catalog)
         catalog_source = "ASSETS"
         if not futures:
-            all_catalog = await self.get_all_assets(only_active=True, max_pages=40)
+            all_catalog = await self.get_all_assets(only_active=True, max_pages=50)
             diagnostics["catalog_pagination"] = dict(
                 getattr(self, "_finam_all_assets_diagnostics", {})
             )
