@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
 
 from futures.finam_order_flow import FinamOrderFlowShadow
+from futures.forward_evaluator import FuturesForwardEvaluator, ForwardOutcome
 from futures.market_structure import (
     FuturesBar,
     MarketStructurePolicy,
@@ -73,6 +74,7 @@ class FuturesResearchObservation:
     structure: MarketStructureResult | None
     order_flow: OrderFlowSnapshot | None
     scenario: FuturesScenario | None
+    forward_outcomes: tuple[ForwardOutcome, ...] = ()
 
 
 class FuturesTradeBarBuilder:
@@ -183,6 +185,7 @@ class FuturesResearchShadow:
         scenario_policy: ScenarioPolicy | None = None,
     ) -> None:
         self.order_flow = FinamOrderFlowShadow(units)
+        self.forward = FuturesForwardEvaluator(units)
         self._configured_symbols = set(self.order_flow.configured_symbols)
         self.bars = FuturesTradeBarBuilder(
             bar_seconds=bar_seconds, history_bars=history_bars
@@ -245,29 +248,52 @@ class FuturesResearchShadow:
         structure = self._latest_structure.get(symbol)
         if structure is None:
             self._counts["waiting_for_closed_bars"] += 1
+            forward_outcomes = self._observe_forward(event, symbol, None, snapshot, kind)
             return FuturesResearchObservation(
                 symbol, "OBSERVE", "WAITING_FOR_CLOSED_BARS",
-                len(self.bars.closed_bars(symbol)), None, snapshot, None,
+                len(self.bars.closed_bars(symbol)), None, snapshot, None, forward_outcomes,
             )
         if len(self.bars.closed_bars(symbol)) < self.structure_policy.min_bars:
             self._counts["insufficient_bars"] += 1
+            forward_outcomes = self._observe_forward(event, symbol, None, snapshot, kind)
             return FuturesResearchObservation(
                 symbol, "OBSERVE", "INSUFFICIENT_CLOSED_BARS",
-                len(self.bars.closed_bars(symbol)), structure, snapshot, None,
+                len(self.bars.closed_bars(symbol)), structure, snapshot, None, forward_outcomes,
             )
         scenario = assess_futures_scenario(
             snapshot, structure.context, self.scenario_policy
         )
         self._counts[scenario.status.lower()] += 1
+        forward_outcomes = self._observe_forward(event, symbol, scenario, snapshot, kind)
         return FuturesResearchObservation(
             symbol, scenario.status, scenario.reason,
-            len(self.bars.closed_bars(symbol)), structure, snapshot, scenario,
+            len(self.bars.closed_bars(symbol)), structure, snapshot, scenario, forward_outcomes,
         )
+
+    def _observe_forward(
+        self, event: Mapping[str, Any], symbol: str, scenario: FuturesScenario | None,
+        snapshot: OrderFlowSnapshot, kind: str,
+    ) -> tuple[ForwardOutcome, ...]:
+        if kind != "INSTRUMENT_TRADE":
+            return ()
+        try:
+            return self.forward.observe(
+                symbol=symbol,
+                scenario=scenario,
+                price=event.get("price"),
+                timestamp=event.get("timestamp"),
+                received_monotonic=float(event.get("received_monotonic") or 0.0),
+                spread_ticks=snapshot.spread_ticks,
+            )
+        except (TypeError, ValueError, ArithmeticError):
+            self._counts["forward_observation_rejected"] += 1
+            return ()
 
     def diagnostics(self) -> dict[str, Any]:
         return {
             "counts": dict(self._counts),
             "order_flow": self.order_flow.diagnostics(),
+            "forward_evaluator": self.forward.diagnostics(),
             "symbols_with_structure": sorted(self._latest_structure),
             "closed_bar_counts": {
                 symbol: len(self.bars.closed_bars(symbol))
