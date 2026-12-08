@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
+
+from futures.forward_evaluator import FuturesForwardEvaluator
+
+
+class FuturesForwardEvaluatorTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = FuturesForwardEvaluator({
+            "Si-3.27": {
+                "price_tick": "1",
+                "tick_value": "1",
+                "fee_round_trip": "2",
+                "slippage_ticks_per_side": "0.5",
+            }
+        }, horizons_seconds=(60, 180), max_records=20)
+        self.start = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+        self.ready = SimpleNamespace(
+            status="SHADOW_READY", setup="PULLBACK_CONTINUATION", direction="BUY"
+        )
+
+    def observe(self, seconds, price, scenario=None):
+        return self.engine.observe(
+            symbol="Si-3.27", scenario=scenario, price=str(price),
+            timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
+            received_monotonic=100.0 + seconds,
+            spread_ticks="2",
+        )
+
+    def test_records_forward_horizons_and_net_costs(self):
+        self.assertEqual(self.observe(0, 100, self.ready), ())
+        self.assertEqual(self.observe(30, 103), ())
+        outcomes = self.observe(65, 104)
+        self.assertEqual(len(outcomes), 1)
+        result = outcomes[0]
+        self.assertEqual(result.horizon_seconds, 60)
+        self.assertEqual(result.gross_markout_ticks, 4)
+        self.assertEqual(result.mfe_ticks, 4)
+        self.assertEqual(result.mae_ticks, 0)
+        self.assertEqual(result.spread_cost_ticks, 2)
+        self.assertEqual(result.slippage_cost_ticks, 1)
+        self.assertEqual(result.fee_cost_ticks, 2)
+        self.assertEqual(result.net_markout_ticks, -1)
+        self.assertEqual(self.observe(185, 105)[0].horizon_seconds, 180)
+
+    def test_sell_direction_and_adverse_excursion(self):
+        sell = SimpleNamespace(status="SHADOW_READY", setup="FAILED_BREAKOUT", direction="SELL")
+        self.observe(0, 100, sell)
+        self.observe(20, 103)
+        result = self.observe(61, 99)[0]
+        self.assertEqual(result.gross_markout_ticks, 1)
+        self.assertEqual(result.mae_ticks, 3)
+
+    def test_missing_fee_or_tick_value_fails_closed(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27": {"price_tick": "1", "tick_value": "1"}
+        })
+        engine.observe(
+            symbol="Si-3.27", scenario=self.ready, price="100",
+            timestamp=self.start.isoformat(), received_monotonic=1, spread_ticks="1",
+        )
+        self.assertEqual(engine.diagnostics()["active_samples"], 0)
+        self.assertEqual(engine.diagnostics()["counts"]["missing_economics_config"], 1)
+
+    def test_one_sample_per_ready_episode(self):
+        self.observe(0, 100, self.ready)
+        self.observe(10, 101, self.ready)
+        self.assertEqual(self.engine.diagnostics()["counts"]["scenario_samples_started"], 1)
+        self.observe(20, 101, SimpleNamespace(status="BLOCKED", setup=None, direction=None))
+        self.observe(30, 100, self.ready)
+        self.assertEqual(self.engine.diagnostics()["counts"]["scenario_samples_started"], 2)
+
+    def test_out_of_order_event_does_not_corrupt_sample(self):
+        self.observe(0, 100, self.ready)
+        self.observe(30, 103)
+        self.observe(20, 99)
+        self.assertEqual(self.engine.diagnostics()["counts"]["out_of_order_mark"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
