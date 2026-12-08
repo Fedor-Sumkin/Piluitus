@@ -159,7 +159,7 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
     client.get_asset_params = get_asset_params
 
     async def moex_metadata(symbol):
-        assert symbol == "SIH7"
+        assert symbol == "SiH7"
         return {
             "symbol": "SI-3.27",
             "price_tick": Decimal("1"),

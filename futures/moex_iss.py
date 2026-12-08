@@ -14,7 +14,7 @@ import httpx
 
 
 def canonical_moex_futures_secid(symbol: str) -> str:
-    """Normalize known MOEX ISS SECIDs and reject compact Finam aliases."""
+    """Restore MOEX's canonical case for compact exchange trading symbols."""
     code = str(symbol or "").strip().upper()
     if not code:
         return ""

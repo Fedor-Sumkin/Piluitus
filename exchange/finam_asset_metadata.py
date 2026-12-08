@@ -667,7 +667,7 @@ class FinamAssetMetadataMixin:
         moex_lookup_metrics = {
             "iss_attempted": 0,
             "iss_resolved": 0,
-            "catalog_name_missing": 0,
+            "iss_symbol_unresolved": 0,
             "perpetual_iss_skipped": 0,
             "reviewed_reference_matched": 0,
         }
@@ -691,7 +691,9 @@ class FinamAssetMetadataMixin:
             # MOEX ISS is the exchange-side source for tick and last-trading-day facts.
             from dataclasses import replace
             from datetime import date
-            from futures.moex_iss import fetch_moex_futures_security
+            from futures.moex_iss import (
+                canonical_moex_futures_secid, fetch_moex_futures_security,
+            )
             from futures.moex_reference import get_moex_contract_reference
 
             secid = symbol.split("@", 1)[0]
@@ -700,10 +702,12 @@ class FinamAssetMetadataMixin:
                 moex_lookup_metrics["reviewed_reference_matched"] += 1
             # MOEX ISS uses the short Contract Trading Symbol, for example
             # Finam SIH7 maps to MOEX SiH7; name="Si-3.27" is only a display name.
-            moex_secid = str(secid or "").strip().upper()
+            moex_secid = canonical_moex_futures_secid(secid)
             moex = None
             if reference and reference.get("is_perpetual"):
                 moex_lookup_metrics["perpetual_iss_skipped"] += 1
+            elif not moex_secid:
+                moex_lookup_metrics["iss_symbol_unresolved"] += 1
             else:
                 moex_lookup_metrics["iss_attempted"] += 1
                 async with semaphore:
