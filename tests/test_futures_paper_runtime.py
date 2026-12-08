@@ -20,7 +20,7 @@ def _spec(**changes):
         tick_value_source="MOEX_OFFICIAL_FX_FUTURES_PARAMETERS",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
-        last_trade_date=date(2027, 3, 18), is_tradable=True,
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18), is_tradable=True,
         metadata_source="FINAM+MOEX",
     )
     values.update(changes)
