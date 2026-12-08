@@ -26,7 +26,7 @@
 <div class="wrap">
   <header class="top">
     <div><h1>PILUITUS · Futures</h1><div class="sub">Фьючерсная аналитика и отдельный read-only обзор Finam</div></div>
-    <div class="actions"><a class="btn" href="/">← Основная веб-морда</a><button class="btn primary" id="refresh" type="button">Обновить данные</button></div>
+    <div class="actions"><a class="btn" href="/">← Основная веб-морда</a><button class="btn" id="refreshContracts" type="button">Обновить спецификации</button><button class="btn primary" id="refresh" type="button">Обновить данные</button></div>
   </header>
   <main class="grid">
     <section class="panel">
@@ -40,6 +40,11 @@
       <pre id="researchData">Нажмите «Обновить данные».</pre>
       <h2 style="margin-top:16px">Кандидаты и причины блокировок</h2>
       <pre id="candidateData">Пока нет наблюдений.</pre>
+    </section>
+    <section class="panel">
+      <h2>Спецификации контрактов и готовность</h2>
+      <div class="muted">Источники: Finam GetAsset/GetAssetParams и MOEX ISS. Неизвестные параметры блокируют PAPER-допуск.</div>
+      <pre id="contractData">Спецификации ещё не загружены.</pre>
     </section>
     <section class="panel">
       <h2>Счёт Finam <span id="finamStatus" class="status">Не загружен</span></h2>
@@ -93,6 +98,7 @@
       $("symbols").textContent = (research.symbols_with_structure || []).length;
       $("count").textContent = Object.keys(research.closed_bar_counts || {}).length;
       $("researchData").textContent = pretty(research);
+      $("contractData").textContent = pretty(data.contract_registry || {count:0, contracts:[]});
       $("candidateData").textContent = pretty(research.candidate_diagnostics || {
         retained: 0, recent: [], reason: "NO_RESEARCH_OBSERVATIONS"
       });
@@ -126,6 +132,25 @@
       document.body.classList.remove("loading");
     }
   }
+  $("refreshContracts").addEventListener("click", async () => {
+    const button = $("refreshContracts");
+    button.disabled = true;
+    button.textContent = "Проверка…";
+    try {
+      const response = await fetch("/api/v1/futures/contracts/refresh", {
+        method: "POST",
+        headers: {"Accept":"application/json"}
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail?.reason || "HTTP " + response.status);
+      await refresh();
+    } catch (error) {
+      $("contractData").textContent = pretty({status:"ERROR", reason:String(error)});
+    } finally {
+      button.disabled = false;
+      button.textContent = "Обновить спецификации";
+    }
+  });
   $("refresh").addEventListener("click", refresh);
   refresh();
 })();
