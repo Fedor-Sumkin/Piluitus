@@ -78,7 +78,7 @@ order execution and PnL are futures-specific.
 
 - Added a bounded, in-memory forward evaluator for first-observed `SHADOW_READY` episodes. Confirmation is latched on book/trade events; entry basis is the first subsequent trade print, never the print that contributed to confirming the scenario.
 - Measures real subsequent trade-print markouts at 60/180/300/600 seconds, with MFE/MAE in ticks. It does not interpolate missing observations or synthesize prices.
-- Net markout deducts the observed entry spread once, explicit round-trip fees, and explicit slippage on both sides. Fee value is converted to ticks only through verified tick value.
+- Net markout deducts the observed entry and exit spreads, explicit round-trip fees, and explicit slippage on both sides. Fee value is converted to ticks only through verified tick value.
 - Economics are enabled per contract only when `price_tick`, `tick_value`, `fee_round_trip`, and `slippage_ticks_per_side` are all explicitly configured. Missing or invalid values fail closed; zero costs must be explicitly stated.
 - Repeated `SHADOW_READY` updates belong to one setup episode; a new sample requires the scenario to leave READY and later re-enter. Records are bounded in memory.
 - Forward outcomes are attached to research observations and diagnostics. No order routing, PAPER execution, risk permission, or LIVE path is changed.
