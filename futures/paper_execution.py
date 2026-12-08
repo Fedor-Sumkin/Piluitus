@@ -60,6 +60,8 @@ def _validate_request(
     quantity: int,
     latency_ms: Decimal | str | int | float,
     adverse_selection_ticks: Decimal | str | int | float,
+    now_monotonic: float,
+    max_book_age_sec: float,
 ) -> tuple[Decimal, Decimal]:
     if side not in {"BUY", "SELL"}:
         raise FuturesPaperExecutionError("side must be BUY or SELL")
@@ -70,6 +72,8 @@ def _validate_request(
         raise FuturesPaperExecutionError("book quantity unit must be CONTRACTS; convert lots explicitly upstream")
     if not book.is_snapshot or not book.valid:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
+    if max_book_age_sec <= 0 or now_monotonic < book.received_monotonic or now_monotonic - book.received_monotonic > max_book_age_sec:
+        raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
     latency = _decimal(latency_ms, "latency_ms", non_negative=True)
     adverse = _decimal(adverse_selection_ticks, "adverse_selection_ticks", non_negative=True)
     return latency, adverse
@@ -107,9 +111,11 @@ def simulate_futures_market_order(
     fee_per_contract: Decimal | str | int | float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
     adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
+    now_monotonic: float,
+    max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
     """Sweep available depth; apply explicit adverse selection, never invent size."""
-    latency, adverse = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks)
+    latency, adverse = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, now_monotonic, max_book_age_sec)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
     levels = book.asks if side == "BUY" else book.bids
     remaining = quantity
@@ -141,12 +147,14 @@ def simulate_futures_passive_limit_fill(
     traded_volume_at_price: Decimal | str | int | float,
     fee_per_contract: Decimal | str | int | float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
+    now_monotonic: float,
+    max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
     """Fill a resting limit only from observed prints beyond explicit queue ahead.
 
     This conservative model does not assume cancellations ahead of the order.
     """
-    latency, _ = _validate_request(spec, book, side, quantity, latency_ms, 0)
+    latency, _ = _validate_request(spec, book, side, quantity, latency_ms, 0, now_monotonic, max_book_age_sec)
     limit = _decimal(limit_price, "limit_price")
     queue = _decimal(queue_ahead, "queue_ahead", non_negative=True)
     traded = _decimal(traded_volume_at_price, "traded_volume_at_price", non_negative=True)
