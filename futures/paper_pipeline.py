@@ -122,6 +122,13 @@ class FuturesPaperPipeline:
                 or max_book_age_sec <= 0):
             raise FuturesPaperPipelineError("monotonic time or max_book_age_sec is invalid")
 
+        order_id = _stable_order_id(candidate)
+        if self.store.get_order(order_id) is not None:
+            return FuturesPaperPipelineResult(
+                "ALREADY_PROCESSED", ("CANDIDATE_LIFECYCLE_ALREADY_COMMITTED",),
+                order_id, None, None, None,
+            )
+
         symbol = candidate.contract.symbol
         if candidate.scenario.symbol.strip().upper() != symbol:
             raise FuturesPaperPipelineError("candidate scenario and contract symbols differ")
@@ -190,13 +197,6 @@ class FuturesPaperPipeline:
         if not decision.eligible:
             return FuturesPaperPipelineResult(
                 "BLOCKED", decision.reasons, None, decision, None, None
-            )
-
-        order_id = _stable_order_id(candidate)
-        if self.store.get_order(order_id) is not None:
-            return FuturesPaperPipelineResult(
-                "ALREADY_PROCESSED", ("CANDIDATE_LIFECYCLE_ALREADY_COMMITTED",),
-                order_id, decision, None, None,
             )
 
         try:
