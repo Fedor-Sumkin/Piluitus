@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env"
 SETTINGS_FILE = ROOT / "config" / "settings.json"
 LOCAL_SETTINGS_FILE = ROOT / "config" / "settings.local.json"
-LOCAL_ONLY_KEYS = {"FINAM_ACCOUNT_ID", "FINAM_CLIENT_ID", "FINAM_USER", "TG_USER_ID", "PILUITUS_PROJECT_ROOT"}
+LOCAL_ONLY_KEYS = {"FINAM_ACCOUNT_ID", "FINAM_CLIENT_ID", "FINAM_USER", "TG_USER_ID", "PILUITUS_PROJECT_ROOT", "PILUITUS_LOG_DIR"}
 SECRET_NAME = re.compile(r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I)
 ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
@@ -43,6 +43,11 @@ def main() -> int:
             local_values = json.load(stream)
     if not isinstance(local_values, dict):
         raise SystemExit("config/settings.local.json должен содержать JSON-объект.")
+
+    # Clean machine-specific values already present in an older tracked settings file.
+    for key in tuple(existing):
+        if key in LOCAL_ONLY_KEYS:
+            local_values.setdefault(key, existing.pop(key))
 
     moved = 0
     moved_local = 0
