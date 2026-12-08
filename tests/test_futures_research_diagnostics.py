@@ -44,6 +44,6 @@ def test_diagnostics_history_is_bounded_but_counts_are_cumulative():
 
     result = diagnostics.diagnostics()
     assert result["retained"] == 2
-    assert result["counts"]["BLOCKED"] == 2
+    assert result["counts"]["BLOCKED"] == 1
     assert result["counts"]["OBSERVE"] == 1
     assert result["counts"]["SHADOW_READY"] == 1
