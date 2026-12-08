@@ -72,6 +72,14 @@ def test_parser_rejects_missing_or_invalid_contract_quantity_step():
     ) is None
 
 
+def test_parser_does_not_treat_string_false_as_tradable():
+    spec = parse_finam_futures_contract(
+        valid_asset(), valid_params(is_tradable="false")
+    )
+    assert spec is not None
+    assert spec.is_tradable is False
+
+
 def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     spec = parse_finam_futures_contract(
         valid_asset(), {"is_tradable": False, "trade_lot_size": "1"}
