@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date
+from datetime import datetime
 from decimal import Decimal
 from typing import Mapping
 
@@ -135,9 +136,11 @@ def build_integrated_futures_paper_decision(
     starting_equity: Decimal | str | int | float,
     now_monotonic: float,
     max_book_age_sec: float = 1.5,
+    session_start: datetime,
+    session_end: datetime,
     **entry_args,
 ) -> FuturesIntegratedPaperDecision:
-    """Build fresh liquidation marks from durable positions, then evaluate entry."""
+    """Build fresh marks and derive session risk from durable completed trades."""
     snapshot = mark_to_market_portfolio(
         store=store,
         contracts=contracts,
@@ -147,6 +150,12 @@ def build_integrated_futures_paper_decision(
         now_monotonic=now_monotonic,
         max_book_age_sec=max_book_age_sec,
     )
+    session_stats = store.session_risk_stats(
+        session_start=session_start,
+        session_end=session_end,
+    )
+    entry_args["daily_realized_pnl"] = session_stats.realized_pnl
+    entry_args["consecutive_losses"] = session_stats.consecutive_losses
     return evaluate_integrated_futures_paper_entry(
         portfolio_snapshot=snapshot,
         **entry_args,
