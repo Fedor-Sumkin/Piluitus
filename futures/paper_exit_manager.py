@@ -438,8 +438,8 @@ class FuturesPaperExitManager:
         revision = int(state.get("revision", 0))
         material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
         order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
-        totals_before = self.store.portfolio_totals()
-        realized_net_before = totals_before["realized_pnl"] - totals_before["fees_total"]
+        realized_before = self.store.portfolio_totals()["realized_pnl"]
+        prior_position_realized_net = position.realized_pnl
         try:
             fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
             report = simulate_futures_market_order(
@@ -468,11 +468,11 @@ class FuturesPaperExitManager:
             state["consecutive_unfilled_attempts"] = 0
             state.pop("exit_pending_since", None)
         if remaining is None:
-            totals_after = self.store.portfolio_totals()
-            realized_net_after = totals_after["realized_pnl"] - totals_after["fees_total"]
+            realized_after = self.store.portfolio_totals()["realized_pnl"]
+            cycle_realized_net = prior_position_realized_net + (realized_after - realized_before)
             self.states.record_outcome(spec.symbol, {
                 "exit_reason": reason,
-                "realized_net_pnl_delta": str(realized_net_after - realized_net_before),
+                "realized_net_pnl": str(cycle_realized_net),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
                 "mfe_net_per_contract": str(state.get("mfe_net_per_contract", "0")),

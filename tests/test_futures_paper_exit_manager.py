@@ -217,7 +217,7 @@ def test_final_exit_writes_mfe_vs_realized_pnl_outcome(tmp_path):
     assert len(outcomes) == 1
     assert outcomes[0]["exit_reason"] == "TAKE_PROFIT"
     assert Decimal(outcomes[0]["mfe_ticks"]) >= Decimal("21")
-    assert "realized_net_pnl_delta" in outcomes[0]
+    assert "realized_net_pnl" in outcomes[0]
 
 
 def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
