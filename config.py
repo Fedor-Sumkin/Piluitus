@@ -65,6 +65,14 @@ def get_setting(name: str, default: object = None) -> str | object:
     return _get_config_value(name, default)
 
 
+def get_futures_paper_config() -> dict[str, object]:
+    """Return a copy of the dedicated futures PAPER policy object."""
+    value = _SETTINGS_VALUES.get("FUTURES_PAPER", {})
+    if not isinstance(value, dict):
+        raise RuntimeError("FUTURES_PAPER must be a JSON object in config/settings.json")
+    return dict(value)
+
+
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
     """Fail closed unless a supported external source accompanies an explicit unit."""
     requested = str(requested_unit or "unknown").strip().lower()
