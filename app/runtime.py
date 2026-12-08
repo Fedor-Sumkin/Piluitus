@@ -5,6 +5,7 @@ import json
 import logging
 from typing import Any, Callable, Mapping
 
+from app.market_data import FuturesMarketDataManager
 from exchange.finam_client import FinamBrokerClient
 from futures.contract_registry import FuturesContractRegistry
 from futures.research import FuturesResearchShadow
@@ -14,7 +15,7 @@ logger = logging.getLogger("Piluitus.FuturesApp")
 
 
 def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
-    """Parse explicitly configured per-contract units; never infer a contract MIC."""
+    """Parse explicit per-contract units; never infer a contract MIC."""
     if isinstance(raw, Mapping):
         value = dict(raw)
     elif isinstance(raw, str) and raw.strip():
@@ -32,11 +33,7 @@ def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]
 
 
 class FuturesRuntime:
-    """Owns only Futures research state and a read-only Finam authentication client.
-
-    Market-data subscription orchestration is intentionally added in the next
-    package. This runtime never starts PAPER workers or exposes order methods.
-    """
+    """Owns Futures metadata, normalized market data, and shadow research only."""
 
     def __init__(
         self,
@@ -44,11 +41,13 @@ class FuturesRuntime:
         finam_token: str = "",
         finam_demo: bool = True,
         order_flow_units: str | Mapping[str, Any] | None = None,
+        allowed_mics: tuple[str, ...] | list[str] = ("RTSX",),
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
         self._finam_token = str(finam_token or "").strip()
         self._finam_demo = bool(finam_demo)
         self._broker_factory = broker_factory
+        self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units = load_order_flow_units(order_flow_units)
@@ -58,9 +57,9 @@ class FuturesRuntime:
         self._connection_error: str | None = None
         self._connected = False
         self._closed = False
+        self.market_manager: FuturesMarketDataManager | None = None
 
     async def connect_finam(self) -> dict[str, Any]:
-        """Explicitly obtain a Finam JWT; no account or trading endpoint is called."""
         if self._closed:
             return self.status()
         if not self._finam_token:
@@ -69,47 +68,100 @@ class FuturesRuntime:
             return self.status()
         try:
             if self.broker is None:
-                self.broker = self._broker_factory(
-                    token=self._finam_token, is_demo=self._finam_demo
-                )
+                self.broker = self._broker_factory(token=self._finam_token, is_demo=self._finam_demo)
             await self.broker.connect()
             self._connected = bool(str(getattr(self.broker, "jwt_token", "") or "").strip())
             self._connection_status = "CONNECTED" if self._connected else "AUTH_FAILED"
             self._connection_error = None if self._connected else "Finam JWT was not returned"
-        except Exception as exc:  # Keep credential/response details out of the API.
+        except Exception as exc:
             self._connected = False
             self._connection_status = "AUTH_FAILED"
             self._connection_error = type(exc).__name__
             logger.warning("Finam authentication failed: %s", type(exc).__name__)
         return self.status()
 
+    async def refresh_contracts(self) -> dict[str, Any]:
+        if not self._connected or self.broker is None:
+            raise RuntimeError("Finam must be authenticated before contract discovery")
+        specs = await self.broker.get_futures_contract_specs()
+        filtered = [spec for spec in specs if spec.exchange.upper() in self._allowed_mics]
+        count = self.registry.replace(filtered)
+        return {
+            "discovered": len(specs), "registered": count,
+            "allowed_mics": sorted(self._allowed_mics),
+            "registry": self.registry.diagnostics(),
+        }
+
+    def subscription_symbols(self) -> tuple[str, ...]:
+        """Match exact catalog identifiers with explicit units; reject ambiguous roots."""
+        candidates: list[str] = []
+        for spec in self.registry.all_specs():
+            if spec.exchange.upper() not in self._allowed_mics:
+                continue
+            root = spec.symbol.split("@", 1)[0].upper()
+            unit_spec = self.units.get(root)
+            if not isinstance(unit_spec, Mapping):
+                continue
+            if str(unit_spec.get("finam_symbol") or "").strip().upper() != spec.symbol.upper():
+                continue
+            candidates.append(spec.symbol.upper())
+        roots: dict[str, list[str]] = {}
+        for symbol in candidates:
+            roots.setdefault(symbol.split("@", 1)[0], []).append(symbol)
+        ambiguous = {root for root, values in roots.items() if len(values) > 1}
+        return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
+
+    def _on_market_event(self, event: dict[str, Any]) -> None:
+        if self.research is None:
+            return
+        observation = self.research.ingest(event)
+        if observation is not None:
+            self.diagnostics.record(observation)
+
+    async def start_market_data(self) -> dict[str, Any]:
+        if not self._connected or self.broker is None:
+            raise RuntimeError("Finam authentication is required")
+        if self.research is None:
+            raise RuntimeError("Research Shadow units are not configured")
+        if self.market_manager and self.market_manager.status()["status"] in {"RUNNING", "STARTING", "RECONNECTING"}:
+            return self.market_manager.status()
+        symbols = self.subscription_symbols()
+        if not symbols:
+            raise RuntimeError(
+                "No eligible contracts: refresh metadata and configure exact finam_symbol, "
+                "quantity_unit, and book_lot_size per contract"
+            )
+        self.market_manager = FuturesMarketDataManager(self.broker, self._on_market_event)
+        return await self.market_manager.start(symbols)
+
+    async def stop_market_data(self) -> dict[str, Any]:
+        if self.market_manager is None:
+            return {"status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0}
+        return await self.market_manager.stop()
+
     def status(self) -> dict[str, Any]:
+        market_status = self.market_manager.status() if self.market_manager else {
+            "status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0,
+            "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
+        }
         return {
             "application": "FUTURES_ONLY",
-            "finam": {
-                "status": self._connection_status,
-                "jwt_available": self._connected,
-                "error": self._connection_error,
-            },
+            "finam": {"status": self._connection_status, "jwt_available": self._connected,
+                     "error": self._connection_error},
+            "contracts": self.registry.diagnostics(),
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
                 "diagnostics": self.research.diagnostics() if self.research else {},
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
             },
-            "paper": {
-                "status": "DISARMED",
-                "worker_started": False,
-                "order_submission_enabled": False,
-            },
-            "market_data": {
-                "status": "NOT_STARTED",
-                "reason": "FUTURES_SUBSCRIPTION_MANAGER_PENDING",
-            },
+            "paper": {"status": "DISARMED", "worker_started": False,
+                      "order_submission_enabled": False},
+            "market_data": market_status,
         }
 
     async def close(self) -> None:
-        """Stop owned resources; this phase owns no background tasks or workers."""
         self._closed = True
+        await self.stop_market_data()
         self._connected = False
         self.broker = None

@@ -4,12 +4,13 @@ Run with: python futures_main.py
 The legacy combined application remains untouched until the migration is verified.
 """
 from app.factory import create_app
-from config import Settings, get_setting
+from config import Settings, get_setting, get_futures_paper_config
 
 app = create_app(runtime_options={
     "finam_token": get_setting("FINAM_TOKEN", ""),
     "finam_demo": Settings.FINAM_DEMO,
     "order_flow_units": get_setting("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", ""),
+    "allowed_mics": tuple(get_futures_paper_config().get("allowed_mics", ["RTSX"])),
 })
 
 

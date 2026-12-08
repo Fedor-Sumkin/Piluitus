@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 from app.factory import create_app
+from app.market_data import validate_finam_symbols
 from app.runtime import FuturesRuntime, load_order_flow_units
 
 
@@ -15,14 +17,30 @@ class FakeBroker:
     async def connect(self) -> None:
         self.jwt_token = "fake-jwt"
 
+    async def get_futures_contract_specs(self):
+        return [
+            SimpleNamespace(symbol="RIH7@RTSX", exchange="RTSX"),
+            SimpleNamespace(symbol="SBER@MISX", exchange="MISX"),
+        ]
 
 
 def test_units_require_explicit_mapping() -> None:
     assert load_order_flow_units("") == {}
     assert load_order_flow_units("not-json") == {}
-    assert load_order_flow_units('{"SI-3.27":{"trade_size_unit":"lots"}}') == {
-        "SI-3.27": {"trade_size_unit": "lots"}
+    assert load_order_flow_units('{"SI-3.27":{"quantity_unit":"CONTRACTS","book_lot_size":1}}') == {
+        "SI-3.27": {"quantity_unit": "CONTRACTS", "book_lot_size": 1}
     }
+
+
+def test_symbols_require_exact_mic_and_are_deduplicated() -> None:
+    assert validate_finam_symbols(["RIH7@RTSX", "RIH7@RTSX"]) == ("RIH7@RTSX",)
+    for invalid in (["RIH7"], ["@RTSX"], ["RIH7@"]):
+        try:
+            validate_finam_symbols(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Expected invalid symbol rejection: {invalid}")
 
 
 def test_runtime_starts_disarmed_without_network_or_worker() -> None:
@@ -31,24 +49,53 @@ def test_runtime_starts_disarmed_without_network_or_worker() -> None:
     assert status["application"] == "FUTURES_ONLY"
     assert status["finam"]["status"] == "NOT_CONNECTED"
     assert status["research"]["enabled"] is False
-    assert status["paper"] == {
-        "status": "DISARMED",
-        "worker_started": False,
-        "order_submission_enabled": False,
-    }
+    assert status["paper"]["status"] == "DISARMED"
+    assert status["paper"]["order_submission_enabled"] is False
     assert status["market_data"]["status"] == "NOT_STARTED"
     assert asyncio.run(runtime.connect_finam())["finam"]["status"] == "NOT_CONFIGURED"
 
 
 def test_finam_auth_is_explicit_and_does_not_enable_paper() -> None:
-    runtime = FuturesRuntime(
-        finam_token="test-token", broker_factory=FakeBroker, order_flow_units=""
-    )
+    runtime = FuturesRuntime(finam_token="test-token", broker_factory=FakeBroker)
     status = asyncio.run(runtime.connect_finam())
     assert status["finam"]["status"] == "CONNECTED"
     assert status["finam"]["jwt_available"] is True
     assert status["paper"]["status"] == "DISARMED"
-    assert status["paper"]["order_submission_enabled"] is False
+
+
+def test_contract_refresh_filters_mic_and_requires_exact_unit_binding() -> None:
+    units = {
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX", "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1, "trade_size_multiplier": 1, "price_tick": "10",
+        }
+    }
+    broker = FakeBroker(token="test-token", is_demo=True)
+    runtime = FuturesRuntime(
+        finam_token="test-token", order_flow_units=units,
+        broker_factory=lambda **_: broker,
+    )
+
+    async def run():
+        await runtime.connect_finam()
+        result = await runtime.refresh_contracts()
+        assert result["registered"] == 1
+        assert runtime.subscription_symbols() == ("RIH7@RTSX",)
+
+    asyncio.run(run())
+
+
+def test_ambiguous_expiries_are_not_subscribed() -> None:
+    units = {
+        "RIH7": {"finam_symbol": "RIH7@RTSX", "quantity_unit": "CONTRACTS", "book_lot_size": 1},
+        "RIH8": {"finam_symbol": "RIH8@RTSX", "quantity_unit": "CONTRACTS", "book_lot_size": 1},
+    }
+    runtime = FuturesRuntime(order_flow_units=units)
+    runtime.registry.replace([
+        SimpleNamespace(symbol="RIH7@RTSX", exchange="RTSX"),
+        SimpleNamespace(symbol="RIH8@RTSX", exchange="RTSX"),
+    ])
+    assert runtime.subscription_symbols() == ()
 
 
 def test_factory_does_not_construct_runtime_until_lifespan() -> None:

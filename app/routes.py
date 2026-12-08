@@ -33,3 +33,24 @@ async def futures_status(request: Request) -> dict[str, Any]:
 @router.post("/api/v1/futures/connect")
 async def futures_connect(request: Request) -> dict[str, Any]:
     return await _runtime(request).connect_finam()
+
+
+@router.post("/api/v1/futures/contracts/refresh")
+async def futures_contracts_refresh(request: Request) -> dict[str, Any]:
+    try:
+        return await _runtime(request).refresh_contracts()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/v1/futures/market-data/start")
+async def futures_market_data_start(request: Request) -> dict[str, Any]:
+    try:
+        return await _runtime(request).start_market_data()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/v1/futures/market-data/stop")
+async def futures_market_data_stop(request: Request) -> dict[str, Any]:
+    return await _runtime(request).stop_market_data()
