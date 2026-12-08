@@ -420,6 +420,16 @@ class FuturesPaperStateStore:
             rows = db.execute("SELECT * FROM orders ORDER BY created_at, order_id").fetchall()
         return tuple(self._order(row) for row in rows if row is not None)
 
+    def list_recent_orders(self, *, limit: int = 50) -> tuple[FuturesPaperOrder, ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise FuturesPaperStateError("recent order limit must be between 1 and 500")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM orders ORDER BY created_at DESC, order_id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return tuple(self._order(row) for row in rows if row is not None)
+
     def find_stuck_orders(self, *, now: datetime, max_age_seconds: Decimal | str | int) -> tuple[FuturesPaperOrder, ...]:
         age_limit = _money(max_age_seconds, "max_age_seconds", allow_zero=False)
         if now.tzinfo is None:
