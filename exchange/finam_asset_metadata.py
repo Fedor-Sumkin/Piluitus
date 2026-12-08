@@ -17,9 +17,9 @@ import httpx
 logger = logging.getLogger("Piluitus.FinamGateway")
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
-# Initial Piutilus futures scope: Moscow Exchange derivatives only.
-# Finam's official guide documents a futures symbol with MIC RTSX (e.g. SBERF@RTSX).
-_MOEX_FUTURES_MIC_CODES = frozenset({"RTSX"})
+# Default scope is MOEX derivatives. The active allowlist is configured in
+# FUTURES_PAPER.allowed_mics; Finam's official guide uses SBERF@RTSX as an example.
+_DEFAULT_FUTURES_MIC_CODES = frozenset({"RTSX"})
 
 
 class FinamAssetMetadataMixin:
@@ -515,7 +515,7 @@ class FinamAssetMetadataMixin:
             "normalized_count": 0,
             "type_counts": {},
             "candidate_symbols": [],
-            "target_mics": sorted(_MOEX_FUTURES_MIC_CODES),
+            "target_mics": [],
             "excluded_future_count": 0,
             "excluded_future_mics": {},
             "catalog_pagination": {},
@@ -523,6 +523,29 @@ class FinamAssetMetadataMixin:
             "reasons": [],
         }
         self._futures_contract_discovery_diagnostics = diagnostics
+        try:
+            from config import get_futures_paper_config
+            paper_config = get_futures_paper_config()
+            raw_mics = paper_config.get("allowed_mics", sorted(_DEFAULT_FUTURES_MIC_CODES))
+            if not isinstance(raw_mics, (list, tuple)):
+                raise ValueError("FUTURES_PAPER.allowed_mics must be a list")
+            target_mics = frozenset(
+                str(value).strip().upper()
+                for value in raw_mics
+                if str(value).strip()
+            )
+            if not target_mics:
+                raise ValueError("FUTURES_PAPER.allowed_mics cannot be empty")
+        except (TypeError, ValueError, RuntimeError) as exc:
+            diagnostics.update(
+                status="INVALID_CONFIGURATION",
+                reasons=["FUTURES_ALLOWED_MICS_INVALID"],
+                configuration_error=str(exc),
+            )
+            logger.error("[FUTURES METADATA] allowed_mics configuration is invalid.")
+            return []
+        diagnostics["target_mics"] = sorted(target_mics)
+
         if not self.jwt_token:
             diagnostics.update(status="BLOCKED", reasons=["FINAM_SESSION_NOT_AUTHENTICATED"])
             logger.warning("Finam futures discovery skipped: JWT is unavailable.")
@@ -569,7 +592,7 @@ class FinamAssetMetadataMixin:
                 full_symbol = raw_symbol if "@" in raw_symbol else (
                     f"{ticker}@{resolved_mic}" if ticker and resolved_mic else ""
                 )
-                if resolved_mic not in _MOEX_FUTURES_MIC_CODES:
+                if resolved_mic not in target_mics:
                     label = resolved_mic or "<MISSING>"
                     excluded_by_mic[label] = excluded_by_mic.get(label, 0) + 1
                     continue
@@ -768,7 +791,7 @@ class FinamAssetMetadataMixin:
             "Finam futures discovery complete: catalog=%d source=%s futures=%d "
             "target_mic=%s excluded=%d normalized=%d skipped=%s.",
             len(catalog), catalog_source, len(futures),
-            ",".join(sorted(_MOEX_FUTURES_MIC_CODES)),
+            ",".join(sorted(target_mics)),
             diagnostics["excluded_future_count"], len(specs), skipped,
         )
         return specs

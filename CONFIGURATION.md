@@ -42,8 +42,9 @@
 
 ## Futures contract discovery scope
 
-The initial Futures PAPER discovery universe is restricted to Finam MIC
-`RTSX` (MOEX derivatives). The full Finam active-asset directory may contain
+The initial Futures PAPER discovery universe is restricted by
+`FUTURES_PAPER.allowed_mics` in `config/settings.json`, defaulting to Finam
+MIC `RTSX` (MOEX derivatives). The full Finam active-asset directory may contain
 tens of thousands of instruments from unrelated venues; contracts with other
 MICs (for example `XNYM`) are counted in diagnostics but are not enriched
 through per-contract REST calls. Finam's official guide uses `SBERF@RTSX` as

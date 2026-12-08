@@ -140,7 +140,10 @@
     "max_open_positions": 1,
     "fees": {},
     "execution_profiles": {},
-    "exit_profiles": {}
+    "exit_profiles": {},
+    "allowed_mics": [
+      "RTSX"
+    ]
   },
   "FUTURES_SESSIONS": {}
 }
