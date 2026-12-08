@@ -1836,6 +1836,9 @@ async def process_market_event(event: Any):
                     logger.debug("ORDER_BOOK %s не принят: %s", book_ticker, book_result["reason"])
             return
 
+        if not _runtime_mode_flags["equities"]:
+            return
+
         if isinstance(event, dict):
             ticker = event.get("security_code") or event.get("ticker", "SBER")
             price = float(event.get("price", 0.0) or 0.0)
@@ -3915,8 +3918,10 @@ async def runtime_start(mode: str):
             bg_market_task = _spawn_runtime_task(
                 background_broker_init(), name="broker-init-and-streams"
             )
-        if not any(t.get_name() == "finam-metadata-refresh" and not t.done()
-                   for t in _runtime_background_tasks):
+        if normalized == "equities" and not any(
+            t.get_name() == "finam-metadata-refresh" and not t.done()
+            for t in _runtime_background_tasks
+        ):
             _spawn_runtime_task(_finam_metadata_refresh_loop(), name="finam-metadata-refresh")
         if normalized == "equities":
             if _runtime_worker is None:
@@ -3954,6 +3959,12 @@ async def runtime_stop(mode: str):
                 task.cancel()
             if workers:
                 await asyncio.gather(*workers, return_exceptions=True)
+            metadata_tasks = [t for t in tuple(_runtime_background_tasks)
+                              if t.get_name() == "finam-metadata-refresh"]
+            for task in metadata_tasks:
+                task.cancel()
+            if metadata_tasks:
+                await asyncio.gather(*metadata_tasks, return_exceptions=True)
         if not any(_runtime_mode_flags.values()):
             stoppable = [t for t in tuple(_runtime_background_tasks)
                          if t.get_name() in {"broker-init-and-streams", "finam-metadata-refresh"}]
