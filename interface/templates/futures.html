@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <title>PILUITUS — Futures</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#121c2c;--panel2:#172438;--line:#26364d;--text:#e5edf7;--muted:#9aabc0;--green:#32c48d;--amber:#eab45b;--red:#f07878;--blue:#6ca9ff}
+    *{box-sizing:border-box}body{margin:0;padding:clamp(12px,2.4vw,28px);background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+    .wrap{max-width:1400px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+    h1{font-size:clamp(22px,3vw,30px);margin:0}.sub{color:var(--muted);margin-top:4px}
+    .actions{display:flex;gap:10px;align-items:center}.btn{border:1px solid var(--line);border-radius:9px;padding:10px 14px;background:var(--panel2);color:var(--text);font-weight:650;cursor:pointer;text-decoration:none}.btn.primary{background:#1d4778;border-color:#3269a6}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:17px}
+    .panel h2{font-size:16px;margin:0 0 12px}.muted{color:var(--muted)}.status{display:inline-flex;border:1px solid var(--line);border-radius:20px;padding:3px 9px;font-size:12px;color:var(--muted)}
+    .status.ok{color:var(--green);border-color:#24694f}.status.warn{color:var(--amber);border-color:#73572b}.status.bad{color:var(--red);border-color:#713b43}
+    .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric{background:var(--panel2);padding:12px;border-radius:9px;min-width:0}.metric small{display:block;color:var(--muted)}.metric strong{display:block;font-size:20px;overflow-wrap:anywhere}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1726;border:1px solid var(--line);padding:12px;border-radius:9px;color:#cbd8e8;max-height:430px;overflow:auto;margin:10px 0 0}
+    .wide{grid-column:1/-1}.notice{padding:10px 12px;background:#1a293d;border-radius:9px;color:#bfd0e4;margin-top:12px}
+    .foot{margin-top:16px;color:var(--muted);font-size:12px}.loading{opacity:.65}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.metrics{grid-template-columns:1fr 1fr}.actions{width:100%}.actions .btn{flex:1;text-align:center}}
+    @media(max-width:390px){.metrics{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>PILUITUS · Futures</h1><div class="sub">Фьючерсная аналитика и отдельный read-only обзор Finam</div></div>
+    <div class="actions"><a class="btn" href="/">← Основная веб-морда</a><button class="btn primary" id="refresh" type="button">Обновить данные</button></div>
+  </header>
+  <main class="grid">
+    <section class="panel">
+      <h2>Futures Research Shadow <span id="researchStatus" class="status">Ожидание</span></h2>
+      <div class="metrics">
+        <div class="metric"><small>Структура подтверждена</small><strong id="symbols">—</strong></div>
+        <div class="metric"><small>Инструменты в анализе</small><strong id="count">—</strong></div>
+        <div class="metric"><small>Режим</small><strong>SHADOW</strong></div>
+      </div>
+      <div class="notice">Аналитика не создаёт заявки. Для расчёта потоковых объёмов необходима проверенная конфигурация единиц каждого контракта.</div>
+      <pre id="researchData">Нажмите «Обновить данные».</pre>
+    </section>
+    <section class="panel">
+      <h2>Счёт Finam <span id="finamStatus" class="status">Не загружен</span></h2>
+      <div class="muted">Только чтение. Данные брокерского счёта не смешиваются с внутренним PAPER-портфелем.</div>
+      <pre id="finamData">Нажмите «Обновить данные».</pre>
+    </section>
+    <section class="panel wide">
+      <h2>Ограничения безопасности</h2>
+      <div class="metrics">
+        <div class="metric"><small>Отправка заявок</small><strong>Отключена</strong></div>
+        <div class="metric"><small>Отмена заявок</small><strong>Отключена</strong></div>
+        <div class="metric"><small>Связь с PAPER ledger</small><strong>Изолирована</strong></div>
+      </div>
+      <div class="foot">Сверка брокерского счёта с PAPER ledger намеренно не выполняется: это разные портфели. Неполные или неизвестные данные Finam отображаются как ошибка/неполный снимок и не трактуются как нулевые позиции.</div>
+    </section>
+  </main>
+  <div class="foot" id="updated">Данные ещё не запрашивались.</div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const pretty = value => JSON.stringify(value, null, 2);
+  const statusClass = status => status === "READY" || status === "ENABLED" ? "ok" : (status === "INCOMPLETE" || status === "NOT_CONFIGURED" || status === "NOT_CONNECTED" ? "warn" : "bad");
+  async function refresh() {
+    const button = $("refresh");
+    button.disabled = true;
+    button.textContent = "Загрузка…";
+    document.body.classList.add("loading");
+    try {
+      const response = await fetch("/api/v1/futures/overview", {headers: {"Accept":"application/json"}, cache:"no-store"});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      const research = data.research || {};
+      const finam = data.finam_read_only || {};
+      const researchStatus = research.enabled ? "ENABLED" : "DISABLED";
+      $("researchStatus").textContent = researchStatus === "ENABLED" ? "Активен" : "Отключён";
+      $("researchStatus").className = "status " + statusClass(researchStatus);
+      $("symbols").textContent = (research.symbols_with_structure || []).length;
+      $("count").textContent = Object.keys(research.closed_bar_counts || {}).length;
+      $("researchData").textContent = pretty(research);
+      $("finamStatus").textContent = finam.status || "UNKNOWN";
+      $("finamStatus").className = "status " + statusClass(finam.status);
+      $("finamData").textContent = pretty(finam);
+      $("updated").textContent = "Обновлено: " + new Date().toLocaleString();
+    } catch (error) {
+      $("researchStatus").textContent = "Ошибка";
+      $("researchStatus").className = "status bad";
+      $("finamStatus").textContent = "Ошибка";
+      $("finamStatus").className = "status bad";
+      $("updated").textContent = "Не удалось получить обзор: " + String(error);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Обновить данные";
+      document.body.classList.remove("loading");
+    }
+  }
+  $("refresh").addEventListener("click", refresh);
+  refresh();
+})();
+</script>
+</body>
+</html>
