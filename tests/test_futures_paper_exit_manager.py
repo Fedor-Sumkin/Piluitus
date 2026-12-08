@@ -156,6 +156,7 @@ def test_exit_state_survives_restart(tmp_path):
 
 def test_breakeven_and_trailing_stop_only_move_in_protective_direction(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(108,109))
+    manager.profiles[spec.symbol] = _profile(partial_profit_arm_r="2.0")
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
     result = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
     assert result["status"] == "MANAGED"

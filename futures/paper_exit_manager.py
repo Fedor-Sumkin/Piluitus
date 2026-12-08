@@ -273,10 +273,14 @@ class FuturesPaperExitManager:
                 old_target = Decimal(str(state.get("target_price")))
                 if position.side == "BUY":
                     new_stop = max(old_stop, new_entry - new_risk)
-                    new_target = min(old_target, new_entry + new_risk * profile.take_profit_r)
+                    candidate_target = (new_entry + new_risk * profile.take_profit_r) / spec.price_tick
+                    candidate_target = candidate_target.to_integral_value(rounding=ROUND_CEILING) * spec.price_tick
+                    new_target = min(old_target, candidate_target)
                 else:
                     new_stop = min(old_stop, new_entry + new_risk)
-                    new_target = max(old_target, new_entry - new_risk * profile.take_profit_r)
+                    candidate_target = (new_entry - new_risk * profile.take_profit_r) / spec.price_tick
+                    candidate_target = candidate_target.to_integral_value(rounding=ROUND_FLOOR) * spec.price_tick
+                    new_target = max(old_target, candidate_target)
                 if new_stop <= 0 or new_target <= 0 or new_stop % spec.price_tick or new_target % spec.price_tick:
                     return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
                 state["entry_price"] = str(new_entry)
