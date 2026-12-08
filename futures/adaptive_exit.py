@@ -22,6 +22,7 @@ class FuturesAdaptiveExitPolicy:
     scenario_reversal_confirmations: int = 2
     stuck_exit_attempt_threshold: int = 3
     stuck_exit_age_sec: float = 10.0
+    atr_trailing_multiplier: float = 1.5
     source: str = "disabled"
     verified: bool = False
 
@@ -45,6 +46,7 @@ class FuturesAdaptiveExitPolicy:
             scenario_count = raw.get("scenario_reversal_confirmations")
             stuck_attempts = raw.get("stuck_exit_attempt_threshold", 3)
             stuck_age = float(raw.get("stuck_exit_age_sec", 10.0))
+            atr_multiplier = float(raw.get("atr_trailing_multiplier"))
         except (TypeError, ValueError, OverflowError):
             raise FuturesAdaptiveExitError("adaptive exit thresholds are invalid") from None
         if not isfinite(threshold) or not -1.0 <= threshold <= 1.0:
@@ -58,7 +60,9 @@ class FuturesAdaptiveExitPolicy:
                 raise FuturesAdaptiveExitError(f"{name} is outside allowed range")
         if not isfinite(stuck_age) or stuck_age <= 0:
             raise FuturesAdaptiveExitError("stuck_exit_age_sec must be positive and finite")
-        return cls(True, threshold, flow_count, scenario_count, stuck_attempts, stuck_age, source, True)
+        if not isfinite(atr_multiplier) or atr_multiplier <= 0:
+            raise FuturesAdaptiveExitError("atr_trailing_multiplier must be positive and finite")
+        return cls(True, threshold, flow_count, scenario_count, stuck_attempts, stuck_age, atr_multiplier, source, True)
 
 
 def evaluate_adaptive_exit(

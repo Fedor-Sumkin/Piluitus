@@ -12,7 +12,7 @@ def policy(**changes):
         "enabled": True, "flow_support_threshold": "0.05",
         "weakening_observations": 3, "scenario_reversal_confirmations": 2,
         "stuck_exit_attempt_threshold": 3, "stuck_exit_age_sec": 10,
-        "source": "TEST_VERIFIED", "verified": True,
+        "atr_trailing_multiplier": "1.5", "source": "TEST_VERIFIED", "verified": True,
     }
     raw.update(changes)
     return FuturesAdaptiveExitPolicy.from_mapping(raw)

@@ -239,3 +239,28 @@ def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
     second = manager.process_symbol("SI-3.27", now=now, now_monotonic=101.1, observation=observation)
     assert second["reason"] == "ORDER_FLOW_MOMENTUM_WEAKENED"
     assert second["status"] == "EXIT_FILLED"
+
+
+def test_adaptive_atr_trailing_tightens_but_never_loosens_stop(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(116,117))
+    manager.profiles[spec.symbol] = _profile(
+        partial_profit_arm_r="2.0",
+        adaptive={
+            "enabled": True, "flow_support_threshold": "0.05",
+            "weakening_observations": 3, "scenario_reversal_confirmations": 2,
+            "atr_trailing_multiplier": "1.5",
+            "source": "TEST_VERIFIED", "verified": True,
+        },
+    )
+    observation = SimpleNamespace(
+        order_flow=None, scenario=None,
+        structure=SimpleNamespace(atr=Decimal("2")),
+    )
+    now = datetime(2026,12,8,10,tzinfo=timezone.utc)
+    result = manager.process_symbol(
+        "SI-3.27", now=now, now_monotonic=100.1, observation=observation
+    )
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert Decimal(state["stop_price"]) == Decimal("113")
+    assert Decimal(state["liquidity_coverage_ratio"]) == Decimal("1")

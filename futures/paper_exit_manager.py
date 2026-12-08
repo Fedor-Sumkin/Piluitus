@@ -250,6 +250,8 @@ class FuturesPaperExitManager:
                     "pending_age_sec": round(age, 2),
                     "last_reason": state.get("last_reason"),
                     "last_status": state.get("last_status"),
+                    "liquidity_limited": bool(state.get("liquidity_limited", False)),
+                    "unfilled_quantity": int(state.get("last_unfilled_quantity", 0)),
                     "diagnostic": "EXIT_REQUIRES_ATTENTION",
                 })
         return stuck
@@ -355,19 +357,31 @@ class FuturesPaperExitManager:
         low = min(Decimal(state["low_water"]), mark)
         favorable = (mark - entry) if position.side == "BUY" else (entry - mark)
         r_multiple = favorable / risk
+        trailing_distance = risk * profile.trailing_distance_r
+        if profile.adaptive_policy.enabled and observation is not None:
+            structure = getattr(observation, "structure", None)
+            atr = getattr(structure, "atr", None) if structure is not None else None
+            if atr is not None:
+                try:
+                    atr_value = Decimal(str(atr))
+                    if atr_value.is_finite() and atr_value > 0:
+                        adaptive_distance = atr_value * Decimal(str(profile.adaptive_policy.atr_trailing_multiplier))
+                        trailing_distance = max(spec.price_tick, min(trailing_distance, adaptive_distance))
+                except (InvalidOperation, TypeError, ValueError):
+                    pass
         if position.side == "BUY":
             if r_multiple >= profile.breakeven_arm_r:
                 stop = max(stop, entry + spec.price_tick * profile.breakeven_buffer_ticks)
                 state["breakeven_armed"] = True
             if r_multiple >= profile.trailing_arm_r:
-                stop = max(stop, high - risk * profile.trailing_distance_r)
+                stop = max(stop, high - trailing_distance)
                 state["trailing_armed"] = True
         else:
             if r_multiple >= profile.breakeven_arm_r:
                 stop = min(stop, entry - spec.price_tick * profile.breakeven_buffer_ticks)
                 state["breakeven_armed"] = True
             if r_multiple >= profile.trailing_arm_r:
-                stop = min(stop, low + risk * profile.trailing_distance_r)
+                stop = min(stop, low + trailing_distance)
                 state["trailing_armed"] = True
         stop_rounding = ROUND_CEILING if position.side == "BUY" else ROUND_FLOOR
         stop = (stop / spec.price_tick).to_integral_value(rounding=stop_rounding) * spec.price_tick
@@ -379,7 +393,13 @@ class FuturesPaperExitManager:
         current_mfe_net = mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract
         prior_mfe_net = state.get("mfe_net_per_contract")
         best_mfe_net = current_mfe_net if prior_mfe_net is None else max(Decimal(str(prior_mfe_net)), current_mfe_net)
+        exit_depth = sum(
+            (level.quantity for level in (paper_book.bids if position.side == "BUY" else paper_book.asks)),
+            Decimal(0),
+        )
         state.update({
+            "liquidity_coverage_ratio": str(exit_depth / Decimal(position.quantity)),
+            "liquidity_limited": exit_depth < Decimal(position.quantity),
             "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
             "target_price": str(target),
             "mfe_ticks": str(max(Decimal(str(state.get("mfe_ticks", "0"))), favorable_ticks)),
@@ -458,8 +478,10 @@ class FuturesPaperExitManager:
         state["last_reason"] = reason
         state["last_status"] = report.status
         remaining = self.store.get_position(spec.symbol)
+        state["last_unfilled_quantity"] = max(0, report.requested_quantity - report.filled_quantity)
+        state["liquidity_limited"] = report.filled_quantity < report.requested_quantity
         if report.filled_quantity < report.requested_quantity:
-            state["consecutive_unfilled_attempts"] = (
+            state["consecutive_unfilled_attempts" = (
                 int(state.get("consecutive_unfilled_attempts", 0)) + 1
                 if report.filled_quantity == 0 else 0
             )
