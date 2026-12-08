@@ -21,6 +21,7 @@ from uuid import uuid4
 from fastapi.templating import Jinja2Templates
 from config import (
     Settings,
+    get_setting,
     PROJECT_ROOT,
     LOG_REDACT_TELEGRAM_ID,
     LOG_REDACT_PROJECT_PATH,
@@ -96,9 +97,9 @@ from futures.research import FuturesResearchShadow
 # --------------------------------------------------------------
 load_dotenv()
 
-FINAM_TOKEN = os.getenv("FINAM_TOKEN", "")
+FINAM_TOKEN = get_setting("FINAM_TOKEN", "")
 # PAPER orders are recorded against an internal simulator identity, never a Finam client/account ID.
-CLIENT_ID = "PILUITUS_PAPER" if Settings.PAPER_TRADING else os.getenv("FINAM_CLIENT_ID", "UNKNOWN_ACCOUNT")
+CLIENT_ID = "PILUITUS_PAPER" if Settings.PAPER_TRADING else get_setting("FINAM_CLIENT_ID", "UNKNOWN_ACCOUNT")
 DEPOSIT = float(Settings.TRADE_DEPOSIT)
 
 # --------------------------------------------------------------
@@ -137,7 +138,7 @@ screener = HFTMemoryScreener(window_size=30)
 # Optional futures-only shadow feed. Quantities are enabled per contract only
 # when the operator supplies verified unit conversions; no defaults are guessed.
 def _load_futures_order_flow_units() -> dict[str, Any]:
-    raw = os.getenv("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "").strip()
+    raw = get_setting("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "").strip()
     if not raw:
         return {}
     try:
@@ -546,13 +547,13 @@ _m1_history_warmup_task: asyncio.Task | None = None
 _M1_HISTORY_RETRY_SEC = 30.0
 try:
     _AI_CANDIDATE_COOLDOWN_SEC = max(
-        0.5, float(os.getenv("PILUITUS_AI_CANDIDATE_COOLDOWN_SEC", "8.0"))
+        0.5, float(get_setting("PILUITUS_AI_CANDIDATE_COOLDOWN_SEC", "8.0"))
     )
 except (TypeError, ValueError, OverflowError):
     _AI_CANDIDATE_COOLDOWN_SEC = 8.0
 _ai_candidate_deduplicator = CandidateDeduplicator(_AI_CANDIDATE_COOLDOWN_SEC)
 try:
-    _AI_CANDIDATE_TTL_SEC = max(1.0, float(os.getenv("PILUITUS_AI_CANDIDATE_TTL_SEC", "5.0")))
+    _AI_CANDIDATE_TTL_SEC = max(1.0, float(get_setting("PILUITUS_AI_CANDIDATE_TTL_SEC", "5.0")))
 except (TypeError, ValueError, OverflowError):
     _AI_CANDIDATE_TTL_SEC = 5.0
 _prefilter_last_logged: dict[tuple[str, str], float] = {}
@@ -560,7 +561,7 @@ _prefilter_log_lock = threading.Lock()
 _pending_bbo_candidates: dict[str, dict[str, Any]] = {}
 _pending_bbo_lock = threading.Lock()
 try:
-    _PENDING_BBO_CANDIDATE_TTL_SEC = min(5.0, max(0.25, float(os.getenv("PILUITUS_PENDING_BBO_TTL_SEC", "1.5"))))
+    _PENDING_BBO_CANDIDATE_TTL_SEC = min(5.0, max(0.25, float(get_setting("PILUITUS_PENDING_BBO_TTL_SEC", "1.5"))))
 except (TypeError, ValueError):
     _PENDING_BBO_CANDIDATE_TTL_SEC = 1.5
 
@@ -925,7 +926,7 @@ def _log_prefilter_blocked(ticker: str, reason: str, *, interval_sec: float = 15
 def _paper_strategy_quality_gate_enabled() -> bool:
     if not bool(getattr(execution_engine, "paper_mode", False)):
         return False
-    return os.getenv("PILUITUS_PAPER_STRATEGY_QUALITY_GATE", "true").strip().lower() not in {
+    return get_setting("PILUITUS_PAPER_STRATEGY_QUALITY_GATE", "true").strip().lower() not in {
         "0", "false", "no", "off", "disabled",
     }
 
@@ -933,7 +934,7 @@ def _paper_strategy_quality_gate_enabled() -> bool:
 def _paper_strategy_edge_calibration_gate_enabled() -> bool:
     return strategy_edge_calibration_gate_enabled(
         paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
-        configured_value=os.getenv("PILUITUS_PAPER_EDGE_CALIBRATION_GATE"),
+        configured_value=get_setting("PILUITUS_PAPER_EDGE_CALIBRATION_GATE"),
     )
 
 
@@ -1012,7 +1013,7 @@ def _paper_queue_flow_conflict_reason(direction: str, metrics: dict[str, Any]) -
     """Block only fresh, persistent queue/flow contradictions in PAPER mode."""
     if not bool(Settings.PAPER_TRADING):
         return ""
-    enabled = str(os.getenv("PILUITUS_PAPER_QUEUE_FLOW_CONFLICT_GUARD", "1")).strip().lower()
+    enabled = str(get_setting("PILUITUS_PAPER_QUEUE_FLOW_CONFLICT_GUARD", "1")).strip().lower()
     if enabled in {"0", "false", "no", "off", "disabled"}:
         return ""
     if not has_queue_trade_flow_conflict(direction, metrics):
@@ -1133,7 +1134,7 @@ async def _warmup_selected_m1_history(tickers: tuple[str, ...] | list[str]) -> N
                 _m1_history_warmup_pending.discard(ticker)
         try:
             request_interval = max(
-                0.1, float(os.getenv("FINAM_METADATA_REQUEST_INTERVAL_SEC", "0.36"))
+                0.1, float(get_setting("FINAM_METADATA_REQUEST_INTERVAL_SEC", "0.36"))
             )
         except (TypeError, ValueError, OverflowError):
             request_interval = 0.36
@@ -2993,7 +2994,7 @@ class MarketWorker:
                     )
                     if stop_loss <= 0.0 or take_profit <= 0.0:
                         try:
-                            min_atr_periods = min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+                            min_atr_periods = min(14, max(2, int(get_setting("PILUITUS_ATR_MIN_PERIODS", "5"))))
                         except (TypeError, ValueError):
                             min_atr_periods = 5
                         execution_status = "BLOCKED"
@@ -3011,7 +3012,7 @@ class MarketWorker:
                         ai_analysis["atr_at_entry"] = atr_value
                         ai_analysis["atr_periods_at_entry"] = atr_periods
                         ai_analysis["atr_age_sec_at_entry"] = finite_float(metrics.get("bar_atr_age_sec")) if isinstance(metrics, dict) else None
-                        ai_analysis["atr_multiplier"] = finite_float(os.getenv("ATR_MULTIPLIER", "1.5")) or 1.5
+                        ai_analysis["atr_multiplier"] = finite_float(get_setting("ATR_MULTIPLIER", "1.5")) or 1.5
                         ai_analysis["entry_bid"] = entry_bid
                         ai_analysis["entry_ask"] = entry_ask
                         ai_analysis["entry_spread_pct"] = entry_spread_pct
@@ -3439,13 +3440,13 @@ async def _finam_metadata_refresh_loop() -> None:
     from risk_manager import RiskManager
 
     try:
-        refresh_sec = max(300.0, float(os.getenv("FINAM_METADATA_REFRESH_SEC", "900")))
+        refresh_sec = max(300.0, float(get_setting("FINAM_METADATA_REFRESH_SEC", "900")))
     except (TypeError, ValueError, OverflowError):
         refresh_sec = 900.0
     try:
         account_retry_sec = min(
             300.0,
-            max(15.0, float(os.getenv("FINAM_ACCOUNT_DISCOVERY_RETRY_SEC", "60"))),
+            max(15.0, float(get_setting("FINAM_ACCOUNT_DISCOVERY_RETRY_SEC", "60"))),
         )
     except (TypeError, ValueError, OverflowError):
         account_retry_sec = 60.0
@@ -3519,7 +3520,7 @@ async def _paper_exit_watchdog_loop() -> None:
 
     try:
         interval_sec = float(
-            os.getenv("PILUITUS_PAPER_EXIT_WATCHDOG_INTERVAL_SEC", "1.0")
+            get_setting("PILUITUS_PAPER_EXIT_WATCHDOG_INTERVAL_SEC", "1.0")
         )
     except (TypeError, ValueError, OverflowError):
         interval_sec = 1.0
@@ -3607,15 +3608,15 @@ async def lifespan(app: FastAPI):
         "execution_spread_ATR_limit=%s pre_LLM_analytical_spread_ATR_limit=%s "
         "pre_LLM_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
         "strategy_gate=POST_LLM; pre-LLM limits only request an LLM verdict and never authorize execution.",
-        os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
-        os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
-        os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"),
-        os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5"),
-        os.getenv("PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"),
+        get_setting("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
+        get_setting("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
+        get_setting("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
+        get_setting("PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"),
+        get_setting("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
+        get_setting("PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"),
+        get_setting("PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"),
+        get_setting("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5"),
+        get_setting("PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"),
     )
 
     try:
@@ -3764,7 +3765,7 @@ async def lifespan(app: FastAPI):
         logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
 
     worker_count = effective_ai_worker_count(
-        os.getenv("PILUITUS_AI_WORKERS", "3"),
+        get_setting("PILUITUS_AI_WORKERS", "3"),
         getattr(Settings, "VLLM_MAX_CONCURRENCY", 4),
     )
     logger.info(
@@ -4025,9 +4026,9 @@ async def replay_paper_exit_batch(
 
     configured_age = getattr(screener, "bbo_max_age_sec", None)
     if configured_age is None:
-        configured_age = os.getenv(
+        configured_age = get_setting(
             "PILUITUS_BBO_MAX_AGE_SEC",
-            os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
+            get_setting("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
         )
     try:
         max_age = float(configured_age)
@@ -4221,9 +4222,9 @@ async def replay_paper_exit_scenarios(order_id: str):
 
     configured_age = getattr(screener, "bbo_max_age_sec", None)
     if configured_age is None:
-        configured_age = os.getenv(
+        configured_age = get_setting(
             "PILUITUS_BBO_MAX_AGE_SEC",
-            os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
+            get_setting("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
         )
     try:
         max_age = float(configured_age)
