@@ -22,8 +22,18 @@ def _decimal(value: Any, field: str, *, positive: bool = False) -> Decimal:
 def _event_time(value: Any) -> datetime:
     if isinstance(value, datetime):
         result = value
+    elif isinstance(value, Mapping) and value.get("seconds") is not None:
+        epoch = float(value["seconds"]) + float(value.get("nanos", 0) or 0) / 1e9
+        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        result = datetime.fromtimestamp(float(value), tz=timezone.utc)
+        epoch = float(value)
+        if epoch >= 1e18:
+            epoch /= 1e9
+        elif epoch >= 1e15:
+            epoch /= 1e6
+        elif epoch >= 1e12:
+            epoch /= 1e3
+        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
     elif isinstance(value, str) and value.strip():
         result = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     else:
@@ -98,12 +108,18 @@ class FuturesForwardEvaluator:
         *,
         horizons_seconds: tuple[int, ...] = (60, 180, 300, 600),
         max_records: int = 5000,
+        max_horizon_lateness_sec: float = 10.0,
     ) -> None:
         horizons = tuple(sorted(set(int(x) for x in horizons_seconds)))
-        if not horizons or horizons[0] <= 0 or max_records < len(horizons):
+        if (
+            not horizons or horizons[0] <= 0 or max_records < len(horizons)
+            or not isfinite(float(max_horizon_lateness_sec))
+            or float(max_horizon_lateness_sec) < 0
+        ):
             raise ValueError("invalid forward evaluator limits")
         self.horizons = horizons
         self.max_records = max_records
+        self.max_horizon_lateness_sec = float(max_horizon_lateness_sec)
         self._economics: dict[str, FuturesEconomics] = {}
         self._config_errors: dict[str, str] = {}
         for raw_symbol, config in economics.items():
@@ -171,6 +187,12 @@ class FuturesForwardEvaluator:
             for horizon in self.horizons:
                 if horizon in (active.completed_horizons or set()) or elapsed < horizon:
                     continue
+                if elapsed > horizon + self.max_horizon_lateness_sec:
+                    if active.completed_horizons is None:
+                        active.completed_horizons = set()
+                    active.completed_horizons.add(horizon)
+                    self._counts[f"horizon_{horizon}_missed"] += 1
+                    continue
                 gross = signed_ticks
                 spread_cost = active.spread_ticks
                 slippage_cost = active.economics.slippage_ticks_per_side * 2
@@ -227,6 +249,7 @@ class FuturesForwardEvaluator:
             "economics_config_errors": dict(self._config_errors),
             "records_retained": len(self._records),
             "horizons_seconds": list(self.horizons),
+            "max_horizon_lateness_sec": self.max_horizon_lateness_sec,
         }
 
     def records(self) -> tuple[ForwardOutcome, ...]:
