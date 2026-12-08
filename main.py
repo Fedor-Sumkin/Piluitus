@@ -91,6 +91,7 @@ from strategy.signal_diagnostics import classify_guard_reason
 import tg_bot
 from news_parser import MarketNewsParser
 from futures.research import FuturesResearchShadow
+from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -3911,6 +3912,90 @@ async def _broadcast_paper_tables() -> None:
         "closed_trades": raw_closed[-30:] if isinstance(raw_closed, list) else [],
         "balance": balance,
     }, ensure_ascii=False))
+
+
+@app.get("/futures", response_class=HTMLResponse)
+async def read_futures_page():
+    """Read-only futures research and broker-account dashboard."""
+    page_path = TEMPLATE_DIR / "futures.html"
+    if not page_path.is_file():
+        return HTMLResponse("<h1>futures.html не найден</h1>", status_code=404)
+    return FileResponse(page_path)
+
+
+@app.get("/api/v1/futures/overview")
+async def get_futures_overview():
+    """Return futures shadow diagnostics and a separate, read-only Finam snapshot.
+
+    Broker account data is deliberately not reconciled against the internal PAPER
+    ledger: they represent different portfolios and must never be conflated.
+    """
+    research = (
+        futures_research_shadow.diagnostics()
+        if futures_research_shadow is not None
+        else {"enabled": False, "reason": "VERIFIED_FUTURES_UNITS_NOT_CONFIGURED"}
+    )
+    if futures_research_shadow is not None:
+        research["enabled"] = True
+
+    account_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
+    if not account_id:
+        finam = {
+            "status": "NOT_CONFIGURED",
+            "message": "Для просмотра брокерского счёта укажите FINAM_ACCOUNT_ID в config/settings.local.json",
+            "positions": [],
+            "orders": [],
+            "reasons": ["FINAM_ACCOUNT_ID_REQUIRED"],
+        }
+    elif not getattr(broker, "jwt_token", ""):
+        finam = {
+            "status": "NOT_CONNECTED",
+            "message": "Нет активной авторизованной сессии Finam",
+            "positions": [],
+            "orders": [],
+            "reasons": ["FINAM_SESSION_NOT_AUTHENTICATED"],
+        }
+    else:
+        try:
+            snapshot = await fetch_finam_account_snapshot(
+                client=broker,
+                account_id=account_id,
+            )
+            finam = {
+                "status": "READY" if snapshot.complete else "INCOMPLETE",
+                "observed_at": snapshot.observed_at.isoformat(),
+                "positions": [
+                    {"symbol": item.symbol, "side": item.side, "quantity": item.quantity}
+                    for item in snapshot.positions
+                ],
+                "orders": [
+                    {
+                        "symbol": item.symbol,
+                        "side": item.side,
+                        "quantity": item.quantity,
+                        "filled_quantity": item.filled_quantity,
+                        "status": item.status,
+                    }
+                    for item in snapshot.orders
+                ],
+                "reasons": list(snapshot.reasons),
+            }
+        except (FinamSnapshotError, ValueError, TypeError):
+            finam = {
+                "status": "ERROR",
+                "message": "Не удалось безопасно нормализовать ответ Finam",
+                "positions": [],
+                "orders": [],
+                "reasons": ["FINAM_SNAPSHOT_NORMALIZATION_ERROR"],
+            }
+
+    return {
+        "paper_mode": bool(getattr(execution_engine, "paper_mode", True)),
+        "execution_enabled": False,
+        "research": research,
+        "finam_read_only": finam,
+        "portfolio_separation": "BROKER_ACCOUNT_AND_PAPER_LEDGER_ARE_SEPARATE",
+    }
 
 
 @app.get("/maintenance", response_class=HTMLResponse)
