@@ -192,6 +192,7 @@ def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> No
                 outcome.symbol, outcome.setup, outcome.direction,
                 outcome.horizon_seconds, outcome.elapsed_seconds,
                 outcome.gross_markout_ticks, outcome.mfe_ticks, outcome.mae_ticks,
+                outcome.entry_spread_ticks, outcome.exit_spread_ticks,
                 outcome.spread_cost_ticks, outcome.slippage_cost_ticks,
                 outcome.fee_cost_ticks, outcome.net_markout_ticks,
                 outcome.net_markout_value,
