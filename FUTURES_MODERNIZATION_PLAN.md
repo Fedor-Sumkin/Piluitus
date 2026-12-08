@@ -142,6 +142,17 @@ order execution and PnL are futures-specific.
   durable position state and restart reconciliation. This simulator is not yet
   evidence of realistic live fill quality and must remain research/PAPER-only.
 
+
+### Stage 3 implementation checkpoint — durable PAPER position and portfolio state
+
+- Added a file-backed SQLite ledger with atomic transactions, WAL mode and a unique fill ID. Replayed fills are acknowledged as duplicates and do not alter position, PnL, fees or margin.
+- Tracks one net position per exact contract symbol, weighted average entry, remaining entry fees, realized PnL and side-specific reserved initial margin. Partial closes allocate entry and exit fees proportionally; reversals close the old side before opening the residual on the new side.
+- Persists PAPER order lifecycle and fill records; restart recovery reads the durable database rather than reconstructing positions from memory.
+- Exposes portfolio totals, order status updates, stuck non-terminal order detection, state export and explicit position reconciliation.
+- All accounting uses Decimal values; unknown tick value or margin blocks accounting. The store has no broker or order-router access and is not connected to the existing execution path.
+- Added regression tests for partial/full closes, fees, weighted average, reversals, margin release, duplicate fills, restart recovery, order status, reconciliation and stale orders.
+- Still required before PAPER routing: run full CI, review account-level risk integration and validate restart/reconciliation behavior under a controlled paper-only end-to-end harness. The state store is a foundation, not a live broker reconciliation adapter.
+
 ## Current implementation
 
 Stage 1 now includes the provider-neutral contract model, deterministic
