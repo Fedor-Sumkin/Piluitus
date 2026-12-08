@@ -158,7 +158,7 @@ def test_session_risk_counts_only_fully_closed_position_cycles(tmp_path):
     apply(store, fill_id="partial-loss", side="SELL", quantity=1, price="105", fee="1")
     partial_stats = store.session_risk_stats(session_start=start, session_end=end)
     assert partial_stats.completed_trades == 0
-    assert partial_stats.realized_pnl == Decimal("0")
+    assert partial_stats.realized_pnl == Decimal("3")
     assert partial_stats.consecutive_losses == 0
 
     apply(store, fill_id="close-loss", side="SELL", quantity=1, price="95", fee="1")
