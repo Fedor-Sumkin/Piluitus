@@ -21,6 +21,18 @@ def test_futures_entrypoints_and_single_page_console() -> None:
     assert not (templates / "futures.html").exists()
 
 
+def test_legacy_equity_trading_packages_are_absent() -> None:
+    for package in ("strategy", "execution", "risk", "portfolio"):
+        assert not (PROJECT_ROOT / package).exists()
+    for module in (
+        "candidate_recovery.py", "execution_layer.py", "pnl_exporter.py",
+        "portfolio_metrics.py", "risk_limits.py", "risk_manager.py",
+        "scalping_strategy.py", "screener.py", "screener_funnel.py",
+        "shadow_outcomes.py", "signal_guard.py", "minute_bar_patterns.py",
+    ):
+        assert not (PROJECT_ROOT / module).exists()
+
+
 def test_equity_historical_ticks_are_not_part_of_futures_branch() -> None:
     assert not (PROJECT_ROOT / "data" / "historical_ticks").exists()
 
