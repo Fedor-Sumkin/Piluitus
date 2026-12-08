@@ -76,6 +76,8 @@ class ForwardOutcome:
     gross_markout_ticks: Decimal
     mfe_ticks: Decimal
     mae_ticks: Decimal
+    entry_spread_ticks: Decimal
+    exit_spread_ticks: Decimal
     spread_cost_ticks: Decimal
     slippage_cost_ticks: Decimal
     fee_cost_ticks: Decimal
@@ -198,7 +200,10 @@ class FuturesForwardEvaluator:
                     self._counts[f"horizon_{horizon}_missed"] += 1
                     continue
                 gross = signed_ticks
-                spread_cost = active.spread_ticks
+                # A round trip crosses the spread on entry and again on exit.
+                entry_spread = active.spread_ticks
+                exit_spread = spread
+                spread_cost = entry_spread + exit_spread
                 slippage_cost = active.economics.slippage_ticks_per_side * 2
                 fee_cost = active.economics.fee_round_trip / active.economics.tick_value
                 net = gross - spread_cost - slippage_cost - fee_cost
@@ -207,7 +212,8 @@ class FuturesForwardEvaluator:
                     horizon_seconds=horizon, elapsed_seconds=elapsed,
                     entry_price=active.entry_price, mark_price=mark,
                     gross_markout_ticks=gross, mfe_ticks=active.mfe_ticks,
-                    mae_ticks=abs(active.mae_ticks), spread_cost_ticks=spread_cost,
+                    mae_ticks=abs(active.mae_ticks), entry_spread_ticks=entry_spread,
+                    exit_spread_ticks=exit_spread, spread_cost_ticks=spread_cost,
                     slippage_cost_ticks=slippage_cost, fee_cost_ticks=fee_cost,
                     net_markout_ticks=net,
                     net_markout_value=net * active.economics.tick_value,
