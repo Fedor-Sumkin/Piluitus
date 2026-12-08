@@ -182,7 +182,7 @@ else:
 
 
 def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> None:
-    if futures_research_shadow is None:
+    if not _runtime_mode_flags["futures"] or futures_research_shadow is None:
         return
     try:
         observation = futures_research_shadow.ingest(event)
@@ -327,6 +327,18 @@ _priority_command_lock = asyncio.Lock()
 _paper_session_lock = asyncio.Lock()
 _paper_session_generation = 0
 bg_market_task = None
+_runtime_mode_flags = {"equities": False, "futures": False}
+_runtime_lock = asyncio.Lock()
+_runtime_background_tasks: set[asyncio.Task] = set()
+_runtime_worker: Any = None
+_runtime_worker_count = 0
+
+def _spawn_runtime_task(coro, *, name: str) -> asyncio.Task:
+    task = asyncio.create_task(coro, name=name)
+    _runtime_background_tasks.add(task)
+    task.add_done_callback(_runtime_background_tasks.discard)
+    return task
+
 _last_funnel_log_at = 0.0
 _last_funnel_log_key: tuple[str, ...] | None = None
 _last_funnel_ready = False
@@ -1688,8 +1700,10 @@ manager = ConnectionManager()
 #  4️⃣  ПОЛИМОРФНЫЙ ТИКЕРНЫЙ ОБРАБОТЧИК С АВТО-ЗАВЕРШЕНИЕМ ПОЗИЦИЙ
 # --------------------------------------------------------------
 async def process_market_event(event: Any):
-    """Обновляет локальную воронку по каждой котировке и направляет в LLM только top-N."""
+    """Обновляет только явно запущенные торговые контуры."""
     global tick_counter, _last_funnel_log_at, _last_funnel_log_key, _last_funnel_ready
+    if not any(_runtime_mode_flags.values()):
+        return
     event_session_generation = _paper_session_generation
     if getattr(execution_engine, "_maintenance_active", False):
         return
@@ -1698,6 +1712,8 @@ async def process_market_event(event: Any):
         # Instrument trades update the trade-flow accumulator independently of QUOTES.
         if isinstance(event, dict) and str(event.get("event_type", "")).upper() == "INSTRUMENT_TRADE":
             _observe_futures_order_flow(event, "INSTRUMENT_TRADE")
+            if not _runtime_mode_flags["equities"]:
+                return
             trade_ticker = str(event.get("ticker") or "").strip().upper().split("@")[0]
             if not trade_ticker:
                 _trade_flow_inc("instrument_trades_invalid")
@@ -1740,6 +1756,8 @@ async def process_market_event(event: Any):
         # normalizer, otherwise price<=0 would silently discard every book update.
         if isinstance(event, dict) and str(event.get("event_type", "")).upper() == "ORDER_BOOK":
             _observe_futures_order_flow(event, "ORDER_BOOK")
+            if not _runtime_mode_flags["equities"]:
+                return
             book_ticker = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@")[0]
             if not book_ticker:
                 _trade_flow_inc("orderbook_unusable")
@@ -3778,6 +3796,9 @@ async def lifespan(app: FastAPI):
     )
 
     worker = MarketWorker(db=db_manager, ai=ai_engine, broker_client=broker)
+    global _runtime_worker, _runtime_worker_count
+    _runtime_worker = worker
+    _runtime_worker_count = worker_count
 
     async def _run_worker_safely(worker_id: int):
         try:
@@ -3790,12 +3811,7 @@ async def lifespan(app: FastAPI):
                 worker_id, e, exc_info=True,
             )
 
-    for worker_id in range(1, worker_count + 1):
-        _spawn_background(
-            _run_worker_safely(worker_id),
-            name=f"market-worker-{worker_id}",
-        )
-    _spawn_background(_finam_metadata_refresh_loop(), name="finam-metadata-refresh")
+    # Trading workers and the broker stream are started only by explicit UI commands.
     _spawn_background(_start_news_updater(), name="news-updater")
     _spawn_background(_start_tables_sync_loop(), name="tables-sync")
     if bool(getattr(execution_engine, "paper_mode", True)):
@@ -3825,17 +3841,16 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning("⚠️ Токен Telegram не найден – режим управления отключён.")
 
-    bg_market_task = _spawn_background(background_broker_init(), name="broker-init-and-streams")
-
     try:
         yield
     finally:
         logger.info("🛑 Начинаем штатную остановку фоновых задач PILUITUS...")
-        for task in tuple(background_tasks):
+        for task in tuple(background_tasks) + tuple(_runtime_background_tasks):
             if not task.done():
                 task.cancel()
-        if background_tasks:
-            results = await asyncio.gather(*tuple(background_tasks), return_exceptions=True)
+        all_background = tuple(background_tasks) + tuple(_runtime_background_tasks)
+        if all_background:
+            results = await asyncio.gather(*all_background, return_exceptions=True)
             for result in results:
                 if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
                     logger.warning("Ошибка при завершении фоновой задачи: %r", result)
