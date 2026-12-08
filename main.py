@@ -182,7 +182,7 @@ else:
 
 
 def _observe_futures_order_flow(event: Mapping[str, Any], event_kind: str) -> None:
-    if not _runtime_mode_flags["futures"] or futures_research_shadow is None:
+    if (_runtime_controls_active and not _runtime_mode_flags["futures"]) or futures_research_shadow is None:
         return
     try:
         observation = futures_research_shadow.ingest(event)
@@ -327,6 +327,7 @@ _priority_command_lock = asyncio.Lock()
 _paper_session_lock = asyncio.Lock()
 _paper_session_generation = 0
 bg_market_task = None
+_runtime_controls_active = False
 _runtime_mode_flags = {"equities": False, "futures": False}
 _runtime_lock = asyncio.Lock()
 _runtime_background_tasks: set[asyncio.Task] = set()
@@ -1702,7 +1703,7 @@ manager = ConnectionManager()
 async def process_market_event(event: Any):
     """Обновляет только явно запущенные торговые контуры."""
     global tick_counter, _last_funnel_log_at, _last_funnel_log_key, _last_funnel_ready
-    if not any(_runtime_mode_flags.values()):
+    if _runtime_controls_active and not any(_runtime_mode_flags.values()):
         return
     event_session_generation = _paper_session_generation
     if getattr(execution_engine, "_maintenance_active", False):
@@ -1712,7 +1713,7 @@ async def process_market_event(event: Any):
         # Instrument trades update the trade-flow accumulator independently of QUOTES.
         if isinstance(event, dict) and str(event.get("event_type", "")).upper() == "INSTRUMENT_TRADE":
             _observe_futures_order_flow(event, "INSTRUMENT_TRADE")
-            if not _runtime_mode_flags["equities"]:
+            if _runtime_controls_active and not _runtime_mode_flags["equities"]:
                 return
             trade_ticker = str(event.get("ticker") or "").strip().upper().split("@")[0]
             if not trade_ticker:
@@ -1836,7 +1837,7 @@ async def process_market_event(event: Any):
                     logger.debug("ORDER_BOOK %s не принят: %s", book_ticker, book_result["reason"])
             return
 
-        if not _runtime_mode_flags["equities"]:
+        if _runtime_controls_active and not _runtime_mode_flags["equities"]:
             return
 
         if isinstance(event, dict):
@@ -3611,7 +3612,8 @@ async def _start_tables_sync_loop():
 # --------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global bg_market_task, last_ai_verdicts_cache
+    global bg_market_task, last_ai_verdicts_cache, _runtime_controls_active
+    _runtime_controls_active = True
     background_tasks: set[asyncio.Task] = set()
 
     def _spawn_background(coro, *, name: str) -> asyncio.Task:
