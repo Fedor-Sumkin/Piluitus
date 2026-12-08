@@ -179,6 +179,10 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
     assert specs[0].is_tradable is True
     assert specs[0].tick_value == Decimal("1")
     assert specs[0].tick_value_source == "MOEX_OFFICIAL_FX_FUTURES_PARAMETERS"
+    diagnostics = client._futures_contract_discovery_diagnostics
+    assert diagnostics["moex_iss_lookup"]["iss_attempted"] == 1
+    assert diagnostics["moex_iss_lookup"]["iss_resolved"] == 1
+    assert diagnostics["moex_iss_lookup"]["reviewed_reference_matched"] == 1
 
 
 def test_moex_reference_only_contains_explicitly_supported_futures():

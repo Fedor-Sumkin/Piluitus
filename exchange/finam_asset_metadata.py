@@ -664,6 +664,13 @@ class FinamAssetMetadataMixin:
             return []
 
         semaphore = asyncio.Semaphore(4)
+        moex_lookup_metrics = {
+            "iss_attempted": 0,
+            "iss_resolved": 0,
+            "catalog_name_missing": 0,
+            "perpetual_iss_skipped": 0,
+            "reviewed_reference_matched": 0,
+        }
 
         async def enrich(symbol: str, catalog_item: dict[str, Any]):
             async with semaphore:
@@ -689,6 +696,8 @@ class FinamAssetMetadataMixin:
 
             secid = symbol.split("@", 1)[0]
             reference = get_moex_contract_reference(secid)
+            if reference is not None:
+                moex_lookup_metrics["reviewed_reference_matched"] += 1
             # Finam's compact ticker (for example SIH7) is not necessarily the
             # MOEX ISS SECID. Its catalog "name" carries the exchange form
             # (for example Si-3.27); use only that explicit mapping.
@@ -696,8 +705,16 @@ class FinamAssetMetadataMixin:
                 catalog_item.get("name") or asset.get("name") or ""
             ).strip()
             moex = None
-            if moex_secid and not (reference and reference.get("is_perpetual")):
-                moex = await fetch_moex_futures_security(moex_secid)
+            if not moex_secid:
+                moex_lookup_metrics["catalog_name_missing"] += 1
+            elif reference and reference.get("is_perpetual"):
+                moex_lookup_metrics["perpetual_iss_skipped"] += 1
+            else:
+                moex_lookup_metrics["iss_attempted"] += 1
+                async with semaphore:
+                    moex = await fetch_moex_futures_security(moex_secid)
+                if moex is not None:
+                    moex_lookup_metrics["iss_resolved"] += 1
             if moex is None and reference is None:
                 logger.info(
                     "No reviewed MOEX tick-value reference for %s; metadata is retained for inspection, "
@@ -815,6 +832,7 @@ class FinamAssetMetadataMixin:
                 "expiration_date": sum(spec.expiration_date is not None for spec in specs),
                 "perpetual": sum(spec.is_perpetual for spec in specs),
             },
+            moex_iss_lookup=dict(moex_lookup_metrics),
             reasons=(
                 ["FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED"] if pagination_truncated
                 else [] if specs
