@@ -50,14 +50,14 @@ def test_market_buy_sweeps_only_available_depth_and_reports_partial_fill():
     result = simulate_futures_market_order(
         spec=make_spec(), book=make_book(), side="BUY", quantity=4,
         fee_per_contract="2", now_monotonic=10.1,
-        adverse_selection_ticks="0.5", latency_ms="35",
+        adverse_selection_ticks="1", latency_ms="35",
     )
     assert result.status == "PARTIAL"
     assert result.filled_quantity == 3
     assert result.remaining_quantity == 1
-    assert result.average_price == Decimal("101.1666666666666666666666667")
+    assert result.average_price == Decimal("101.6666666666666666666666667")
     assert result.total_fee == Decimal("6")
-    assert [fill.price for fill in result.fills] == [Decimal("100.5"), Decimal("101.5")]
+    assert [fill.price for fill in result.fills] == [Decimal("101"), Decimal("102")]
     assert result.latency_ms == Decimal("35")
 
 
