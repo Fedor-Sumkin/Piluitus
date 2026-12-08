@@ -76,6 +76,13 @@ class FuturesPaperReconciliation:
     issues: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class FuturesSessionRiskStats:
+    realized_pnl: Decimal
+    completed_trades: int
+    consecutive_losses: int
+
+
 class FuturesPaperStateStore:
     """SQLite-backed PAPER ledger; never submits or queries broker orders."""
 
@@ -138,6 +145,14 @@ class FuturesPaperStateStore:
                     realized_pnl TEXT NOT NULL,
                     fees_total TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS trade_outcomes (
+                    close_fill_id TEXT PRIMARY KEY,
+                    symbol TEXT NOT NULL,
+                    realized_pnl TEXT NOT NULL,
+                    closed_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_trade_outcomes_closed_at
+                    ON trade_outcomes(closed_at, close_fill_id);
                 INSERT OR IGNORE INTO account(singleton, realized_pnl, fees_total)
                 VALUES(1, '0', '0');
             """)
@@ -225,6 +240,7 @@ class FuturesPaperStateStore:
             average = fill_price
             entry_fees = Decimal(0)
             position_realized = Decimal(0)
+            closed_trade_pnl: Decimal | None = None
 
             if current is None or current.side == side:
                 old_qty = current.quantity if current else 0
@@ -253,6 +269,7 @@ class FuturesPaperStateStore:
                     average = current.average_entry_price
                     entry_fees = current.entry_fees_remaining - allocated_entry_fee
                 elif remaining_new:
+                    closed_trade_pnl = position_realized
                     remaining_qty = remaining_new
                     remaining_side = side
                     average = fill_price
@@ -260,6 +277,7 @@ class FuturesPaperStateStore:
                     opened = remaining_new
                     position_realized = Decimal(0)
                 else:
+                    closed_trade_pnl = position_realized
                     remaining_qty = 0
                     entry_fees = Decimal(0)
 
@@ -267,6 +285,12 @@ class FuturesPaperStateStore:
                 "INSERT INTO fills(fill_id,order_id,symbol,side,quantity,price,fee,applied_at) VALUES(?,?,?,?,?,?,?,?)",
                 (fill_id, order_id, spec.symbol, side, quantity, str(fill_price), str(fill_fee), timestamp),
             )
+            if closed_trade_pnl is not None:
+                db.execute(
+                    "INSERT INTO trade_outcomes(close_fill_id,symbol,realized_pnl,closed_at) VALUES(?,?,?,?)",
+                    (fill_id, spec.symbol, str(closed_trade_pnl), timestamp),
+                )
+
             db.execute(
                 "UPDATE account SET realized_pnl=?, fees_total=? WHERE singleton=1",
                 (
@@ -369,6 +393,43 @@ class FuturesPaperStateStore:
             if updated <= cutoff:
                 stuck.append(order)
         return tuple(stuck)
+
+    def session_risk_stats(
+        self, *, session_start: datetime, session_end: datetime
+    ) -> FuturesSessionRiskStats:
+        """Return realized PnL and loss streak for fully closed position cycles.
+
+        Session boundaries must be timezone-aware and are normalized to UTC.
+        Partial closes accumulate into their position cycle and count as one
+        completed trade only when that cycle is fully closed or reversed.
+        """
+        if session_start.tzinfo is None or session_end.tzinfo is None:
+            raise FuturesPaperStateError("session boundaries must be timezone-aware")
+        start = session_start.astimezone(timezone.utc)
+        end = session_end.astimezone(timezone.utc)
+        if end <= start:
+            raise FuturesPaperStateError("session_end must be after session_start")
+        start_iso, end_iso = start.isoformat(), end.isoformat()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT close_fill_id, realized_pnl, closed_at
+                   FROM trade_outcomes
+                   WHERE closed_at >= ? AND closed_at < ?
+                   ORDER BY closed_at, close_fill_id""",
+                (start_iso, end_iso),
+            ).fetchall()
+        pnl_values = [Decimal(row["realized_pnl"]) for row in rows]
+        streak = 0
+        for value in reversed(pnl_values):
+            if value < 0:
+                streak += 1
+            else:
+                break
+        return FuturesSessionRiskStats(
+            realized_pnl=sum(pnl_values, Decimal(0)),
+            completed_trades=len(pnl_values),
+            consecutive_losses=streak,
+        )
 
     def reconcile(self, expected_positions: Mapping[str, tuple[str, int]]) -> FuturesPaperReconciliation:
         """Compare durable local positions with an independently supplied PAPER snapshot."""
