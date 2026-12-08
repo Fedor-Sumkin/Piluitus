@@ -27,6 +27,10 @@ from futures.portfolio_risk import (
 )
 from futures.portfolio_state import FuturesPaperStateStore
 from futures.scenarios import FuturesScenario
+from futures.reconciliation import (
+    FuturesAccountSnapshot,
+    reconcile_futures_account,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +142,8 @@ def build_integrated_futures_paper_decision(
     max_book_age_sec: float = 1.5,
     session_start: datetime,
     session_end: datetime,
+    account_snapshot: FuturesAccountSnapshot | None = None,
+    reconciliation_now: datetime | None = None,
     **entry_args,
 ) -> FuturesIntegratedPaperDecision:
     """Build fresh marks and derive session risk from durable completed trades."""
@@ -156,7 +162,27 @@ def build_integrated_futures_paper_decision(
     )
     entry_args["daily_realized_pnl"] = session_stats.realized_pnl
     entry_args["consecutive_losses"] = session_stats.consecutive_losses
-    return evaluate_integrated_futures_paper_entry(
+    decision = evaluate_integrated_futures_paper_entry(
         portfolio_snapshot=snapshot,
         **entry_args,
     )
+    if account_snapshot is None or reconciliation_now is None:
+        reconciliation_reasons = ("ACCOUNT_RECONCILIATION_REQUIRED",)
+    else:
+        reconciliation = reconcile_futures_account(
+            store=store, snapshot=account_snapshot, now=reconciliation_now
+        )
+        reconciliation_reasons = reconciliation.reasons
+        if not reconciliation.trusted:
+            reconciliation_reasons = tuple(dict.fromkeys(
+                (*reconciliation_reasons, "ACCOUNT_SNAPSHOT_UNTRUSTED")
+            ))
+    if reconciliation_reasons:
+        reasons = tuple(dict.fromkeys((*decision.reasons, *reconciliation_reasons)))
+        return FuturesIntegratedPaperDecision(
+            eligible=False, status="BLOCKED", reasons=reasons,
+            candidate=decision.candidate, portfolio=decision.portfolio,
+            projected_margin_reserved=decision.projected_margin_reserved,
+            projected_position_count=decision.projected_position_count,
+        )
+    return decision
