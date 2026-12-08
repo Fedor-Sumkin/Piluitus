@@ -74,6 +74,16 @@ order execution and PnL are futures-specific.
 - Trade-bar volume is intentionally not populated or used: Finam trade-size unit semantics have not been independently confirmed. OHLC structure currently uses price only.
 - A verified book-lot multiplier is sufficient to activate book-only observation. If trade-size multiplier is omitted, trade delta stays unavailable and the scenario gate cannot return `SHADOW_READY`.
 
+### Stage 6 — Forward outcome evaluator and net economics checkpoint
+
+- Added a bounded, in-memory forward evaluator for first-observed `SHADOW_READY` episodes. Entry basis is the first trade print after scenario confirmation; the confirming print is not reused as a forward mark.
+- Measures real subsequent trade-print markouts at 60/180/300/600 seconds, with MFE/MAE in ticks. It does not interpolate missing observations or synthesize prices.
+- Net markout deducts the observed entry spread once, explicit round-trip fees, and explicit slippage on both sides. Fee value is converted to ticks only through verified tick value.
+- Economics are enabled per contract only when `price_tick`, `tick_value`, `fee_round_trip`, and `slippage_ticks_per_side` are all explicitly configured. Missing or invalid values fail closed; zero costs must be explicitly stated.
+- Repeated `SHADOW_READY` updates belong to one setup episode; a new sample requires the scenario to leave READY and later re-enter. Records are bounded in memory.
+- Forward outcomes are attached to research observations and diagnostics. No order routing, PAPER execution, risk permission, or LIVE path is changed.
+- This is a measurement layer, not a validated profitability gate. Threshold calibration and PAPER eligibility require enough independent samples, out-of-sample review, and verified per-contract fees/slippage.
+
 ## Stage 3 — Strategy, risk and PAPER execution
 
 - Begin with one liquid contract family at a time (initial research candidates:
