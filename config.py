@@ -195,7 +195,7 @@ PAPER_TRADING = _env_flag("PAPER_TRADING", True)
 
 # Локальный корень проекта можно задать в .env. По умолчанию используется
 # папка config.py, поэтому настройка не обязательна и проект остаётся переносимым.
-_project_root_value = os.getenv("PILUITUS_PROJECT_ROOT", "").strip()
+_project_root_value = _get_config_value("PILUITUS_PROJECT_ROOT", "").strip()
 PROJECT_ROOT = (
     Path(_project_root_value).expanduser()
     if _project_root_value else BASE_DIR
@@ -216,173 +216,173 @@ class Settings:
     PAPER_TRADING: bool = PAPER_TRADING
 
     # ---------- FastAPI / Uvicorn ----------
-    APP_HOST: str = os.getenv("APP_HOST", "0.0.0.0")
-    APP_PORT: int = int(os.getenv("APP_PORT", "5813"))
-    RELOAD: bool = os.getenv("APP_RELOAD", "False").lower() in ("true", "1", "yes")
+    APP_HOST: str = _get_config_value("APP_HOST", "0.0.0.0")
+    APP_PORT: int = int(_get_config_value("APP_PORT", "5813"))
+    RELOAD: bool = _get_config_value("APP_RELOAD", "False").lower() in ("true", "1", "yes")
 
     # ---------- Redis ----------
-    REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")
-    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
-    REDIS_DB: int   = int(os.getenv("REDIS_DB", "0"))
-    REDIS_PASSWORD: str | None = os.getenv("REDIS_PASSWORD")
+    REDIS_HOST: str = _get_config_value("REDIS_HOST", "localhost")
+    REDIS_PORT: int = int(_get_config_value("REDIS_PORT", "6379"))
+    REDIS_DB: int   = int(_get_config_value("REDIS_DB", "0"))
+    REDIS_PASSWORD: str | None = _get_config_value("REDIS_PASSWORD")
 
     # ---------- vLLM (LLM‑инференс) ----------
     # URL, по которому доступен HTTP‑API vLLM
-    VLLM_ENDPOINT: str = os.getenv(
+    VLLM_ENDPOINT: str = _get_config_value(
         "VLLM_ENDPOINT",
         "http://127.0.0.1:8000/v1/chat/completions"
     )
     # Путь (или имя) модели, которую принимает ваш vLLM‑сервер
     # Если модель уже указана в самом vLLM‑контейнере, можно оставить пустой строкой,
     # тогда сервер будет использовать «default model».
-    VLLM_MODEL: str = os.getenv(
+    VLLM_MODEL: str = _get_config_value(
         "VLLM_MODEL",
         "/home/sumkin/models/deepseek-r1-7b"
     )
     # Таймаут одной попытки vLLM; AIEngine выполняет один ограниченный сетевой повтор.
-    VLLM_TIMEOUT: int = int(os.getenv("VLLM_TIMEOUT", "30"))
+    VLLM_TIMEOUT: int = int(_get_config_value("VLLM_TIMEOUT", "30"))
     # Compact structured verdict; AIEngine clamps this to 384..768 tokens.
-    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "768"))
+    VLLM_MAX_TOKENS: int = int(_get_config_value("VLLM_MAX_TOKENS", "768"))
     # Bound simultaneous inference requests; queueing is measured by AIEngine.
     VLLM_MAX_CONCURRENCY: int = max(
-        1, min(16, int(os.getenv("PILUITUS_VLLM_MAX_CONCURRENCY", "4")))
+        1, min(16, int(_get_config_value("PILUITUS_VLLM_MAX_CONCURRENCY", "4")))
     )
     # Consecutive vLLM connection failures open an exponential backoff circuit.
     VLLM_CONNECT_BACKOFF_BASE_SEC: float = max(
-        1.0, float(os.getenv("PILUITUS_VLLM_CONNECT_BACKOFF_BASE_SEC", "5"))
+        1.0, float(_get_config_value("PILUITUS_VLLM_CONNECT_BACKOFF_BASE_SEC", "5"))
     )
     VLLM_CONNECT_BACKOFF_MAX_SEC: float = max(
         VLLM_CONNECT_BACKOFF_BASE_SEC,
-        float(os.getenv("PILUITUS_VLLM_CONNECT_BACKOFF_MAX_SEC", "60")),
+        float(_get_config_value("PILUITUS_VLLM_CONNECT_BACKOFF_MAX_SEC", "60")),
     )
     # Maximum acceptable spread as a fraction of M1 ATR; tune from shadow outcomes.
     MAX_SPREAD_TO_ATR_RATIO: float = min(
-        2.0, max(0.05, float(os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")))
+        2.0, max(0.05, float(_get_config_value("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")))
     )
 
     # Finam support confirmed MOEX ORDER_BOOK buy_size/sell_size are exchange lots.
     # Keep explicit evidence provenance; do not infer units from trade_lot_size or order.quantity.
     PAPER_BOOK_SIZE_UNIT_EVIDENCE: str = (
-        os.getenv(
+        _get_config_value(
             "PILUITUS_PAPER_BOOK_SIZE_UNIT_EVIDENCE", PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT
         ).strip().upper()
         or PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT
     )
     PAPER_BOOK_SIZE_UNIT: str = resolve_paper_book_size_unit(
-        os.getenv("PILUITUS_PAPER_BOOK_SIZE_UNIT", "lots"),
+        _get_config_value("PILUITUS_PAPER_BOOK_SIZE_UNIT", "lots"),
         PAPER_BOOK_SIZE_UNIT_EVIDENCE,
     )
     PAPER_MAX_BOOK_PARTICIPATION_PCT: float = float(
-        os.getenv("PILUITUS_PAPER_MAX_BOOK_PARTICIPATION_PCT", "10.0")
+        _get_config_value("PILUITUS_PAPER_MAX_BOOK_PARTICIPATION_PCT", "10.0")
     )
     # Optional PAPER-only approximation. Disabled by default because a BBO quote
     # does not prove that the requested partial quantity is available at that level.
-    PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION: bool = os.getenv(
+    PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION: bool = _get_config_value(
         "PILUITUS_PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION", "false"
     ).strip().lower() in {"1", "true", "yes", "on", "enabled"}
     # Conservative upper bound supplied by the operator: Finam RF securities tariff.
     # Charged on each side of the PAPER round trip.
     PAPER_COMMISSION_PCT: float = min(
-        1.0, max(0.0, float(os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354")))
+        1.0, max(0.0, float(_get_config_value("PILUITUS_PAPER_COMMISSION_PCT", "0.0354")))
     )
     # PAPER-only net break-even stop. The arm threshold is measured from the
     # initial ATR stop distance; the active stop is rounded conservatively to MINSTEP.
-    PAPER_BREAKEVEN_ENABLED: bool = os.getenv(
+    PAPER_BREAKEVEN_ENABLED: bool = _get_config_value(
         "PILUITUS_PAPER_BREAKEVEN_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_BREAKEVEN_ARM_R: float = min(
-        3.0, max(0.75, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_R", "0.75")))
+        3.0, max(0.75, float(_get_config_value("PILUITUS_PAPER_BREAKEVEN_ARM_R", "0.75")))
     )
     PAPER_BREAKEVEN_ARM_BUFFER_R: float = min(
-        0.50, max(0.0, float(os.getenv("PILUITUS_PAPER_BREAKEVEN_ARM_BUFFER_R", "0.05")))
+        0.50, max(0.0, float(_get_config_value("PILUITUS_PAPER_BREAKEVEN_ARM_BUFFER_R", "0.05")))
     )
     # PAPER-only trailing stop: activate after a confirmed BBO move and trail from its high-water mark.
-    PAPER_TRAILING_ENABLED: bool = os.getenv(
+    PAPER_TRAILING_ENABLED: bool = _get_config_value(
         "PILUITUS_PAPER_TRAILING_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_TRAILING_ARM_R: float = min(
-        5.0, max(0.5, float(os.getenv("PILUITUS_PAPER_TRAILING_ARM_R", "1.5")))
+        5.0, max(0.5, float(_get_config_value("PILUITUS_PAPER_TRAILING_ARM_R", "1.5")))
     )
     PAPER_TRAILING_DISTANCE_R: float = min(
-        2.0, max(0.25, float(os.getenv("PILUITUS_PAPER_TRAILING_DISTANCE_R", "0.75")))
+        2.0, max(0.25, float(_get_config_value("PILUITUS_PAPER_TRAILING_DISTANCE_R", "0.75")))
     )
     # Escalated diagnostics for a latched exit waiting for a fresh executable BBO.
     PAPER_EXIT_STALL_ALERT_SEC: float = min(
-        300.0, max(2.0, float(os.getenv("PILUITUS_PAPER_EXIT_STALL_ALERT_SEC", "10.0")))
+        300.0, max(2.0, float(_get_config_value("PILUITUS_PAPER_EXIT_STALL_ALERT_SEC", "10.0")))
     )
     PAPER_EXIT_STALL_LOG_INTERVAL_SEC: float = min(
-        300.0, max(5.0, float(os.getenv("PILUITUS_PAPER_EXIT_STALL_LOG_INTERVAL_SEC", "30.0")))
+        300.0, max(5.0, float(_get_config_value("PILUITUS_PAPER_EXIT_STALL_LOG_INTERVAL_SEC", "30.0")))
     )
     # Signal exits require fresh aggressor-flow and momentum evidence on distinct trade samples.
-    PAPER_SIGNAL_EXIT_ENABLED: bool = os.getenv(
+    PAPER_SIGNAL_EXIT_ENABLED: bool = _get_config_value(
         "PILUITUS_PAPER_SIGNAL_EXIT_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_SIGNAL_EXIT_MIN_MOMENTUM_PCT: float = min(
-        1.0, max(0.001, float(os.getenv("PILUITUS_PAPER_SIGNAL_EXIT_MIN_MOMENTUM_PCT", "0.02")))
+        1.0, max(0.001, float(_get_config_value("PILUITUS_PAPER_SIGNAL_EXIT_MIN_MOMENTUM_PCT", "0.02")))
     )
     PAPER_SIGNAL_EXIT_MIN_FLOW_IMBALANCE: float = min(
-        0.9, max(0.05, float(os.getenv("PILUITUS_PAPER_SIGNAL_EXIT_MIN_FLOW_IMBALANCE", "0.15")))
+        0.9, max(0.05, float(_get_config_value("PILUITUS_PAPER_SIGNAL_EXIT_MIN_FLOW_IMBALANCE", "0.15")))
     )
     PAPER_SIGNAL_EXIT_MIN_QUEUE_IMBALANCE: float = min(
-        0.9, max(0.05, float(os.getenv("PILUITUS_PAPER_SIGNAL_EXIT_MIN_QUEUE_IMBALANCE", "0.10")))
+        0.9, max(0.05, float(_get_config_value("PILUITUS_PAPER_SIGNAL_EXIT_MIN_QUEUE_IMBALANCE", "0.10")))
     )
     PAPER_SIGNAL_EXIT_CONFIRMATIONS: int = min(
-        5, max(2, int(os.getenv("PILUITUS_PAPER_SIGNAL_EXIT_CONFIRMATIONS", "2")))
+        5, max(2, int(_get_config_value("PILUITUS_PAPER_SIGNAL_EXIT_CONFIRMATIONS", "2")))
     )
     PAPER_EXIT_METRICS_MAX_AGE_SEC: float = min(
-        15.0, max(1.0, float(os.getenv("PILUITUS_PAPER_EXIT_METRICS_MAX_AGE_SEC", "5.0")))
+        15.0, max(1.0, float(_get_config_value("PILUITUS_PAPER_EXIT_METRICS_MAX_AGE_SEC", "5.0")))
     )
-    PAPER_PARTIAL_PROFIT_ENABLED: bool = os.getenv(
+    PAPER_PARTIAL_PROFIT_ENABLED: bool = _get_config_value(
         "PILUITUS_PAPER_PARTIAL_PROFIT_ENABLED", "true"
     ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
     PAPER_PARTIAL_PROFIT_ARM_R: float = min(
-        5.0, max(0.5, float(os.getenv("PILUITUS_PAPER_PARTIAL_PROFIT_ARM_R", "0.5")))
+        5.0, max(0.5, float(_get_config_value("PILUITUS_PAPER_PARTIAL_PROFIT_ARM_R", "0.5")))
     )
     PAPER_PARTIAL_PROFIT_FRACTION: float = min(
-        0.9, max(0.1, float(os.getenv("PILUITUS_PAPER_PARTIAL_PROFIT_FRACTION", "0.50")))
+        0.9, max(0.1, float(_get_config_value("PILUITUS_PAPER_PARTIAL_PROFIT_FRACTION", "0.50")))
     )
     # Hard Moscow-time cutoff for new entries; open-position exits remain active.
-    ENTRY_HARD_CUTOFF_MSK: str = os.getenv("PILUITUS_ENTRY_HARD_CUTOFF_MSK", "22:00").strip()
+    ENTRY_HARD_CUTOFF_MSK: str = _get_config_value("PILUITUS_ENTRY_HARD_CUTOFF_MSK", "22:00").strip()
 
     # ---------- Finam ----------
-    FINAM_TOKEN: str = os.getenv("FINAM_TOKEN", "")
+    FINAM_TOKEN: str = _get_config_value("FINAM_TOKEN", "")
     # Brokerage account identifiers are optional and used only by LIVE execution.
     # PAPER trades on the internal simulator and requires only FINAM_TOKEN.
-    FINAM_ACCOUNT_ID: str = os.getenv("FINAM_ACCOUNT_ID", "")
+    FINAM_ACCOUNT_ID: str = _get_config_value("FINAM_ACCOUNT_ID", "")
     # Legacy LIVE-only compatibility; ignored by PAPER mode.
-    FINAM_CLIENT_ID: str = os.getenv("FINAM_CLIENT_ID", "")
-    FINAM_USER: str = os.getenv("FINAM_USER", "")
-    FINAM_PASSWORD: str = os.getenv("FINAM_PASSWORD", "")
-    FINAM_DEMO: bool = os.getenv("FINAM_DEMO", "True").lower() in ("true", "1", "yes")
+    FINAM_CLIENT_ID: str = _get_config_value("FINAM_CLIENT_ID", "")
+    FINAM_USER: str = _get_config_value("FINAM_USER", "")
+    FINAM_PASSWORD: str = _get_config_value("FINAM_PASSWORD", "")
+    FINAM_DEMO: bool = _get_config_value("FINAM_DEMO", "True").lower() in ("true", "1", "yes")
 
     # ---------- Telegram ----------
-    TG_BOT_TOKEN: str = os.getenv("TG_BOT_TOKEN", "")
-    TG_USER_ID: int = int(os.getenv("TG_USER_ID", "0"))
+    TG_BOT_TOKEN: str = _get_config_value("TG_BOT_TOKEN", "")
+    TG_USER_ID: int = int(_get_config_value("TG_USER_ID", "0"))
 
     # ---------- Бизнес‑правила ----------
-    DAILY_LOSS_LIMIT_PCT: float = float(os.getenv("DAILY_LOSS_LIMIT_PCT", "0.015"))   # 1.5 % от депозита
-    MAX_RISK_PCT: float = float(os.getenv("MAX_RISK_PCT", "0.005"))                     # 0.5 % от сделки
+    DAILY_LOSS_LIMIT_PCT: float = float(_get_config_value("DAILY_LOSS_LIMIT_PCT", "0.015"))   # 1.5 % от депозита
+    MAX_RISK_PCT: float = float(_get_config_value("MAX_RISK_PCT", "0.005"))                     # 0.5 % от сделки
     # Capital allocation: 10% default overall / 3% per position; hard overall ceiling 15%.
     # Values from older .env files are clamped again in ExecutionLayer.
-    MAX_GROSS_EXPOSURE_PCT: float = min(float(os.getenv("PILUITUS_MAX_GROSS_EXPOSURE_PCT", "0.10")), 0.15)
-    MAX_SINGLE_POSITION_PCT: float = min(float(os.getenv("PILUITUS_MAX_SINGLE_POSITION_PCT", "0.03")), 0.03)
-    MAX_OPEN_STOP_RISK_PCT: float = min(float(os.getenv("PILUITUS_MAX_OPEN_STOP_RISK_PCT", "0.01")), 0.05)
-    DRAWDOWN_WARNING_PCT: float = min(float(os.getenv("PILUITUS_DRAWDOWN_WARNING_PCT", "0.03")), 0.50)
-    MAX_DRAWDOWN_PCT: float = min(float(os.getenv("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
+    MAX_GROSS_EXPOSURE_PCT: float = min(float(_get_config_value("PILUITUS_MAX_GROSS_EXPOSURE_PCT", "0.10")), 0.15)
+    MAX_SINGLE_POSITION_PCT: float = min(float(_get_config_value("PILUITUS_MAX_SINGLE_POSITION_PCT", "0.03")), 0.03)
+    MAX_OPEN_STOP_RISK_PCT: float = min(float(_get_config_value("PILUITUS_MAX_OPEN_STOP_RISK_PCT", "0.01")), 0.05)
+    DRAWDOWN_WARNING_PCT: float = min(float(_get_config_value("PILUITUS_DRAWDOWN_WARNING_PCT", "0.03")), 0.50)
+    MAX_DRAWDOWN_PCT: float = min(float(_get_config_value("PILUITUS_MAX_DRAWDOWN_PCT", "0.05")), 0.50)
     # LIVE keeps the configured cooldown; PAPER permits a 60s diagnostic cooldown floor.
-    LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
-    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(60, int(os.getenv("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "60")))
-    LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(os.getenv("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
+    LOSS_STREAK_3_PAUSE_SEC: int = max(0, int(_get_config_value("PILUITUS_LOSS_STREAK_3_PAUSE_SEC", "600")))
+    PAPER_LOSS_STREAK_3_PAUSE_SEC: int = max(60, int(_get_config_value("PILUITUS_PAPER_LOSS_STREAK_3_PAUSE_SEC", "60")))
+    LOSS_STREAK_5_PAUSE_SEC: int = max(0, int(_get_config_value("PILUITUS_LOSS_STREAK_5_PAUSE_SEC", "1800")))
     # Five consecutive losses stop new entries for the remainder of the Moscow
     # trading date; the next trading date starts with a fresh session streak.
-    LOSS_STREAK_HARD_STOP: int = max(3, min(20, int(os.getenv("PILUITUS_LOSS_STREAK_HARD_STOP", "5"))))
-    ATR_MULTIPLIER: float = float(os.getenv("ATR_MULTIPLIER", "1.5"))
+    LOSS_STREAK_HARD_STOP: int = max(3, min(20, int(_get_config_value("PILUITUS_LOSS_STREAK_HARD_STOP", "5"))))
+    ATR_MULTIPLIER: float = float(_get_config_value("ATR_MULTIPLIER", "1.5"))
     # One capital source for every subsystem. TRADE_DEPOSIT is canonical;
     # TRADING_DEPOSIT remains a backward-compatible fallback for existing .env files.
     TRADE_DEPOSIT, TRADE_DEPOSIT_SOURCE = _resolve_trade_deposit(
-        os.getenv("TRADE_DEPOSIT"),
-        os.getenv("TRADING_DEPOSIT"),
+        _get_config_value("TRADE_DEPOSIT"),
+        _get_config_value("TRADING_DEPOSIT"),
     )
 
     # ---------- Прочие ----------
-    LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").upper()
+    LOG_LEVEL: str = _get_config_value("LOG_LEVEL", "INFO").upper()
