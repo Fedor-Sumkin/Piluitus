@@ -224,7 +224,7 @@ def test_final_exit_writes_mfe_vs_realized_pnl_outcome(tmp_path):
 
 def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(105,106))
-    manager.profiles[spec.symbol] = _profile(adaptive={
+    manager.profiles[spec.symbol] = _profile(partial_profit_arm_r="2.0", adaptive={
         "enabled": True, "flow_support_threshold": "0.05",
         "weakening_observations": 2, "scenario_reversal_confirmations": 2,
         "atr_trailing_multiplier": "1.5", "source": "TEST_VERIFIED", "verified": True,
