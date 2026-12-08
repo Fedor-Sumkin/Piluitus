@@ -481,7 +481,7 @@ class FuturesPaperExitManager:
         state["last_unfilled_quantity"] = max(0, report.requested_quantity - report.filled_quantity)
         state["liquidity_limited"] = report.filled_quantity < report.requested_quantity
         if report.filled_quantity < report.requested_quantity:
-            state["consecutive_unfilled_attempts" = (
+            state["consecutive_unfilled_attempts"] = (
                 int(state.get("consecutive_unfilled_attempts", 0)) + 1
                 if report.filled_quantity == 0 else 0
             )
