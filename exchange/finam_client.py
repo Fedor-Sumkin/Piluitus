@@ -13,6 +13,7 @@ import re
 import time
 import websockets
 import httpx
+from config import get_setting
 
 logger = logging.getLogger("Piluitus.FinamGateway")
 # Finam event timestamps occasionally step backwards by a few milliseconds
@@ -176,8 +177,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
             ))
             self.account_ids = account_ids
 
-            explicit_id = str(os.getenv("FINAM_ACCOUNT_ID", "") or "").strip()
-            legacy_id = str(os.getenv("FINAM_CLIENT_ID", "") or "").strip()
+            explicit_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
+            legacy_id = str(get_setting("FINAM_CLIENT_ID", "") or "").strip()
             selected = ""
             source = ""
 
@@ -391,8 +392,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                 details_available,
             )
 
-            explicit_id = str(os.getenv("FINAM_ACCOUNT_ID", "") or "").strip()
-            legacy_id = str(os.getenv("FINAM_CLIENT_ID", "") or "").strip()
+            explicit_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
+            legacy_id = str(get_setting("FINAM_CLIENT_ID", "") or "").strip()
             account_details: dict[str, dict[str, Any]] = {}
             selected = ""
             source = ""
