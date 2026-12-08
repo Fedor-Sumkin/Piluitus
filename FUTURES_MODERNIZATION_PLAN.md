@@ -169,6 +169,15 @@ order execution and PnL are futures-specific.
 - Added regression tests for partial-close PnL, completed-cycle accounting, consecutive-loss resets, session-window validation and coordinator wiring.
 - Still outstanding before PAPER routing: independent broker/account reconciliation adapter, order-router integration behind a disabled-by-default PAPER feature flag, and an end-to-end harness covering restart, partial fills and rejected/stuck orders. Session calendar/rollover must supply the correct exchange-local session window.
 
+### Stage 3 implementation checkpoint — read-only account reconciliation and restart gate
+
+- Added a normalized, provider-neutral account snapshot contract for external positions and orders. A future Finam adapter must populate it from authoritative account/order endpoints; this module does not invent or call undocumented broker APIs.
+- Reconciliation compares exact contract symbol, side, integer contract quantity, order identity, filled quantity and status against the durable SQLite ledger.
+- Incomplete, stale, future-dated, malformed or source-less snapshots are untrusted. Position mismatches, orphan external orders, and locally working orders missing externally produce explicit blockers.
+- The production-style integrated decision builder now requires a fresh successful account reconciliation; missing reconciliation data blocks the entry decision. The low-level pure evaluator remains available for isolated unit tests only.
+- Added regression tests for matching state, position mismatch, stale/incomplete snapshots, duplicate positions and orphan orders.
+- Limitation: this is the comparison and fail-closed gate, not yet a live Finam account adapter. No automatic state repair, order cancellation, broker call or order routing is performed. Next: implement the Finam read-only snapshot provider using verified API methods, durable reconciliation audit history, exchange-session calendar/rollover, and restart/rejected/stuck-order end-to-end tests.
+
 ## Futures Web UI — dedicated trading interface
 
 The existing application already runs one FastAPI process, one lifespan, broker/feed workers and a shared WebSocket manager. Launching a second copy of `main.py` on port 1328 would risk duplicate broker connections, subscriptions, background workers and competing state. Therefore the preferred first implementation is a dedicated futures section inside the existing web application, with a separate page and API namespace:
