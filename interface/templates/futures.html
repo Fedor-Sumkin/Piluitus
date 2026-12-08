@@ -38,6 +38,8 @@
       </div>
       <div class="notice">Аналитика не создаёт заявки. Для расчёта потоковых объёмов необходима проверенная конфигурация единиц каждого контракта.</div>
       <pre id="researchData">Нажмите «Обновить данные».</pre>
+      <h2 style="margin-top:16px">Кандидаты и причины блокировок</h2>
+      <pre id="candidateData">Пока нет наблюдений.</pre>
     </section>
     <section class="panel">
       <h2>Счёт Finam <span id="finamStatus" class="status">Не загружен</span></h2>
@@ -48,6 +50,8 @@
       <h2>Futures PAPER ledger <span id="paperStatus" class="status">Ожидание</span></h2>
       <div class="muted">Локальный журнал симулятора. Реальный счёт Finam сюда не переносится. Нереализованный PnL показывается только при наличии проверенного свежего стакана.</div>
       <pre id="paperData">Журнал ещё не загружен.</pre>
+      <h2 style="margin-top:16px">Автоматический PAPER-конвейер</h2>
+      <pre id="pipelineData">Автоматическое исполнение отключено.</pre>
     </section>
     <section class="panel wide">
       <h2>История снимков Finam <span id="auditStatus" class="status">Ожидание</span></h2>
@@ -89,6 +93,9 @@
       $("symbols").textContent = (research.symbols_with_structure || []).length;
       $("count").textContent = Object.keys(research.closed_bar_counts || {}).length;
       $("researchData").textContent = pretty(research);
+      $("candidateData").textContent = pretty(research.candidate_diagnostics || {
+        retained: 0, recent: [], reason: "NO_RESEARCH_OBSERVATIONS"
+      });
       $("finamStatus").textContent = finam.status || "UNKNOWN";
       $("finamStatus").className = "status " + statusClass(finam.status);
       $("finamData").textContent = pretty(finam);
@@ -96,6 +103,9 @@
       $("paperStatus").textContent = paper.status || "UNKNOWN";
       $("paperStatus").className = "status " + statusClass(paper.status);
       $("paperData").textContent = pretty(paper);
+      $("pipelineData").textContent = pretty(data.paper_pipeline || {
+        enabled: false, status: "NOT_ROUTED"
+      });
       $("auditStatus").textContent = audit.status || "UNKNOWN";
       $("auditStatus").className = "status " + statusClass(audit.status);
       $("brokerAuditData").textContent = pretty({
