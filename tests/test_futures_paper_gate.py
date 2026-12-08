@@ -145,3 +145,13 @@ def test_missing_side_specific_margin_blocks():
     result = evaluate(contract=make_contract(initial_margin_long=None))
     assert not result.eligible
     assert "CONTRACT_MARGIN_UNCONFIRMED_OR_QUANTITY_INVALID" in result.reasons
+
+
+def test_shadow_ready_requires_unblocked_sourced_evidence():
+    result = evaluate(scenario=make_scenario(blockers=("STALE_BOOK",)))
+    assert not result.eligible
+    assert "SCENARIO_HAS_BLOCKERS" in result.reasons
+
+    result = evaluate(scenario=make_scenario(evidence=()))
+    assert not result.eligible
+    assert "SCENARIO_EVIDENCE_MISSING" in result.reasons
