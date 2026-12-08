@@ -146,3 +146,51 @@ def test_unknown_tick_value_and_invalid_fill_values_fail_closed(tmp_path):
     with pytest.raises(FuturesPaperStateError, match="tick"):
         apply(store, fill_id="f2", side="BUY", quantity=1, price="100.5")
     assert store.list_positions() == ()
+
+
+
+def test_session_risk_counts_only_fully_closed_position_cycles(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    apply(store, fill_id="open-loss", side="BUY", quantity=2, price="100", fee="2")
+    apply(store, fill_id="partial-loss", side="SELL", quantity=1, price="105", fee="1")
+    partial_stats = store.session_risk_stats(session_start=start, session_end=end)
+    assert partial_stats.completed_trades == 0
+    assert partial_stats.realized_pnl == Decimal("0")
+    assert partial_stats.consecutive_losses == 0
+
+    apply(store, fill_id="close-loss", side="SELL", quantity=1, price="95", fee="1")
+    apply(store, fill_id="open-win", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="close-win", side="SELL", quantity=1, price="110", fee="0")
+
+    stats = store.session_risk_stats(session_start=start, session_end=end)
+    assert stats.completed_trades == 2
+    assert stats.realized_pnl == Decimal("6")
+    assert stats.consecutive_losses == 0
+
+
+def test_session_risk_loss_streak_uses_latest_completed_cycles(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    apply(store, fill_id="open-1", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="close-1", side="SELL", quantity=1, price="99", fee="0")
+    apply(store, fill_id="open-2", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="close-2", side="SELL", quantity=1, price="98", fee="0")
+
+    stats = store.session_risk_stats(session_start=start, session_end=end)
+    assert stats.realized_pnl == Decimal("-3")
+    assert stats.completed_trades == 2
+    assert stats.consecutive_losses == 2
+
+
+def test_session_risk_requires_valid_timezone_aware_window(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="timezone-aware"):
+        store.session_risk_stats(
+            session_start=datetime(2026, 12, 8),
+            session_end=datetime(2026, 12, 9),
+        )
