@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import json
+import re
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -26,8 +27,8 @@ except FileNotFoundError:
 except (OSError, json.JSONDecodeError, ValueError) as exc:
     raise RuntimeError(f"Не удалось загрузить конфигурацию {SETTINGS_FILE}: {exc}") from exc
 
-_SECRET_ENV_NAME = __import__("re").compile(
-    r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", __import__("re").I
+_SECRET_ENV_NAME = re.compile(
+    r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I
 )
 
 
