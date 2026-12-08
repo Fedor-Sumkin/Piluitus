@@ -65,7 +65,9 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("ALRS", "BUY"), self.engine._ticker_cooldowns)
 
     async def test_ticker_loss_circuit_restores_mixed_side_losses_after_restart(self) -> None:
-        now_wall = datetime.now(timezone(timedelta(hours=3)))
+        now_wall = datetime.now(timezone(timedelta(hours=3))).replace(
+            hour=12, minute=0, second=0, microsecond=0
+        )
         rows = {
             "buy-loss": {
                 "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "BUY",
