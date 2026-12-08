@@ -10,12 +10,11 @@ def _profile(**changes):
         "source": "MOEX_OFFICIAL_SCHEDULE",
         "verified": True,
         "weekly_sessions": {
-            "0": [{"start": "10:00", "end": "18:50"}],
+            "0": [{"start": "10:00", "end": "18:50"}, {"start": "19:00", "end": "03:50", "end_day_offset": 1}],
             "1": [{"start": "10:00", "end": "18:50"}],
             "2": [{"start": "10:00", "end": "18:50"}],
             "3": [{"start": "10:00", "end": "18:50"}],
             "4": [{"start": "10:00", "end": "18:50"}],
-            "6": [{"start": "19:00", "end": "03:50", "end_day_offset": 1}],
         },
         "holidays": [],
         "special_sessions": {},
