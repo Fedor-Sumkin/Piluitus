@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from decimal import Decimal
 
 from futures.contracts import FuturesContractSpec
@@ -197,6 +198,7 @@ def test_exit_retries_after_depth_partial_fill_without_losing_remaining_position
 
 def test_mfe_mae_are_persisted_without_exit(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(105,106))
+    manager.profiles[spec.symbol] = _profile(partial_profit_arm_r="2.0")
     result = manager.process_symbol(
         "SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
     )
