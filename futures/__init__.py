@@ -19,6 +19,10 @@ from futures.research import (
     FuturesResearchShadow,
     FuturesResearchObservation,
 )
+from futures.research_paper_bridge import (
+    FuturesResearchPaperBridgeError,
+    FuturesResearchPaperBridge,
+)
 from futures.scenarios import (
     MarketStructureContext,
     ScenarioPolicy,
@@ -119,6 +123,8 @@ __all__ = [
     "FuturesTradeBarBuilder",
     "FuturesResearchShadow",
     "FuturesResearchObservation",
+    "FuturesResearchPaperBridgeError",
+    "FuturesResearchPaperBridge",
     "MarketStructureContext",
     "ScenarioPolicy",
     "FuturesScenario",
