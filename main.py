@@ -92,6 +92,7 @@ import tg_bot
 from news_parser import MarketNewsParser
 from futures.research import FuturesResearchShadow
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
+from futures.broker_audit import FuturesBrokerAuditStore
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -3938,6 +3939,7 @@ async def get_futures_overview():
     if futures_research_shadow is not None:
         research["enabled"] = True
 
+    finam_snapshot = None
     account_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
     if not account_id:
         finam = {
@@ -3961,6 +3963,7 @@ async def get_futures_overview():
                 client=broker,
                 account_id=account_id,
             )
+            finam_snapshot = snapshot
             finam = {
                 "status": "READY" if snapshot.complete else "INCOMPLETE",
                 "observed_at": snapshot.observed_at.isoformat(),
@@ -3989,11 +3992,38 @@ async def get_futures_overview():
                 "reasons": ["FINAM_SNAPSHOT_NORMALIZATION_ERROR"],
             }
 
+    try:
+        audit_store = FuturesBrokerAuditStore(
+            PROJECT_ROOT / "data" / "futures_broker_audit.sqlite"
+        )
+        audit_store.record_observation(
+            status=str(finam.get("status", "ERROR")),
+            complete=str(finam.get("status", "")) == "READY",
+            positions_count=len(finam.get("positions", [])),
+            orders_count=len(finam.get("orders", [])),
+            reasons=finam.get("reasons", []),
+            observed_at=finam_snapshot.observed_at if finam_snapshot is not None else None,
+            source="FINAM_READ_ONLY",
+        )
+        broker_audit = {"status": "READY", "history": list(audit_store.history(limit=20))}
+    except Exception as exc:
+        logger.error("[FUTURES BROKER AUDIT] write/read failed: %s", type(exc).__name__, exc_info=True)
+        broker_audit = {
+            "status": "ERROR",
+            "history": [],
+            "reasons": ["BROKER_AUDIT_STORAGE_UNAVAILABLE"],
+        }
+
     return {
         "paper_mode": bool(getattr(execution_engine, "paper_mode", True)),
         "execution_enabled": False,
         "research": research,
         "finam_read_only": finam,
+        "broker_audit": broker_audit,
+        "paper_ledger": {
+            "status": "NOT_CONNECTED",
+            "message": "FuturesPaperStateStore пока не подключён к фактическому PAPER execution; данные портфеля не подменяются нулевыми значениями.",
+        },
         "portfolio_separation": "BROKER_ACCOUNT_AND_PAPER_LEDGER_ARE_SEPARATE",
     }
 
