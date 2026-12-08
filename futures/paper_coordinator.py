@@ -168,11 +168,26 @@ def build_integrated_futures_paper_decision(
     )
     if account_snapshot is None or reconciliation_now is None:
         reconciliation_reasons = ("ACCOUNT_RECONCILIATION_REQUIRED",)
+        store.record_reconciliation(
+            source="MISSING_SNAPSHOT",
+            trusted=False,
+            consistent=False,
+            reasons=reconciliation_reasons,
+            observed_at=None,
+        )
     else:
         reconciliation = reconcile_futures_account(
             store=store, snapshot=account_snapshot, now=reconciliation_now
         )
         reconciliation_reasons = reconciliation.reasons
+        store.record_reconciliation(
+            source=account_snapshot.source,
+            trusted=reconciliation.trusted,
+            consistent=reconciliation.consistent,
+            reasons=reconciliation.reasons,
+            observed_at=reconciliation.observed_at,
+            attempted_at=reconciliation_now,
+        )
         if not reconciliation.trusted:
             reconciliation_reasons = tuple(dict.fromkeys(
                 (*reconciliation_reasons, "ACCOUNT_SNAPSHOT_UNTRUSTED")
