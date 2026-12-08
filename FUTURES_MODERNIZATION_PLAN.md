@@ -101,6 +101,26 @@ order execution and PnL are futures-specific.
 - Compare out-of-sample results by contract, side, setup and session. No LIVE
   routing until a pre-registered paper acceptance report passes.
 
+### Stage 3 implementation checkpoint — PAPER eligibility foundation
+
+- Added a pure, deterministic pre-PAPER gate that combines a `SHADOW_READY`
+  scenario with exact contract identity, tradability/expiry, verified tick value,
+  side-specific margin, quantity step, tick-aligned entry price, fresh market
+  data, open session, daily loss and loss-streak controls.
+- Stop risk is calculated from explicit stop distance, verified tick value,
+  per-contract round-trip fee and two-sided slippage. Missing tick value or
+  margin blocks eligibility; no equity lot-size or monetary defaults are used.
+- The gate returns `PAPER_ELIGIBLE` or `BLOCKED` with structured reason codes
+  and estimates. It is not connected to the existing order router and cannot
+  submit either PAPER or LIVE orders.
+- Added regression coverage for positive eligibility, scenario/data/session
+  blocks, daily loss, loss streak, stop-risk budget, margin, contract identity,
+  tick alignment and unknown contract economics.
+- Next: add a futures-specific PAPER fill simulator (queue position, partial
+  fills, latency, adverse selection, fees/slippage) and persistent position/
+  reconciliation state. Only after those are independently tested should this
+  gate be considered for PAPER routing.
+
 ## Current implementation
 
 Stage 1 now includes the provider-neutral contract model, deterministic
