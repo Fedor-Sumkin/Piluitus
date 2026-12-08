@@ -21,7 +21,7 @@ ENV_FILE = ROOT / ".env"
 SETTINGS_FILE = ROOT / "config" / "settings.json"
 LOCAL_SETTINGS_FILE = ROOT / "config" / "settings.local.json"
 LOCAL_ONLY_KEYS = {"FINAM_ACCOUNT_ID", "FINAM_CLIENT_ID", "FINAM_USER", "TG_USER_ID", "PILUITUS_PROJECT_ROOT", "PILUITUS_LOG_DIR"}
-SECRET_NAME = re.compile(r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I)
+SECRET_NAME = re.compile(r"(?:^|_)(?:TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)$", re.I)
 ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 
