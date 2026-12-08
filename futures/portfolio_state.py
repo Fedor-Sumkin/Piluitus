@@ -6,7 +6,6 @@ atomic and fill_id unique, so replayed execution events cannot double-count.
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -87,9 +86,10 @@ class FuturesPaperStateStore:
     TERMINAL_ORDER_STATUSES = frozenset({"FILLED", "CANCELLED", "REJECTED", "EXPIRED"})
 
     def __init__(self, database_path: str | Path) -> None:
-        self.database_path = str(database_path)
-        if self.database_path != ":memory:":
-            Path(self.database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        if str(database_path) == ":memory:":
+            raise FuturesPaperStateError("a durable file-backed database path is required")
+        self.database_path = str(Path(database_path).expanduser())
+        Path(self.database_path).resolve().parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -177,11 +177,11 @@ class FuturesPaperStateStore:
     def portfolio_totals(self) -> dict[str, Decimal]:
         with self._connect() as db:
             account = db.execute("SELECT realized_pnl, fees_total FROM account WHERE singleton=1").fetchone()
-            margin = db.execute("SELECT COALESCE(SUM(CAST(margin_reserved AS NUMERIC)), 0) AS value FROM positions").fetchone()
+            positions = db.execute("SELECT margin_reserved FROM positions").fetchall()
         return {
             "realized_pnl": Decimal(account["realized_pnl"]),
             "fees_total": Decimal(account["fees_total"]),
-            "margin_reserved": Decimal(str(margin["value"])),
+            "margin_reserved": sum((Decimal(row["margin_reserved"]) for row in positions), Decimal(0)),
         }
 
     def apply_fill(
@@ -207,7 +207,6 @@ class FuturesPaperStateStore:
         if spec.tick_value is None:
             raise FuturesPaperStateError("verified tick_value is required for position accounting")
 
-        opposite = "SELL" if side == "BUY" else "BUY"
         timestamp = _now_iso()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
