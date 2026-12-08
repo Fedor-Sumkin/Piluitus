@@ -130,3 +130,44 @@ def test_builder_fails_closed_on_missing_fresh_book(tmp_path):
             session_end=datetime.now(timezone.utc) + timedelta(hours=1),
             session_open=True, market_data_fresh=True, today=date(2026, 12, 8),
         )
+
+
+def test_builder_blocks_entries_without_account_reconciliation(tmp_path):
+    store = make_store(tmp_path)
+    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    end = datetime.now(timezone.utc) + timedelta(hours=1)
+    result = build_integrated_futures_paper_decision(
+        store=store, contracts={"SI-3.27@RTSX": make_contract()},
+        books={"SI-3.27@RTSX": make_book()},
+        exit_fee_per_contract={"SI-3.27@RTSX": "1"},
+        starting_equity="100000", now_monotonic=10.5,
+        contract=make_contract(), scenario=make_scenario(), quantity=1,
+        entry_price="110", stop_distance_ticks=10,
+        fee_round_trip_per_contract="5", slippage_ticks_per_side="0.5",
+        session_start=start, session_end=end,
+        session_open=True, market_data_fresh=True, today=date(2026, 12, 8),
+    )
+    assert not result.eligible
+    assert "ACCOUNT_RECONCILIATION_REQUIRED" in result.reasons
+
+
+def test_builder_accepts_matching_fresh_account_snapshot(tmp_path):
+    store = make_store(tmp_path)
+    now = datetime.now(timezone.utc)
+    result = build_integrated_futures_paper_decision(
+        store=store, contracts={"SI-3.27@RTSX": make_contract()},
+        books={"SI-3.27@RTSX": make_book()},
+        exit_fee_per_contract={"SI-3.27@RTSX": "1"},
+        starting_equity="100000", now_monotonic=10.5,
+        contract=make_contract(), scenario=make_scenario(), quantity=1,
+        entry_price="110", stop_distance_ticks=10,
+        fee_round_trip_per_contract="5", slippage_ticks_per_side="0.5",
+        session_start=now - timedelta(hours=1), session_end=now + timedelta(hours=1),
+        account_snapshot=FuturesAccountSnapshot(
+            source="TEST", observed_at=now, complete=True,
+            positions=(ExternalPosition("SI-3.27@RTSX", "BUY", 1),), orders=(),
+        ),
+        reconciliation_now=now,
+        session_open=True, market_data_fresh=True, today=date(2026, 12, 8),
+    )
+    assert result.eligible
