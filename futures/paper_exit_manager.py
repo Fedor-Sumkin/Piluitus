@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 from typing import Any, Mapping
-from zoneinfo import ZoneInfo
 
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import OrderBookState
@@ -223,12 +222,18 @@ class FuturesPaperExitManager:
         key = str(symbol or "").strip().upper().split("@", 1)[0]
         if now.tzinfo is None or now.utcoffset() is None:
             raise FuturesPaperExitError("now must be timezone-aware")
-        position = next(
-            (item for item in self.store.list_positions() if item.symbol.split("@", 1)[0] == key),
-            None,
-        )
-        if position is None:
+        matching_positions = [
+            item for item in self.store.list_positions()
+            if item.symbol.split("@", 1)[0] == key
+        ]
+        if not matching_positions:
+            for state_symbol in self.states.list_states():
+                if state_symbol.split("@", 1)[0] == key:
+                    self.states.delete(state_symbol)
             return {"symbol": key, "status": "NO_OPEN_POSITION"}
+        if len(matching_positions) > 1:
+            return self._blocked(key, "MULTIPLE_OPEN_EXPIRIES_SHARE_RESEARCH_SYMBOL")
+        position = matching_positions[0]
         with self._lock:
             self._counts["positions_checked"] += 1
         spec = self.contracts.get(position.symbol)
@@ -251,9 +256,35 @@ class FuturesPaperExitManager:
 
         paper_book = book if book.symbol == spec.symbol else replace(book, symbol=spec.symbol)
         mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
-        state = self.states.get(spec.symbol) or self._initial_state(position, profile, spec)
-        if state.get("side") != position.side or Decimal(str(state.get("entry_price"))) != position.average_entry_price:
-            return self._blocked(key, "EXIT_STATE_POSITION_MISMATCH")
+        state = self.states.get(spec.symbol)
+        if state is None or state.get("side") != position.side:
+            state = self._initial_state(position, profile, spec)
+        else:
+            try:
+                stored_entry = Decimal(str(state.get("entry_price")))
+            except (InvalidOperation, TypeError, ValueError):
+                return self._blocked(key, "EXIT_STATE_ENTRY_PRICE_INVALID")
+            if stored_entry != position.average_entry_price:
+                # A same-direction add changed the weighted average entry. Rebase
+                # risk/target but never loosen an already-protective stop.
+                new_entry = position.average_entry_price
+                new_risk = spec.price_tick * profile.stop_distance_ticks
+                old_stop = Decimal(str(state.get("stop_price")))
+                old_target = Decimal(str(state.get("target_price")))
+                if position.side == "BUY":
+                    new_stop = max(old_stop, new_entry - new_risk)
+                    new_target = min(old_target, new_entry + new_risk * profile.take_profit_r)
+                else:
+                    new_stop = min(old_stop, new_entry + new_risk)
+                    new_target = max(old_target, new_entry - new_risk * profile.take_profit_r)
+                if new_stop <= 0 or new_target <= 0 or new_stop % spec.price_tick or new_target % spec.price_tick:
+                    return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
+                state["entry_price"] = str(new_entry)
+                state["initial_risk"] = str(new_risk)
+                state["stop_price"] = str(new_stop)
+                state["target_price"] = str(new_target)
+                state["high_water"] = str(max(Decimal(str(state["high_water"])), new_entry))
+                state["low_water"] = str(min(Decimal(str(state["low_water"])), new_entry))
         entry = Decimal(state["entry_price"])
         risk = Decimal(state["initial_risk"])
         stop = Decimal(state["stop_price"])

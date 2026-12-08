@@ -20,6 +20,12 @@ from futures.research import (
     FuturesResearchObservation,
 )
 from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_exit_manager import (
+    FuturesPaperExitError,
+    FuturesPaperExitProfile,
+    FuturesPaperExitStateStore,
+    FuturesPaperExitManager,
+)
 from futures.paper_policy import (
     FuturesPaperPolicyError,
     FuturesPaperFeeSchedule,
@@ -132,6 +138,10 @@ __all__ = [
     "FuturesResearchShadow",
     "FuturesResearchObservation",
     "FuturesPaperRuntime",
+    "FuturesPaperExitError",
+    "FuturesPaperExitProfile",
+    "FuturesPaperExitStateStore",
+    "FuturesPaperExitManager",
     "FuturesPaperPolicyError",
     "FuturesPaperFeeSchedule",
     "FuturesPaperRiskConfig",
