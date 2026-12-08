@@ -36,10 +36,14 @@ def _get_config_value(name: str, default: object = None) -> str | object:
     key = str(name)
     if _SECRET_ENV_NAME.search(key):
         return os.environ.get(key, default)
+    # Transitional compatibility: existing shell/.env values win until the
+    # migration utility moves them into settings.json and removes them from .env.
+    if key in os.environ:
+        return os.environ[key]
     configured = _SETTINGS_VALUES.get(key)
     if configured is not None and str(configured) != "":
         return str(configured)
-    return os.environ.get(key, default)
+    return default
 
 
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
