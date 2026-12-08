@@ -80,6 +80,24 @@ class FuturesRuntime:
             logger.warning("Finam authentication failed: %s", type(exc).__name__)
         return self.status()
 
+    def _contract_summary(self) -> dict[str, Any]:
+        diagnostics = self.registry.diagnostics()
+        contracts = diagnostics.get("contracts", [])
+        blocked: dict[str, int] = {}
+        ready = 0
+        for contract in contracts:
+            if contract.get("readiness"):
+                ready += 1
+            for reason in contract.get("reasons", []):
+                blocked[reason] = blocked.get(reason, 0) + 1
+        return {
+            "count": diagnostics.get("count", 0),
+            "updated_at": diagnostics.get("updated_at"),
+            "ready_count": ready,
+            "blocked_reasons": blocked,
+            "sample": contracts[:20],
+        }
+
     async def refresh_contracts(self) -> dict[str, Any]:
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam must be authenticated before contract discovery")
@@ -89,7 +107,7 @@ class FuturesRuntime:
         return {
             "discovered": len(specs), "registered": count,
             "allowed_mics": sorted(self._allowed_mics),
-            "registry": self.registry.diagnostics(),
+            "registry": self._contract_summary(),
         }
 
     def subscription_symbols(self) -> tuple[str, ...]:
@@ -148,7 +166,7 @@ class FuturesRuntime:
             "application": "FUTURES_ONLY",
             "finam": {"status": self._connection_status, "jwt_available": self._connected,
                      "error": self._connection_error},
-            "contracts": self.registry.diagnostics(),
+            "contracts": self._contract_summary(),
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
