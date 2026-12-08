@@ -2,6 +2,7 @@
 
 from futures.contracts import FuturesContractSpec
 from futures.finam_adapter import parse_finam_futures_contract
+from futures.finam_account import FinamSnapshotError, build_finam_account_snapshot, fetch_finam_account_snapshot
 from futures.moex_iss import fetch_moex_futures_security, parse_moex_futures_security
 from futures.moex_reference import get_moex_contract_reference
 from futures.finam_order_flow import FinamOrderFlowShadow
@@ -89,6 +90,9 @@ from futures.economics import (
 __all__ = [
     "FuturesContractSpec",
     "parse_finam_futures_contract",
+    "FinamSnapshotError",
+    "build_finam_account_snapshot",
+    "fetch_finam_account_snapshot",
     "fetch_moex_futures_security",
     "parse_moex_futures_security",
     "get_moex_contract_reference",
