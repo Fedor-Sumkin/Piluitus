@@ -37,6 +37,7 @@ class FuturesAccountSnapshot:
     positions: tuple[ExternalPosition, ...]
     orders: tuple[ExternalOrder, ...]
     reasons: tuple[str, ...] = ()
+    reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
