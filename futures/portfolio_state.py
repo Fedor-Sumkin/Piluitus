@@ -7,6 +7,7 @@ atomic and fill_id unique, so replayed execution events cannot double-count.
 from __future__ import annotations
 
 import sqlite3
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -153,6 +154,17 @@ class FuturesPaperStateStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_trade_outcomes_closed_at
                     ON trade_outcomes(closed_at, close_fill_id);
+                CREATE TABLE IF NOT EXISTS reconciliation_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    attempted_at TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    observed_at TEXT,
+                    trusted INTEGER NOT NULL CHECK(trusted IN (0,1)),
+                    consistent INTEGER NOT NULL CHECK(consistent IN (0,1)),
+                    reasons_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_reconciliation_events_attempted
+                    ON reconciliation_events(attempted_at);
                 CREATE TABLE IF NOT EXISTS realized_events (
                     fill_id TEXT PRIMARY KEY,
                     symbol TEXT NOT NULL,
@@ -460,6 +472,57 @@ class FuturesPaperStateStore:
             if actual.get(symbol) != expected.get(symbol):
                 issues.append(f"POSITION_MISMATCH:{symbol}:stored={actual.get(symbol)}:expected={expected.get(symbol)}")
         return FuturesPaperReconciliation(not issues, tuple(issues))
+
+    def record_reconciliation(
+        self,
+        *,
+        source: str,
+        trusted: bool,
+        consistent: bool,
+        reasons: tuple[str, ...] | list[str],
+        observed_at: datetime | None,
+        attempted_at: datetime | None = None,
+    ) -> int:
+        """Persist a metadata-only reconciliation audit event; never store account payloads."""
+        attempt = attempted_at or datetime.now(timezone.utc)
+        if attempt.tzinfo is None or (observed_at is not None and observed_at.tzinfo is None):
+            raise FuturesPaperStateError("reconciliation audit timestamps must be timezone-aware")
+        reason_list = [str(reason)[:512] for reason in reasons]
+        with self._connect() as db:
+            cursor = db.execute(
+                """INSERT INTO reconciliation_events
+                   (attempted_at, source, observed_at, trusted, consistent, reasons_json)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    attempt.astimezone(timezone.utc).isoformat(),
+                    str(source or "UNKNOWN")[:64],
+                    observed_at.astimezone(timezone.utc).isoformat() if observed_at else None,
+                    int(bool(trusted)),
+                    int(bool(consistent)),
+                    json.dumps(reason_list, ensure_ascii=False),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def reconciliation_history(self, *, limit: int = 100) -> tuple[dict[str, Any], ...]:
+        """Return newest reconciliation audit events without sensitive broker payloads."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise FuturesPaperStateError("reconciliation history limit must be between 1 and 1000")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id, attempted_at, source, observed_at, trusted, consistent, reasons_json
+                   FROM reconciliation_events ORDER BY id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return tuple({
+            "id": int(row["id"]),
+            "attempted_at": row["attempted_at"],
+            "source": row["source"],
+            "observed_at": row["observed_at"],
+            "trusted": bool(row["trusted"]),
+            "consistent": bool(row["consistent"]),
+            "reasons": tuple(json.loads(row["reasons_json"])),
+        } for row in rows)
 
     def export_state(self) -> dict[str, Any]:
         totals = self.portfolio_totals()
