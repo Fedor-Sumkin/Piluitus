@@ -87,7 +87,9 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("ALRS", "ANY"), self.engine._ticker_cooldowns)
 
     async def test_recent_same_side_stops_are_restored_after_restart(self) -> None:
-        now_wall = datetime.now(timezone(timedelta(hours=3)))
+        now_wall = datetime.now(timezone(timedelta(hours=3))).replace(
+            hour=12, minute=0, second=0, microsecond=0
+        )
         rows = {
             "old": {
                 "status": "CLOSED", "mode": "PAPER", "ticker": "ALRS", "side": "SELL",
