@@ -3418,9 +3418,10 @@ async def background_broker_init():
             )
 
         bridge_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=50000)
+        stream_tickers = sorted(set(TICKERS_TO_TRADE) | set(_futures_order_flow_units))
         async def _run_market_stream():
             await broker.start_market_data_stream(
-                tickers=TICKERS_TO_TRADE,
+                tickers=stream_tickers,
                 queue=bridge_queue,
                 screener=screener,
             )
@@ -3881,7 +3882,91 @@ async def lifespan(app: FastAPI):
         logger.info("🛑 Фоновые задачи остановлены; AIEngine закрыт.")
 
 
+
 app = FastAPI(title="PILUITUS v35.2 — AI Trading Core", lifespan=lifespan)
+
+
+@app.get("/api/v1/runtime/status")
+async def runtime_status():
+    return {
+        "modes": dict(_runtime_mode_flags),
+        "futures_shadow_available": futures_research_shadow is not None,
+        "futures_execution": "SHADOW_ONLY_PIPELINE_NOT_ROUTED",
+    }
+
+
+@app.post("/api/v1/runtime/{mode}/start")
+async def runtime_start(mode: str):
+    global bg_market_task
+    normalized = str(mode).strip().lower()
+    if normalized not in {"equities", "futures"}:
+        raise HTTPException(status_code=404, detail="Неизвестный торговый режим.")
+    async with _runtime_lock:
+        if normalized == "futures" and futures_research_shadow is None:
+            raise HTTPException(
+                status_code=409,
+                detail=("Research Shadow фьючерсов отключён: сначала задайте проверенную "
+                        "карту PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON."),
+            )
+        if _runtime_mode_flags[normalized]:
+            return {"status": "already_running", "modes": dict(_runtime_mode_flags)}
+        _runtime_mode_flags[normalized] = True
+        if bg_market_task is None or bg_market_task.done():
+            bg_market_task = _spawn_runtime_task(
+                background_broker_init(), name="broker-init-and-streams"
+            )
+        if not any(t.get_name() == "finam-metadata-refresh" and not t.done()
+                   for t in _runtime_background_tasks):
+            _spawn_runtime_task(_finam_metadata_refresh_loop(), name="finam-metadata-refresh")
+        if normalized == "equities":
+            if _runtime_worker is None:
+                _runtime_mode_flags[normalized] = False
+                raise HTTPException(status_code=503, detail="Worker акций не инициализирован.")
+            for worker_id in range(1, _runtime_worker_count + 1):
+                async def _run_worker(worker_id: int = worker_id):
+                    try:
+                        await _runtime_worker.start_processing(worker_id=worker_id)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        logger.critical("MarketWorker #%d stopped unexpectedly.", worker_id, exc_info=True)
+                _spawn_runtime_task(_run_worker(), name=f"market-worker-{worker_id}")
+        logger.warning("[TRADING MODE] started=%s modes=%s", normalized, _runtime_mode_flags)
+    await manager.broadcast(json.dumps({
+        "type": "TRADING_RUNTIME", "modes": dict(_runtime_mode_flags)
+    }, ensure_ascii=False))
+    return {"status": "started", "modes": dict(_runtime_mode_flags),
+            "futures_execution": "SHADOW_ONLY" if normalized == "futures" else "PAPER"}
+
+
+@app.post("/api/v1/runtime/{mode}/stop")
+async def runtime_stop(mode: str):
+    global bg_market_task
+    normalized = str(mode).strip().lower()
+    if normalized not in {"equities", "futures"}:
+        raise HTTPException(status_code=404, detail="Неизвестный торговый режим.")
+    async with _runtime_lock:
+        _runtime_mode_flags[normalized] = False
+        if normalized == "equities":
+            workers = [t for t in tuple(_runtime_background_tasks)
+                       if t.get_name().startswith("market-worker-")]
+            for task in workers:
+                task.cancel()
+            if workers:
+                await asyncio.gather(*workers, return_exceptions=True)
+        if not any(_runtime_mode_flags.values()):
+            stoppable = [t for t in tuple(_runtime_background_tasks)
+                         if t.get_name() in {"broker-init-and-streams", "finam-metadata-refresh"}]
+            for task in stoppable:
+                task.cancel()
+            if stoppable:
+                await asyncio.gather(*stoppable, return_exceptions=True)
+            bg_market_task = None
+        logger.warning("[TRADING MODE] stopped=%s modes=%s", normalized, _runtime_mode_flags)
+    await manager.broadcast(json.dumps({
+        "type": "TRADING_RUNTIME", "modes": dict(_runtime_mode_flags)
+    }, ensure_ascii=False))
+    return {"status": "stopped", "modes": dict(_runtime_mode_flags)}
 
 # 🔥 HTTP-ЭНДПОИНТ ДЛЯ ПЕРЕХВАТА ИНТЕРАКТИВНЫХ КОМАНД С ВЫСШИМ ПРИОРИТЕТОМ (Priority 0)
 @app.post("/api/v1/control/close_all")
