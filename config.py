@@ -27,6 +27,19 @@ except FileNotFoundError:
 except (OSError, json.JSONDecodeError, ValueError) as exc:
     raise RuntimeError(f"Не удалось загрузить конфигурацию {SETTINGS_FILE}: {exc}") from exc
 
+# Machine-specific identifiers and local paths are kept outside version control.
+LOCAL_SETTINGS_FILE = BASE_DIR / "config" / "settings.local.json"
+try:
+    if LOCAL_SETTINGS_FILE.exists():
+        with LOCAL_SETTINGS_FILE.open("r", encoding="utf-8") as _local_settings_stream:
+            _LOCAL_SETTINGS_VALUES = json.load(_local_settings_stream)
+        if not isinstance(_LOCAL_SETTINGS_VALUES, dict):
+            raise ValueError("local settings root value must be a JSON object")
+        _SETTINGS_VALUES.update(_LOCAL_SETTINGS_VALUES)
+except (OSError, json.JSONDecodeError, ValueError) as exc:
+    raise RuntimeError(f"Не удалось загрузить локальную конфигурацию {LOCAL_SETTINGS_FILE}: {exc}") from exc
+
+
 _SECRET_ENV_NAME = re.compile(
     r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I
 )

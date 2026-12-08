@@ -19,6 +19,8 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env"
 SETTINGS_FILE = ROOT / "config" / "settings.json"
+LOCAL_SETTINGS_FILE = ROOT / "config" / "settings.local.json"
+LOCAL_ONLY_KEYS = {"FINAM_ACCOUNT_ID", "FINAM_CLIENT_ID", "FINAM_USER", "TG_USER_ID", "PILUITUS_PROJECT_ROOT"}
 SECRET_NAME = re.compile(r"(TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)", re.I)
 ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
@@ -35,12 +37,24 @@ def main() -> int:
     if not isinstance(existing, dict):
         raise SystemExit("config/settings.json должен содержать JSON-объект.")
 
+    local_values = {}
+    if LOCAL_SETTINGS_FILE.exists():
+        with LOCAL_SETTINGS_FILE.open("r", encoding="utf-8") as stream:
+            local_values = json.load(stream)
+    if not isinstance(local_values, dict):
+        raise SystemExit("config/settings.local.json должен содержать JSON-объект.")
+
     moved = 0
+    moved_local = 0
     for key, value in parsed.items():
         if not key or SECRET_NAME.search(key) or value is None:
             continue
-        existing[key] = str(value)
-        moved += 1
+        if key in LOCAL_ONLY_KEYS:
+            local_values[key] = str(value)
+            moved_local += 1
+        else:
+            existing[key] = str(value)
+            moved += 1
 
     SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     backup = ENV_FILE.with_name(
@@ -64,7 +78,8 @@ def main() -> int:
         + ("\n".join(secret_lines) + "\n" if secret_lines else ""),
         encoding="utf-8",
     )
-    print(f"Перенесено параметров: {moved}")
+    print(f"Перенесено общих параметров: {moved}")
+    print(f"Перенесено локальных идентификаторов/путей: {moved_local}")
     print(f"Резервная копия: {backup.name}")
     print("Секреты оставлены в .env; значения секретов не выводились.")
     return 0
