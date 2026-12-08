@@ -92,6 +92,7 @@ import tg_bot
 from news_parser import MarketNewsParser
 from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
+from futures.contract_registry import FuturesContractRegistry
 from futures.finam_account import fetch_finam_account_snapshot, FinamSnapshotError
 from futures.broker_audit import FuturesBrokerAuditStore
 from futures.portfolio_state import FuturesPaperStateStore
@@ -160,6 +161,7 @@ futures_research_shadow = (
 )
 _futures_research_last_log: dict[str, float] = {}
 _futures_candidate_diagnostics = FuturesResearchDiagnostics(history_limit=100)
+_futures_contract_registry = FuturesContractRegistry()
 
 if futures_research_shadow is None:
     logger.info(
@@ -4047,6 +4049,31 @@ async def read_futures_page():
     return FileResponse(page_path)
 
 
+@app.post("/api/v1/futures/contracts/refresh")
+async def refresh_futures_contract_metadata():
+    """Refresh read-only Finam/MOEX contract metadata; never enables execution."""
+    if not getattr(broker, "jwt_token", ""):
+        raise HTTPException(
+            status_code=409,
+            detail={"reason": "FINAM_SESSION_NOT_AUTHENTICATED"},
+        )
+    try:
+        specs = await broker.get_futures_contract_specs()
+        count = _futures_contract_registry.replace(specs)
+    except Exception as exc:
+        logger.error("[FUTURES CONTRACT METADATA] refresh failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail={"reason": "FUTURES_CONTRACT_METADATA_REFRESH_FAILED"},
+        ) from exc
+    return {
+        "status": "REFRESHED",
+        "count": count,
+        "registry": _futures_contract_registry.diagnostics(),
+        "execution_enabled": False,
+    }
+
+
 @app.get("/api/v1/futures/overview")
 async def get_futures_overview():
     """Return futures shadow diagnostics and a separate, read-only Finam snapshot.
@@ -4062,6 +4089,27 @@ async def get_futures_overview():
     if futures_research_shadow is not None:
         research["enabled"] = True
     research["candidate_diagnostics"] = _futures_candidate_diagnostics.diagnostics()
+
+    contract_registry = _futures_contract_registry.diagnostics()
+    for contract_row in contract_registry["contracts"]:
+        book = (
+            futures_research_shadow.latest_book(contract_row["symbol"])
+            if futures_research_shadow is not None else None
+        )
+        readiness = _futures_contract_registry.readiness_with_book(
+            contract_row["symbol"],
+            book,
+            now_monotonic=time_module.monotonic(),
+        )
+        contract_row["paper_readiness"] = readiness.ready
+        contract_row["readiness_reasons"] = list(readiness.reasons)
+        contract_row["book_age_sec"] = (
+            max(0.0, time_module.monotonic() - book.received_monotonic)
+            if book is not None else None
+        )
+    contract_registry["paper_ready_count"] = sum(
+        1 for row in contract_registry["contracts"] if row["paper_readiness"]
+    )
 
     finam_snapshot = None
     account_id = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
@@ -4204,6 +4252,7 @@ async def get_futures_overview():
             ],
         },
         "research": research,
+        "contract_registry": contract_registry,
         "finam_read_only": finam,
         "broker_audit": broker_audit,
         "paper_ledger": paper_ledger,
