@@ -98,6 +98,7 @@ from futures.broker_audit import FuturesBrokerAuditStore
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.paper_control import FuturesPaperOperatorControl
 from futures.paper_worker import FuturesPaperWorker
+from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_runtime import FuturesPaperRuntime
 from futures.paper_pipeline import FuturesPaperPipeline, FuturesPaperPipelineResult
 from futures.research_paper_bridge import FuturesResearchPaperBridge
@@ -4111,7 +4112,8 @@ def _build_futures_paper_processor():
         raise ValueError("FUTURES_RESEARCH_SHADOW_NOT_CONFIGURED")
     paper_config = get_futures_paper_config()
     execution_profiles = paper_config.get("execution_profiles", {})
-    if not isinstance(execution_profiles, dict):
+    exit_profiles = paper_config.get("exit_profiles", {})
+    if not isinstance(execution_profiles, dict) or not isinstance(exit_profiles, dict):
         raise ValueError("FUTURES_PAPER_EXECUTION_PROFILES_INVALID")
     session_calendar = FuturesSessionCalendar(get_futures_session_config())
     store = FuturesPaperStateStore(PROJECT_ROOT / "data" / "futures_paper.sqlite")
@@ -4125,6 +4127,26 @@ def _build_futures_paper_processor():
     )
     if runtime.policy_error or runtime.paper_policy is None or not runtime.paper_policy.enabled:
         raise ValueError("FUTURES_PAPER_POLICY_NOT_READY")
+    exit_manager = FuturesPaperExitManager(
+        store=store,
+        research=futures_research_shadow,
+        contracts={item.symbol: item for item in _futures_contract_registry.all_specs()},
+        paper_policy=runtime.paper_policy,
+        exit_profiles=exit_profiles,
+        session_calendar=session_calendar,
+    )
+
+    def manage_positions(observation):
+        result = exit_manager.process_symbol(
+            observation.symbol,
+            now=datetime.now(timezone.utc),
+            now_monotonic=time_module.monotonic(),
+        )
+        if result.get("status") not in {"NO_OPEN_POSITION", "MANAGED"}:
+            logger.info("[FUTURES PAPER EXIT] %s", result)
+        return result
+
+    manage_positions.status = exit_manager.status
 
     def process(observation):
         now = datetime.now(timezone.utc)
@@ -4177,7 +4199,7 @@ def _build_futures_paper_processor():
             session_open=True,
             now_monotonic=time_module.monotonic(),
         )
-    return process
+    return process, manage_positions
 
 
 @app.get("/api/v1/futures/paper/control")
@@ -4199,12 +4221,13 @@ async def futures_paper_control_arm():
 async def futures_paper_control_start():
     _, readiness = _futures_paper_readiness_snapshot()
     try:
-        processor = _build_futures_paper_processor()
+        processor, position_manager = _build_futures_paper_processor()
         state = _futures_paper_worker.start(
             armed=_futures_paper_operator_control.status()["armed"],
             readiness=readiness,
             processor=processor,
             started_at=datetime.now(timezone.utc).isoformat(),
+            position_manager=position_manager,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"reason": str(exc), "readiness": readiness, "worker": _futures_paper_worker.status()}) from exc

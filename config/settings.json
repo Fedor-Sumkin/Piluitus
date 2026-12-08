@@ -139,7 +139,8 @@
     "max_consecutive_losses": null,
     "max_open_positions": null,
     "fees": {},
-    "execution_profiles": {}
+    "execution_profiles": {},
+    "exit_profiles": {}
   },
   "FUTURES_SESSIONS": {}
 }

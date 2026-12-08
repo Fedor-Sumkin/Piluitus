@@ -64,7 +64,7 @@ def _book(bid, ask, received=100.0):
         symbol="SI-3.27", quantity_unit="CONTRACTS",
         bids=(BookLevel(Decimal(str(bid)), Decimal("10")),),
         asks=(BookLevel(Decimal(str(ask)), Decimal("10")),),
-        is_snapshot=True, valid=True, received_monotonic=received,
+        is_snapshot=True, received_monotonic=received,
         event_time=datetime(2026,12,8,10,tzinfo=timezone.utc),
     )
 

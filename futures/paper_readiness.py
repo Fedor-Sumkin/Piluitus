@@ -71,12 +71,35 @@ def build_futures_paper_readiness(
             )
         if not execution_verified:
             row_reasons.append("VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID")
+        exit_profiles = config.get("exit_profiles", {})
+        exit_profile = exit_profiles.get(symbol) if isinstance(exit_profiles, Mapping) else None
+        exit_verified = False
+        if isinstance(exit_profile, Mapping):
+            try:
+                stop_exit = exit_profile.get("stop_distance_ticks")
+                stop_entry = execution_profile.get("stop_distance_ticks") if isinstance(execution_profile, Mapping) else None
+                numeric_fields = ("take_profit_r", "breakeven_arm_r", "trailing_arm_r", "trailing_distance_r", "partial_profit_arm_r", "retry_interval_sec")
+                numeric_valid = all(float(exit_profile.get(name)) > 0 and float(exit_profile.get(name)) < float("inf") for name in numeric_fields)
+                fraction = float(exit_profile.get("partial_profit_fraction"))
+                buffer_ticks = exit_profile.get("breakeven_buffer_ticks")
+                exit_verified = (
+                    exit_profile.get("verified") is True
+                    and bool(str(exit_profile.get("source") or "").strip())
+                    and isinstance(stop_exit, int) and not isinstance(stop_exit, bool)
+                    and stop_exit > 0 and stop_exit == stop_entry
+                    and isinstance(buffer_ticks, int) and not isinstance(buffer_ticks, bool) and buffer_ticks >= 0
+                    and 0 <= fraction < 1 and numeric_valid
+                )
+            except (TypeError, ValueError, OverflowError):
+                exit_verified = False
+        if not exit_verified:
+            row_reasons.append("VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID")
         session_status = calendar.profile_status(symbol)
         if not session_status["ready"]:
             row_reasons.append(str(session_status["reason"]))
         contract_ready = bool(
             policy.enabled and raw.get("paper_readiness") and fee_verified
-            and session_status["ready"] and execution_verified
+            and session_status["ready"] and execution_verified and exit_verified
         )
         if contract_ready:
             ready_count += 1
@@ -87,6 +110,7 @@ def build_futures_paper_readiness(
             "verified_fees": fee_verified,
             "verified_session_calendar": bool(session_status["ready"]),
             "verified_execution_profile": execution_verified,
+            "verified_exit_profile": exit_verified,
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),
             "reasons": list(dict.fromkeys(row_reasons)),

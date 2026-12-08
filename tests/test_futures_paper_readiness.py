@@ -15,6 +15,15 @@ def _config(enabled=True):
         "execution_profiles": {
             "SI-3.27@RTSX": {"stop_distance_ticks": 8, "slippage_ticks_per_side": "1", "source": "TEST_VERIFIED_EXECUTION_MODEL", "verified": True}
         },
+        "exit_profiles": {
+            "SI-3.27@RTSX": {
+                "stop_distance_ticks": 8, "take_profit_r": "2",
+                "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+                "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+                "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+                "retry_interval_sec": "2", "source": "TEST_VERIFIED_EXIT_MODEL", "verified": True
+            }
+        },
         "fees": {
             "SI-3.27@RTSX": {
                 "round_trip_per_contract": "5",
@@ -109,3 +118,24 @@ def test_missing_or_unverified_execution_profile_blocks_contract():
     }
     unverified = build_futures_paper_readiness(config, rows, _sessions())
     assert unverified["status"] == "BLOCKED"
+
+
+def test_missing_or_unverified_exit_profile_blocks_contract():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["exit_profiles"] = {}
+    missing = build_futures_paper_readiness(config, rows, _sessions())
+    assert missing["status"] == "BLOCKED"
+    assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in missing["contracts"][0]["reasons"]
+    config = _config()
+    config["exit_profiles"]["SI-3.27@RTSX"]["verified"] = False
+    unverified = build_futures_paper_readiness(config, rows, _sessions())
+    assert unverified["status"] == "BLOCKED"
+
+
+def test_exit_stop_distance_must_match_entry_execution_profile():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["exit_profiles"]["SI-3.27@RTSX"]["stop_distance_ticks"] = 9
+    result = build_futures_paper_readiness(config, rows, _sessions())
+    assert result["status"] == "BLOCKED"

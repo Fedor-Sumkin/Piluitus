@@ -9,9 +9,9 @@ import hashlib
 import json
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
@@ -178,7 +178,7 @@ class FuturesPaperExitManager:
         self.session_calendar = session_calendar
         self.max_book_age_sec = float(max_book_age_sec)
         self.execution = FuturesPaperExecutionService(store)
-        self.states = FuturesPaperExitStateStore(store.path)
+        self.states = FuturesPaperExitStateStore(store.database_path)
         self.profiles: dict[str, FuturesPaperExitProfile] = {}
         for symbol, raw in exit_profiles.items():
             profile = FuturesPaperExitProfile.from_mapping(symbol, raw)
@@ -245,7 +245,7 @@ class FuturesPaperExitManager:
         if session.get("status") != "OPEN":
             return self._blocked(key, str(session.get("reason") or "EXIT_SESSION_NOT_OPEN"))
 
-        paper_book = book if book.symbol == spec.symbol else __import__("dataclasses").replace(book, symbol=spec.symbol)
+        paper_book = book if book.symbol == spec.symbol else replace(book, symbol=spec.symbol)
         mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
         state = self.states.get(spec.symbol) or self._initial_state(position, profile, spec)
         if state.get("side") != position.side or Decimal(str(state.get("entry_price"))) != position.average_entry_price:
@@ -272,7 +272,8 @@ class FuturesPaperExitManager:
             if r_multiple >= profile.trailing_arm_r:
                 stop = min(stop, low + risk * profile.trailing_distance_r)
                 state["trailing_armed"] = True
-        stop = (stop / spec.price_tick).to_integral_value(rounding=ROUND_DOWN) * spec.price_tick if position.side == "BUY" else (stop / spec.price_tick).to_integral_value() * spec.price_tick
+        stop_rounding = ROUND_CEILING if position.side == "BUY" else ROUND_FLOOR
+        stop = (stop / spec.price_tick).to_integral_value(rounding=stop_rounding) * spec.price_tick
         state.update({
             "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
             "target_price": str(target),

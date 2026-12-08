@@ -103,3 +103,14 @@ and is empty by default. Each enabled contract requires a profile with:
 (non-negative explicit value), a non-empty `source`, and `verified: true`.
 These are operator-confirmed PAPER model assumptions, not exchange facts.
 Missing or unverified profiles block arming and starting the worker.
+
+
+### Futures PAPER exit profiles
+
+`FUTURES_PAPER.exit_profiles` is an exact qualified-contract-symbol map and
+is empty by default. Each enabled contract requires a verified source, a stop
+distance identical to its entry execution profile, take-profit R, breakeven
+activation/buffer, trailing activation/distance, partial-profit activation and
+fraction, and an exit retry interval. Missing or unverified profiles block
+PAPER readiness. Exit fills are simulated only from fresh CONTRACTS-unit book
+depth; no fill is assumed when depth is absent or insufficient.
