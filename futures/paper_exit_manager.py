@@ -1,0 +1,359 @@
+"""Deterministic local Futures PAPER position exits.
+
+All exits are simulated against fresh normalized order-book depth and committed
+to the isolated SQLite PAPER ledger. This module has no broker/router access.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from pathlib import Path
+from typing import Any, Mapping
+from zoneinfo import ZoneInfo
+
+from futures.contracts import FuturesContractSpec
+from futures.order_flow import OrderBookState
+from futures.paper_execution import simulate_futures_market_order
+from futures.paper_policy import FuturesPaperRiskConfig
+from futures.paper_service import FuturesPaperExecutionService
+from futures.portfolio_state import FuturesPaperStateStore
+from futures.research import FuturesResearchShadow
+from futures.session_calendar import FuturesSessionCalendar
+
+
+class FuturesPaperExitError(ValueError):
+    """Raised for invalid exit policy or persisted exit state."""
+
+
+def _decimal(value: Any, name: str, *, positive: bool = False) -> Decimal:
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise FuturesPaperExitError(f"{name} must be numeric") from None
+    if not result.is_finite() or (result <= 0 if positive else result < 0):
+        raise FuturesPaperExitError(f"{name} is outside its permitted range")
+    return result
+
+
+def _positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise FuturesPaperExitError(f"{name} must be a positive integer")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesPaperExitProfile:
+    symbol: str
+    stop_distance_ticks: int
+    take_profit_r: Decimal
+    breakeven_arm_r: Decimal
+    breakeven_buffer_ticks: int
+    trailing_arm_r: Decimal
+    trailing_distance_r: Decimal
+    partial_profit_arm_r: Decimal
+    partial_profit_fraction: Decimal
+    retry_interval_sec: Decimal
+    source: str
+    verified: bool
+
+    @classmethod
+    def from_mapping(cls, symbol: str, raw: Mapping[str, Any]) -> "FuturesPaperExitProfile":
+        if not isinstance(raw, Mapping):
+            raise FuturesPaperExitError(f"{symbol}: exit profile must be an object")
+        source = str(raw.get("source") or "").strip()
+        if not source or source.lower() in {"unknown", "unconfirmed"} or raw.get("verified") is not True:
+            raise FuturesPaperExitError(f"{symbol}: exit profile is not verified")
+        stop_ticks = _positive_int(raw.get("stop_distance_ticks"), "stop_distance_ticks")
+        buffer_ticks = raw.get("breakeven_buffer_ticks")
+        if isinstance(buffer_ticks, bool) or not isinstance(buffer_ticks, int) or buffer_ticks < 0:
+            raise FuturesPaperExitError("breakeven_buffer_ticks must be a non-negative integer")
+        fraction = _decimal(raw.get("partial_profit_fraction"), "partial_profit_fraction")
+        if fraction >= 1:
+            raise FuturesPaperExitError("partial_profit_fraction must be below 1")
+        return cls(
+            symbol=str(symbol).strip().upper(),
+            stop_distance_ticks=stop_ticks,
+            take_profit_r=_decimal(raw.get("take_profit_r"), "take_profit_r", positive=True),
+            breakeven_arm_r=_decimal(raw.get("breakeven_arm_r"), "breakeven_arm_r", positive=True),
+            breakeven_buffer_ticks=buffer_ticks,
+            trailing_arm_r=_decimal(raw.get("trailing_arm_r"), "trailing_arm_r", positive=True),
+            trailing_distance_r=_decimal(raw.get("trailing_distance_r"), "trailing_distance_r", positive=True),
+            partial_profit_arm_r=_decimal(raw.get("partial_profit_arm_r"), "partial_profit_arm_r", positive=True),
+            partial_profit_fraction=fraction,
+            retry_interval_sec=_decimal(raw.get("retry_interval_sec"), "retry_interval_sec", positive=True),
+            source=source,
+            verified=True,
+        )
+
+
+class FuturesPaperExitStateStore:
+    """Small durable sidecar table for per-position stop/trailing state."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        self.path = str(database_path)
+        self._lock = threading.RLock()
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS futures_paper_exit_state (
+                    symbol TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA busy_timeout=10000")
+        return db
+
+    def get(self, symbol: str) -> dict[str, Any] | None:
+        with self._lock, self._connect() as db:
+            row = db.execute(
+                "SELECT payload_json FROM futures_paper_exit_state WHERE symbol=?",
+                (str(symbol).strip().upper(),),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            value = json.loads(row["payload_json"])
+        except (TypeError, ValueError):
+            raise FuturesPaperExitError("persisted exit state is malformed") from None
+        if not isinstance(value, dict):
+            raise FuturesPaperExitError("persisted exit state is malformed")
+        return value
+
+    def save(self, symbol: str, state: Mapping[str, Any]) -> None:
+        key = str(symbol or "").strip().upper()
+        if not key or not isinstance(state, Mapping):
+            raise FuturesPaperExitError("symbol and exit state are required")
+        payload = json.dumps(dict(state), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as db:
+            db.execute(
+                "INSERT INTO futures_paper_exit_state(symbol,payload_json,updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(symbol) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                (key, payload, now),
+            )
+
+    def delete(self, symbol: str) -> None:
+        with self._lock, self._connect() as db:
+            db.execute("DELETE FROM futures_paper_exit_state WHERE symbol=?", (str(symbol).strip().upper(),))
+
+    def list_states(self) -> dict[str, dict[str, Any]]:
+        with self._lock, self._connect() as db:
+            rows = db.execute("SELECT symbol,payload_json FROM futures_paper_exit_state ORDER BY symbol").fetchall()
+        result = {}
+        for row in rows:
+            value = json.loads(row["payload_json"])
+            if isinstance(value, dict):
+                result[row["symbol"]] = value
+        return result
+
+
+class FuturesPaperExitManager:
+    """Apply SL/TP, breakeven, trailing and partial profit to local PAPER positions."""
+
+    def __init__(
+        self, *, store: FuturesPaperStateStore, research: FuturesResearchShadow,
+        contracts: Mapping[str, FuturesContractSpec], paper_policy: FuturesPaperRiskConfig,
+        exit_profiles: Mapping[str, Mapping[str, Any]], session_calendar: FuturesSessionCalendar,
+        max_book_age_sec: float = 1.5,
+    ) -> None:
+        if max_book_age_sec <= 0:
+            raise ValueError("max_book_age_sec must be positive")
+        if not paper_policy.enabled:
+            raise FuturesPaperExitError("FUTURES_PAPER_POLICY_DISABLED")
+        self.store = store
+        self.research = research
+        self.contracts = {str(k).strip().upper(): v for k, v in contracts.items()}
+        self.paper_policy = paper_policy
+        self.session_calendar = session_calendar
+        self.max_book_age_sec = float(max_book_age_sec)
+        self.execution = FuturesPaperExecutionService(store)
+        self.states = FuturesPaperExitStateStore(store.path)
+        self.profiles: dict[str, FuturesPaperExitProfile] = {}
+        for symbol, raw in exit_profiles.items():
+            profile = FuturesPaperExitProfile.from_mapping(symbol, raw)
+            self.profiles[profile.symbol] = profile
+        self._counts = {"positions_checked": 0, "exit_attempts": 0, "exit_fills": 0, "blocked": 0, "errors": 0}
+        self._last_result: dict[str, Any] | None = None
+        self._lock = threading.RLock()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "counts": dict(self._counts),
+                "open_exit_states": len(self.states.list_states()),
+                "last_result": dict(self._last_result) if self._last_result else None,
+                "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
+                "execution_routed": False,
+            }
+
+    def _initial_state(self, position, profile: FuturesPaperExitProfile, spec: FuturesContractSpec) -> dict[str, Any]:
+        entry = position.average_entry_price
+        risk = spec.price_tick * profile.stop_distance_ticks
+        if position.side == "BUY":
+            stop = entry - risk
+            target = entry + risk * profile.take_profit_r
+        else:
+            stop = entry + risk
+            target = entry - risk * profile.take_profit_r
+        if stop <= 0 or target <= 0 or stop % spec.price_tick or target % spec.price_tick:
+            raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_TICK_ALIGNED")
+        return {
+            "side": position.side, "entry_price": str(entry), "initial_risk": str(risk),
+            "stop_price": str(stop), "target_price": str(target),
+            "high_water": str(entry), "low_water": str(entry),
+            "breakeven_armed": False, "trailing_armed": False, "partial_taken": False,
+            "revision": 0, "attempts": 0, "last_attempt_at": None,
+            "last_reason": "INITIALIZED", "last_status": "READY",
+        }
+
+    def process_symbol(self, symbol: str, *, now: datetime, now_monotonic: float) -> dict[str, Any]:
+        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise FuturesPaperExitError("now must be timezone-aware")
+        position = next(
+            (item for item in self.store.list_positions() if item.symbol.split("@", 1)[0] == key),
+            None,
+        )
+        if position is None:
+            return {"symbol": key, "status": "NO_OPEN_POSITION"}
+        spec = self.contracts.get(position.symbol)
+        profile = self.profiles.get(position.symbol)
+        if spec is None or profile is None:
+            return self._blocked(key, "EXIT_CONTRACT_OR_PROFILE_MISSING")
+        book = self.research.latest_book(key)
+        if book is None:
+            return self._blocked(key, "EXIT_BOOK_MISSING")
+        if book.symbol.split("@", 1)[0] != key or book.quantity_unit != "CONTRACTS" or not book.is_snapshot or not book.valid:
+            return self._blocked(key, "EXIT_BOOK_INVALID")
+        if (book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
+                or now_monotonic - book.received_monotonic > self.max_book_age_sec):
+            return self._blocked(key, "EXIT_BOOK_STALE")
+        if any(level.price % spec.price_tick for level in (*book.bids, *book.asks)):
+            return self._blocked(key, "EXIT_BOOK_OFF_TICK")
+        session = self.session_calendar.resolve(spec.symbol, now)
+        if session.get("status") != "OPEN":
+            return self._blocked(key, str(session.get("reason") or "EXIT_SESSION_NOT_OPEN"))
+
+        paper_book = book if book.symbol == spec.symbol else __import__("dataclasses").replace(book, symbol=spec.symbol)
+        mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
+        state = self.states.get(spec.symbol) or self._initial_state(position, profile, spec)
+        if state.get("side") != position.side or Decimal(str(state.get("entry_price"))) != position.average_entry_price:
+            return self._blocked(key, "EXIT_STATE_POSITION_MISMATCH")
+        entry = Decimal(state["entry_price"])
+        risk = Decimal(state["initial_risk"])
+        stop = Decimal(state["stop_price"])
+        target = Decimal(state["target_price"])
+        high = max(Decimal(state["high_water"]), mark)
+        low = min(Decimal(state["low_water"]), mark)
+        favorable = (mark - entry) if position.side == "BUY" else (entry - mark)
+        r_multiple = favorable / risk
+        if position.side == "BUY":
+            if r_multiple >= profile.breakeven_arm_r:
+                stop = max(stop, entry + spec.price_tick * profile.breakeven_buffer_ticks)
+                state["breakeven_armed"] = True
+            if r_multiple >= profile.trailing_arm_r:
+                stop = max(stop, high - risk * profile.trailing_distance_r)
+                state["trailing_armed"] = True
+        else:
+            if r_multiple >= profile.breakeven_arm_r:
+                stop = min(stop, entry - spec.price_tick * profile.breakeven_buffer_ticks)
+                state["breakeven_armed"] = True
+            if r_multiple >= profile.trailing_arm_r:
+                stop = min(stop, low + risk * profile.trailing_distance_r)
+                state["trailing_armed"] = True
+        stop = (stop / spec.price_tick).to_integral_value(rounding=ROUND_DOWN) * spec.price_tick if position.side == "BUY" else (stop / spec.price_tick).to_integral_value() * spec.price_tick
+        state.update({
+            "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
+            "target_price": str(target),
+        })
+        stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
+        target_hit = mark >= target if position.side == "BUY" else mark <= target
+        if stop_hit:
+            return self._execute_exit(position, spec, paper_book, state, "STOP_LOSS", position.quantity, profile, now_monotonic)
+        if target_hit:
+            return self._execute_exit(position, spec, paper_book, state, "TAKE_PROFIT", position.quantity, profile, now_monotonic)
+        if not state["partial_taken"] and profile.partial_profit_fraction > 0 and r_multiple >= profile.partial_profit_arm_r:
+            raw_qty = int((Decimal(position.quantity) * profile.partial_profit_fraction).to_integral_value(rounding=ROUND_DOWN))
+            qty = (raw_qty // spec.quantity_step) * spec.quantity_step
+            if qty >= spec.minimum_quantity and position.quantity - qty >= spec.minimum_quantity:
+                return self._execute_exit(position, spec, paper_book, state, "PARTIAL_PROFIT", qty, profile, now_monotonic)
+            state["partial_taken"] = True
+            state["last_reason"] = "PARTIAL_SKIPPED_BELOW_MINIMUM"
+        self.states.save(spec.symbol, state)
+        self._record("MANAGED", key, "EXIT_LEVELS_UPDATED")
+        return {"symbol": key, "status": "MANAGED", "stop_price": str(stop), "target_price": str(target), "r_multiple": str(r_multiple)}
+
+    def _blocked(self, symbol: str, reason: str) -> dict[str, Any]:
+        with self._lock:
+            self._counts["blocked"] += 1
+            self._last_result = {"symbol": symbol, "status": "BLOCKED", "reason": reason}
+        return dict(self._last_result)
+
+    def _record(self, status: str, symbol: str, reason: str) -> None:
+        with self._lock:
+            self._counts["positions_checked"] += 1
+            self._last_result = {"symbol": symbol, "status": status, "reason": reason}
+
+    def _execute_exit(self, position, spec, book: OrderBookState, state: dict[str, Any], reason: str,
+                      quantity: int, profile: FuturesPaperExitProfile, now_monotonic: float) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        last_attempt = state.get("last_attempt_at")
+        if last_attempt:
+            try:
+                elapsed = (now - datetime.fromisoformat(last_attempt)).total_seconds()
+            except ValueError:
+                return self._blocked(position.symbol, "EXIT_RETRY_TIMESTAMP_INVALID")
+            if elapsed < float(profile.retry_interval_sec):
+                return self._blocked(position.symbol, "EXIT_RETRY_COOLDOWN")
+        close_side = "SELL" if position.side == "BUY" else "BUY"
+        revision = int(state.get("revision", 0))
+        material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
+        order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+        try:
+            fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
+            report = simulate_futures_market_order(
+                spec=spec, book=book, side=close_side, quantity=quantity,
+                fee_per_contract=fee, now_monotonic=now_monotonic,
+                max_book_age_sec=self.max_book_age_sec,
+            )
+            committed = self.execution.commit_report(spec=spec, order_id=order_id, report=report)
+        except Exception as exc:
+            with self._lock:
+                self._counts["errors"] += 1
+            return self._blocked(position.symbol, f"EXIT_EXECUTION_ERROR:{type(exc).__name__}")
+        state["revision"] = revision + 1
+        state["attempts"] = int(state.get("attempts", 0)) + 1
+        state["last_attempt_at"] = now.isoformat()
+        state["last_reason"] = reason
+        state["last_status"] = report.status
+        remaining = self.store.get_position(spec.symbol)
+        if remaining is None:
+            self.states.delete(spec.symbol)
+        else:
+            if reason == "PARTIAL_PROFIT" and report.filled_quantity > 0:
+                state["partial_taken"] = True
+            self.states.save(spec.symbol, state)
+        with self._lock:
+            self._counts["exit_attempts"] += 1
+            if report.filled_quantity:
+                self._counts["exit_fills"] += 1
+            self._last_result = {
+                "symbol": position.symbol, "status": "EXIT_FILLED" if remaining is None else "EXIT_PARTIAL_OR_PENDING",
+                "reason": reason, "filled_quantity": report.filled_quantity,
+                "requested_quantity": report.requested_quantity,
+                "remaining_position_quantity": remaining.quantity if remaining else 0,
+                "average_price": str(report.average_price) if report.average_price is not None else None,
+                "paper_order_id": committed.order.order_id,
+            }
+        return dict(self._last_result)

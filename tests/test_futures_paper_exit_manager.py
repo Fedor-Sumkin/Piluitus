@@ -1,0 +1,154 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from futures.contracts import FuturesContractSpec
+from futures.order_flow import BookLevel, OrderBookState
+from futures.paper_exit_manager import FuturesPaperExitManager, FuturesPaperExitProfile
+from futures.paper_policy import FuturesPaperRiskConfig
+from futures.portfolio_state import FuturesPaperStateStore
+from futures.research import FuturesResearchShadow
+from futures.session_calendar import FuturesSessionCalendar
+
+
+def _spec():
+    return FuturesContractSpec(
+        symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("1"), tick_value_source="VERIFIED",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("100"), initial_margin_short=Decimal("100"),
+        expiration_date=datetime(2027,3,18).date(), last_trade_date=datetime(2027,3,18).date(),
+        is_tradable=True, metadata_source="VERIFIED",
+    )
+
+
+def _policy():
+    return FuturesPaperRiskConfig.from_mapping({
+        "enabled": True, "starting_equity": "10000", "risk_per_trade_pct": "0.01",
+        "max_daily_loss_pct": "0.05", "max_margin_utilization_pct": "0.5",
+        "max_consecutive_losses": 5, "max_open_positions": 2,
+        "fees": {"SI-3.27@RTSX": {
+            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    })
+
+
+def _profile(**changes):
+    raw = {
+        "stop_distance_ticks": 10, "take_profit_r": "2",
+        "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+        "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+        "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+        "retry_interval_sec": "1", "source": "TEST_VERIFIED", "verified": True,
+    }
+    raw.update(changes)
+    return FuturesPaperExitProfile.from_mapping("SI-3.27@RTSX", raw)
+
+
+def _sessions():
+    return FuturesSessionCalendar({"SI-3.27@RTSX": {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {str(day): [{"start":"00:00","end":"23:59"}] for day in range(7)},
+    }})
+
+
+class _Research:
+    def __init__(self, book):
+        self.book = book
+    def latest_book(self, symbol):
+        return self.book
+
+
+def _book(bid, ask, received=100.0):
+    return OrderBookState(
+        symbol="SI-3.27", quantity_unit="CONTRACTS",
+        bids=(BookLevel(Decimal(str(bid)), Decimal("10")),),
+        asks=(BookLevel(Decimal(str(ask)), Decimal("10")),),
+        is_snapshot=True, valid=True, received_monotonic=received,
+        event_time=datetime(2026,12,8,10,tzinfo=timezone.utc),
+    )
+
+
+def _manager(tmp_path, book):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    spec = _spec()
+    store.record_order(order_id="entry", symbol=spec.symbol, side="BUY", quantity=4)
+    store.apply_fill(spec=spec, fill_id="entry-fill", order_id="entry", side="BUY", quantity=4, price="100", fee="0")
+    manager = FuturesPaperExitManager(
+        store=store, research=_Research(book), contracts={spec.symbol:spec},
+        paper_policy=_policy(), exit_profiles={spec.symbol: {
+            "stop_distance_ticks":10, "take_profit_r":"2",
+            "breakeven_arm_r":"0.75", "breakeven_buffer_ticks":0,
+            "trailing_arm_r":"1.5", "trailing_distance_r":"0.75",
+            "partial_profit_arm_r":"0.5", "partial_profit_fraction":"0.5",
+            "retry_interval_sec":"1", "source":"TEST_VERIFIED", "verified":True,
+        }}, session_calendar=_sessions(),
+    )
+    return manager, store, spec
+
+
+def test_exit_profile_requires_explicit_verified_inputs():
+    import pytest
+    with pytest.raises(ValueError):
+        _profile(verified=False)
+    with pytest.raises(ValueError):
+        _profile(partial_profit_fraction="1")
+
+
+def test_initial_stop_and_target_are_persisted_without_invented_fill(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101,102))
+    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert state["stop_price"] == "90"
+    assert state["target_price"] == "120"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_partial_profit_closes_only_configured_fraction(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(106,107))
+    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    assert result["reason"] == "PARTIAL_PROFIT"
+    assert result["filled_quantity"] == 2
+    assert store.get_position(spec.symbol).quantity == 2
+    assert manager.states.get(spec.symbol)["partial_taken"] is True
+
+
+def test_stop_loss_closes_position_using_bid_depth(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89,90))
+    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    assert result["reason"] == "STOP_LOSS"
+    assert result["status"] == "EXIT_FILLED"
+    assert store.get_position(spec.symbol) is None
+    assert manager.states.get(spec.symbol) is None
+
+
+def test_stale_book_never_generates_exit_fill(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89,90,received=1))
+    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100)
+    assert result["status"] == "BLOCKED"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_take_profit_closes_position(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(121,122))
+    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    assert result["reason"] == "TAKE_PROFIT"
+    assert store.get_position(spec.symbol) is None
+
+
+def test_exit_state_survives_restart(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101,102))
+    now = datetime(2026,12,8,10,tzinfo=timezone.utc)
+    manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    restarted = FuturesPaperExitManager(
+        store=FuturesPaperStateStore(tmp_path / "paper.sqlite"), research=_Research(_book(102,103)),
+        contracts={spec.symbol:spec}, paper_policy=_policy(),
+        exit_profiles={spec.symbol: {
+            "stop_distance_ticks":10, "take_profit_r":"2", "breakeven_arm_r":"0.75",
+            "breakeven_buffer_ticks":0, "trailing_arm_r":"1.5", "trailing_distance_r":"0.75",
+            "partial_profit_arm_r":"0.5", "partial_profit_fraction":"0.5",
+            "retry_interval_sec":"1", "source":"TEST_VERIFIED", "verified":True,
+        }}, session_calendar=_sessions(),
+    )
+    assert restarted.states.get(spec.symbol)["stop_price"] == "90"
