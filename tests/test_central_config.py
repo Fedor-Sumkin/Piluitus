@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import config
@@ -8,11 +9,9 @@ def test_central_settings_file_contains_no_secret_fields():
     path = Path(config.BASE_DIR) / "config" / "settings.json"
     values = json.loads(path.read_text(encoding="utf-8"))
     assert values
-    assert not any(
-        marker in key.upper()
-        for key in values
-        for marker in ("_TOKEN", "_PASSWORD", "_SECRET", "_API_KEY", "_PRIVATE_KEY")
-    )
+    secret_name = re.compile(r"(?:^|_)(?:TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|CLIENT_SECRET)(?:_|$)", re.I)
+    assert not any(secret_name.search(key) for key in values)
+    assert not secret_name.search("VLLM_MAX_TOKENS")
 
 
 def test_config_values_are_used_when_no_environment_override(monkeypatch):
