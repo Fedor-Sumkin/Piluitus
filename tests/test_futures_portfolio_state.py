@@ -206,3 +206,43 @@ def test_session_risk_requires_valid_timezone_aware_window(tmp_path):
             session_start=datetime(2026, 12, 8),
             session_end=datetime(2026, 12, 9),
         )
+
+
+def test_recorded_order_rejects_mismatched_fill_identity_atomically(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
+    with pytest.raises(FuturesPaperStateError, match="order identity"):
+        store.apply_fill(
+            spec=make_spec(), fill_id="bad-symbol", order_id="o1",
+            side="BUY", quantity=1, price="100", fee="1",
+        ) if False else store.apply_fill(
+            spec=make_spec(symbol="Other@RTSX"), fill_id="bad-symbol",
+            order_id="o1", side="BUY", quantity=1, price="100", fee="1",
+        )
+    with pytest.raises(FuturesPaperStateError, match="order identity"):
+        store.apply_fill(
+            spec=make_spec(), fill_id="bad-side", order_id="o1",
+            side="SELL", quantity=1, price="100", fee="1",
+        )
+    assert store.list_positions() == ()
+    assert store.get_order("o1").filled_quantity == 0
+
+
+def test_recorded_order_rejects_overfill_without_mutating_ledger(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=1)
+    with pytest.raises(FuturesPaperStateError, match="exceeds"):
+        apply(store, fill_id="overfill", side="BUY", quantity=2, price="100", order_id="o1")
+    assert store.list_positions() == ()
+    assert store.get_order("o1").filled_quantity == 0
+    assert store.portfolio_totals()["fees_total"] == Decimal("0")
+
+
+def test_recorded_terminal_order_rejects_late_fill_atomically(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=1)
+    store.update_order_status("o1", "REJECTED")
+    with pytest.raises(FuturesPaperStateError, match="terminal"):
+        apply(store, fill_id="late-fill", side="BUY", quantity=1, price="100", order_id="o1")
+    assert store.list_positions() == ()
+    assert store.get_order("o1").status == "REJECTED"
