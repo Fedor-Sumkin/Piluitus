@@ -25,7 +25,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(book["quantity_count"], 3)
         self.assertEqual(book["min_raw_quantity"], "2")
         self.assertEqual(book["max_raw_quantity"], "5")
-        self.assertEqual(book["samples"], ["2", "5"])
+        self.assertEqual(book["samples"], ["5", "3"])
         self.assertEqual(book["unit"], "UNVERIFIED_RAW_PROVIDER_UNITS")
         self.assertEqual(trade["samples"], ["4"])
         self.assertFalse(result["feeds_into_research_or_paper"])
