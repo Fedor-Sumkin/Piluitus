@@ -259,7 +259,7 @@ class FuturesRuntime:
         )
         audit_id = self.paper_state.record_reconciliation(
             source=snapshot.source, trusted=result.trusted,
-            consistent=result.consistent, reasons=(*snapshot.reasons, *result.reasons),
+            consistent=result.consistent, reasons=result.reasons,
             observed_at=result.observed_at, attempted_at=now,
         )
         payload = {
