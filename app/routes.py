@@ -30,6 +30,11 @@ async def futures_status(request: Request) -> dict[str, Any]:
     return _runtime(request).status()
 
 
+@router.get("/api/v1/futures/diagnostics/volume")
+async def futures_volume_diagnostics(request: Request) -> dict[str, Any]:
+    return _runtime(request).volume_diagnostics.diagnostics()
+
+
 @router.post("/api/v1/futures/connect")
 async def futures_connect(request: Request) -> dict[str, Any]:
     return await _runtime(request).connect_finam()

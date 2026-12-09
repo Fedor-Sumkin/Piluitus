@@ -29,6 +29,13 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(book["unit"], "UNVERIFIED_RAW_PROVIDER_UNITS")
         self.assertEqual(trade["samples"], ["4"])
         self.assertFalse(result["feeds_into_research_or_paper"])
+        self.assertEqual(
+            result["timestamp_semantics"],
+            "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
+        )
+        self.assertTrue(book["first_received_at_utc"].endswith("Z"))
+        self.assertTrue(book["last_received_at_utc"].endswith("Z"))
+        self.assertTrue(trade["last_received_at_utc"].endswith("Z"))
 
     def test_sample_history_is_bounded_and_invalid_values_are_ignored(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=2)

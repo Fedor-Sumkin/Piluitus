@@ -7,6 +7,7 @@ not input to Research, risk, sizing, or PAPER execution.
 from __future__ import annotations
 
 from collections import deque
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from threading import Lock
 from typing import Any, Mapping
@@ -89,7 +90,13 @@ class FuturesFeedVolumeDiagnostics:
                 "max_raw_quantity": None,
                 "samples": deque(maxlen=self._history_limit),
                 "events_without_quantity": 0,
+                "first_received_at_utc": None,
+                "last_received_at_utc": None,
             })
+            received_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            if row["first_received_at_utc"] is None:
+                row["first_received_at_utc"] = received_at
+            row["last_received_at_utc"] = received_at
             row["event_count"] += 1
             if not values:
                 row["events_without_quantity"] += 1
@@ -122,9 +129,12 @@ class FuturesFeedVolumeDiagnostics:
                     "max_raw_quantity": str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None,
                     "samples": list(row["samples"]),
                     "events_without_quantity": row["events_without_quantity"],
+                    "first_received_at_utc": row["first_received_at_utc"],
+                    "last_received_at_utc": row["last_received_at_utc"],
                 })
             return {
                 "purpose": "CONTROLLED_RECONCILIATION_ONLY",
+                "timestamp_semantics": "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
                 "feeds_into_research_or_paper": False,
                 "history_limit_per_contract_event_type": self._history_limit,
                 "contracts_event_types": rows,
