@@ -258,29 +258,52 @@ class FuturesRuntime:
         if self._active_market_roots and root not in self._active_market_roots:
             self._feed_validation["unexpected_symbol"] += 1
             return
+        self._feed_validation["accepted"] += 1
+        # Raw observations are independent from normalized Research units.
+        self.volume_diagnostics.record(event)
         if self.research is None:
             return
-        self._feed_validation["accepted"] += 1
-        self.volume_diagnostics.record(event)
         observation = self.research.ingest(event)
         if observation is not None:
             self.diagnostics.record(observation)
 
+    def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
+        """Return explicitly allowlisted catalog symbols for raw-unit observation only."""
+        configured = self._market_data_config.get("diagnostic_symbols", ())
+        if not isinstance(configured, (list, tuple)):
+            return ()
+        catalog = {
+            spec.symbol.upper(): spec
+            for spec in self.registry.all_specs()
+            if spec.exchange.upper() in self._allowed_mics
+        }
+        accepted = []
+        for raw in configured:
+            symbol = str(raw or "").strip().upper()
+            if symbol.count("@") != 1 or any(ch.isspace() for ch in symbol):
+                continue
+            root, mic = symbol.split("@", 1)
+            if not root or mic not in self._allowed_mics or symbol not in catalog:
+                continue
+            if catalog[symbol].exchange.upper() != mic:
+                continue
+            accepted.append(symbol)
+        return tuple(sorted(set(accepted)))
+
     async def start_market_data(self) -> dict[str, Any]:
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam authentication is required")
-        if self.research is None:
-            raise RuntimeError("Research Shadow units are not configured")
         if self.market_manager and self.market_manager.status()["status"] in {"RUNNING", "STARTING", "RECONNECTING"}:
             return self.market_manager.status()
-        symbols = self.subscription_symbols()
+        symbols = tuple(sorted(set(self.subscription_symbols()) | set(self.diagnostic_subscription_symbols())))
         if not symbols:
             raise RuntimeError(
-                "No eligible contracts: refresh metadata and configure exact finam_symbol, "
-                "quantity_unit, and book_lot_size per contract"
+                "No eligible contracts: refresh metadata and configure exact Research units "
+                "or explicit FUTURES_MARKET_DATA.diagnostic_symbols"
             )
         # A new stream must build a new provider snapshot; never reuse an old book.
-        self.research.reset_market_state()
+        if self.research is not None:
+            self.research.reset_market_state()
         self._active_market_roots = frozenset(x.split("@", 1)[0] for x in symbols)
         self.market_manager = FuturesMarketDataManager(
             self.broker, self._on_market_event,
