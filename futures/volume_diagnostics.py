@@ -276,11 +276,12 @@ class FuturesFeedVolumeDiagnostics:
                     "trade_samples": list(trade["sample_details"]) if trade else [],
                     "capture_alignment": {
                         "status": "ALIGNED" if aligned else (
-                            "WINDOW_TOO_WIDE" if capture_span is not None and capture_span > self.MAX_CAPTURE_WINDOW_SECONDS
-                            else "NOT_ALIGNED" if alignment_gap is not None
+                            "NOT_ALIGNED" if alignment_gap is not None and alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS
+                            else "WINDOW_TOO_WIDE" if capture_span is not None and capture_span > self.MAX_CAPTURE_WINDOW_SECONDS
                             else "UNKNOWN"
                         ),
                         "capture_window_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
+                        "nearest_observation_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
                         "maximum_allowed_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                         "combined_capture_window_seconds": round(capture_span, 3) if capture_span is not None else None,
                         "maximum_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
