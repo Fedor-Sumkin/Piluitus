@@ -57,6 +57,10 @@ class FuturesFeedVolumeDiagnostics:
             ):
                 try:
                     row = json.loads(payload)
+                    for field in ("min_raw_quantity", "max_raw_quantity"):
+                        raw_number = row.get(field)
+                        if raw_number is not None:
+                            row[field] = Decimal(str(raw_number))
                     row["samples"] = deque(row.get("samples", []), maxlen=self._history_limit)
                     self._rows[(symbol, event_type)] = row
                 except (TypeError, ValueError):
@@ -72,6 +76,8 @@ class FuturesFeedVolumeDiagnostics:
             return
         try:
             payload = dict(row)
+            payload["min_raw_quantity"] = str(row["min_raw_quantity"]) if row["min_raw_quantity"] is not None else None
+            payload["max_raw_quantity"] = str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None
             payload["samples"] = list(row["samples"])
             self._db.execute(
                 "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "

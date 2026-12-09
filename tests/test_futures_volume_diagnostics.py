@@ -57,18 +57,25 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "nested" / "volume.sqlite3")
             first = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
+            self.addCleanup(first.close)
             first.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "7"})
             first.close()
             second = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
+            self.addCleanup(second.close)
             row = second.diagnostics()["contracts_event_types"][0]
             self.assertEqual(row["symbol"], "RIH7@RTSX")
             self.assertEqual(row["samples"], ["7"])
             self.assertEqual(row["event_count"], 1)
             self.assertEqual(second.diagnostics()["storage"]["status"], "OK")
+            second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "8"})
+            restored = second.diagnostics()["contracts_event_types"][0]
+            self.assertEqual(restored["min_raw_quantity"], "7")
+            self.assertEqual(restored["max_raw_quantity"], "8")
             second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "SIH7@RTSX", "size": "2"})
             second.record({"event_type": "ORDER_BOOK", "ticker": "NGH7@RTSX", "bid_levels": [[1, 3]]})
             second.close()
             bounded = FuturesFeedVolumeDiagnostics(storage_path=path, max_contract_event_rows=1)
+            self.addCleanup(bounded.close)
             self.assertLessEqual(len(bounded.diagnostics()["contracts_event_types"]), 1)
             bounded.close()
 
