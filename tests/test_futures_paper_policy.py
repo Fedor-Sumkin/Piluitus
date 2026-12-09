@@ -61,6 +61,8 @@ def test_enabled_config_requires_all_values_and_verified_fees():
             "round_trip_per_contract": "5", "execution_per_contract": "2.5",
             "exit_per_contract": "2.5", "source": "FINAM", "verified": False,
         }})
+    with pytest.raises(FuturesPaperPolicyError, match="must equal"):
+        _config(fees={"SI-3.27@RTSX": {"round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
 
 
 def test_position_size_obeys_stop_risk_margin_and_quantity_step():
@@ -82,6 +84,20 @@ def test_position_size_rounds_down_to_quantity_step():
         slippage_ticks_per_side="0", available_margin="1000000",
     )
     assert result.quantity == 20
+
+
+def test_variable_tick_sizing_uses_entry_price_cost_and_band_tick():
+    from futures.contracts import PriceTickBand
+    contract = _contract(tick_value=Decimal("0.5"), price_tick=Decimal("0.05"), price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("0.05")), PriceTickBand(Decimal("100"), None, Decimal("0.1"))))
+    result = calculate_futures_paper_position_size(config=_config(), contract=contract, direction="BUY", stop_distance_ticks=10, slippage_ticks_per_side="0.5", available_margin="200000", entry_price="100.2")
+    assert result.estimated_risk_per_contract == Decimal("16")
+
+
+def test_variable_tick_sizing_requires_entry_price():
+    from futures.contracts import PriceTickBand
+    contract = _contract(price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(None, None, Decimal("0.05")),))
+    with pytest.raises(FuturesPaperPolicyError, match="entry_price is required"):
+        calculate_futures_paper_position_size(config=_config(), contract=contract, direction="BUY", stop_distance_ticks=10, slippage_ticks_per_side="0", available_margin="200000")
 
 
 def test_rejects_unverified_tick_value_and_too_small_budget():

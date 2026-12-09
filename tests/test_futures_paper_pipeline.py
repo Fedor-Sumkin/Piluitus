@@ -58,7 +58,7 @@ def run(pipeline, candidate, book):
         candidate=candidate,
         books={candidate.contract.symbol: book},
         contracts={candidate.contract.symbol: candidate.contract},
-        exit_fee_per_contract={},
+        exit_fee_per_contract={"SI-3.27@RTSX": "2"},
         starting_equity=Decimal("100000"),
         session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
         session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
@@ -80,6 +80,17 @@ def test_pipeline_simulates_and_commits_eligible_candidate(tmp_path):
     assert result.report.filled_quantity == 2
     assert result.commit.order.status == "FILLED"
     assert store.get_position(candidate.contract.symbol).quantity == 2
+
+
+def test_pipeline_blocks_inconsistent_round_trip_fee_before_creating_order(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    candidate = FuturesPaperCandidate(candidate_id=candidate.candidate_id, signal_time=candidate.signal_time, contract=candidate.contract, scenario=candidate.scenario, quantity=candidate.quantity, stop_distance_ticks=candidate.stop_distance_ticks, fee_round_trip_per_contract=Decimal("5"), slippage_ticks_per_side=candidate.slippage_ticks_per_side, execution_fee_per_contract=candidate.execution_fee_per_contract)
+    result = run(pipeline, candidate, make_book())
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("ROUND_TRIP_FEE_SCHEDULE_MISSING_OR_INCONSISTENT",)
+    assert store.list_orders() == ()
 
 
 def test_pipeline_rejects_stale_book_before_gate_or_ledger_mutation(tmp_path):

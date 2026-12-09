@@ -134,6 +134,21 @@ def test_contract_identity_and_tick_alignment_are_enforced():
     assert "ENTRY_PRICE_NOT_TICK_ALIGNED" in result.reasons
 
 
+def test_variable_tick_band_uses_price_cost_for_stop_risk_and_alignment():
+    from futures.contracts import PriceTickBand
+    contract = make_contract(price_tick=Decimal("0.05"), tick_value=Decimal("0.5"), price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("0.05")), PriceTickBand(Decimal("100"), None, Decimal("0.1"))))
+    result = evaluate(contract=contract, entry_price="100.2", stop_distance_ticks=10)
+    assert result.eligible
+    assert result.estimated_stop_risk == Decimal("16")
+
+
+def test_variable_tick_band_rejects_unaligned_entry_price():
+    from futures.contracts import PriceTickBand
+    contract = make_contract(price_tick=Decimal("0.05"), tick_value=Decimal("0.5"), price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(Decimal("100"), None, Decimal("0.1")),))
+    result = evaluate(contract=contract, entry_price="100.05")
+    assert "ENTRY_PRICE_NOT_TICK_ALIGNED" in result.reasons
+
+
 def test_unknown_tick_value_blocks_without_inventing_stop_risk():
     result = evaluate(contract=make_contract(tick_value=None, tick_value_source="unknown"))
     assert not result.eligible
