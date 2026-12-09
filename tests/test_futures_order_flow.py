@@ -72,6 +72,38 @@ class FuturesOrderFlowTests(unittest.TestCase):
         self.assertEqual(result.classification, "EXCHANGE")
         self.assertEqual(result.confidence, 1.0)
 
+    def test_finam_side_enum_is_classified_as_exchange_aggressor(self) -> None:
+        for raw_side, expected in (("SIDE_BUY", "BUY"), ("SIDE_SELL", "SELL")):
+            trade = TradePrint.from_mapping({
+                "symbol": "Si-3.27",
+                "price": "92000.5",
+                "size": "2",
+                "side": raw_side,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "received_monotonic": 100.1,
+            })
+            result = classify_aggressor(
+                trade, best_bid=Decimal("92000"), best_ask=Decimal("92001")
+            )
+            self.assertEqual(result.aggressor, expected)
+            self.assertEqual(result.classification, "EXCHANGE")
+            self.assertEqual(result.confidence, 1.0)
+
+    def test_unspecified_finam_side_is_not_inferred_as_exchange_side(self) -> None:
+        trade = TradePrint.from_mapping({
+            "symbol": "Si-3.27",
+            "price": "92000.5",
+            "size": "2",
+            "side": "SIDE_UNSPECIFIED",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "received_monotonic": 100.1,
+        })
+        result = classify_aggressor(
+            trade, best_bid=Decimal("92000"), best_ask=Decimal("92001")
+        )
+        self.assertIsNone(result.aggressor)
+        self.assertEqual(result.classification, "UNKNOWN")
+
     def test_quote_test_and_tick_rule_are_labeled_as_inferred(self) -> None:
         trade = TradePrint.from_mapping({
             "symbol": "Si-3.27", "price": "92001", "size": "2",

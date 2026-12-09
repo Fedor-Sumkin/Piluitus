@@ -145,10 +145,11 @@ def classify_aggressor(
 
     Ambiguous prints remain unclassified. The method never invents a BUY/SELL.
     """
-    side = (trade.exchange_side or "").upper()
-    if side in {"BUY", "B", "BID", "BUYER"}:
+    side = (trade.exchange_side or "").strip().upper()
+    # Finam's protobuf enum is serialized as SIDE_BUY / SIDE_SELL.
+    if side in {"BUY", "B", "BID", "BUYER", "SIDE_BUY"}:
         return ClassifiedTrade(trade, "BUY", "EXCHANGE", 1.0)
-    if side in {"SELL", "S", "ASK", "SELLER"}:
+    if side in {"SELL", "S", "ASK", "SELLER", "SIDE_SELL"}:
         return ClassifiedTrade(trade, "SELL", "EXCHANGE", 1.0)
     if best_bid is not None and best_ask is not None and best_bid < best_ask:
         if trade.price >= best_ask:
