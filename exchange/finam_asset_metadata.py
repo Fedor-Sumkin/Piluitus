@@ -733,6 +733,17 @@ class FinamAssetMetadataMixin:
                 # row must not hide a conflict between Finam and the reviewed
                 # family reference.
                 tick_conflict = exchange_tick != spec.price_tick
+                iss_tick_value = moex.get("tick_value") if moex is not None else None
+                tick_value_conflict = bool(
+                    iss_tick_value is not None
+                    and reference is not None
+                    and iss_tick_value != reference["tick_value"]
+                )
+                if tick_value_conflict:
+                    logger.error(
+                        "MOEX ISS/reference tick-value conflict %s: ISS=%s reference=%s.",
+                        symbol, iss_tick_value, reference["tick_value"],
+                    )
                 if reference is not None and exchange_tick != reference["price_tick"]:
                     tick_conflict = True
                     logger.error(
@@ -744,10 +755,11 @@ class FinamAssetMetadataMixin:
                     and spec.contract_size is not None
                     and spec.contract_size != reference["contract_size"]
                 )
-                if tick_conflict or size_conflict:
+                if tick_conflict or size_conflict or tick_value_conflict:
                     logger.error(
-                        "Futures specification conflict %s: tick_conflict=%s size_conflict=%s.",
-                        symbol, tick_conflict, size_conflict,
+                        "Futures specification conflict %s: tick_conflict=%s "
+                        "size_conflict=%s tick_value_conflict=%s.",
+                        symbol, tick_conflict, size_conflict, tick_value_conflict,
                     )
 
                 moex_last_trade = (
@@ -764,13 +776,22 @@ class FinamAssetMetadataMixin:
                     spec = replace(
                         spec,
                         price_tick=reference["price_tick"],
-                        tick_value=reference["tick_value"],
-                        tick_value_source=reference["source"],
+                        tick_value=(
+                            iss_tick_value if iss_tick_value is not None
+                            else reference["tick_value"]
+                        ),
+                        tick_value_source=(
+                            "MOEX_ISS_FORTS_RFUD_STEPPRICE"
+                            if iss_tick_value is not None else reference["source"]
+                        ),
                         contract_size=spec.contract_size or reference["contract_size"],
                         is_perpetual=bool(reference["is_perpetual"]),
                         expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
-                        is_tradable=spec.is_tradable and not tick_conflict and not size_conflict,
+                        is_tradable=(
+                            spec.is_tradable and not tick_conflict
+                            and not size_conflict and not tick_value_conflict
+                        ),
                         metadata_source=(
                             spec.metadata_source + "+" + reference["source"]
                             + ("+MOEX_ISS_FORTS_RFUD" if moex is not None else "")

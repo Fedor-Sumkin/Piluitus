@@ -1,7 +1,8 @@
 """MOEX ISS futures metadata adapter.
 
-ISS is used for exchange-side minimum tick and last-trading-day facts.
-Monetary tick value is deliberately not inferred from MINSTEP or contract size.
+ISS is used for exchange-side minimum tick, monetary step value and trading dates.
+Monetary step value is accepted only from the explicit STEPPRICE field; it is
+never inferred from MINSTEP or contract size.
 """
 from __future__ import annotations
 
@@ -63,10 +64,42 @@ def parse_moex_futures_security(
         last_trade_date = str(record.get("LASTTRADEDATE") or "").strip()
         if not last_trade_date:
             return None
+
+        # STEPPRICE is the exchange-published monetary value of one minimum
+        # price step. Keep it independent from MINSTEP and contract size.
+        tick_value = None
+        raw_tick_value = record.get("STEPPRICE")
+        if raw_tick_value not in (None, ""):
+            try:
+                parsed_tick_value = Decimal(str(raw_tick_value))
+                if parsed_tick_value.is_finite() and parsed_tick_value > 0:
+                    tick_value = parsed_tick_value
+            except (InvalidOperation, TypeError, ValueError, OverflowError):
+                tick_value = None
+
+        lot_volume = None
+        try:
+            raw_lot_volume = Decimal(str(record.get("LOTVOLUME")))
+            if raw_lot_volume.is_finite() and raw_lot_volume > 0 and raw_lot_volume == raw_lot_volume.to_integral_value():
+                lot_volume = int(raw_lot_volume)
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            pass
+
+        initial_margin = None
+        try:
+            raw_margin = Decimal(str(record.get("INITIALMARGIN")))
+            if raw_margin.is_finite() and raw_margin > 0:
+                initial_margin = raw_margin
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            pass
+
         return {
             "symbol": secid,
             "board": board,
             "price_tick": tick,
+            "tick_value": tick_value,
+            "lot_volume": lot_volume,
+            "initial_margin": initial_margin,
             "decimals": decimals,
             "last_trade_date": last_trade_date,
             "expiration_date": str(record.get("LASTDELDATE") or "").strip() or None,
@@ -93,8 +126,8 @@ async def fetch_moex_futures_security(
         "iss.meta": "off",
         "iss.only": "securities",
         "securities.columns": (
-            "SECID,BOARDID,SHORTNAME,SECNAME,DECIMALS,MINSTEP,"
-            "LASTTRADEDATE,LASTDELDATE"
+            "SECID,BOARDID,SHORTNAME,SECNAME,DECIMALS,MINSTEP,STEPPRICE,"
+            "LOTVOLUME,INITIALMARGIN,LASTTRADEDATE,LASTDELDATE"
         ),
     }
     try:

@@ -95,13 +95,19 @@ def test_moex_iss_parser_uses_exact_security_and_last_trade_date():
 
     payload = {
         "securities": {
-            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE", "LASTDELDATE"],
-            "data": [["Si-3.27", "RFUD", 0, 1, "2027-03-18", "2027-03-19"]],
+            "columns": [
+                "SECID", "BOARDID", "DECIMALS", "MINSTEP", "STEPPRICE",
+                "LOTVOLUME", "INITIALMARGIN", "LASTTRADEDATE", "LASTDELDATE",
+            ],
+            "data": [["Si-3.27", "RFUD", 0, 1, 1, 1000, 12000, "2027-03-18", "2027-03-19"]],
         }
     }
     result = parse_moex_futures_security(payload, "Si-3.27")
     assert result is not None
     assert result["price_tick"] == Decimal("1")
+    assert result["tick_value"] == Decimal("1")
+    assert result["lot_volume"] == 1000
+    assert result["initial_margin"] == Decimal("12000")
     assert result["last_trade_date"] == "2027-03-18"
     assert result["expiration_date"] == "2027-03-19"
 
