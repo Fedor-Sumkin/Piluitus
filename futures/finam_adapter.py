@@ -100,6 +100,8 @@ def _price_tick_and_bands(
     low_step = _decimal(price_step.get("step"))
     threshold_raw = price_step.get("threshold_price")
     high_step = _decimal(price_step.get("step_from_threshold"))
+    if isinstance(threshold_raw, dict):
+        threshold_raw = threshold_raw.get("value", threshold_raw.get("units"))
     try:
         threshold = Decimal(str(threshold_raw))
     except (InvalidOperation, TypeError, ValueError):
