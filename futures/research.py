@@ -296,6 +296,17 @@ class FuturesResearchShadow:
         """Expose the latest normalized immutable book without creating a signal."""
         return self.order_flow.latest_book(symbol)
 
+    def invalidate_book(self, symbol: str) -> None:
+        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        self.order_flow.invalidate_book(key)
+        self.forward.invalidate(key)
+
+    def reset_market_state(self) -> None:
+        """Clear feed-derived snapshots when the WebSocket disconnects."""
+        self.order_flow.reset_books()
+        for symbol in tuple(self._configured_symbols):
+            self.forward.invalidate(symbol)
+
     def diagnostics(self) -> dict[str, Any]:
         return {
             "counts": dict(self._counts),

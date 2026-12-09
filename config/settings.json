@@ -29,5 +29,8 @@
       "RTSX"
     ]
   },
-  "FUTURES_SESSIONS": {}
+  "FUTURES_SESSIONS": {},
+  "FUTURES_MARKET_DATA": {
+    "max_book_age_sec": 1.5
+  }
 }

@@ -131,7 +131,7 @@ def test_paper_readiness_is_exposed_and_fails_closed_without_book_and_verified_p
     assert readiness["execution_started"] is False
     assert readiness["execution_routed"] is False
     reasons = readiness["contracts"][0]["reasons"]
-    assert "FRESH_BOOK_NOT_AVAILABLE" in reasons
+    assert "FRESH_CONTRACTS_BOOK_MISSING" in reasons
     assert "PAPER_POLICY_DISABLED" in reasons
     assert runtime.status()["paper"]["status"] == "DISARMED"
 
@@ -141,3 +141,95 @@ def test_paper_readiness_reports_missing_contract_metadata_before_start() -> Non
     readiness = runtime.status()["paper"]["readiness"]
     assert readiness["status"] == "DISABLED"
     assert "CONTRACT_METADATA_NOT_REFRESHED" in readiness["reasons"]
+
+
+def _valid_book_event(received: float) -> dict:
+    from datetime import datetime, timezone
+    return {
+        "event_type": "ORDER_BOOK",
+        "ticker": "RIH7",
+        "bid_levels": [[100, 2], [90, 4]],
+        "ask_levels": [[110, 3], [120, 5]],
+        "book_valid": True,
+        "received_monotonic": received,
+        "order_book_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def test_paper_readiness_consumes_only_fresh_exactly_mapped_contract_book() -> None:
+    import time
+
+    runtime = FuturesRuntime(
+        order_flow_units={
+            "RIH7": {
+                "finam_symbol": "RIH7@RTSX",
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 1,
+                "trade_size_multiplier": 1,
+                "price_tick": "10",
+            }
+        },
+        market_data_config={"max_book_age_sec": 1.5},
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    readiness = runtime.status()["paper"]["readiness"]
+    reasons = readiness["contracts"][0]["reasons"]
+    assert "FRESH_CONTRACTS_BOOK_MISSING" not in reasons
+    assert "BOOK_STALE" not in reasons
+    assert "BOOK_INVALID" not in reasons
+    assert readiness["contracts"][0]["contract_and_book_ready"] is False
+
+
+def test_paper_readiness_rejects_stale_book_and_disconnect_clears_snapshot() -> None:
+    import time
+
+    runtime = FuturesRuntime(
+        order_flow_units={
+            "RIH7": {
+                "finam_symbol": "RIH7@RTSX",
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 1,
+                "trade_size_multiplier": 1,
+                "price_tick": "10",
+            }
+        },
+        market_data_config={"max_book_age_sec": 1.5},
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime._on_market_event(_valid_book_event(time.monotonic() - 5))
+    stale = runtime.status()["paper"]["readiness"]["contracts"][0]["reasons"]
+    assert "BOOK_STALE" in stale
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    runtime._on_market_data_disconnect()
+    disconnected = runtime.status()["paper"]["readiness"]["contracts"][0]["reasons"]
+    assert "FRESH_CONTRACTS_BOOK_MISSING" in disconnected
+
+
+def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    invalid = _valid_book_event(time.monotonic())
+    invalid["book_valid"] = False
+    runtime._on_market_event(invalid)
+    assert runtime.research.latest_book("RIH7") is None

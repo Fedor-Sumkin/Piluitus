@@ -34,9 +34,13 @@ def validate_finam_symbols(symbols: Iterable[str]) -> tuple[str, ...]:
 class FuturesMarketDataManager:
     """Owns one reconnecting Finam WS task and one bounded research consumer."""
 
-    def __init__(self, broker: Any, on_event: Callable[[dict[str, Any]], Any], *, queue_capacity: int = 5000):
+    def __init__(
+        self, broker: Any, on_event: Callable[[dict[str, Any]], Any], *,
+        on_disconnect: Callable[[], Any] | None = None, queue_capacity: int = 5000,
+    ):
         self.broker = broker
         self.on_event = on_event
+        self.on_disconnect = on_disconnect
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -69,6 +73,13 @@ class FuturesMarketDataManager:
                     "data": {"symbol": symbol}, "token": self.broker.jwt_token,
                 }, ensure_ascii=False))
                 await asyncio.sleep(0.025)
+
+    async def _notify_disconnect(self) -> None:
+        if self.on_disconnect is None:
+            return
+        result = self.on_disconnect()
+        if inspect.isawaitable(result):
+            await result
 
     async def _run_stream(self) -> None:
         backoff = 1.0
@@ -140,6 +151,7 @@ class FuturesMarketDataManager:
                     raise
                 except Exception as exc:
                     self._connected = False
+                    await self._notify_disconnect()
                     if self._stop.is_set():
                         break
                     self._error = type(exc).__name__
@@ -157,6 +169,7 @@ class FuturesMarketDataManager:
                         self._error = f"AUTH_{type(auth_exc).__name__}"
         finally:
             self._connected = False
+            await self._notify_disconnect()
             self._status = "STOPPED" if self._stop.is_set() else "FAILED"
 
     async def _enqueue(self, event: dict[str, Any], *, replaceable: bool) -> None:

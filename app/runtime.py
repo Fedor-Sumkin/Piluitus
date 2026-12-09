@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Callable, Mapping
 
 from app.market_data import FuturesMarketDataManager
@@ -45,6 +46,7 @@ class FuturesRuntime:
         allowed_mics: tuple[str, ...] | list[str] = ("RTSX",),
         paper_config: Mapping[str, Any] | None = None,
         session_calendars: Mapping[str, Any] | None = None,
+        market_data_config: Mapping[str, Any] | None = None,
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
         self._finam_token = str(finam_token or "").strip()
@@ -53,6 +55,11 @@ class FuturesRuntime:
         self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
         self._paper_config = dict(paper_config or {"enabled": False})
         self._session_calendars = dict(session_calendars or {})
+        self._market_data_config = dict(market_data_config or {})
+        try:
+            self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
+        except (TypeError, ValueError, OverflowError):
+            self._max_book_age_sec = 0.0
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units = load_order_flow_units(order_flow_units)
@@ -154,8 +161,17 @@ class FuturesRuntime:
                 "No eligible contracts: refresh metadata and configure exact finam_symbol, "
                 "quantity_unit, and book_lot_size per contract"
             )
-        self.market_manager = FuturesMarketDataManager(self.broker, self._on_market_event)
+        # A new stream must build a new provider snapshot; never reuse an old book.
+        self.research.reset_market_state()
+        self.market_manager = FuturesMarketDataManager(
+            self.broker, self._on_market_event,
+            on_disconnect=self._on_market_data_disconnect,
+        )
         return await self.market_manager.start(symbols)
+
+    def _on_market_data_disconnect(self) -> None:
+        if self.research is not None:
+            self.research.reset_market_state()
 
     async def stop_market_data(self) -> dict[str, Any]:
         if self.market_manager is None:
@@ -163,15 +179,24 @@ class FuturesRuntime:
         return await self.market_manager.stop()
 
     def _paper_readiness(self) -> dict[str, Any]:
-        # A fresh normalized book is not yet wired into the readiness registry.
-        # Keep every contract blocked until that evidence is actually available.
         rows = []
+        now = time.monotonic()
         for spec in self.registry.all_specs():
-            contract = self.registry.readiness(spec.symbol)
+            root = spec.symbol.split("@", 1)[0].upper()
+            unit_spec = self.units.get(root)
+            exact_mapping = (
+                isinstance(unit_spec, Mapping)
+                and str(unit_spec.get("finam_symbol") or "").strip().upper() == spec.symbol.upper()
+            )
+            book = self.research.latest_book(root) if self.research and exact_mapping else None
+            contract = self.registry.readiness_with_book(
+                spec.symbol, book, now_monotonic=now,
+                max_book_age_sec=self._max_book_age_sec,
+            )
             rows.append({
                 "symbol": spec.symbol,
-                "paper_readiness": False,
-                "readiness_reasons": [*contract.reasons, "FRESH_BOOK_NOT_AVAILABLE"],
+                "paper_readiness": contract.ready,
+                "readiness_reasons": list(contract.reasons),
             })
         return build_futures_paper_readiness(
             self._paper_config, rows, self._session_calendars

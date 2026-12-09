@@ -81,6 +81,19 @@ class FinamOrderFlowShadow:
     def configured_symbols(self) -> frozenset[str]:
         return frozenset(self._units)
 
+    def invalidate_book(self, symbol: str) -> None:
+        """Drop a contract book after invalid data or a feed interruption."""
+        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        if key:
+            self._books.pop(key, None)
+            self._previous_books.pop(key, None)
+
+    def reset_books(self) -> None:
+        """Invalidate all book snapshots; old feed state cannot survive reconnect."""
+        self._books.clear()
+        self._previous_books.clear()
+        self._trades.clear()
+
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
         symbol = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@", 1)[0]
         spec = self._units.get(symbol)
@@ -88,10 +101,12 @@ class FinamOrderFlowShadow:
             self._rejected["unconfigured_book_unit"] += 1
             return None
         if not bool(event.get("book_valid", True)):
+            self.invalidate_book(symbol)
             self._rejected["invalid_provider_book"] += 1
             return None
         bid_raw, ask_raw = event.get("bid_levels"), event.get("ask_levels")
         if not isinstance(bid_raw, list) or not isinstance(ask_raw, list):
+            self.invalidate_book(symbol)
             self._rejected["missing_depth_levels"] += 1
             return None
 
@@ -118,6 +133,7 @@ class FinamOrderFlowShadow:
             bids = levels(bid_raw)
             asks = levels(ask_raw)
         except (TypeError, ValueError):
+            self.invalidate_book(symbol)
             self._rejected["malformed_book"] += 1
             return None
 
@@ -137,9 +153,11 @@ class FinamOrderFlowShadow:
         try:
             state = OrderBookState.from_mapping(book)
         except (OrderFlowDataError, TypeError, ValueError):
+            self.invalidate_book(symbol)
             self._rejected["malformed_book"] += 1
             return None
         if not state.valid:
+            self.invalidate_book(symbol)
             self._rejected["malformed_book"] += 1
             return None
         previous = self._books.get(symbol)

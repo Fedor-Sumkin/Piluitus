@@ -75,6 +75,13 @@ def get_futures_session_config() -> dict[str, object]:
     return copy.deepcopy(value)
 
 
+def get_futures_market_data_config() -> dict[str, object]:
+    value = _SETTINGS_VALUES.get("FUTURES_MARKET_DATA", {})
+    if not isinstance(value, dict):
+        raise RuntimeError("FUTURES_MARKET_DATA must be an object")
+    return copy.deepcopy(value)
+
+
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
     """Fail closed unless a supported external source accompanies an explicit unit."""
     requested = str(requested_unit or "unknown").strip().lower()
