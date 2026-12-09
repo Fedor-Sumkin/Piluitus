@@ -502,3 +502,11 @@ def test_parser_keeps_pnl_unconfirmed_when_price_cost_is_missing():
     assert spec.price_cost is None
     assert spec.tick_value is None
     assert not spec.has_complete_pnl_spec
+
+
+
+def test_parser_rejects_margin_without_explicit_currency():
+    params = valid_params(
+        long_initial_margin={"units": "12000", "nanos": 0}
+    )
+    assert parse_finam_futures_contract(valid_asset(), params) is None

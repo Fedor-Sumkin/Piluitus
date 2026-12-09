@@ -111,7 +111,7 @@ def validate_contract_for_entry(
         days_left = (spec.last_trade_date - today).days
         if days_left <= no_new_entries_before_expiry_days:
             return False, "CONTRACT_NEAR_EXPIRY"
-    if spec.tick_value is None:
+    if not spec.has_complete_pnl_spec:
         return False, "CONTRACT_TICK_VALUE_UNCONFIRMED"
     if not spec.has_margin_spec:
         return False, "CONTRACT_MARGIN_UNCONFIRMED"

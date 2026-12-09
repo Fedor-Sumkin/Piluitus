@@ -167,7 +167,7 @@ def parse_finam_futures_contract(
     # Finam Money values must be expressed in the quote currency used for PnL.
     for margin_raw in (long_margin_raw, short_margin_raw):
         margin_currency = str(margin_raw.get("currency_code") or "").strip().upper()
-        if margin_raw and margin_currency and margin_currency != currency:
+        if margin_raw and margin_currency != currency:
             return None
 
     return FuturesContractSpec(
