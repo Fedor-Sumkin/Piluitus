@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime, timedelta
 import tempfile
 from pathlib import Path
 
@@ -137,6 +138,29 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics.record({"event_type": "QUOTE", "ticker": "RIH7@RTSX", "size": 2})
         diagnostics.record({"event_type": "INSTRUMENT_TRADE", "size": 2})
         self.assertEqual(diagnostics.diagnostics()["contracts_event_types"], [])
+
+
+    def test_reconciliation_blocks_overly_wide_capture_windows_even_when_samples_overlap(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "bid_levels": [[100, size]]})
+            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": size})
+        with diagnostics._lock:
+            book = diagnostics._rows[("RIH7@RTSX", "ORDER_BOOK")]
+            trade = diagnostics._rows[("RIH7@RTSX", "INSTRUMENT_TRADE")]
+            base = datetime.fromisoformat("2026-12-09T20:00:00+00:00")
+            for index, item in enumerate(book["sample_details"]):
+                item["received_at_utc"] = (base + timedelta(seconds=index * 20)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            for index, item in enumerate(trade["sample_details"]):
+                item["received_at_utc"] = (base + timedelta(seconds=index * 20)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "CAPTURE_WINDOW_TOO_WIDE")
+        self.assertEqual(report["capture_alignment"]["status"], "WINDOW_TOO_WIDE")
+        self.assertEqual(report["capture_alignment"]["capture_window_gap_seconds"], 0.0)
+        self.assertEqual(report["capture_alignment"]["combined_capture_window_seconds"], 80.0)
+        self.assertEqual(report["blockers"], ["CAPTURE_WINDOW_MUST_NOT_EXCEED_60_SECONDS"])
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
 
 
 if __name__ == "__main__":
