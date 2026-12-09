@@ -267,6 +267,16 @@ class FuturesPaperStateStore:
                 db.commit()
                 return FuturesPaperFillResult(fill_id, True, 0, 0, Decimal(0), self._position(row))
 
+            order = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
+            if order is not None:
+                if order["symbol"] != spec.symbol or order["side"] != side:
+                    raise FuturesPaperStateError("fill does not match the recorded order identity")
+                if order["status"] in self.TERMINAL_ORDER_STATUSES:
+                    raise FuturesPaperStateError("cannot apply a fill to a terminal PAPER order")
+                remaining_order_quantity = int(order["quantity"]) - int(order["filled_quantity"])
+                if quantity > remaining_order_quantity:
+                    raise FuturesPaperStateError("fill quantity exceeds the recorded order's remaining quantity")
+
             row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
             current = self._position(row)
             closed = opened = 0
@@ -356,10 +366,9 @@ class FuturesPaperStateStore:
             else:
                 db.execute("DELETE FROM positions WHERE symbol=?", (spec.symbol,))
 
-            order = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
             if order is not None:
-                new_filled = min(int(order["quantity"]), int(order["filled_quantity"]) + quantity)
-                new_status = "FILLED" if new_filled >= int(order["quantity"]) else "PARTIAL"
+                new_filled = int(order["filled_quantity"]) + quantity
+                new_status = "FILLED" if new_filled == int(order["quantity"]) else "PARTIAL"
                 db.execute("UPDATE orders SET filled_quantity=?, status=?, updated_at=? WHERE order_id=?",
                            (new_filled, new_status, timestamp, order_id))
             new_row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
