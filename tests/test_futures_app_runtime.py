@@ -233,3 +233,47 @@ def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
     invalid["book_valid"] = False
     runtime._on_market_event(invalid)
     assert runtime.research.latest_book("RIH7") is None
+
+
+
+def test_market_events_are_validated_against_active_exact_subscription_roots() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    runtime._active_market_roots = frozenset({"RIH7"})
+    valid = _valid_book_event(time.monotonic())
+    runtime._on_market_event(valid)
+    unexpected = {**valid, "ticker": "SIH7"}
+    runtime._on_market_event(unexpected)
+    malformed = {**valid, "received_monotonic": 0}
+    runtime._on_market_event(malformed)
+    counters = runtime.status()["research"]["feed_validation"]
+    assert counters == {
+        "received": 3, "accepted": 1, "unexpected_symbol": 1, "malformed": 1,
+    }
+
+
+def test_contract_refresh_is_blocked_while_market_feed_is_connected() -> None:
+    runtime = FuturesRuntime(finam_token="test-token", broker_factory=FakeBroker)
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {"connected": True, "status": "RUNNING"},
+    })()
+
+    async def run():
+        await runtime.connect_finam()
+        try:
+            await runtime.refresh_contracts()
+        except RuntimeError as exc:
+            assert "Stop Futures market data" in str(exc)
+        else:
+            raise AssertionError("metadata refresh must not race an active feed")
+
+    asyncio.run(run())

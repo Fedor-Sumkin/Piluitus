@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from math import isfinite
 from typing import Any, Callable, Mapping
 
 from app.market_data import FuturesMarketDataManager
