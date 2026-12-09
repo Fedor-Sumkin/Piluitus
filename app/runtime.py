@@ -17,22 +17,102 @@ from futures.paper_readiness import build_futures_paper_readiness
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
-def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
-    """Parse explicit per-contract units; never infer a contract MIC."""
+def validate_order_flow_units(
+    raw: str | Mapping[str, Any] | None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Accept only explicit, internally consistent contract-unit mappings."""
     if isinstance(raw, Mapping):
-        value = dict(raw)
+        value: Any = dict(raw)
     elif isinstance(raw, str) and raw.strip():
         try:
             value = json.loads(raw)
         except (TypeError, ValueError):
-            logger.error("Invalid Futures order-flow unit map; Research Shadow stays disabled.")
-            return {}
+            return {}, [{"symbol": "", "reasons": ["UNIT_MAP_INVALID_JSON"]}]
     else:
-        return {}
+        return {}, []
     if not isinstance(value, dict):
-        logger.error("Futures order-flow unit map must be a JSON object.")
-        return {}
-    return value
+        return {}, [{"symbol": "", "reasons": ["UNIT_MAP_MUST_BE_OBJECT"]}]
+
+    from decimal import Decimal, InvalidOperation
+    accepted: dict[str, dict[str, Any]] = {}
+    rejected: list[dict[str, Any]] = []
+    for raw_root, raw_spec in value.items():
+        root = str(raw_root or "").strip().upper()
+        reasons: list[str] = []
+        if not root or "@" in root or any(ch.isspace() for ch in root):
+            reasons.append("UNIT_MAP_ROOT_INVALID")
+        if not isinstance(raw_spec, Mapping):
+            rejected.append({"symbol": root, "reasons": ["UNIT_SPEC_MUST_BE_OBJECT"]})
+            continue
+
+        finam_symbol = str(raw_spec.get("finam_symbol") or "").strip().upper()
+        if finam_symbol.count("@") != 1 or finam_symbol.split("@", 1)[0] != root:
+            reasons.append("EXACT_FINAM_SYMBOL_REQUIRED")
+        elif not finam_symbol.split("@", 1)[1] or any(ch.isspace() for ch in finam_symbol):
+            reasons.append("EXACT_FINAM_SYMBOL_INVALID")
+
+        if str(raw_spec.get("quantity_unit") or "").strip().upper() != "CONTRACTS":
+            reasons.append("NORMALIZED_QUANTITY_UNIT_MUST_BE_CONTRACTS")
+
+        def positive_integer(field: str) -> int | None:
+            raw_number = raw_spec.get(field)
+            if isinstance(raw_number, bool) or raw_number in (None, ""):
+                return None
+            try:
+                number = Decimal(str(raw_number))
+                if not number.is_finite() or number <= 0 or number != number.to_integral_value():
+                    return None
+                return int(number)
+            except (InvalidOperation, TypeError, ValueError, OverflowError):
+                return None
+
+        book_multiplier = positive_integer("book_lot_size")
+        if book_multiplier is None:
+            reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_INTEGER_REQUIRED")
+
+        try:
+            price_tick = Decimal(str(raw_spec.get("price_tick")))
+            if not price_tick.is_finite() or price_tick <= 0:
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            price_tick = None
+            reasons.append("PRICE_TICK_EXPLICIT_POSITIVE_VALUE_REQUIRED")
+
+        trade_multiplier = None
+        if raw_spec.get("trade_size_multiplier") not in (None, ""):
+            trade_multiplier = positive_integer("trade_size_multiplier")
+            if trade_multiplier is None:
+                reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
+
+        if reasons:
+            rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
+            continue
+        normalized = dict(raw_spec)
+        normalized.update({
+            "finam_symbol": finam_symbol,
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": book_multiplier,
+            "price_tick": str(price_tick),
+        })
+        if trade_multiplier is not None:
+            normalized["trade_size_multiplier"] = trade_multiplier
+        else:
+            normalized.pop("trade_size_multiplier", None)
+        accepted[root] = normalized
+
+    return accepted, rejected
+
+
+def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return only explicit mappings safe for normalized Futures research."""
+    accepted, rejected = validate_order_flow_units(raw)
+    for item in rejected:
+        logger.error(
+            "Futures unit mapping rejected symbol=%s reasons=%s",
+            item.get("symbol") or "<map>",
+            ",".join(item.get("reasons", [])),
+        )
+    return accepted
 
 
 class FuturesRuntime:
@@ -63,7 +143,7 @@ class FuturesRuntime:
             self._max_book_age_sec = 0.0
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
-        self.units = load_order_flow_units(order_flow_units)
+        self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
         self._connection_status = "NOT_CONNECTED"
@@ -241,6 +321,14 @@ class FuturesRuntime:
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
+                "unit_mapping": {
+                    "valid_symbols": sorted(self.units),
+                    "invalid": list(self._invalid_unit_mappings),
+                    "trade_size_unconfigured": sorted(
+                        root for root, spec in self.units.items()
+                        if spec.get("trade_size_multiplier") is None
+                    ),
+                },
                 "diagnostics": self.research.diagnostics() if self.research else {},
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
                 "feed_validation": dict(self._feed_validation),

@@ -30,8 +30,11 @@ class FakeBroker:
 def test_units_require_explicit_mapping() -> None:
     assert load_order_flow_units("") == {}
     assert load_order_flow_units("not-json") == {}
-    assert load_order_flow_units('{"SI-3.27":{"quantity_unit":"CONTRACTS","book_lot_size":1}}') == {
-        "SI-3.27": {"quantity_unit": "CONTRACTS", "book_lot_size": 1}
+    assert load_order_flow_units('{"SI-3.27":{"finam_symbol":"SI-3.27@RTSX","quantity_unit":"CONTRACTS","book_lot_size":1,"price_tick":"1"}}') == {
+        "SI-3.27": {
+            "finam_symbol": "SI-3.27@RTSX", "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1, "price_tick": "1",
+        }
     }
 
 
@@ -277,3 +280,60 @@ def test_contract_refresh_is_blocked_while_market_feed_is_connected() -> None:
             raise AssertionError("metadata refresh must not race an active feed")
 
     asyncio.run(run())
+
+
+def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid, invalid = validate_order_flow_units({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "price_tick": "10",
+        },
+        "SIH7": {
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "price_tick": "1",
+        },
+        "NGH7": {
+            "finam_symbol": "NGH7@RTSX",
+            "quantity_unit": "LOTS",
+            "book_lot_size": 1,
+            "price_tick": "0.1",
+        },
+        "BRH7": {
+            "finam_symbol": "BRH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 0,
+            "price_tick": "0",
+        },
+    })
+    assert list(valid) == ["RIH7"]
+    assert {item["symbol"] for item in invalid} == {"SIH7", "NGH7", "BRH7"}
+
+
+def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid, invalid = validate_order_flow_units({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "price_tick": "10",
+        },
+    })
+    assert not invalid
+    assert valid["RIH7"].get("trade_size_multiplier") is None
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "price_tick": "10",
+        },
+    })
+    mapping = runtime.status()["research"]["unit_mapping"]
+    assert mapping["trade_size_unconfigured"] == ["RIH7"]
