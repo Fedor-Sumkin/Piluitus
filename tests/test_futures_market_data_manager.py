@@ -161,3 +161,65 @@ def test_market_manager_reports_book_and_trade_freshness_independently():
     assert health["order_book"]["fresh"] is True
     assert health["trades"]["state"] == "WAITING_FOR_DATA"
     assert health["trades"]["fresh"] is False
+
+
+
+def test_feed_health_advances_only_after_successful_event_processing():
+    received = []
+    manager = FuturesMarketDataManager(
+        FakeBroker(), received.append, max_book_age_sec=1.5,
+        max_trade_age_sec=3.0,
+    )
+
+    async def scenario():
+        event = {
+            "event_type": "ORDER_BOOK",
+            "ticker": "RIH7",
+            "received_monotonic": time.monotonic(),
+        }
+        await manager._enqueue(event, replaceable=True)
+        assert manager.status()["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if received:
+                break
+            await asyncio.sleep(0.001)
+        health = manager.status()
+        assert health["feed_health"]["order_book"]["state"] == "FRESH"
+        assert health["ready_for_paper"] is False
+        assert "MARKET_DATA_DISCONNECTED" in health["readiness_reasons"]
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+
+
+def test_feed_health_does_not_refresh_when_research_rejects_event():
+    def reject(_event):
+        raise ValueError("invalid event")
+
+    manager = FuturesMarketDataManager(FakeBroker(), reject)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["rejected"]:
+                break
+            await asyncio.sleep(0.001)
+        assert manager.status()["feed_health"]["trades"]["state"] == "WAITING_FOR_DATA"
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())

@@ -38,6 +38,7 @@ class FuturesMarketDataManager:
         self, broker: Any, on_event: Callable[[dict[str, Any]], Any], *,
         on_disconnect: Callable[[], Any] | None = None, queue_capacity: int = 5000,
         max_book_age_sec: float = 1.5, max_trade_age_sec: float = 3.0,
+        max_queue_depth_for_ready: int = 100,
     ):
         self.broker = broker
         self.on_event = on_event
@@ -45,6 +46,7 @@ class FuturesMarketDataManager:
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
         self.max_book_age_sec = max(0.0, float(max_book_age_sec))
         self.max_trade_age_sec = max(0.0, float(max_trade_age_sec))
+        self.max_queue_depth_for_ready = max(1, int(max_queue_depth_for_ready))
         self._last_event_monotonic: dict[str, float | None] = {
             "order_book": None, "trades": None,
         }
@@ -191,13 +193,6 @@ class FuturesMarketDataManager:
             feed_key = "trades"
         else:
             feed_key = ""
-        if feed_key:
-            try:
-                received = float(event.get("received_monotonic") or 0.0)
-            except (TypeError, ValueError, OverflowError):
-                received = 0.0
-            if received > 0 and received <= time.monotonic():
-                self._last_event_monotonic[feed_key] = received
         try:
             self.queue.put_nowait(event)
         except asyncio.QueueFull:
@@ -230,6 +225,13 @@ class FuturesMarketDataManager:
                     result = self.on_event(event)
                     if inspect.isawaitable(result):
                         await result
+                    feed_key = (
+                        "order_book" if kind == "ORDER_BOOK"
+                        else "trades" if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}
+                        else ""
+                    )
+                    if feed_key:
+                        self._last_event_monotonic[feed_key] = now
                 except Exception as exc:
                     self._counts["rejected"] += 1
                     logger.exception("[FUTURES RESEARCH] event rejected (%s)", type(exc).__name__)
@@ -269,14 +271,28 @@ class FuturesMarketDataManager:
                 ),
             }
 
+        book_health = feed_state("order_book", self.max_book_age_sec)
+        trade_health = feed_state("trades", self.max_trade_age_sec)
+        queue_depth = self.queue.qsize()
+        ready_reasons = []
+        if not self._connected:
+            ready_reasons.append("MARKET_DATA_DISCONNECTED")
+        if not book_health["fresh"]:
+            ready_reasons.append("ORDER_BOOK_NOT_FRESH")
+        if not trade_health["fresh"]:
+            ready_reasons.append("TRADES_NOT_FRESH")
+        if queue_depth > self.max_queue_depth_for_ready:
+            ready_reasons.append("MARKET_DATA_QUEUE_BACKLOG")
         return {
             "status": self._status, "connected": self._connected,
             "symbols": list(self.symbols),
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
-            "counts": dict(self._counts), "queue_depth": self.queue.qsize(),
+            "counts": dict(self._counts), "queue_depth": queue_depth,
+            "ready_for_paper": not ready_reasons,
+            "readiness_reasons": ready_reasons,
             "feed_health": {
-                "order_book": feed_state("order_book", self.max_book_age_sec),
-                "trades": feed_state("trades", self.max_trade_age_sec),
+                "order_book": book_health,
+                "trades": trade_health,
                 "last_processed_lag_sec": (
                     round(self._last_processed_lag_sec, 3)
                     if self._last_processed_lag_sec is not None else None
