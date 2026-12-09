@@ -87,3 +87,37 @@ def test_perpetual_contract_does_not_require_expiry_or_rollover_dates():
         is_perpetual=True,
     )
     assert validate_contract_for_entry(spec, today=date(2026, 12, 7)) == (True, "OK")
+
+
+
+def test_pnl_uses_finam_price_cost_and_supports_variable_tick_bands():
+    from futures.contracts import PriceTickBand
+
+    spec = make_spec(
+        tick_value=None,
+        price_cost=Decimal("10"),
+        price_tick=Decimal("0.01"),
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("0.01")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.05")),
+        ),
+    )
+    assert spec.tick_value_for("99.99") == Decimal("0.10")
+    assert spec.tick_value_for("100") == Decimal("0.50")
+    assert calculate_gross_pnl(spec, "99.99", "100.05", 2, "BUY") == Decimal("1.20")
+
+
+def test_pnl_rejects_price_not_aligned_to_its_dynamic_tick_band():
+    from futures.contracts import PriceTickBand
+
+    spec = make_spec(
+        tick_value=None,
+        price_cost=Decimal("10"),
+        price_tick=Decimal("0.01"),
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("0.01")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.05")),
+        ),
+    )
+    with pytest.raises(FuturesEconomicsError, match="exit price"):
+        calculate_gross_pnl(spec, "99.99", "100.01", 1, "BUY")

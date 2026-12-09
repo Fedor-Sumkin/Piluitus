@@ -1,8 +1,7 @@
 """Strict adapter from Finam REST futures metadata to the domain model.
 
-The adapter intentionally leaves tick value and last-trade date unknown unless
-Finam supplies them explicitly. A contract can be discovered without being
-approved for trading.
+The adapter derives monetary tick value only from Finam's documented price_cost
+coefficient. A contract can be discovered without being approved for trading.
 """
 from __future__ import annotations
 
@@ -150,8 +149,11 @@ def parse_finam_futures_contract(
         or _date(asset.get("last_trade_date"))
     )
     contract_size = _decimal(details.get("contract_size"))
-    long_margin = _decimal(params.get("long_initial_margin"))
-    short_margin = _decimal(params.get("short_initial_margin"))
+    price_cost = _decimal(asset.get("price_cost"))
+    long_margin_raw = _mapping(params.get("long_initial_margin"))
+    short_margin_raw = _mapping(params.get("short_initial_margin"))
+    long_margin = _decimal(long_margin_raw)
+    short_margin = _decimal(short_margin_raw)
     quantity_step = _positive_integer(params.get("trade_lot_size"))
     if quantity_step is None:
         return None
@@ -162,6 +164,11 @@ def parse_finam_futures_contract(
     ).strip().upper()
     if not currency:
         return None
+    # Finam Money values must be expressed in the quote currency used for PnL.
+    for margin_raw in (long_margin_raw, short_margin_raw):
+        margin_currency = str(margin_raw.get("currency_code") or "").strip().upper()
+        if margin_raw and margin_currency and margin_currency != currency:
+            return None
 
     return FuturesContractSpec(
         symbol=symbol,
@@ -170,7 +177,7 @@ def parse_finam_futures_contract(
         price_tick=price_tick,
         # Finam GetAsset does not document a monetary tick-value field.
         # Do not derive it from contract_size: payoff conventions vary.
-        tick_value=None,
+        tick_value=(price_tick * price_cost if price_cost is not None else None),
         contract_size=contract_size,
         quantity_step=quantity_step,
         minimum_quantity=quantity_step,
@@ -180,6 +187,9 @@ def parse_finam_futures_contract(
         last_trade_date=last_trade,
         is_tradable=_explicit_bool(params.get("is_tradable", params.get("tradeable", False))),
         metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
-        tick_value_source="unconfirmed",
+        tick_value_source=(
+            "FINAM_GET_ASSET_PRICE_COST" if price_cost is not None else "unconfirmed"
+        ),
         price_tick_bands=price_tick_bands,
+        price_cost=price_cost,
     )

@@ -42,9 +42,9 @@ def calculate_gross_pnl(
     side: Literal["BUY", "SELL"],
 ) -> Decimal:
     """Calculate gross PnL from verified tick value; fees/slippage are excluded."""
-    if spec.tick_value is None:
+    if not spec.has_complete_pnl_spec:
         raise FuturesEconomicsError(
-            f"{spec.symbol}: verified tick_value is missing; PnL calculation is blocked"
+            f"{spec.symbol}: verified price_cost/tick_value is missing; PnL calculation is blocked"
         )
     spec.validate_quantity(quantity)
     entry = Decimal(str(entry_price))
@@ -53,12 +53,20 @@ def calculate_gross_pnl(
         raise FuturesEconomicsError("entry and exit prices must be finite and positive")
     if side not in {"BUY", "SELL"}:
         raise FuturesEconomicsError("side must be BUY or SELL")
-    for label, price in (("entry", entry), ("exit", exit_)):
-        if price % spec.price_tick != 0:
-            raise FuturesEconomicsError(f"{label} price is not aligned to price_tick")
-    signed_ticks = (exit_ - entry) / spec.price_tick
+    entry_tick = spec.price_tick_for(entry)
+    exit_tick = spec.price_tick_for(exit_)
+    if entry_tick is None or entry % entry_tick != 0:
+        raise FuturesEconomicsError("entry price is not aligned to a verified price tick")
+    if exit_tick is None or exit_ % exit_tick != 0:
+        raise FuturesEconomicsError("exit price is not aligned to a verified price tick")
+    signed_change = exit_ - entry
     if side == "SELL":
-        signed_ticks = -signed_ticks
+        signed_change = -signed_change
+    if spec.price_cost is not None:
+        return signed_change * spec.price_cost * quantity
+    if spec.price_tick_bands:
+        raise FuturesEconomicsError("variable tick bands require verified price_cost for PnL")
+    signed_ticks = signed_change / spec.price_tick
     return signed_ticks * spec.tick_value * quantity
 
 

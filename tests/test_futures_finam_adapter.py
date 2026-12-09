@@ -13,6 +13,7 @@ def valid_asset(**overrides):
         "decimals": 0,
         "min_step": "1",
         "quote_currency": "RUB",
+        "price_cost": 1,
         "future_details": {
             "expiration_date": "2027-03-18T00:00:00Z",
             "contract_size": {"value": "1000"},
@@ -47,8 +48,10 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.initial_margin_short == Decimal("12500")
     assert spec.expiration_date == date(2027, 3, 18)
     assert spec.last_trade_date is None
-    assert spec.tick_value is None
-    assert not spec.has_complete_pnl_spec
+    assert spec.tick_value == Decimal("1")
+    assert spec.price_cost == Decimal("1")
+    assert spec.tick_value_source == "FINAM_GET_ASSET_PRICE_COST"
+    assert spec.has_complete_pnl_spec
 
 
 def test_parse_non_future_returns_none():
@@ -479,3 +482,23 @@ def test_finam_adapter_blocks_zero_min_step_without_valid_price_step():
         "step_from_threshold": "0.05",
     }}
     assert parse_finam_futures_contract(malformed, params) is None
+
+
+
+def test_parser_rejects_margin_currency_mismatch():
+    params = valid_params(
+        short_initial_margin={
+            "currency_code": "USD", "units": "12500", "nanos": 0
+        }
+    )
+    assert parse_finam_futures_contract(valid_asset(), params) is None
+
+
+def test_parser_keeps_pnl_unconfirmed_when_price_cost_is_missing():
+    spec = parse_finam_futures_contract(
+        valid_asset(price_cost=None), valid_params()
+    )
+    assert spec is not None
+    assert spec.price_cost is None
+    assert spec.tick_value is None
+    assert not spec.has_complete_pnl_spec

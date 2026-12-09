@@ -82,6 +82,7 @@ class FuturesContractSpec:
     metadata_source: str = "unknown"
     tick_value_source: str = "unknown"
     price_tick_bands: tuple[PriceTickBand, ...] = ()
+    price_cost: Decimal | None = None
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -102,6 +103,8 @@ class FuturesContractSpec:
             object.__setattr__(self, "tick_value", as_decimal(self.tick_value, field_name="tick_value"))
             if not str(self.tick_value_source or "").strip():
                 raise ValueError("tick_value_source is required when tick_value is supplied")
+        if self.price_cost is not None:
+            object.__setattr__(self, "price_cost", as_decimal(self.price_cost, field_name="price_cost"))
         if self.contract_size is not None:
             object.__setattr__(self, "contract_size", as_decimal(self.contract_size, field_name="contract_size"))
         for name in ("initial_margin_long", "initial_margin_short"):
@@ -132,7 +135,16 @@ class FuturesContractSpec:
 
     @property
     def has_complete_pnl_spec(self) -> bool:
-        return self.tick_value is not None
+        return self.price_cost is not None or self.tick_value is not None
+
+    def tick_value_for(self, price: Decimal | int | str) -> Decimal | None:
+        """Return the monetary value of one price tick at this price."""
+        tick = self.price_tick_for(price)
+        if tick is None:
+            return None
+        if self.price_cost is not None:
+            return tick * self.price_cost
+        return self.tick_value if not self.price_tick_bands else None
 
     @property
     def has_margin_spec(self) -> bool:
