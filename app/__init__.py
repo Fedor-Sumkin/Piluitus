@@ -1,0 +1,1 @@
+"""Independent Futures application package."""

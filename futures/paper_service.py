@@ -1,0 +1,161 @@
+"""Safe bridge from deterministic futures PAPER simulations to the local ledger.
+
+This service accepts only already-simulated fill reports. It has no broker,
+network, order-routing, or live-trading dependency. A report is persisted with
+deterministic fill IDs so retrying the same report after a restart is idempotent.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from futures.contracts import FuturesContractSpec
+from futures.paper_execution import (
+    FuturesPaperExecutionReport,
+    simulate_futures_market_order,
+    simulate_futures_passive_limit_fill,
+)
+from futures.portfolio_state import (
+    FuturesPaperFillResult,
+    FuturesPaperOrder,
+    FuturesPaperStateStore,
+)
+
+
+class FuturesPaperServiceError(ValueError):
+    """Raised when a simulated report cannot be safely committed to the PAPER ledger."""
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesPaperCommitResult:
+    order: FuturesPaperOrder
+    report: FuturesPaperExecutionReport
+    fills: tuple[FuturesPaperFillResult, ...]
+    replayed: bool
+
+
+class FuturesPaperExecutionService:
+    """Persist simulator output to the durable PAPER ledger; never talks to Finam."""
+
+    def __init__(self, store: FuturesPaperStateStore) -> None:
+        self.store = store
+
+    def commit_report(
+        self,
+        *,
+        spec: FuturesContractSpec,
+        order_id: str,
+        report: FuturesPaperExecutionReport,
+    ) -> FuturesPaperCommitResult:
+        order_key = str(order_id or "").strip()
+        if not order_key:
+            raise FuturesPaperServiceError("a local PAPER order_id is required")
+        if report.symbol != spec.symbol:
+            raise FuturesPaperServiceError("execution report symbol does not match contract")
+        if report.side not in {"BUY", "SELL"}:
+            raise FuturesPaperServiceError("execution report side is invalid")
+        if report.requested_quantity <= 0:
+            raise FuturesPaperServiceError("execution report requested quantity must be positive")
+        try:
+            spec.validate_quantity(report.requested_quantity)
+        except ValueError as exc:
+            raise FuturesPaperServiceError(str(exc)) from None
+        for value, name in (
+            (report.filled_quantity, "filled_quantity"),
+            (report.remaining_quantity, "remaining_quantity"),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise FuturesPaperServiceError(f"execution report {name} must be a non-negative integer")
+        if report.filled_quantity + report.remaining_quantity != report.requested_quantity:
+            raise FuturesPaperServiceError("execution report quantity conservation failed")
+        if sum(fill.quantity for fill in report.fills) != report.filled_quantity:
+            raise FuturesPaperServiceError("execution report fill details do not match filled quantity")
+        expected_status = (
+            "FILLED" if report.filled_quantity == report.requested_quantity
+            else "PARTIAL" if report.filled_quantity else "UNFILLED"
+        )
+        if report.status != expected_status:
+            raise FuturesPaperServiceError("execution report status is inconsistent with its quantities")
+        if any(
+            isinstance(fill.quantity, bool)
+            or not isinstance(fill.quantity, int)
+            or fill.quantity <= 0
+            or fill.quantity % spec.quantity_step
+            for fill in report.fills
+        ):
+            raise FuturesPaperServiceError("execution report contains an invalid contract quantity")
+        for fill in report.fills:
+            try:
+                price = Decimal(str(fill.price))
+                fee = Decimal(str(fill.fee))
+            except (InvalidOperation, TypeError, ValueError):
+                raise FuturesPaperServiceError("execution report contains invalid price or fee") from None
+            if not price.is_finite() or price <= 0 or price % spec.price_tick:
+                raise FuturesPaperServiceError("execution report contains an invalid or off-tick fill price")
+            if not fee.is_finite() or fee < 0:
+                raise FuturesPaperServiceError("execution report contains an invalid fill fee")
+        try:
+            total_fee = Decimal(str(report.total_fee))
+        except (InvalidOperation, TypeError, ValueError):
+            raise FuturesPaperServiceError("execution report total_fee is invalid") from None
+        if not total_fee.is_finite() or total_fee < 0:
+            raise FuturesPaperServiceError("execution report total_fee is invalid")
+        if sum((Decimal(str(fill.fee)) for fill in report.fills), Decimal(0)) != total_fee:
+            raise FuturesPaperServiceError("execution report fill fees do not match total_fee")
+        if report.filled_quantity and report.average_price is None:
+            raise FuturesPaperServiceError("filled execution report is missing average_price")
+        if not report.filled_quantity and report.average_price is not None:
+            raise FuturesPaperServiceError("unfilled execution report cannot have average_price")
+
+        existing = self.store.get_order(order_key)
+        if existing is not None and (
+            existing.symbol != spec.symbol
+            or existing.side != report.side
+            or existing.quantity != report.requested_quantity
+        ):
+            raise FuturesPaperServiceError("order_id already belongs to a different PAPER order")
+
+        self.store.record_order(
+            order_id=order_key,
+            symbol=spec.symbol,
+            side=report.side,
+            quantity=report.requested_quantity,
+        )
+        committed: list[FuturesPaperFillResult] = []
+        replayed = existing is not None
+        for index, fill in enumerate(report.fills):
+            result = self.store.apply_fill(
+                spec=spec,
+                fill_id=f"{order_key}:fill:{index}",
+                order_id=order_key,
+                side=report.side,
+                quantity=fill.quantity,
+                price=fill.price,
+                fee=fill.fee,
+            )
+            committed.append(result)
+            replayed = replayed and result.duplicate
+
+        # A simulation is one observation, not a persistent exchange order.
+        # Unfilled remainder is explicitly cancelled in PAPER; no later fill is invented.
+        if report.status in {"PARTIAL", "UNFILLED"}:
+            order = self.store.update_order_status(order_key, "CANCELLED")
+        else:
+            order = self.store.get_order(order_key)
+            if order is None or order.status != "FILLED":
+                raise FuturesPaperServiceError("fully filled report was not fully committed to the PAPER ledger")
+
+        return FuturesPaperCommitResult(
+            order=order,
+            report=report,
+            fills=tuple(committed),
+            replayed=replayed,
+        )
+
+    def simulate_and_commit_market_order(self, *, spec: FuturesContractSpec, order_id: str, **kwargs) -> FuturesPaperCommitResult:
+        report = simulate_futures_market_order(spec=spec, **kwargs)
+        return self.commit_report(spec=spec, order_id=order_id, report=report)
+
+    def simulate_and_commit_passive_limit(self, *, spec: FuturesContractSpec, order_id: str, **kwargs) -> FuturesPaperCommitResult:
+        report = simulate_futures_passive_limit_fill(spec=spec, **kwargs)
+        return self.commit_report(spec=spec, order_id=order_id, report=report)

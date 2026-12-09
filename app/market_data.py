@@ -1,0 +1,228 @@
+"""Futures-only Finam market-data transport and bounded event consumer."""
+from __future__ import annotations
+import asyncio
+import inspect
+import json
+import logging
+import time
+from typing import Any, Callable, Iterable
+import websockets
+from exchange.finam_market_stream import _coalesce_queued_market_event, _websocket_keepalive_settings
+
+logger = logging.getLogger("Piluitus.FuturesMarketData")
+
+
+def validate_finam_symbols(symbols: Iterable[str]) -> tuple[str, ...]:
+    """Accept only unique, explicit SYMBOL@MIC identifiers."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in symbols:
+        symbol = str(raw or "").strip().upper()
+        if symbol.count("@") != 1:
+            raise ValueError(f"Exact Finam SYMBOL@MIC is required: {raw!r}")
+        ticker, mic = symbol.split("@", 1)
+        if not ticker or not mic or any(ch.isspace() for ch in symbol):
+            raise ValueError(f"Invalid Finam instrument identifier: {raw!r}")
+        if symbol not in seen:
+            result.append(symbol)
+            seen.add(symbol)
+    if not result:
+        raise ValueError("No Futures contracts selected for market data")
+    return tuple(result)
+
+
+class FuturesMarketDataManager:
+    """Owns one reconnecting Finam WS task and one bounded research consumer."""
+
+    def __init__(
+        self, broker: Any, on_event: Callable[[dict[str, Any]], Any], *,
+        on_disconnect: Callable[[], Any] | None = None, queue_capacity: int = 5000,
+    ):
+        self.broker = broker
+        self.on_event = on_event
+        self.on_disconnect = on_disconnect
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
+        self.symbols: tuple[str, ...] = ()
+        self._stop = asyncio.Event()
+        self._stream_task: asyncio.Task | None = None
+        self._consumer_task: asyncio.Task | None = None
+        self._status = "NOT_STARTED"
+        self._error: str | None = None
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0}
+        self._connected = False
+
+    async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
+        if self._stream_task and not self._stream_task.done():
+            return self.status()
+        self.symbols = validate_finam_symbols(symbols)
+        if not str(getattr(self.broker, "jwt_token", "") or "").strip():
+            raise RuntimeError("Finam JWT is not available")
+        self._stop = asyncio.Event()
+        self._error = None
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0}
+        self._status = "STARTING"
+        self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
+        self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
+        return self.status()
+
+    async def _subscribe(self, ws: Any) -> None:
+        for subscription_type in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+            for symbol in self.symbols:
+                await ws.send(json.dumps({
+                    "action": "SUBSCRIBE", "type": subscription_type,
+                    "data": {"symbol": symbol}, "token": self.broker.jwt_token,
+                }, ensure_ascii=False))
+                await asyncio.sleep(0.025)
+
+    async def _notify_disconnect(self) -> None:
+        if self.on_disconnect is None:
+            return
+        result = self.on_disconnect()
+        if inspect.isawaitable(result):
+            await result
+
+    async def _run_stream(self) -> None:
+        backoff = 1.0
+        try:
+            while not self._stop.is_set():
+                try:
+                    params = inspect.signature(websockets.connect).parameters
+                    header_key = "additional_headers" if "additional_headers" in params else (
+                        "extra_headers" if "extra_headers" in params else None
+                    )
+                    if header_key is None:
+                        raise RuntimeError("Unsupported websockets header API")
+                    ping_interval, ping_timeout = _websocket_keepalive_settings()
+                    kwargs = {
+                        header_key: {"Authorization": self.broker.jwt_token},
+                        "ping_interval": ping_interval, "ping_timeout": ping_timeout,
+                        "open_timeout": 10,
+                    }
+                    self.broker._order_book_state.clear()
+                    async with websockets.connect(self.broker.ws_endpoint, **kwargs) as ws:
+                        deadline = asyncio.get_running_loop().time() + 10.0
+                        while True:
+                            remaining = deadline - asyncio.get_running_loop().time()
+                            if remaining <= 0:
+                                raise TimeoutError("Finam Futures handshake timeout")
+                            raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
+                            try:
+                                envelope = json.loads(raw)
+                            except (TypeError, json.JSONDecodeError):
+                                continue
+                            if not isinstance(envelope, dict):
+                                continue
+                            kind = str(envelope.get("type") or "").upper()
+                            if kind == "ERROR":
+                                raise RuntimeError("Finam rejected WebSocket handshake")
+                            if kind == "EVENT":
+                                info = envelope.get("event_info") or {}
+                                event_name = str(info.get("event") or "").upper() if isinstance(info, dict) else ""
+                                if event_name == "HANDSHAKE_SUCCESS":
+                                    break
+                                if event_name == "CONNECTION_CLOSED":
+                                    raise RuntimeError("Finam closed WebSocket during handshake")
+                        await self._subscribe(ws)
+                        self._connected = True
+                        self._status = "RUNNING"
+                        backoff = 1.0
+                        logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
+                        while not self._stop.is_set():
+                            raw = await asyncio.wait_for(ws.recv(), timeout=60.0)
+                            try:
+                                envelope = json.loads(raw)
+                            except (TypeError, json.JSONDecodeError):
+                                continue
+                            if not isinstance(envelope, dict) or str(envelope.get("type") or "").upper() != "DATA":
+                                continue
+                            envelope["_received_monotonic"] = time.monotonic()
+                            subscription = str(envelope.get("subscription_type") or "").upper()
+                            if subscription in {"ORDER_BOOK", "ORDERBOOK"}:
+                                events = self.broker._extract_order_book_updates(envelope)
+                                for event in events:
+                                    event["source"] = "FINAM_WS_ORDER_BOOK"
+                                    await self._enqueue(event, replaceable=True)
+                            elif subscription in {"INSTRUMENT_TRADES", "INSTRUMENT_TRADE"}:
+                                events = self.broker._extract_instrument_trades(envelope)
+                                for event in events:
+                                    event["source"] = "FINAM_WS_INSTRUMENT_TRADES"
+                                    await self._enqueue(event, replaceable=False)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._connected = False
+                    await self._notify_disconnect()
+                    if self._stop.is_set():
+                        break
+                    self._error = type(exc).__name__
+                    self._status = "RECONNECTING"
+                    logger.warning("[FUTURES WS] disconnected (%s); retry in %.1fs", type(exc).__name__, backoff)
+                    try:
+                        await asyncio.wait_for(self._stop.wait(), timeout=backoff)
+                        break
+                    except asyncio.TimeoutError:
+                        pass
+                    backoff = min(backoff * 2.0, 30.0)
+                    try:
+                        await self.broker.connect()
+                    except Exception as auth_exc:
+                        self._error = f"AUTH_{type(auth_exc).__name__}"
+        finally:
+            self._connected = False
+            await self._notify_disconnect()
+            self._status = "STOPPED" if self._stop.is_set() else "FAILED"
+
+    async def _enqueue(self, event: dict[str, Any], *, replaceable: bool) -> None:
+        kind = str(event.get("event_type") or "").upper()
+        if kind == "ORDER_BOOK":
+            self._counts["order_book"] += 1
+        elif kind == "INSTRUMENT_TRADE":
+            self._counts["trades"] += 1
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            if replaceable and _coalesce_queued_market_event(self.queue, event):
+                self._counts["coalesced"] += 1
+                return
+            await self.queue.put(event)
+
+    async def _consume(self) -> None:
+        try:
+            while not self._stop.is_set():
+                event = await self.queue.get()
+                try:
+                    result = self.on_event(event)
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception as exc:
+                    self._counts["rejected"] += 1
+                    logger.exception("[FUTURES RESEARCH] event rejected (%s)", type(exc).__name__)
+                finally:
+                    self.queue.task_done()
+        except asyncio.CancelledError:
+            raise
+
+    async def stop(self) -> dict[str, Any]:
+        self._stop.set()
+        for task in (self._stream_task, self._consumer_task):
+            if task is not None and not task.done():
+                task.cancel()
+        for task in (self._stream_task, self._consumer_task):
+            if task is not None:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._stream_task = self._consumer_task = None
+        self._connected = False
+        self._status = "STOPPED"
+        return self.status()
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "status": self._status, "connected": self._connected,
+            "symbols": list(self.symbols),
+            "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
+            "counts": dict(self._counts), "queue_depth": self.queue.qsize(),
+            "error": self._error,
+        }

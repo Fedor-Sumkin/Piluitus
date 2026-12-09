@@ -1,0 +1,393 @@
+"""Isolated Futures runtime: no equity strategy, Telegram, or order routing imports."""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from math import isfinite
+from typing import Any, Callable, Mapping
+
+from app.market_data import FuturesMarketDataManager
+from exchange.finam_client import FinamBrokerClient
+from futures.contract_registry import FuturesContractRegistry
+from futures.research import FuturesResearchShadow
+from futures.research_diagnostics import FuturesResearchDiagnostics
+from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
+from futures.paper_readiness import build_futures_paper_readiness
+
+logger = logging.getLogger("Piluitus.FuturesApp")
+
+
+def validate_order_flow_units(
+    raw: str | Mapping[str, Any] | None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Accept only explicit, internally consistent contract-unit mappings."""
+    if isinstance(raw, Mapping):
+        value: Any = dict(raw)
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            value = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}, [{"symbol": "", "reasons": ["UNIT_MAP_INVALID_JSON"]}]
+    else:
+        return {}, []
+    if not isinstance(value, dict):
+        return {}, [{"symbol": "", "reasons": ["UNIT_MAP_MUST_BE_OBJECT"]}]
+
+    from decimal import Decimal, InvalidOperation
+    accepted: dict[str, dict[str, Any]] = {}
+    rejected: list[dict[str, Any]] = []
+    for raw_root, raw_spec in value.items():
+        root = str(raw_root or "").strip().upper()
+        reasons: list[str] = []
+        if not root or "@" in root or any(ch.isspace() for ch in root):
+            reasons.append("UNIT_MAP_ROOT_INVALID")
+        if not isinstance(raw_spec, Mapping):
+            rejected.append({"symbol": root, "reasons": ["UNIT_SPEC_MUST_BE_OBJECT"]})
+            continue
+
+        finam_symbol = str(raw_spec.get("finam_symbol") or "").strip().upper()
+        if finam_symbol.count("@") != 1 or finam_symbol.split("@", 1)[0] != root:
+            reasons.append("EXACT_FINAM_SYMBOL_REQUIRED")
+        elif not finam_symbol.split("@", 1)[1] or any(ch.isspace() for ch in finam_symbol):
+            reasons.append("EXACT_FINAM_SYMBOL_INVALID")
+
+        if str(raw_spec.get("quantity_unit") or "").strip().upper() != "CONTRACTS":
+            reasons.append("NORMALIZED_QUANTITY_UNIT_MUST_BE_CONTRACTS")
+
+        def positive_integer(field: str) -> int | None:
+            raw_number = raw_spec.get(field)
+            if isinstance(raw_number, bool) or raw_number in (None, ""):
+                return None
+            try:
+                number = Decimal(str(raw_number))
+                if not number.is_finite() or number <= 0 or number != number.to_integral_value():
+                    return None
+                return int(number)
+            except (InvalidOperation, TypeError, ValueError, OverflowError):
+                return None
+
+        book_multiplier = positive_integer("book_lot_size")
+        if book_multiplier is None:
+            reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_INTEGER_REQUIRED")
+        book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
+        if book_evidence != "CONTROLLED_RECONCILIATION":
+            reasons.append("BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED")
+
+        try:
+            price_tick = Decimal(str(raw_spec.get("price_tick")))
+            if not price_tick.is_finite() or price_tick <= 0:
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            price_tick = None
+            reasons.append("PRICE_TICK_EXPLICIT_POSITIVE_VALUE_REQUIRED")
+
+        trade_multiplier = None
+        trade_evidence = str(raw_spec.get("trade_size_multiplier_evidence") or "").strip().upper()
+        if raw_spec.get("trade_size_multiplier") not in (None, ""):
+            trade_multiplier = positive_integer("trade_size_multiplier")
+            if trade_multiplier is None:
+                reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
+            if trade_evidence != "CONTROLLED_RECONCILIATION":
+                reasons.append("TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED")
+        elif trade_evidence:
+            reasons.append("TRADE_SIZE_EVIDENCE_WITHOUT_MULTIPLIER")
+
+        if reasons:
+            rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
+            continue
+        normalized = dict(raw_spec)
+        normalized.update({
+            "finam_symbol": finam_symbol,
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": book_multiplier,
+            "book_lot_size_evidence": book_evidence,
+            "price_tick": str(price_tick),
+        })
+        if trade_multiplier is not None:
+            normalized["trade_size_multiplier"] = trade_multiplier
+            normalized["trade_size_multiplier_evidence"] = trade_evidence
+        else:
+            normalized.pop("trade_size_multiplier", None)
+            normalized.pop("trade_size_multiplier_evidence", None)
+        accepted[root] = normalized
+
+    return accepted, rejected
+
+
+def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return only explicit mappings safe for normalized Futures research."""
+    accepted, rejected = validate_order_flow_units(raw)
+    for item in rejected:
+        logger.error(
+            "Futures unit mapping rejected symbol=%s reasons=%s",
+            item.get("symbol") or "<map>",
+            ",".join(item.get("reasons", [])),
+        )
+    return accepted
+
+
+class FuturesRuntime:
+    """Owns Futures metadata, normalized market data, and shadow research only."""
+
+    def __init__(
+        self,
+        *,
+        finam_token: str = "",
+        finam_demo: bool = True,
+        order_flow_units: str | Mapping[str, Any] | None = None,
+        allowed_mics: tuple[str, ...] | list[str] = ("RTSX",),
+        paper_config: Mapping[str, Any] | None = None,
+        session_calendars: Mapping[str, Any] | None = None,
+        market_data_config: Mapping[str, Any] | None = None,
+        broker_factory: Callable[..., Any] = FinamBrokerClient,
+    ) -> None:
+        self._finam_token = str(finam_token or "").strip()
+        self._finam_demo = bool(finam_demo)
+        self._broker_factory = broker_factory
+        self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
+        self._paper_config = dict(paper_config or {"enabled": False})
+        self._session_calendars = dict(session_calendars or {})
+        self._market_data_config = dict(market_data_config or {})
+        try:
+            self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
+        except (TypeError, ValueError, OverflowError):
+            self._max_book_age_sec = 0.0
+        self.broker: Any | None = None
+        self.registry = FuturesContractRegistry()
+        self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
+        self.research = FuturesResearchShadow(self.units) if self.units else None
+        self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
+        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
+        try:
+            max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
+        except (TypeError, ValueError, OverflowError):
+            max_diagnostic_rows = 100
+        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(
+            history_limit=20, storage_path=volume_storage_path,
+            max_contract_event_rows=max_diagnostic_rows,
+        )
+        self._connection_status = "NOT_CONNECTED"
+        self._connection_error: str | None = None
+        self._connected = False
+        self._closed = False
+        self.market_manager: FuturesMarketDataManager | None = None
+        self._active_market_roots: frozenset[str] = frozenset()
+        self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
+
+    async def connect_finam(self) -> dict[str, Any]:
+        if self._closed:
+            return self.status()
+        if not self._finam_token:
+            self._connection_status = "NOT_CONFIGURED"
+            self._connection_error = "FINAM_TOKEN is not configured"
+            return self.status()
+        try:
+            if self.broker is None:
+                self.broker = self._broker_factory(token=self._finam_token, is_demo=self._finam_demo)
+            await self.broker.connect()
+            self._connected = bool(str(getattr(self.broker, "jwt_token", "") or "").strip())
+            self._connection_status = "CONNECTED" if self._connected else "AUTH_FAILED"
+            self._connection_error = None if self._connected else "Finam JWT was not returned"
+        except Exception as exc:
+            self._connected = False
+            self._connection_status = "AUTH_FAILED"
+            self._connection_error = type(exc).__name__
+            logger.warning("Finam authentication failed: %s", type(exc).__name__)
+        return self.status()
+
+    def _contract_summary(self) -> dict[str, Any]:
+        diagnostics = self.registry.diagnostics()
+        contracts = diagnostics.get("contracts", [])
+        blocked: dict[str, int] = {}
+        ready = 0
+        for contract in contracts:
+            if contract.get("readiness"):
+                ready += 1
+            for reason in contract.get("reasons", []):
+                blocked[reason] = blocked.get(reason, 0) + 1
+        return {
+            "count": diagnostics.get("count", 0),
+            "updated_at": diagnostics.get("updated_at"),
+            "ready_count": ready,
+            "blocked_reasons": blocked,
+            "sample": contracts[:20],
+        }
+
+    async def refresh_contracts(self) -> dict[str, Any]:
+        if not self._connected or self.broker is None:
+            raise RuntimeError("Finam must be authenticated before contract discovery")
+        if self.market_manager and self.market_manager.status().get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
+            raise RuntimeError("Stop Futures market data before refreshing contract metadata")
+        if self.research is not None:
+            self.research.reset_market_state()
+        specs = await self.broker.get_futures_contract_specs()
+        filtered = [spec for spec in specs if spec.exchange.upper() in self._allowed_mics]
+        count = self.registry.replace(filtered)
+        return {
+            "discovered": len(specs), "registered": count,
+            "allowed_mics": sorted(self._allowed_mics),
+            "registry": self._contract_summary(),
+        }
+
+    def subscription_symbols(self) -> tuple[str, ...]:
+        """Match exact catalog identifiers with explicit units; reject ambiguous roots."""
+        candidates: list[str] = []
+        for spec in self.registry.all_specs():
+            if spec.exchange.upper() not in self._allowed_mics:
+                continue
+            root = spec.symbol.split("@", 1)[0].upper()
+            unit_spec = self.units.get(root)
+            if not isinstance(unit_spec, Mapping):
+                continue
+            if str(unit_spec.get("finam_symbol") or "").strip().upper() != spec.symbol.upper():
+                continue
+            candidates.append(spec.symbol.upper())
+        roots: dict[str, list[str]] = {}
+        for symbol in candidates:
+            roots.setdefault(symbol.split("@", 1)[0], []).append(symbol)
+        ambiguous = {root for root, values in roots.items() if len(values) > 1}
+        return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
+
+    def _on_market_event(self, event: dict[str, Any]) -> None:
+        self._feed_validation["received"] += 1
+        if not isinstance(event, dict):
+            self._feed_validation["malformed"] += 1
+            return
+        kind = str(event.get("event_type") or "").strip().upper()
+        root = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        try:
+            received = float(event.get("received_monotonic") or 0.0)
+        except (TypeError, ValueError, OverflowError):
+            received = 0.0
+        if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not root or received <= 0 or not isfinite(received):
+            self._feed_validation["malformed"] += 1
+            return
+        if self._active_market_roots and root not in self._active_market_roots:
+            self._feed_validation["unexpected_symbol"] += 1
+            return
+        self._feed_validation["accepted"] += 1
+        # Raw observations are independent from normalized Research units.
+        self.volume_diagnostics.record(event)
+        if self.research is None:
+            return
+        observation = self.research.ingest(event)
+        if observation is not None:
+            self.diagnostics.record(observation)
+
+    def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
+        """Return explicitly allowlisted catalog symbols for raw-unit observation only."""
+        configured = self._market_data_config.get("diagnostic_symbols", ())
+        if not isinstance(configured, (list, tuple)):
+            return ()
+        catalog = {
+            spec.symbol.upper(): spec
+            for spec in self.registry.all_specs()
+            if spec.exchange.upper() in self._allowed_mics
+        }
+        accepted = []
+        for raw in configured:
+            symbol = str(raw or "").strip().upper()
+            if symbol.count("@") != 1 or any(ch.isspace() for ch in symbol):
+                continue
+            root, mic = symbol.split("@", 1)
+            if not root or mic not in self._allowed_mics or symbol not in catalog:
+                continue
+            if catalog[symbol].exchange.upper() != mic:
+                continue
+            accepted.append(symbol)
+        return tuple(sorted(set(accepted)))
+
+    async def start_market_data(self) -> dict[str, Any]:
+        if not self._connected or self.broker is None:
+            raise RuntimeError("Finam authentication is required")
+        if self.market_manager and self.market_manager.status()["status"] in {"RUNNING", "STARTING", "RECONNECTING"}:
+            return self.market_manager.status()
+        symbols = tuple(sorted(set(self.subscription_symbols()) | set(self.diagnostic_subscription_symbols())))
+        if not symbols:
+            raise RuntimeError(
+                "No eligible contracts: refresh metadata and configure exact Research units "
+                "or explicit FUTURES_MARKET_DATA.diagnostic_symbols"
+            )
+        # A new stream must build a new provider snapshot; never reuse an old book.
+        if self.research is not None:
+            self.research.reset_market_state()
+        self._active_market_roots = frozenset(x.split("@", 1)[0] for x in symbols)
+        self.market_manager = FuturesMarketDataManager(
+            self.broker, self._on_market_event,
+            on_disconnect=self._on_market_data_disconnect,
+        )
+        return await self.market_manager.start(symbols)
+
+    def _on_market_data_disconnect(self) -> None:
+        self._active_market_roots = frozenset()
+        if self.research is not None:
+            self.research.reset_market_state()
+
+    async def stop_market_data(self) -> dict[str, Any]:
+        if self.market_manager is None:
+            return {"status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0}
+        return await self.market_manager.stop()
+
+    def _paper_readiness(self) -> dict[str, Any]:
+        rows = []
+        now = time.monotonic()
+        for spec in self.registry.all_specs():
+            root = spec.symbol.split("@", 1)[0].upper()
+            unit_spec = self.units.get(root)
+            exact_mapping = (
+                isinstance(unit_spec, Mapping)
+                and str(unit_spec.get("finam_symbol") or "").strip().upper() == spec.symbol.upper()
+            )
+            book = self.research.latest_book(root) if self.research and exact_mapping else None
+            contract = self.registry.readiness_with_book(
+                spec.symbol, book, now_monotonic=now,
+                max_book_age_sec=self._max_book_age_sec,
+            )
+            rows.append({
+                "symbol": spec.symbol,
+                "paper_readiness": contract.ready,
+                "readiness_reasons": list(contract.reasons),
+            })
+        return build_futures_paper_readiness(
+            self._paper_config, rows, self._session_calendars
+        )
+
+    def status(self) -> dict[str, Any]:
+        market_status = self.market_manager.status() if self.market_manager else {
+            "status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0,
+            "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
+        }
+        return {
+            "application": "FUTURES_ONLY",
+            "finam": {"status": self._connection_status, "jwt_available": self._connected,
+                     "error": self._connection_error},
+            "contracts": self._contract_summary(),
+            "research": {
+                "enabled": self.research is not None,
+                "configured_symbols": sorted(self.units),
+                "unit_mapping": {
+                    "valid_symbols": sorted(self.units),
+                    "invalid": list(self._invalid_unit_mappings),
+                    "trade_size_unconfigured": sorted(
+                        root for root, spec in self.units.items()
+                        if spec.get("trade_size_multiplier") is None
+                    ),
+                },
+                "diagnostics": self.research.diagnostics() if self.research else {},
+                "candidate_diagnostics": self.diagnostics.diagnostics(),
+                "feed_validation": dict(self._feed_validation),
+                "raw_volume_observations": self.volume_diagnostics.diagnostics(),
+            },
+            "paper": {"status": "DISARMED", "worker_started": False,
+                      "order_submission_enabled": False,
+                      "readiness": self._paper_readiness()},
+            "market_data": market_status,
+        }
+
+    async def close(self) -> None:
+        self._closed = True
+        await self.stop_market_data()
+        self._connected = False
+        self.broker = None
+        self.volume_diagnostics.close()

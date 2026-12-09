@@ -1,0 +1,156 @@
+"""Read-only reconciliation of durable futures PAPER state against an external account snapshot.
+
+No broker client is imported here. A provider adapter must supply a complete,
+timestamped snapshot in normalized contract units before this comparison runs.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Mapping
+
+from futures.portfolio_state import FuturesPaperStateStore
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalPosition:
+    symbol: str
+    side: str
+    quantity: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalOrder:
+    order_id: str
+    symbol: str
+    side: str
+    quantity: int
+    filled_quantity: int
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesAccountSnapshot:
+    source: str
+    observed_at: datetime
+    complete: bool
+    positions: tuple[ExternalPosition, ...]
+    orders: tuple[ExternalOrder, ...]
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesAccountReconciliation:
+    consistent: bool
+    trusted: bool
+    reasons: tuple[str, ...]
+    observed_at: datetime | None
+
+
+def _position_map(items: tuple[ExternalPosition, ...]) -> dict[str, tuple[str, int]]:
+    result: dict[str, tuple[str, int]] = {}
+    for item in items:
+        symbol = str(item.symbol or "").strip().upper()
+        if not symbol or item.side not in {"BUY", "SELL"}:
+            raise ValueError("invalid external position identity or side")
+        if isinstance(item.quantity, bool) or not isinstance(item.quantity, int) or item.quantity <= 0:
+            raise ValueError("external position quantity must be a positive integer")
+        if symbol in result:
+            raise ValueError(f"duplicate external position: {symbol}")
+        result[symbol] = (item.side, item.quantity)
+    return result
+
+
+def _order_map(items: tuple[ExternalOrder, ...]) -> dict[str, tuple[str, str, int, int, str]]:
+    result: dict[str, tuple[str, str, int, int, str]] = {}
+    for item in items:
+        order_id = str(item.order_id or "").strip()
+        symbol = str(item.symbol or "").strip().upper()
+        if not order_id or not symbol or item.side not in {"BUY", "SELL"}:
+            raise ValueError("invalid external order identity or side")
+        if (isinstance(item.quantity, bool) or not isinstance(item.quantity, int)
+                or item.quantity <= 0 or isinstance(item.filled_quantity, bool)
+                or not isinstance(item.filled_quantity, int)
+                or not 0 <= item.filled_quantity <= item.quantity):
+            raise ValueError("invalid external order quantities")
+        if order_id in result:
+            raise ValueError(f"duplicate external order: {order_id}")
+        result[order_id] = (
+            symbol, item.side, item.quantity, item.filled_quantity, item.status.upper()
+        )
+    return result
+
+
+def reconcile_futures_account(
+    *,
+    store: FuturesPaperStateStore,
+    snapshot: FuturesAccountSnapshot,
+    now: datetime,
+    max_snapshot_age_seconds: float = 10.0,
+) -> FuturesAccountReconciliation:
+    """Compare local positions and all known orders; incomplete/stale snapshots fail closed."""
+    reasons: list[str] = []
+    if not snapshot.source.strip():
+        reasons.append("SNAPSHOT_SOURCE_MISSING")
+    if snapshot.observed_at.tzinfo is None or now.tzinfo is None:
+        reasons.append("SNAPSHOT_TIMEZONE_MISSING")
+        observed = None
+    else:
+        observed = snapshot.observed_at.astimezone(timezone.utc)
+        age = (now.astimezone(timezone.utc) - observed).total_seconds()
+        if age < -1.0:
+            reasons.append("SNAPSHOT_FROM_FUTURE")
+        elif age > max_snapshot_age_seconds:
+            reasons.append("SNAPSHOT_STALE")
+    if not snapshot.complete:
+        reasons.append("SNAPSHOT_INCOMPLETE")
+
+    try:
+        external_positions = _position_map(snapshot.positions)
+        external_orders = _order_map(snapshot.orders)
+    except ValueError as exc:
+        reasons.append(f"SNAPSHOT_INVALID:{exc}")
+        external_positions, external_orders = {}, {}
+
+    local_positions = {
+        position.symbol: (position.side, position.quantity)
+        for position in store.list_positions()
+    }
+    for symbol in sorted(set(local_positions) | set(external_positions)):
+        if local_positions.get(symbol) != external_positions.get(symbol):
+            reasons.append(
+                f"POSITION_MISMATCH:{symbol}:local={local_positions.get(symbol)}:"
+                f"external={external_positions.get(symbol)}"
+            )
+
+    local_orders = {order.order_id: order for order in store.list_orders()}
+    for order_id in sorted(set(local_orders) | set(external_orders)):
+        local = local_orders.get(order_id)
+        external = external_orders.get(order_id)
+        if local is None:
+            reasons.append(f"EXTERNAL_ORPHAN_ORDER:{order_id}")
+            continue
+        if external is None:
+            if local.status not in store.TERMINAL_ORDER_STATUSES:
+                reasons.append(f"LOCAL_ORDER_MISSING_EXTERNALLY:{order_id}")
+            continue
+        local_tuple = (
+            local.symbol, local.side, local.quantity, local.filled_quantity, local.status
+        )
+        if local_tuple != external:
+            reasons.append(
+                f"ORDER_MISMATCH:{order_id}:local={local_tuple}:external={external}"
+            )
+
+    trusted = not any(
+        reason in {"SNAPSHOT_SOURCE_MISSING", "SNAPSHOT_TIMEZONE_MISSING",
+                   "SNAPSHOT_FROM_FUTURE", "SNAPSHOT_STALE", "SNAPSHOT_INCOMPLETE"}
+        or reason.startswith("SNAPSHOT_INVALID:")
+        for reason in reasons
+    )
+    return FuturesAccountReconciliation(
+        consistent=not reasons,
+        trusted=trusted,
+        reasons=tuple(reasons),
+        observed_at=observed,
+    )
