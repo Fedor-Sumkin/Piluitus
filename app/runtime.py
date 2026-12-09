@@ -71,6 +71,8 @@ class FuturesRuntime:
         self._connected = False
         self._closed = False
         self.market_manager: FuturesMarketDataManager | None = None
+        self._active_market_roots: frozenset[str] = frozenset()
+        self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
 
     async def connect_finam(self) -> dict[str, Any]:
         if self._closed:
@@ -114,6 +116,10 @@ class FuturesRuntime:
     async def refresh_contracts(self) -> dict[str, Any]:
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam must be authenticated before contract discovery")
+        if self.market_manager and self.market_manager.status().get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
+            raise RuntimeError("Stop Futures market data before refreshing contract metadata")
+        if self.research is not None:
+            self.research.reset_market_state()
         specs = await self.broker.get_futures_contract_specs()
         filtered = [spec for spec in specs if spec.exchange.upper() in self._allowed_mics]
         count = self.registry.replace(filtered)
@@ -143,8 +149,25 @@ class FuturesRuntime:
         return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
 
     def _on_market_event(self, event: dict[str, Any]) -> None:
+        self._feed_validation["received"] += 1
+        if not isinstance(event, dict):
+            self._feed_validation["malformed"] += 1
+            return
+        kind = str(event.get("event_type") or "").strip().upper()
+        root = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        try:
+            received = float(event.get("received_monotonic") or 0.0)
+        except (TypeError, ValueError, OverflowError):
+            received = 0.0
+        if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not root or received <= 0 or not isfinite(received):
+            self._feed_validation["malformed"] += 1
+            return
+        if self._active_market_roots and root not in self._active_market_roots:
+            self._feed_validation["unexpected_symbol"] += 1
+            return
         if self.research is None:
             return
+        self._feed_validation["accepted"] += 1
         observation = self.research.ingest(event)
         if observation is not None:
             self.diagnostics.record(observation)
@@ -164,6 +187,7 @@ class FuturesRuntime:
             )
         # A new stream must build a new provider snapshot; never reuse an old book.
         self.research.reset_market_state()
+        self._active_market_roots = frozenset(x.split("@", 1)[0] for x in symbols)
         self.market_manager = FuturesMarketDataManager(
             self.broker, self._on_market_event,
             on_disconnect=self._on_market_data_disconnect,
@@ -171,6 +195,7 @@ class FuturesRuntime:
         return await self.market_manager.start(symbols)
 
     def _on_market_data_disconnect(self) -> None:
+        self._active_market_roots = frozenset()
         if self.research is not None:
             self.research.reset_market_state()
 
@@ -218,6 +243,7 @@ class FuturesRuntime:
                 "configured_symbols": sorted(self.units),
                 "diagnostics": self.research.diagnostics() if self.research else {},
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
+                "feed_validation": dict(self._feed_validation),
             },
             "paper": {"status": "DISARMED", "worker_started": False,
                       "order_submission_enabled": False,
