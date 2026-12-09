@@ -16,7 +16,8 @@ def _mapping(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _decimal(value: Any) -> Decimal | None:
+def _finite_decimal(value: Any) -> Decimal | None:
+    """Parse Finam decimal/Quotation values without losing fractional nanos."""
     if isinstance(value, dict):
         if "value" in value:
             value = value.get("value")
@@ -31,7 +32,12 @@ def _decimal(value: Any) -> Decimal | None:
         result = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return None
-    return result if result.is_finite() and result > 0 else None
+    return result if result.is_finite() else None
+
+
+def _decimal(value: Any) -> Decimal | None:
+    result = _finite_decimal(value)
+    return result if result is not None and result > 0 else None
 
 
 def _date(value: Any) -> date | None:
@@ -97,13 +103,9 @@ def _price_tick_and_bands(
     # threshold belongs to the upper band (step_from_threshold).
     price_step = _mapping(asset.get("price_step"))
     low_step = _decimal(price_step.get("step"))
-    threshold_raw = price_step.get("threshold_price")
+    threshold = _finite_decimal(price_step.get("threshold_price"))
     high_step = _decimal(price_step.get("step_from_threshold"))
-    if isinstance(threshold_raw, dict):
-        threshold_raw = threshold_raw.get("value", threshold_raw.get("units"))
-    try:
-        threshold = Decimal(str(threshold_raw))
-    except (InvalidOperation, TypeError, ValueError):
+    if threshold is None:
         return None, ()
     if (
         low_step is None or high_step is None
