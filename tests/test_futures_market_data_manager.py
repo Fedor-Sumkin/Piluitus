@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 from app.market_data import FuturesMarketDataManager, validate_finam_symbols
 
@@ -119,3 +120,44 @@ def test_market_manager_refuses_to_start_without_jwt():
             raise AssertionError("market manager started without JWT")
 
     asyncio.run(scenario())
+
+
+
+def test_market_manager_drops_stale_queued_events_before_research():
+    broker = FakeBroker()
+    received = []
+    manager = FuturesMarketDataManager(broker, received.append, max_book_age_sec=1.5)
+
+    async def scenario():
+        await manager.queue.put({
+            "event_type": "ORDER_BOOK",
+            "ticker": "RIH7",
+            "received_monotonic": time.monotonic() - 5.0,
+        })
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["stale_dropped"]:
+                break
+            await asyncio.sleep(0.001)
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        assert received == []
+        assert manager.status()["counts"]["stale_dropped"] == 1
+
+    asyncio.run(scenario())
+
+
+def test_market_manager_reports_book_and_trade_freshness_independently():
+    broker = FakeBroker()
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+    now = time.monotonic()
+    manager._last_event_monotonic = {"order_book": now, "trades": None}
+    health = manager.status()["feed_health"]
+    assert health["order_book"]["state"] == "FRESH"
+    assert health["order_book"]["fresh"] is True
+    assert health["trades"]["state"] == "WAITING_FOR_DATA"
+    assert health["trades"]["fresh"] is False

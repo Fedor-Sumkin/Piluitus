@@ -157,6 +157,10 @@ class FuturesRuntime:
             self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
         except (TypeError, ValueError, OverflowError):
             self._max_book_age_sec = 0.0
+        try:
+            self._max_trade_age_sec = float(self._market_data_config.get("max_trade_age_sec", 3.0))
+        except (TypeError, ValueError, OverflowError):
+            self._max_trade_age_sec = 0.0
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
@@ -367,6 +371,8 @@ class FuturesRuntime:
         self.market_manager = FuturesMarketDataManager(
             self.broker, self._on_market_event,
             on_disconnect=self._on_market_data_disconnect,
+            max_book_age_sec=self._max_book_age_sec,
+            max_trade_age_sec=self._max_trade_age_sec,
         )
         return await self.market_manager.start(symbols)
 

@@ -37,18 +37,25 @@ class FuturesMarketDataManager:
     def __init__(
         self, broker: Any, on_event: Callable[[dict[str, Any]], Any], *,
         on_disconnect: Callable[[], Any] | None = None, queue_capacity: int = 5000,
+        max_book_age_sec: float = 1.5, max_trade_age_sec: float = 3.0,
     ):
         self.broker = broker
         self.on_event = on_event
         self.on_disconnect = on_disconnect
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
+        self.max_book_age_sec = max(0.0, float(max_book_age_sec))
+        self.max_trade_age_sec = max(0.0, float(max_trade_age_sec))
+        self._last_event_monotonic: dict[str, float | None] = {
+            "order_book": None, "trades": None,
+        }
+        self._last_processed_lag_sec: float | None = None
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
         self._stream_task: asyncio.Task | None = None
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
         self._connected = False
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
@@ -59,7 +66,9 @@ class FuturesMarketDataManager:
             raise RuntimeError("Finam JWT is not available")
         self._stop = asyncio.Event()
         self._error = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
+        self._last_event_monotonic = {"order_book": None, "trades": None}
+        self._last_processed_lag_sec = None
         self._status = "STARTING"
         self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
@@ -176,8 +185,19 @@ class FuturesMarketDataManager:
         kind = str(event.get("event_type") or "").upper()
         if kind == "ORDER_BOOK":
             self._counts["order_book"] += 1
-        elif kind == "INSTRUMENT_TRADE":
+            feed_key = "order_book"
+        elif kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
             self._counts["trades"] += 1
+            feed_key = "trades"
+        else:
+            feed_key = ""
+        if feed_key:
+            try:
+                received = float(event.get("received_monotonic") or 0.0)
+            except (TypeError, ValueError, OverflowError):
+                received = 0.0
+            if received > 0 and received <= time.monotonic():
+                self._last_event_monotonic[feed_key] = received
         try:
             self.queue.put_nowait(event)
         except asyncio.QueueFull:
@@ -191,6 +211,22 @@ class FuturesMarketDataManager:
             while not self._stop.is_set():
                 event = await self.queue.get()
                 try:
+                    kind = str(event.get("event_type") or "").strip().upper()
+                    max_age = (
+                        self.max_book_age_sec if kind == "ORDER_BOOK"
+                        else self.max_trade_age_sec if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}
+                        else 0.0
+                    )
+                    try:
+                        received = float(event.get("received_monotonic") or 0.0)
+                    except (TypeError, ValueError, OverflowError):
+                        received = 0.0
+                    now = time.monotonic()
+                    age = now - received
+                    if max_age <= 0 or received <= 0 or age < 0 or age > max_age:
+                        self._counts["stale_dropped"] += 1
+                        continue
+                    self._last_processed_lag_sec = age
                     result = self.on_event(event)
                     if inspect.isawaitable(result):
                         await result
@@ -219,10 +255,32 @@ class FuturesMarketDataManager:
         return self.status()
 
     def status(self) -> dict[str, Any]:
+        now = time.monotonic()
+
+        def feed_state(key: str, max_age: float) -> dict[str, Any]:
+            received = self._last_event_monotonic.get(key)
+            age = max(0.0, now - received) if received is not None else None
+            return {
+                "age_sec": round(age, 3) if age is not None else None,
+                "fresh": age is not None and age <= max_age,
+                "max_age_sec": max_age,
+                "state": "WAITING_FOR_DATA" if age is None else (
+                    "FRESH" if age <= max_age else "STALE"
+                ),
+            }
+
         return {
             "status": self._status, "connected": self._connected,
             "symbols": list(self.symbols),
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "counts": dict(self._counts), "queue_depth": self.queue.qsize(),
+            "feed_health": {
+                "order_book": feed_state("order_book", self.max_book_age_sec),
+                "trades": feed_state("trades", self.max_trade_age_sec),
+                "last_processed_lag_sec": (
+                    round(self._last_processed_lag_sec, 3)
+                    if self._last_processed_lag_sec is not None else None
+                ),
+            },
             "error": self._error,
         }
