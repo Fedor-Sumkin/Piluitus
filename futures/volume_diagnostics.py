@@ -15,10 +15,15 @@ from typing import Any, Mapping
 class FuturesFeedVolumeDiagnostics:
     """Keep compact raw-size samples by exact contract and feed event type."""
 
-    def __init__(self, *, history_limit: int = 20) -> None:
+    def __init__(self, *, history_limit: int = 20, contract_symbols: Mapping[str, str] | None = None) -> None:
         if isinstance(history_limit, bool) or not isinstance(history_limit, int) or history_limit < 1:
             raise ValueError("history_limit must be a positive integer")
         self._history_limit = history_limit
+        self._contract_symbols = {
+            str(root).strip().upper(): str(symbol).strip().upper()
+            for root, symbol in (contract_symbols or {}).items()
+            if str(root).strip() and str(symbol).strip()
+        }
         self._rows: dict[tuple[str, str], dict[str, Any]] = {}
         self._lock = Lock()
 
@@ -30,9 +35,11 @@ class FuturesFeedVolumeDiagnostics:
             return None
         return number if number.is_finite() and number > 0 else None
 
-    @staticmethod
-    def _symbol(event: Mapping[str, Any]) -> str:
-        return str(event.get("finam_symbol") or event.get("symbol") or event.get("ticker") or "").strip().upper()
+    def _symbol(self, event: Mapping[str, Any]) -> str:
+        raw = str(event.get("finam_symbol") or event.get("symbol") or event.get("ticker") or "").strip().upper()
+        if "@" in raw:
+            return raw
+        return self._contract_symbols.get(raw, raw)
 
     def record(self, event: Mapping[str, Any]) -> None:
         if not isinstance(event, Mapping):

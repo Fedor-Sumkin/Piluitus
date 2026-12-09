@@ -158,7 +158,10 @@ class FuturesRuntime:
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
-        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(history_limit=20)
+        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(
+            history_limit=20,
+            contract_symbols={root: spec["finam_symbol"] for root, spec in self.units.items()},
+        )
         self._connection_status = "NOT_CONNECTED"
         self._connection_error: str | None = None
         self._connected = False
