@@ -51,7 +51,9 @@ def parse_moex_futures_security(
         else:
             continue
         secid = str(record.get("SECID") or "").strip().upper()
-        board = str(record.get("BOARDID") or "RFUD").strip().upper()
+        # BOARDID is part of the identity. Never silently assume RFUD when
+        # the source omits it: a row from another board must not be accepted.
+        board = str(record.get("BOARDID") or "").strip().upper()
         if secid != expected or board != "RFUD":
             continue
         try:

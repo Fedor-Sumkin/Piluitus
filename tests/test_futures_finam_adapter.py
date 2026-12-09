@@ -90,20 +90,23 @@ def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     assert spec.is_tradable is False
 
 
-def test_moex_iss_parser_uses_exact_security_and_last_trade_date():
+def test_moex_iss_parser_uses_exact_exchange_symbol_and_last_trade_date():
     from futures.moex_iss import parse_moex_futures_security
 
+    # MOEX's public contract card distinguishes the exchange trading symbol
+    # (SiH7) from the display/product name (Si-3.27).
     payload = {
         "securities": {
             "columns": [
                 "SECID", "BOARDID", "DECIMALS", "MINSTEP", "STEPPRICE",
                 "LOTVOLUME", "INITIALMARGIN", "LASTTRADEDATE", "LASTDELDATE",
             ],
-            "data": [["Si-3.27", "RFUD", 0, 1, 1, 1000, 12000, "2027-03-18", "2027-03-19"]],
+            "data": [["SiH7", "RFUD", 0, 1, 1, 1000, 12000, "2027-03-18", "2027-03-19"]],
         }
     }
-    result = parse_moex_futures_security(payload, "Si-3.27")
+    result = parse_moex_futures_security(payload, "SiH7")
     assert result is not None
+    assert result["symbol"] == "SiH7"
     assert result["price_tick"] == Decimal("1")
     assert result["tick_value"] == Decimal("1")
     assert result["lot_volume"] == 1000
@@ -112,16 +115,36 @@ def test_moex_iss_parser_uses_exact_security_and_last_trade_date():
     assert result["expiration_date"] == "2027-03-19"
 
 
-def test_moex_iss_parser_rejects_mismatched_security():
+def test_moex_iss_parser_rejects_mismatched_security_and_missing_board():
+    from futures.moex_iss import parse_moex_futures_security
+
+    mismatched = {
+        "securities": {
+            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
+            "data": [["EuH7", "RFUD", 0, 1, "2027-03-18"]],
+        }
+    }
+    assert parse_moex_futures_security(mismatched, "SiH7") is None
+
+    missing_board = {
+        "securities": {
+            "columns": ["SECID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
+            "data": [["SiH7", 0, 1, "2027-03-18"]],
+        }
+    }
+    assert parse_moex_futures_security(missing_board, "SiH7") is None
+
+
+def test_moex_iss_parser_does_not_confuse_display_name_with_exchange_symbol():
     from futures.moex_iss import parse_moex_futures_security
 
     payload = {
         "securities": {
             "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
-            "data": [["Eu-3.27", "RFUD", 0, 1, "2027-03-18"]],
+            "data": [["Si-3.27", "RFUD", 0, 1, "2027-03-18"]],
         }
     }
-    assert parse_moex_futures_security(payload, "Si-3.27") is None
+    assert parse_moex_futures_security(payload, "SiH7") is None
 
 
 def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(monkeypatch):
