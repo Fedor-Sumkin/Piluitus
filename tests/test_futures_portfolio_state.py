@@ -213,9 +213,6 @@ def test_recorded_order_rejects_mismatched_fill_identity_atomically(tmp_path):
     store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
     with pytest.raises(FuturesPaperStateError, match="order identity"):
         store.apply_fill(
-            spec=make_spec(), fill_id="bad-symbol", order_id="o1",
-            side="BUY", quantity=1, price="100", fee="1",
-        ) if False else store.apply_fill(
             spec=make_spec(symbol="Other@RTSX"), fill_id="bad-symbol",
             order_id="o1", side="BUY", quantity=1, price="100", fee="1",
         )
