@@ -6,6 +6,7 @@ import logging
 import time
 from math import isfinite
 from typing import Any, Callable, Mapping
+from datetime import datetime, timezone
 
 from app.market_data import FuturesMarketDataManager
 from exchange.finam_client import FinamBrokerClient
@@ -14,6 +15,9 @@ from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
+from futures.finam_account import fetch_finam_account_snapshot
+from futures.reconciliation import reconcile_futures_account
+from futures.portfolio_state import FuturesPaperStateStore
 
 logger = logging.getLogger("Piluitus.FuturesApp")
 
@@ -167,6 +171,11 @@ class FuturesRuntime:
             history_limit=20, storage_path=volume_storage_path,
             max_contract_event_rows=max_diagnostic_rows,
         )
+        paper_state_path = str(self._market_data_config.get(
+            "paper_state_database_path", "data/futures/paper_state.sqlite3"
+        ) or "").strip()
+        self.paper_state = FuturesPaperStateStore(paper_state_path) if paper_state_path else None
+        self._last_account_reconciliation: dict[str, Any] | None = None
         self._connection_status = "NOT_CONNECTED"
         self._connection_error: str | None = None
         self._connected = False
@@ -229,6 +238,48 @@ class FuturesRuntime:
             "allowed_mics": sorted(self._allowed_mics),
             "registry": self._contract_summary(),
         }
+
+    async def reconcile_account(self) -> dict[str, Any]:
+        """Read-only Finam account comparison; never repairs state or routes orders."""
+        if not self._connected or self.broker is None:
+            raise RuntimeError("Finam authentication is required before account reconciliation")
+        if self.paper_state is None:
+            raise RuntimeError("Futures PAPER state database is not configured")
+        discover = getattr(self.broker, "discover_accounts", None)
+        if not callable(discover):
+            raise RuntimeError("Finam account discovery is unavailable")
+        account_id = await discover()
+        if not account_id:
+            raise RuntimeError("No unambiguous Finam account is authorized for the configured demo/live mode")
+        snapshot = await fetch_finam_account_snapshot(client=self.broker, account_id=account_id)
+        now = datetime.now(timezone.utc)
+        result = reconcile_futures_account(
+            store=self.paper_state, snapshot=snapshot, now=now,
+            max_snapshot_age_seconds=10.0,
+        )
+        audit_id = self.paper_state.record_reconciliation(
+            source=snapshot.source, trusted=result.trusted,
+            consistent=result.consistent, reasons=(*snapshot.reasons, *result.reasons),
+            observed_at=result.observed_at, attempted_at=now,
+        )
+        payload = {
+            "status": "CONSISTENT" if result.consistent and result.trusted else "BLOCKED",
+            "trusted": result.trusted,
+            "consistent": result.consistent,
+            "source": snapshot.source,
+            "observed_at": result.observed_at.isoformat() if result.observed_at else None,
+            "audit_id": audit_id,
+            "snapshot_complete": snapshot.complete,
+            "snapshot_reasons": list(snapshot.reasons),
+            "reasons": list(result.reasons),
+            "positions_count": len(snapshot.positions),
+            "orders_count": len(snapshot.orders),
+            "read_only": True,
+            "state_repair_performed": False,
+            "order_actions_performed": False,
+        }
+        self._last_account_reconciliation = payload
+        return payload
 
     def subscription_symbols(self) -> tuple[str, ...]:
         """Match exact catalog identifiers with explicit units; reject ambiguous roots."""
@@ -381,7 +432,9 @@ class FuturesRuntime:
             },
             "paper": {"status": "DISARMED", "worker_started": False,
                       "order_submission_enabled": False,
-                      "readiness": self._paper_readiness()},
+                      "readiness": self._paper_readiness(),
+                      "account_reconciliation": self._last_account_reconciliation,
+                      "reconciliation_history": list(self.paper_state.reconciliation_history(limit=10)) if self.paper_state else []},
             "market_data": market_status,
         }
 

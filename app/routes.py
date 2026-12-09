@@ -48,6 +48,14 @@ async def futures_contracts_refresh(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.post("/api/v1/futures/account/reconcile")
+async def futures_account_reconcile(request: Request) -> dict[str, Any]:
+    try:
+        return await _runtime(request).reconcile_account()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/api/v1/futures/market-data/start")
 async def futures_market_data_start(request: Request) -> dict[str, Any]:
     try:
