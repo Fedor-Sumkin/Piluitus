@@ -32,6 +32,8 @@
   "FUTURES_SESSIONS": {},
   "FUTURES_MARKET_DATA": {
     "max_book_age_sec": 1.5,
-    "diagnostic_symbols": []
+    "diagnostic_symbols": [],
+    "diagnostics_storage_path": "data/futures/volume_diagnostics.sqlite3",
+    "max_diagnostic_contract_rows": 100
   }
 }

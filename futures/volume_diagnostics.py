@@ -10,13 +10,16 @@ from collections import deque
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from threading import Lock
+import json
+import sqlite3
+from pathlib import Path
 from typing import Any, Mapping
 
 
 class FuturesFeedVolumeDiagnostics:
     """Keep compact raw-size samples by exact contract and feed event type."""
 
-    def __init__(self, *, history_limit: int = 20, contract_symbols: Mapping[str, str] | None = None) -> None:
+    def __init__(self, *, history_limit: int = 20, contract_symbols: Mapping[str, str] | None = None, storage_path: str | None = None, max_contract_event_rows: int = 100) -> None:
         if isinstance(history_limit, bool) or not isinstance(history_limit, int) or history_limit < 1:
             raise ValueError("history_limit must be a positive integer")
         self._history_limit = history_limit
@@ -25,8 +28,65 @@ class FuturesFeedVolumeDiagnostics:
             for root, symbol in (contract_symbols or {}).items()
             if str(root).strip() and str(symbol).strip()
         }
+        if isinstance(max_contract_event_rows, bool) or not isinstance(max_contract_event_rows, int) or max_contract_event_rows < 1:
+            raise ValueError("max_contract_event_rows must be a positive integer")
+        self._max_contract_event_rows = max_contract_event_rows
+        self._storage_path = str(storage_path or "").strip()
+        self._storage_error: str | None = None
+        self._db: sqlite3.Connection | None = None
         self._rows: dict[tuple[str, str], dict[str, Any]] = {}
         self._lock = Lock()
+        if self._storage_path:
+            self._open_storage()
+
+    def _open_storage(self) -> None:
+        try:
+            path = Path(self._storage_path).expanduser()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(str(path), timeout=5.0, check_same_thread=False)
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+            self._db.execute("""CREATE TABLE IF NOT EXISTS volume_diagnostics (
+                symbol TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL, PRIMARY KEY(symbol, event_type)
+            )""")
+            self._db.commit()
+            for symbol, event_type, payload in self._db.execute(
+                "SELECT symbol, event_type, payload FROM volume_diagnostics ORDER BY updated_at DESC LIMIT ?",
+                (self._max_contract_event_rows,),
+            ):
+                try:
+                    row = json.loads(payload)
+                    row["samples"] = deque(row.get("samples", []), maxlen=self._history_limit)
+                    self._rows[(symbol, event_type)] = row
+                except (TypeError, ValueError):
+                    continue
+        except (OSError, sqlite3.Error) as exc:
+            self._storage_error = type(exc).__name__
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def _persist_row(self, row: Mapping[str, Any]) -> None:
+        if self._db is None:
+            return
+        try:
+            payload = dict(row)
+            payload["samples"] = list(row["samples"])
+            self._db.execute(
+                "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(symbol,event_type) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
+                (row["symbol"], row["event_type"], json.dumps(payload, separators=(",", ":")), row["last_received_at_utc"]),
+            )
+            self._db.execute(
+                "DELETE FROM volume_diagnostics WHERE (symbol,event_type) NOT IN "
+                "(SELECT symbol,event_type FROM volume_diagnostics ORDER BY updated_at DESC LIMIT ?)",
+                (self._max_contract_event_rows,),
+            )
+            self._db.commit()
+            self._storage_error = None
+        except sqlite3.Error as exc:
+            self._storage_error = type(exc).__name__
 
     @staticmethod
     def _number(value: Any) -> Decimal | None:
@@ -109,6 +169,13 @@ class FuturesFeedVolumeDiagnostics:
                 if current_max is None or number > current_max:
                     row["max_raw_quantity"] = number
                 row["samples"].append(str(number))
+            self._persist_row(row)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
 
     def diagnostics(self) -> dict[str, Any]:
         with self._lock:
@@ -137,5 +204,12 @@ class FuturesFeedVolumeDiagnostics:
                 "timestamp_semantics": "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
                 "feeds_into_research_or_paper": False,
                 "history_limit_per_contract_event_type": self._history_limit,
+                "storage": {
+                    "enabled": bool(self._storage_path),
+                    "backend": "SQLITE" if self._storage_path else "MEMORY_ONLY",
+                    "status": "OK" if self._db is not None else ("DISABLED" if not self._storage_path else "ERROR"),
+                    "error": self._storage_error,
+                    "max_contract_event_rows": self._max_contract_event_rows,
+                },
                 "contracts_event_types": rows,
             }

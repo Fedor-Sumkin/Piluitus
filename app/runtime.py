@@ -158,7 +158,15 @@ class FuturesRuntime:
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
-        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(history_limit=20)
+        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "data/futures/volume_diagnostics.sqlite3") or "").strip()
+        try:
+            max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
+        except (TypeError, ValueError, OverflowError):
+            max_diagnostic_rows = 100
+        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(
+            history_limit=20, storage_path=volume_storage_path,
+            max_contract_event_rows=max_diagnostic_rows,
+        )
         self._connection_status = "NOT_CONNECTED"
         self._connection_error: str | None = None
         self._connected = False
@@ -382,3 +390,4 @@ class FuturesRuntime:
         await self.stop_market_data()
         self._connected = False
         self.broker = None
+        self.volume_diagnostics.close()

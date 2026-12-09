@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 
@@ -50,6 +52,25 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(row["quantity_count"], 3)
         self.assertEqual(row["samples"], ["2", "3"])
         self.assertEqual(row["events_without_quantity"], 3)
+
+    def test_persists_observations_across_restart_and_bounds_contract_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "nested" / "volume.sqlite3")
+            first = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
+            first.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "7"})
+            first.close()
+            second = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
+            row = second.diagnostics()["contracts_event_types"][0]
+            self.assertEqual(row["symbol"], "RIH7@RTSX")
+            self.assertEqual(row["samples"], ["7"])
+            self.assertEqual(row["event_count"], 1)
+            self.assertEqual(second.diagnostics()["storage"]["status"], "OK")
+            second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "SIH7@RTSX", "size": "2"})
+            second.record({"event_type": "ORDER_BOOK", "ticker": "NGH7@RTSX", "bid_levels": [[1, 3]]})
+            second.close()
+            bounded = FuturesFeedVolumeDiagnostics(storage_path=path, max_contract_event_rows=1)
+            self.assertLessEqual(len(bounded.diagnostics()["contracts_event_types"]), 1)
+            bounded.close()
 
     def test_unknown_event_or_symbol_is_ignored(self):
         diagnostics = FuturesFeedVolumeDiagnostics()
