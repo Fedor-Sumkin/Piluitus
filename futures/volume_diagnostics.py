@@ -1,0 +1,114 @@
+"""Bounded diagnostics for raw Finam Futures volume fields.
+
+Values are recorded exactly as received and are never assigned a unit or
+converted. This is observation evidence for later controlled reconciliation,
+not input to Research, risk, sizing, or PAPER execution.
+"""
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from decimal import Decimal, InvalidOperation
+from threading import Lock
+from typing import Any, Mapping
+
+
+class FuturesFeedVolumeDiagnostics:
+    """Keep compact raw-size samples by exact contract and feed event type."""
+
+    def __init__(self, *, history_limit: int = 20) -> None:
+        if isinstance(history_limit, bool) or not isinstance(history_limit, int) or history_limit < 1:
+            raise ValueError("history_limit must be a positive integer")
+        self._history_limit = history_limit
+        self._rows: dict[tuple[str, str], dict[str, Any]] = {}
+        self._lock = Lock()
+
+    @staticmethod
+    def _number(value: Any) -> Decimal | None:
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        return number if number.is_finite() and number > 0 else None
+
+    @staticmethod
+    def _symbol(event: Mapping[str, Any]) -> str:
+        return str(event.get("finam_symbol") or event.get("symbol") or event.get("ticker") or "").strip().upper()
+
+    def record(self, event: Mapping[str, Any]) -> None:
+        if not isinstance(event, Mapping):
+            return
+        symbol = self._symbol(event)
+        kind = str(event.get("event_type") or "").strip().upper()
+        if not symbol or kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+            return
+
+        values: list[Decimal] = []
+        if kind == "ORDER_BOOK":
+            for field in ("bid_levels", "ask_levels"):
+                levels = event.get(field)
+                if not isinstance(levels, (list, tuple)):
+                    continue
+                for level in levels:
+                    if isinstance(level, Mapping):
+                        raw = level.get("size", level.get("quantity", level.get("volume")))
+                    elif isinstance(level, (list, tuple)) and len(level) >= 2:
+                        raw = level[1]
+                    else:
+                        continue
+                    number = self._number(raw)
+                    if number is not None:
+                        values.append(number)
+        else:
+            raw = event.get("size", event.get("quantity", event.get("volume")))
+            number = self._number(raw)
+            if number is not None:
+                values.append(number)
+
+        key = (symbol, kind)
+        with self._lock:
+            row = self._rows.setdefault(key, {
+                "symbol": symbol,
+                "event_type": kind,
+                "unit": "UNVERIFIED_RAW_PROVIDER_UNITS",
+                "event_count": 0,
+                "quantity_count": 0,
+                "min_raw_quantity": None,
+                "max_raw_quantity": None,
+                "samples": deque(maxlen=self._history_limit),
+                "events_without_quantity": 0,
+            })
+            row["event_count"] += 1
+            if not values:
+                row["events_without_quantity"] += 1
+            for number in values:
+                row["quantity_count"] += 1
+                current_min = row["min_raw_quantity"]
+                current_max = row["max_raw_quantity"]
+                if current_min is None or number < current_min:
+                    row["min_raw_quantity"] = number
+                if current_max is None or number > current_max:
+                    row["max_raw_quantity"] = number
+                row["samples"].append(str(number))
+
+    def diagnostics(self) -> dict[str, Any]:
+        with self._lock:
+            rows = []
+            for key in sorted(self._rows):
+                row = self._rows[key]
+                rows.append({
+                    "symbol": row["symbol"],
+                    "event_type": row["event_type"],
+                    "unit": row["unit"],
+                    "event_count": row["event_count"],
+                    "quantity_count": row["quantity_count"],
+                    "min_raw_quantity": str(row["min_raw_quantity"]) if row["min_raw_quantity"] is not None else None,
+                    "max_raw_quantity": str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None,
+                    "samples": list(row["samples"]),
+                    "events_without_quantity": row["events_without_quantity"],
+                })
+            return {
+                "purpose": "CONTROLLED_RECONCILIATION_ONLY",
+                "feeds_into_research_or_paper": False,
+                "history_limit_per_contract_event_type": self._history_limit,
+                "contracts_event_types": rows,
+            }

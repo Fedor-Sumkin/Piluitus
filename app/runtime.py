@@ -12,6 +12,7 @@ from exchange.finam_client import FinamBrokerClient
 from futures.contract_registry import FuturesContractRegistry
 from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
+from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
 
 logger = logging.getLogger("Piluitus.FuturesApp")
@@ -157,6 +158,7 @@ class FuturesRuntime:
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
+        self.volume_diagnostics = FuturesFeedVolumeDiagnostics(history_limit=20)
         self._connection_status = "NOT_CONNECTED"
         self._connection_error: str | None = None
         self._connected = False
@@ -259,6 +261,7 @@ class FuturesRuntime:
         if self.research is None:
             return
         self._feed_validation["accepted"] += 1
+        self.volume_diagnostics.record(event)
         observation = self.research.ingest(event)
         if observation is not None:
             self.diagnostics.record(observation)
@@ -343,6 +346,7 @@ class FuturesRuntime:
                 "diagnostics": self.research.diagnostics() if self.research else {},
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
                 "feed_validation": dict(self._feed_validation),
+                "raw_volume_observations": self.volume_diagnostics.diagnostics(),
             },
             "paper": {"status": "DISARMED", "worker_started": False,
                       "order_submission_enabled": False,
