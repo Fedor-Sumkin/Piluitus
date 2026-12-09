@@ -48,7 +48,7 @@ def _observation(status="SHADOW_READY"):
     )
 
 
-def _run(bridge, observation):
+def _run(bridge, observation, *, include_exit_fee=True):
     contract = _contract()
     return bridge.process_observation(
         observation,
@@ -61,7 +61,9 @@ def _run(bridge, observation):
         execution_fee_per_contract=Decimal("2"),
         books={contract.symbol: _book()},
         contracts={contract.symbol: contract},
-        exit_fee_per_contract={},
+        exit_fee_per_contract=(
+            {contract.symbol: Decimal("2")} if include_exit_fee else {}
+        ),
         starting_equity=Decimal("100000"),
         session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
         session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
@@ -93,6 +95,18 @@ def test_ready_observation_runs_through_paper_pipeline(tmp_path):
     assert result.decision.eligible
     assert result.report.filled_quantity == 2
     assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+
+def test_ready_observation_without_exit_fee_schedule_is_blocked(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    bridge = FuturesResearchPaperBridge(FuturesPaperPipeline(store=store))
+
+    result = _run(bridge, _observation(), include_exit_fee=False)
+
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("ROUND_TRIP_FEE_SCHEDULE_MISSING_OR_INCONSISTENT",)
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
 
 
 def test_repeated_observation_uses_same_candidate_lifecycle(tmp_path):
