@@ -201,6 +201,40 @@ class FuturesFeedVolumeDiagnostics:
                 self._db.close()
                 self._db = None
 
+    def _combined_trade_row(self, feeds: Mapping[str, dict[str, Any]]) -> dict[str, Any] | None:
+        """Combine legacy/singular and canonical/plural trade event aliases."""
+        candidates = [
+            feeds[name] for name in ("INSTRUMENT_TRADE", "INSTRUMENT_TRADES")
+            if name in feeds
+        ]
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+
+        details = sorted(
+            (item for row in candidates for item in row["sample_details"]),
+            key=lambda item: item.get("received_at_utc") or "",
+        )[-self._history_limit:]
+        minimums = [row["min_raw_quantity"] for row in candidates if row["min_raw_quantity"] is not None]
+        maximums = [row["max_raw_quantity"] for row in candidates if row["max_raw_quantity"] is not None]
+        first_times = [row["first_received_at_utc"] for row in candidates if row["first_received_at_utc"]]
+        last_times = [row["last_received_at_utc"] for row in candidates if row["last_received_at_utc"]]
+        return {
+            "symbol": candidates[0]["symbol"],
+            "event_type": "INSTRUMENT_TRADES",
+            "unit": "UNVERIFIED_RAW_PROVIDER_UNITS",
+            "event_count": sum(row["event_count"] for row in candidates),
+            "quantity_count": sum(row["quantity_count"] for row in candidates),
+            "min_raw_quantity": min(minimums) if minimums else None,
+            "max_raw_quantity": max(maximums) if maximums else None,
+            "samples": [item["quantity"] for item in details],
+            "sample_details": details,
+            "events_without_quantity": sum(row["events_without_quantity"] for row in candidates),
+            "first_received_at_utc": min(first_times) if first_times else None,
+            "last_received_at_utc": max(last_times) if last_times else None,
+        }
+
     def diagnostics(self) -> dict[str, Any]:
         with self._lock:
             rows = []
@@ -230,7 +264,7 @@ class FuturesFeedVolumeDiagnostics:
             reconciliation = []
             for symbol, feeds in sorted(by_symbol.items()):
                 book = feeds.get("ORDER_BOOK")
-                trade = feeds.get("INSTRUMENT_TRADE") or feeds.get("INSTRUMENT_TRADES")
+                trade = self._combined_trade_row(feeds)
                 present = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if row]
                 missing = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if not row]
                 alignment_gap = None
