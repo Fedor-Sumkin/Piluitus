@@ -96,6 +96,34 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["unit_assignment"], "UNVERIFIED")
         self.assertFalse(report["automatic_unit_inference"])
 
+    def test_reconciliation_combines_singular_and_plural_trade_event_aliases(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "bid_levels": [[100, size]],
+            })
+        for event_type, sizes in (
+            ("INSTRUMENT_TRADE", (1, 2)),
+            ("INSTRUMENT_TRADES", (3, 4, 5)),
+        ):
+            for size in sizes:
+                diagnostics.record({
+                    "event_type": event_type, "ticker": "RIH7@RTSX",
+                    "size": size,
+                })
+
+        result = diagnostics.diagnostics()
+        report = result["reconciliation"][0]
+        self.assertEqual(report["status"], "MANUAL_REVIEW_AVAILABLE")
+        self.assertEqual(report["trade_quantity_count"], 5)
+        self.assertEqual(
+            [sample["quantity"] for sample in report["trade_samples"]],
+            ["1", "2", "3", "4", "5"],
+        )
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
+
     def test_reconciliation_exposes_review_only_after_minimum_samples(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         for size in (1, 2, 3, 4, 5):
