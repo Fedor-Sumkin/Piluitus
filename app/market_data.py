@@ -91,6 +91,12 @@ class FuturesMarketDataManager:
                 await asyncio.sleep(0.025)
 
     async def _notify_disconnect(self) -> None:
+        # A reconnect must obtain fresh observations for every contract; never
+        # carry pre-disconnect feed timestamps into the new stream session.
+        self._last_event_monotonic = {"order_book": None, "trades": None}
+        for timestamps in self._symbol_event_monotonic.values():
+            timestamps["order_book"] = None
+            timestamps["trades"] = None
         if self.on_disconnect is None:
             return
         result = self.on_disconnect()

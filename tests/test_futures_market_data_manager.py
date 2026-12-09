@@ -272,3 +272,24 @@ def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
             pass
 
     asyncio.run(scenario())
+
+
+def test_disconnect_invalidates_all_per_symbol_feed_freshness():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._symbol_event_monotonic = {
+        "RIH7": {"order_book": time.monotonic(), "trades": time.monotonic()},
+    }
+    manager._last_event_monotonic = {
+        "order_book": time.monotonic(), "trades": time.monotonic(),
+    }
+
+    async def scenario():
+        await manager._notify_disconnect()
+        status = manager.status()
+        assert status["symbol_health"]["RIH7"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        assert status["symbol_health"]["RIH7"]["trades"]["state"] == "WAITING_FOR_DATA"
+        assert status["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        assert status["feed_health"]["trades"]["state"] == "WAITING_FOR_DATA"
+
+    asyncio.run(scenario())
