@@ -156,6 +156,13 @@ class FuturesPaperPipeline:
             )
 
         entry_price = book.asks[0].price if candidate.scenario.direction == "BUY" else book.bids[0].price
+        try:
+            exit_fee = Decimal(str(exit_fee_per_contract[symbol]))
+            round_trip_fee = Decimal(str(candidate.execution_fee_per_contract)) + exit_fee
+            if not exit_fee.is_finite() or exit_fee < 0 or round_trip_fee != Decimal(str(candidate.fee_round_trip_per_contract)):
+                raise ValueError("execution + exit fees do not match configured round-trip fee")
+        except (KeyError, ArithmeticError, TypeError, ValueError):
+            return FuturesPaperPipelineResult("BLOCKED", ("ROUND_TRIP_FEE_SCHEDULE_MISSING_OR_INCONSISTENT",), None, None, None, None)
         all_contracts = dict(contracts)
         all_contracts[symbol] = candidate.contract
         all_books = dict(books)

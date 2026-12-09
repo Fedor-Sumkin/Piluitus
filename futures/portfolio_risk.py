@@ -11,7 +11,7 @@ from math import isfinite
 from typing import Mapping
 
 from futures.contracts import FuturesContractSpec
-from futures.economics import calculate_gross_pnl
+from futures.economics import calculate_gross_pnl, calculate_required_margin
 from futures.order_flow import OrderBookState
 from futures.portfolio_state import FuturesPaperPosition, FuturesPaperStateStore
 
@@ -116,8 +116,10 @@ def mark_to_market_portfolio(
         if book.received_monotonic <= 0 or age < 0 or age > max_book_age_sec:
             raise FuturesPortfolioRiskError(f"{symbol}: order book is stale or receive time is invalid")
         bid, ask = book.bids[0].price, book.asks[0].price
-        if bid % spec.price_tick or ask % spec.price_tick:
-            raise FuturesPortfolioRiskError(f"{symbol}: best quote is not tick aligned")
+        bid_tick = spec.price_tick_for(bid)
+        ask_tick = spec.price_tick_for(ask)
+        if bid_tick is None or ask_tick is None or bid % bid_tick or ask % ask_tick:
+            raise FuturesPortfolioRiskError(f"{symbol}: best quote is not aligned to its verified price tick band")
         mark = bid if position.side == "BUY" else ask
         try:
             gross = calculate_gross_pnl(
@@ -132,7 +134,7 @@ def mark_to_market_portfolio(
             symbol=symbol, side=position.side, quantity=position.quantity,
             mark_price=mark, gross_unrealized_pnl=gross,
             net_unrealized_pnl=net, estimated_exit_fee=exit_fee,
-            margin_reserved=position.margin_reserved,
+            margin_reserved=calculate_required_margin(spec, position.quantity, position.side),
         ))
 
     totals = store.portfolio_totals()

@@ -59,14 +59,14 @@ class FuturesPaperFeeSchedule:
             raise FuturesPaperPolicyError(f"{symbol}: fee source is not confirmed")
         if verified is not True:
             raise FuturesPaperPolicyError(f"{symbol}: fees are not explicitly verified")
-        return cls(
-            symbol=str(symbol).strip().upper(),
-            round_trip_per_contract=_decimal(raw.get("round_trip_per_contract"), f"{symbol}.round_trip_per_contract"),
-            execution_per_contract=_decimal(raw.get("execution_per_contract"), f"{symbol}.execution_per_contract"),
-            exit_per_contract=_decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract"),
-            source=source,
-            verified=True,
-        )
+        round_trip = _decimal(raw.get("round_trip_per_contract"), f"{symbol}.round_trip_per_contract")
+        execution = _decimal(raw.get("execution_per_contract"), f"{symbol}.execution_per_contract")
+        exit_fee = _decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract")
+        if round_trip != execution + exit_fee:
+            raise FuturesPaperPolicyError(f"{symbol}: round_trip_per_contract must equal execution_per_contract + exit_per_contract")
+        return cls(symbol=str(symbol).strip().upper(), round_trip_per_contract=round_trip,
+                   execution_per_contract=execution, exit_per_contract=exit_fee,
+                   source=source, verified=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +146,7 @@ def calculate_futures_paper_position_size(
     stop_distance_ticks: int,
     slippage_ticks_per_side: Decimal | str | int | float,
     available_margin: Decimal | str | int | float,
+    entry_price: Decimal | str | int | float | None = None,
 ) -> FuturesPaperSizingResult:
     """Size down to contract step under both stop-risk and margin constraints."""
     if not config.enabled:
@@ -157,8 +158,13 @@ def calculate_futures_paper_position_size(
     if direction not in {"BUY", "SELL"}:
         raise FuturesPaperPolicyError("direction must be BUY or SELL")
     fees = config.fee_for(contract.symbol)
-    if contract.tick_value is None or contract.tick_value_source.lower() in {"", "unknown", "unconfirmed"}:
+    if contract.tick_value_source.lower() in {"", "unknown", "unconfirmed"}:
         raise FuturesPaperPolicyError("verified contract tick value is required")
+    if entry_price is None and contract.price_tick_bands:
+        raise FuturesPaperPolicyError("entry_price is required for variable tick bands")
+    entry_tick_value = contract.tick_value_for(entry_price if entry_price is not None else "1")
+    if entry_tick_value is None:
+        raise FuturesPaperPolicyError("verified monetary tick value is unavailable at entry_price")
 
     slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
     margin = contract.initial_margin_long if direction == "BUY" else contract.initial_margin_short
@@ -166,9 +172,9 @@ def calculate_futures_paper_position_size(
         raise FuturesPaperPolicyError("verified side-specific initial margin is required")
     available = _decimal(available_margin, "available_margin")
     per_contract_risk = (
-        Decimal(stop_distance_ticks) * contract.tick_value
+        Decimal(stop_distance_ticks) * entry_tick_value
         + fees.round_trip_per_contract
-        + Decimal(2) * slippage * contract.tick_value
+        + Decimal(2) * slippage * entry_tick_value
     )
     if per_contract_risk <= 0:
         raise FuturesPaperPolicyError("estimated risk per contract must be positive")

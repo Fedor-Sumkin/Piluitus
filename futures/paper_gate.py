@@ -152,14 +152,16 @@ def evaluate_futures_paper_candidate(
     else:
         reasons.append("INVALID_CONTRACT_QUANTITY")
 
-    if price % contract.price_tick != 0:
+    entry_tick = contract.price_tick_for(price)
+    if entry_tick is None or price % entry_tick != 0:
         reasons.append("ENTRY_PRICE_NOT_TICK_ALIGNED")
 
-    if contract.tick_value is not None and quantity_valid:
+    monetary_tick_value = contract.tick_value_for(price)
+    if monetary_tick_value is not None and quantity_valid:
         estimated_risk = (
-            Decimal(stop_distance_ticks) * contract.tick_value * quantity
+            Decimal(stop_distance_ticks) * monetary_tick_value * quantity
             + fee * quantity
-            + Decimal("2") * slippage * contract.tick_value * quantity
+            + Decimal("2") * slippage * monetary_tick_value * quantity
         )
         if estimated_risk > risk_budget:
             reasons.append("STOP_RISK_EXCEEDS_TRADE_BUDGET")

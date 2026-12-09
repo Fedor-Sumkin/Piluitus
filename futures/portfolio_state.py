@@ -243,10 +243,11 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("fill quantity is not aligned to contract quantity_step")
         fill_price = _money(price, "price", allow_zero=False)
         fill_fee = _money(fee, "fee")
-        if fill_price % spec.price_tick:
-            raise FuturesPaperStateError("fill price is not aligned to contract price_tick")
-        if spec.tick_value is None:
-            raise FuturesPaperStateError("verified tick_value is required for position accounting")
+        fill_tick = spec.price_tick_for(fill_price)
+        if fill_tick is None or fill_price % fill_tick:
+            raise FuturesPaperStateError("fill price is not aligned to a verified contract price tick band")
+        if not spec.has_complete_pnl_spec:
+            raise FuturesPaperStateError("verified price_cost/tick_value is required for position accounting")
 
         timestamp = _now_iso()
         with self._connect() as db:
