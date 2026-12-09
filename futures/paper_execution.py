@@ -77,8 +77,12 @@ def _validate_request(
             or book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
             or now_monotonic - book.received_monotonic > max_book_age_sec):
         raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
-    if any(level.price % spec.price_tick != 0 for level in (*book.bids, *book.asks)):
-        raise FuturesPaperExecutionError("book contains prices not aligned to contract tick")
+    for level in (*book.bids, *book.asks):
+        tick = spec.price_tick_for(level.price)
+        if tick is None:
+            raise FuturesPaperExecutionError("book price is outside verified price tick bands")
+        if level.price % tick != 0:
+            raise FuturesPaperExecutionError("book contains prices not aligned to price tick for their band")
     if tuple(sorted((x.price for x in book.bids), reverse=True)) != tuple(x.price for x in book.bids):
         raise FuturesPaperExecutionError("bid depth is not sorted best-to-worst")
     if tuple(sorted(x.price for x in book.asks)) != tuple(x.price for x in book.asks):
@@ -140,9 +144,13 @@ def simulate_futures_market_order(
         if Decimal(available) != level.quantity or available <= 0:
             raise FuturesPaperExecutionError("book depth must be whole contract quantities")
         take = min(remaining, available)
-        adverse_price = level.price + adverse * spec.price_tick if side == "BUY" else level.price - adverse * spec.price_tick
-        if adverse_price <= 0 or adverse_price % spec.price_tick != 0:
-            raise FuturesPaperExecutionError("adverse-selection adjusted fill price is invalid")
+        level_tick = spec.price_tick_for(level.price)
+        if level_tick is None:
+            raise FuturesPaperExecutionError("book price is outside verified price tick bands")
+        adverse_price = level.price + adverse * level_tick if side == "BUY" else level.price - adverse * level_tick
+        adjusted_tick = spec.price_tick_for(adverse_price)
+        if adverse_price <= 0 or adjusted_tick is None or adverse_price % adjusted_tick != 0:
+            raise FuturesPaperExecutionError("adverse-selection adjusted fill price is invalid for its price band")
         fills.append(FuturesPaperFill(take, adverse_price, fee * take, "BOOK_DEPTH"))
         remaining -= take
     reason = "DEPTH_EXHAUSTED" if remaining else "DEPTH_FILLED"
@@ -172,8 +180,11 @@ def simulate_futures_passive_limit_fill(
     queue = _decimal(queue_ahead, "queue_ahead", non_negative=True)
     traded = _decimal(traded_volume_at_price, "traded_volume_at_price", non_negative=True)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
-    if limit % spec.price_tick != 0:
-        raise FuturesPaperExecutionError("limit_price is not tick aligned")
+    limit_tick = spec.price_tick_for(limit)
+    if limit_tick is None:
+        raise FuturesPaperExecutionError("limit_price is outside verified price tick bands")
+    if limit % limit_tick != 0:
+        raise FuturesPaperExecutionError("limit_price is not tick aligned for its price band")
     same_side = book.bids if side == "BUY" else book.asks
     level = next((x for x in same_side if x.price == limit), None)
     if level is None:

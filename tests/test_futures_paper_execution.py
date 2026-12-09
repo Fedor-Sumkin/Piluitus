@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from futures.contracts import FuturesContractSpec
+from futures.contracts import FuturesContractSpec, PriceTickBand
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_execution import (
     FuturesPaperExecutionError,
@@ -118,4 +118,61 @@ def test_invalid_depth_and_limit_alignment_are_rejected():
             spec=make_spec(), book=make_book(), side="BUY", quantity=1,
             limit_price="99.5", queue_ahead="0", traded_volume_at_price="1",
             fee_per_contract="1", now_monotonic=10.1,
+        )
+
+def test_market_execution_validates_each_price_against_its_tick_band():
+    spec = make_spec(price_tick_bands=(
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    book = make_book(
+        bids=(BookLevel(Decimal("99"), Decimal("2")),),
+        asks=(BookLevel(Decimal("100.5"), Decimal("2")),),
+    )
+    result = simulate_futures_market_order(
+        spec=spec, book=book, side="BUY", quantity=1,
+        fee_per_contract="0", now_monotonic=10.1,
+    )
+    assert result.average_price == Decimal("100.5")
+
+
+def test_market_execution_rejects_price_not_aligned_to_its_band_tick():
+    spec = make_spec(price_tick_bands=(
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    book = make_book(asks=(BookLevel(Decimal("100.25"), Decimal("2")),))
+    with pytest.raises(FuturesPaperExecutionError, match="not aligned"):
+        simulate_futures_market_order(
+            spec=spec, book=book, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
+
+
+def test_passive_limit_uses_tick_for_its_price_band():
+    spec = make_spec(price_tick_bands=(
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    book = make_book(
+        bids=(BookLevel(Decimal("100.5"), Decimal("2")),),
+        asks=(BookLevel(Decimal("101"), Decimal("2")),),
+    )
+    result = simulate_futures_passive_limit_fill(
+        spec=spec, book=book, side="BUY", quantity=1,
+        limit_price="100.5", queue_ahead="0", traded_volume_at_price="1",
+        fee_per_contract="0", now_monotonic=10.1,
+    )
+    assert result.status == "FILLED"
+
+
+def test_execution_blocks_price_outside_configured_tick_bands():
+    spec = make_spec(price_tick_bands=(
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    book = make_book()
+    with pytest.raises(FuturesPaperExecutionError, match="outside verified"):
+        simulate_futures_market_order(
+            spec=spec, book=book, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
         )
