@@ -484,6 +484,38 @@ def test_finam_adapter_blocks_zero_min_step_without_valid_price_step():
     assert parse_finam_futures_contract(malformed, params) is None
 
 
+def test_finam_adapter_preserves_fractional_nanos_in_price_step_threshold():
+    asset = {
+        "type": "FUTURE", "ticker": "TEST", "mic": "RTSX",
+        "min_step": 0, "decimals": 2, "quote_currency": "RUB",
+        "price_step": {
+            "step": {"value": "0.01"},
+            "threshold_price": {"units": "100", "nanos": 500000000},
+            "step_from_threshold": {"value": "0.05"},
+        },
+    }
+    spec = parse_finam_futures_contract(asset, {
+        "trade_lot_size": "1", "is_tradable": True,
+    })
+    assert spec is not None
+    assert spec.price_tick_for("100.49") == Decimal("0.01")
+    assert spec.price_tick_for("100.5") == Decimal("0.05")
+
+
+def test_finam_adapter_rejects_non_finite_price_step_threshold():
+    asset = {
+        "type": "FUTURE", "ticker": "TEST", "mic": "RTSX",
+        "min_step": 0, "decimals": 2, "quote_currency": "RUB",
+        "price_step": {
+            "step": "0.01", "threshold_price": {"units": "NaN", "nanos": 0},
+            "step_from_threshold": "0.05",
+        },
+    }
+    assert parse_finam_futures_contract(asset, {
+        "trade_lot_size": "1", "is_tradable": True,
+    }) is None
+
+
 
 def test_parser_rejects_margin_currency_mismatch():
     params = valid_params(
