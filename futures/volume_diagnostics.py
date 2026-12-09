@@ -6,7 +6,7 @@ not input to Research, risk, sizing, or PAPER execution.
 """
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import deque
 from decimal import Decimal, InvalidOperation
 from threading import Lock
 from typing import Any, Mapping
@@ -61,7 +61,11 @@ class FuturesFeedVolumeDiagnostics:
                     elif isinstance(level, (list, tuple)) and len(level) >= 2:
                         raw = level[1]
                     elif hasattr(level, "size") or hasattr(level, "quantity") or hasattr(level, "volume"):
-                        raw = getattr(level, "size", getattr(level, "quantity", getattr(level, "volume", None)))
+                        raw = getattr(level, "size", None)
+                        if raw is None:
+                            raw = getattr(level, "quantity", None)
+                        if raw is None:
+                            raw = getattr(level, "volume", None)
                     else:
                         continue
                     number = self._number(raw)
@@ -102,7 +106,11 @@ class FuturesFeedVolumeDiagnostics:
     def diagnostics(self) -> dict[str, Any]:
         with self._lock:
             rows = []
-            for key in sorted(self._rows):
+            for key in sorted(self._rows, key=lambda item: (
+                item[0],
+                0 if item[1] == "ORDER_BOOK" else 1,
+                item[1],
+            )):
                 row = self._rows[key]
                 rows.append({
                     "symbol": row["symbol"],
