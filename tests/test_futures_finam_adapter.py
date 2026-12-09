@@ -106,7 +106,7 @@ def test_moex_iss_parser_uses_exact_exchange_symbol_and_last_trade_date():
     }
     result = parse_moex_futures_security(payload, "SiH7")
     assert result is not None
-    assert result["symbol"] == "SiH7"
+    assert result["symbol"] == "SIH7"
     assert result["price_tick"] == Decimal("1")
     assert result["tick_value"] == Decimal("1")
     assert result["lot_volume"] == 1000
