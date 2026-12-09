@@ -408,23 +408,47 @@ class FuturesRuntime:
                 "readiness_reasons": list(contract.reasons),
             })
         market_status = self.market_manager.status() if self.market_manager else {}
-        market_reasons = list(market_status.get("readiness_reasons") or [])
+        market_reasons = []
         if self.market_manager is None:
             market_reasons = ["MARKET_DATA_NOT_STARTED"]
-        elif "ready_for_paper" not in market_status:
+        elif "symbol_health" not in market_status:
             market_reasons = ["MARKET_DATA_HEALTH_UNAVAILABLE"]
-        market_ready = bool(market_status.get("ready_for_paper")) and not market_reasons
-        if not market_ready:
-            for row in rows:
-                row["paper_readiness"] = False
-                row["readiness_reasons"] = list(dict.fromkeys(
-                    list(row["readiness_reasons"]) + market_reasons
-                ))
+        elif not market_status.get("connected"):
+            market_reasons = ["MARKET_DATA_DISCONNECTED"]
+        elif market_status.get("queue_depth", 0) > 100:
+            market_reasons = ["MARKET_DATA_QUEUE_BACKLOG"]
+        symbol_health = market_status.get("symbol_health") or {}
+        for row in rows:
+            root = row["symbol"].split("@", 1)[0].upper()
+            health = symbol_health.get(root)
+            reasons = list(row["readiness_reasons"])
+            if health is None:
+                reasons.append("CONTRACT_MARKET_DATA_NOT_SUBSCRIBED")
+            else:
+                reasons.extend(health.get("readiness_reasons") or [])
+            reasons.extend(market_reasons)
+            row["readiness_reasons"] = list(dict.fromkeys(reasons))
+            row["paper_readiness"] = bool(row["paper_readiness"]) and not row["readiness_reasons"]
+            row["market_data"] = health or {}
         readiness = build_futures_paper_readiness(
             self._paper_config, rows, self._session_calendars
         )
+        market_ready = bool(rows) and all(
+            bool(row.get("market_data", {}).get("ready_for_paper"))
+            and not market_reasons for row in rows
+        )
         readiness["market_data_ready"] = market_ready
-        readiness["market_data_reasons"] = market_reasons
+        readiness["market_data_reasons"] = list(dict.fromkeys(
+            market_reasons + [
+                reason for row in rows for reason in row["readiness_reasons"]
+                if reason in {
+                    "ORDER_BOOK_NOT_FRESH", "TRADES_NOT_FRESH",
+                    "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED",
+                    "MARKET_DATA_DISCONNECTED", "MARKET_DATA_QUEUE_BACKLOG",
+                    "MARKET_DATA_NOT_STARTED", "MARKET_DATA_HEALTH_UNAVAILABLE",
+                }
+            ]
+        ))
         if not market_ready and "MARKET_DATA_NOT_READY" not in readiness["reasons"]:
             readiness["reasons"].append("MARKET_DATA_NOT_READY")
         return readiness

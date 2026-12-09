@@ -51,6 +51,7 @@ class FuturesMarketDataManager:
             "order_book": None, "trades": None,
         }
         self._last_processed_lag_sec: float | None = None
+        self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
         self._stream_task: asyncio.Task | None = None
@@ -71,6 +72,10 @@ class FuturesMarketDataManager:
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
+        self._symbol_event_monotonic = {
+            symbol.split("@", 1)[0]: {"order_book": None, "trades": None}
+            for symbol in self.symbols
+        }
         self._status = "STARTING"
         self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
@@ -232,6 +237,13 @@ class FuturesMarketDataManager:
                     )
                     if feed_key:
                         self._last_event_monotonic[feed_key] = now
+                        raw_symbol = str(
+                            event.get("ticker") or event.get("symbol") or ""
+                        ).strip().upper()
+                        symbol = raw_symbol.split("@", 1)[0]
+                        symbol_health = self._symbol_event_monotonic.get(symbol)
+                        if symbol_health is not None:
+                            symbol_health[feed_key] = now
                 except Exception as exc:
                     self._counts["rejected"] += 1
                     logger.exception("[FUTURES RESEARCH] event rejected (%s)", type(exc).__name__)
@@ -283,9 +295,45 @@ class FuturesMarketDataManager:
             ready_reasons.append("TRADES_NOT_FRESH")
         if queue_depth > self.max_queue_depth_for_ready:
             ready_reasons.append("MARKET_DATA_QUEUE_BACKLOG")
+        symbol_health = {}
+        for symbol, timestamps in self._symbol_event_monotonic.items():
+            book_at = timestamps.get("order_book")
+            trades_at = timestamps.get("trades")
+            book_age = max(0.0, now - book_at) if book_at is not None else None
+            trades_age = max(0.0, now - trades_at) if trades_at is not None else None
+            book_fresh = book_age is not None and book_age <= self.max_book_age_sec
+            trades_fresh = trades_age is not None and trades_age <= self.max_trade_age_sec
+            reasons = []
+            if not self._connected:
+                reasons.append("MARKET_DATA_DISCONNECTED")
+            if not book_fresh:
+                reasons.append("ORDER_BOOK_NOT_FRESH")
+            if not trades_fresh:
+                reasons.append("TRADES_NOT_FRESH")
+            if queue_depth > self.max_queue_depth_for_ready:
+                reasons.append("MARKET_DATA_QUEUE_BACKLOG")
+            symbol_health[symbol] = {
+                "ready_for_paper": not reasons,
+                "readiness_reasons": reasons,
+                "order_book": {
+                    "age_sec": round(book_age, 3) if book_age is not None else None,
+                    "fresh": book_fresh,
+                    "state": "WAITING_FOR_DATA" if book_age is None else (
+                        "FRESH" if book_fresh else "STALE"
+                    ),
+                },
+                "trades": {
+                    "age_sec": round(trades_age, 3) if trades_age is not None else None,
+                    "fresh": trades_fresh,
+                    "state": "WAITING_FOR_DATA" if trades_age is None else (
+                        "FRESH" if trades_fresh else "STALE"
+                    ),
+                },
+            }
         return {
             "status": self._status, "connected": self._connected,
             "symbols": list(self.symbols),
+            "symbol_health": symbol_health,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "counts": dict(self._counts), "queue_depth": queue_depth,
             "ready_for_paper": not ready_reasons,
