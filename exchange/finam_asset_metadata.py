@@ -732,7 +732,13 @@ class FinamAssetMetadataMixin:
                 # Compare every available source independently. A matching ISS
                 # row must not hide a conflict between Finam and the reviewed
                 # family reference.
-                tick_conflict = exchange_tick != spec.price_tick
+                variable_tick = bool(spec.price_tick_bands)
+                # A fixed MOEX/reference tick cannot validate Finam's
+                # price-dependent bands. Keep the bands and fail closed on
+                # monetary tick value until both band economics are verified.
+                tick_conflict = (
+                    False if variable_tick else exchange_tick != spec.price_tick
+                )
                 iss_tick_value = moex.get("tick_value") if moex is not None else None
                 tick_value_conflict = bool(
                     iss_tick_value is not None
@@ -744,7 +750,7 @@ class FinamAssetMetadataMixin:
                         "MOEX ISS/reference tick-value conflict %s: ISS=%s reference=%s.",
                         symbol, iss_tick_value, reference["tick_value"],
                     )
-                if reference is not None and exchange_tick != reference["price_tick"]:
+                if reference is not None and not variable_tick and exchange_tick != reference["price_tick"]:
                     tick_conflict = True
                     logger.error(
                         "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s.",
@@ -775,21 +781,27 @@ class FinamAssetMetadataMixin:
                 if reference is not None:
                     spec = replace(
                         spec,
-                        price_tick=reference["price_tick"],
+                        price_tick=(
+                            spec.price_tick if variable_tick else reference["price_tick"]
+                        ),
                         tick_value=(
-                            iss_tick_value if iss_tick_value is not None
-                            else reference["tick_value"]
+                            None if variable_tick else (
+                                iss_tick_value if iss_tick_value is not None
+                                else reference["tick_value"]
+                            )
                         ),
                         tick_value_source=(
-                            "MOEX_ISS_FORTS_RFUD_STEPPRICE"
-                            if iss_tick_value is not None else reference["source"]
+                            "unconfirmed" if variable_tick else (
+                                "MOEX_ISS_FORTS_RFUD_STEPPRICE"
+                                if iss_tick_value is not None else reference["source"]
+                            )
                         ),
                         contract_size=spec.contract_size or reference["contract_size"],
                         is_perpetual=bool(reference["is_perpetual"]),
                         expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
                         is_tradable=(
-                            spec.is_tradable and not tick_conflict
+                            spec.is_tradable and not variable_tick and not tick_conflict
                             and not size_conflict and not tick_value_conflict
                         ),
                         metadata_source=(
@@ -800,10 +812,14 @@ class FinamAssetMetadataMixin:
                 elif moex is not None:
                     spec = replace(
                         spec,
-                        price_tick=moex["price_tick"],
+                        price_tick=(
+                            spec.price_tick if variable_tick else moex["price_tick"]
+                        ),
+                        tick_value=None if variable_tick else spec.tick_value,
+                        tick_value_source="unconfirmed" if variable_tick else spec.tick_value_source,
                         expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
-                        is_tradable=spec.is_tradable and not tick_conflict,
+                        is_tradable=spec.is_tradable and not variable_tick and not tick_conflict,
                         metadata_source=spec.metadata_source + "+MOEX_ISS_FORTS_RFUD",
                     )
             except (KeyError, TypeError, ValueError):

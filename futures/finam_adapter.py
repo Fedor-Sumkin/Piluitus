@@ -74,17 +74,49 @@ def _positive_integer(value: Any) -> int | None:
         return None
 
 
-def _price_tick(asset: dict[str, Any]) -> Decimal | None:
+def _price_tick_and_bands(
+    asset: dict[str, Any],
+) -> tuple[Decimal | None, tuple[Any, ...]]:
+    """Read Finam's fixed tick or its explicitly documented two-tier PriceStep."""
+    from futures.contracts import PriceTickBand
+
     raw_step = asset.get("min_step")
     decimals = asset.get("decimals")
     try:
-        step = Decimal(str(raw_step))
+        step_units = Decimal(str(raw_step))
         precision = int(decimals)
-        if step > 0 and step.is_finite() and 0 <= precision <= 12:
-            return step / (Decimal(10) ** precision)
+        if not step_units.is_finite() or precision < 0 or precision > 12:
+            return None, ()
+        if step_units > 0:
+            return step_units / (Decimal(10) ** precision), ()
+        if step_units != 0:
+            return None, ()
     except (InvalidOperation, TypeError, ValueError, OverflowError):
-        pass
-    return None
+        return None, ()
+
+    # Finam documents PriceStep as mandatory when min_step == 0. Its
+    # threshold belongs to the upper band (step_from_threshold).
+    price_step = _mapping(asset.get("price_step"))
+    low_step = _decimal(price_step.get("step"))
+    threshold_raw = price_step.get("threshold_price")
+    high_step = _decimal(price_step.get("step_from_threshold"))
+    try:
+        threshold = Decimal(str(threshold_raw))
+    except (InvalidOperation, TypeError, ValueError):
+        return None, ()
+    if (
+        low_step is None or high_step is None
+        or not threshold.is_finite()
+    ):
+        return None, ()
+    try:
+        bands = (
+            PriceTickBand(None, threshold, low_step),
+            PriceTickBand(threshold, None, high_step),
+        )
+    except (TypeError, ValueError):
+        return None, ()
+    return low_step, bands
 
 
 def parse_finam_futures_contract(
@@ -105,7 +137,7 @@ def parse_finam_futures_contract(
         return None
 
     details = _mapping(asset.get("future_details"))
-    price_tick = _price_tick(asset)
+    price_tick, price_tick_bands = _price_tick_and_bands(asset)
     if price_tick is None:
         return None
 
@@ -147,4 +179,5 @@ def parse_finam_futures_contract(
         is_tradable=_explicit_bool(params.get("is_tradable", params.get("tradeable", False))),
         metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
         tick_value_source="unconfirmed",
+        price_tick_bands=price_tick_bands,
     )

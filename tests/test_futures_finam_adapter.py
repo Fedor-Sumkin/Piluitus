@@ -424,3 +424,58 @@ def test_moex_iss_symbol_restores_canonical_currency_contract_case():
     assert canonical_moex_futures_secid("SI-3.27") == ""
     assert canonical_moex_futures_secid("EU-12.26") == ""
 
+
+
+
+def test_finam_adapter_parses_fixed_price_tick_without_bands():
+    from futures.finam_adapter import parse_finam_futures_contract
+
+    asset = {
+        "type": "FUTURE", "ticker": "SIH7", "mic": "RTSX",
+        "min_step": "1", "decimals": 0, "quote_currency": "RUB",
+        "future_details": {"contract_size": {"value": "1000"}},
+    }
+    spec = parse_finam_futures_contract(asset, {
+        "trade_lot_size": "1", "is_tradable": True,
+    })
+    assert spec is not None
+    assert spec.price_tick == Decimal("1")
+    assert spec.price_tick_bands == ()
+
+
+def test_finam_adapter_parses_official_two_tier_price_step_threshold():
+    from futures.finam_adapter import parse_finam_futures_contract
+
+    asset = {
+        "type": "FUTURE", "ticker": "TEST", "mic": "RTSX",
+        "min_step": 0, "decimals": 2, "quote_currency": "RUB",
+        "price_step": {
+            "step": {"value": "0.01"},
+            "threshold_price": {"value": "100"},
+            "step_from_threshold": {"value": "0.05"},
+        },
+    }
+    spec = parse_finam_futures_contract(asset, {
+        "trade_lot_size": "1", "is_tradable": True,
+    })
+    assert spec is not None
+    assert spec.price_tick == Decimal("0.01")
+    assert spec.price_tick_for("99.99") == Decimal("0.01")
+    assert spec.price_tick_for("100") == Decimal("0.05")
+    assert spec.price_tick_for("100.01") == Decimal("0.05")
+
+
+def test_finam_adapter_blocks_zero_min_step_without_valid_price_step():
+    from futures.finam_adapter import parse_finam_futures_contract
+
+    base = {
+        "type": "FUTURE", "ticker": "TEST", "mic": "RTSX",
+        "min_step": 0, "decimals": 2, "quote_currency": "RUB",
+    }
+    params = {"trade_lot_size": "1", "is_tradable": True}
+    assert parse_finam_futures_contract(base, params) is None
+    malformed = {**base, "price_step": {
+        "step": "0.01", "threshold_price": "bad",
+        "step_from_threshold": "0.05",
+    }}
+    assert parse_finam_futures_contract(malformed, params) is None
