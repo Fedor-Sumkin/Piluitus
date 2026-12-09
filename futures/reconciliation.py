@@ -89,7 +89,11 @@ def reconcile_futures_account(
     max_snapshot_age_seconds: float = 10.0,
 ) -> FuturesAccountReconciliation:
     """Compare local positions and all known orders; incomplete/stale snapshots fail closed."""
-    reasons: list[str] = []
+    # Preserve adapter-level diagnostics: an incomplete provider response must
+    # remain explainable all the way to the UI and durable audit history.
+    reasons: list[str] = list(dict.fromkeys(
+        str(reason).strip() for reason in snapshot.reasons if str(reason).strip()
+    ))
     if not snapshot.source.strip():
         reasons.append("SNAPSHOT_SOURCE_MISSING")
     if snapshot.observed_at.tzinfo is None or now.tzinfo is None:
@@ -142,7 +146,7 @@ def reconcile_futures_account(
                 f"ORDER_MISMATCH:{order_id}:local={local_tuple}:external={external}"
             )
 
-    trusted = not any(
+    trusted = not snapshot.reasons and not any(
         reason in {"SNAPSHOT_SOURCE_MISSING", "SNAPSHOT_TIMEZONE_MISSING",
                    "SNAPSHOT_FROM_FUTURE", "SNAPSHOT_STALE", "SNAPSHOT_INCOMPLETE"}
         or reason.startswith("SNAPSHOT_INVALID:")

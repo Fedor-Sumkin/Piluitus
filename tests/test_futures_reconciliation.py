@@ -9,13 +9,14 @@ from futures.reconciliation import (
 )
 
 
-def snapshot(*, positions=(), orders=(), complete=True, observed_at=None):
+def snapshot(*, positions=(), orders=(), complete=True, observed_at=None, reasons=()):
     return FuturesAccountSnapshot(
         source="FINAM_READ_ONLY_ADAPTER",
         observed_at=observed_at or datetime.now(timezone.utc),
         complete=complete,
         positions=tuple(positions),
         orders=tuple(orders),
+        reasons=tuple(reasons),
     )
 
 
@@ -77,3 +78,20 @@ def test_orphan_external_order_is_detected(tmp_path):
     )
     assert not result.consistent
     assert "EXTERNAL_ORPHAN_ORDER:broker-1" in result.reasons
+
+
+def test_adapter_diagnostics_are_preserved_and_make_snapshot_untrusted(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(
+            complete=False,
+            reasons=("ACCOUNT_POSITIONS_MISSING", "ORDER_STATUS_UNSUPPORTED:UNKNOWN"),
+        ),
+        now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "ACCOUNT_POSITIONS_MISSING" in result.reasons
+    assert "ORDER_STATUS_UNSUPPORTED:UNKNOWN" in result.reasons
+    assert "SNAPSHOT_INCOMPLETE" in result.reasons
