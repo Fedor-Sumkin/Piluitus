@@ -60,6 +60,8 @@ class FuturesFeedVolumeDiagnostics:
                         raw = level.get("size", level.get("quantity", level.get("volume")))
                     elif isinstance(level, (list, tuple)) and len(level) >= 2:
                         raw = level[1]
+                    elif hasattr(level, "size") or hasattr(level, "quantity") or hasattr(level, "volume"):
+                        raw = getattr(level, "size", getattr(level, "quantity", getattr(level, "volume", None)))
                     else:
                         continue
                     number = self._number(raw)
