@@ -355,6 +355,43 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
     assert mapping["trade_size_unconfigured"] == ["RIH7"]
 
 
+def test_raw_volume_diagnostics_run_without_research_unit_mapping() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units="")
+    runtime._active_market_roots = frozenset({"RIH7"})
+    event = _valid_book_event(time.monotonic())
+    event["ticker"] = "RIH7@RTSX"
+    runtime._on_market_event(event)
+    status = runtime.status()["research"]
+    assert status["enabled"] is False
+    assert status["feed_validation"]["accepted"] == 1
+    rows = status["raw_volume_observations"]["contracts_event_types"]
+    assert len(rows) == 1
+    assert rows[0]["symbol"] == "RIH7@RTSX"
+    assert rows[0]["event_type"] == "ORDER_BOOK"
+    assert rows[0]["quantity_count"] == 4
+    assert status["raw_volume_observations"]["feeds_into_research_or_paper"] is False
+
+
+def test_diagnostic_subscription_requires_exact_configured_catalog_symbol() -> None:
+    runtime = FuturesRuntime(
+        order_flow_units="",
+        market_data_config={"diagnostic_symbols": ["RIH7@RTSX", "RIH7", "SBER@MISX"]},
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+        FuturesContractSpec(
+            symbol="SBER@MISX", exchange="MISX", currency="RUB",
+            price_tick=Decimal("0.01"), tick_value=None,
+        ),
+    ])
+    assert runtime.diagnostic_subscription_symbols() == ("RIH7@RTSX",)
+
+
 def test_unit_map_requires_controlled_evidence_for_every_conversion() -> None:
     from app.runtime import validate_order_flow_units
 
