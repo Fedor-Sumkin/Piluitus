@@ -158,7 +158,7 @@ class FuturesRuntime:
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
-        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "data/futures/volume_diagnostics.sqlite3") or "").strip()
+        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
         try:
             max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
         except (TypeError, ValueError, OverflowError):

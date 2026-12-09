@@ -57,8 +57,6 @@ class FuturesFeedVolumeDiagnostics:
             ):
                 try:
                     row = json.loads(payload)
-                    row["min_raw_quantity"] = Decimal(row["min_raw_quantity"]) if row.get("min_raw_quantity") is not None else None
-                    row["max_raw_quantity"] = Decimal(row["max_raw_quantity"]) if row.get("max_raw_quantity") is not None else None
                     row["samples"] = deque(row.get("samples", []), maxlen=self._history_limit)
                     self._rows[(symbol, event_type)] = row
                 except (TypeError, ValueError):
@@ -75,8 +73,6 @@ class FuturesFeedVolumeDiagnostics:
         try:
             payload = dict(row)
             payload["samples"] = list(row["samples"])
-            payload["min_raw_quantity"] = str(row["min_raw_quantity"]) if row["min_raw_quantity"] is not None else None
-            payload["max_raw_quantity"] = str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None
             self._db.execute(
                 "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "
                 "ON CONFLICT(symbol,event_type) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
