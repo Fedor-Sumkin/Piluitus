@@ -28,6 +28,8 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(book["min_raw_quantity"], "2")
         self.assertEqual(book["max_raw_quantity"], "5")
         self.assertEqual(book["samples"], ["5", "3"])
+        self.assertEqual([(x["side"], x["price"], x["level_index"]) for x in book["sample_details"]], [("BID", "91999", 1), ("ASK", "92001", 0)])
+        self.assertTrue(all(x["received_at_utc"].endswith("Z") for x in book["sample_details"]))
         self.assertEqual(book["unit"], "UNVERIFIED_RAW_PROVIDER_UNITS")
         self.assertEqual(trade["samples"], ["4"])
         self.assertFalse(result["feeds_into_research_or_paper"])
@@ -65,6 +67,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             row = second.diagnostics()["contracts_event_types"][0]
             self.assertEqual(row["symbol"], "RIH7@RTSX")
             self.assertEqual(row["samples"], ["7"])
+            self.assertEqual(row["sample_details"][0]["quantity"], "7")
             self.assertEqual(row["event_count"], 1)
             self.assertEqual(second.diagnostics()["storage"]["status"], "OK")
             second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "8"})

@@ -62,6 +62,7 @@ class FuturesFeedVolumeDiagnostics:
                         if raw_number is not None:
                             row[field] = Decimal(str(raw_number))
                     row["samples"] = deque(row.get("samples", []), maxlen=self._history_limit)
+                    row["sample_details"] = deque(row.get("sample_details", []), maxlen=self._history_limit)
                     self._rows[(symbol, event_type)] = row
                 except (TypeError, ValueError):
                     continue
@@ -79,6 +80,7 @@ class FuturesFeedVolumeDiagnostics:
             payload["min_raw_quantity"] = str(row["min_raw_quantity"]) if row["min_raw_quantity"] is not None else None
             payload["max_raw_quantity"] = str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None
             payload["samples"] = list(row["samples"])
+            payload["sample_details"] = list(row.get("sample_details", []))
             self._db.execute(
                 "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "
                 "ON CONFLICT(symbol,event_type) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
@@ -116,33 +118,41 @@ class FuturesFeedVolumeDiagnostics:
         if not symbol or kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
             return
 
-        values: list[Decimal] = []
+        observations: list[dict[str, Any]] = []
         if kind == "ORDER_BOOK":
-            for field in ("bid_levels", "ask_levels"):
+            for side, field in (("BID", "bid_levels"), ("ASK", "ask_levels")):
                 levels = event.get(field)
                 if not isinstance(levels, (list, tuple)):
                     continue
-                for level in levels:
+                for level_index, level in enumerate(levels):
+                    price = raw = None
                     if isinstance(level, Mapping):
+                        price = level.get("price")
                         raw = level.get("size", level.get("quantity", level.get("volume")))
                     elif isinstance(level, (list, tuple)) and len(level) >= 2:
-                        raw = level[1]
+                        price, raw = level[0], level[1]
                     elif hasattr(level, "size") or hasattr(level, "quantity") or hasattr(level, "volume"):
+                        price = getattr(level, "price", None)
                         raw = getattr(level, "size", None)
                         if raw is None:
                             raw = getattr(level, "quantity", None)
                         if raw is None:
                             raw = getattr(level, "volume", None)
-                    else:
-                        continue
                     number = self._number(raw)
                     if number is not None:
-                        values.append(number)
+                        observations.append({"quantity": str(number), "side": side,
+                            "price": str(price) if price is not None else None,
+                            "level_index": level_index})
         else:
             raw = event.get("size", event.get("quantity", event.get("volume")))
             number = self._number(raw)
             if number is not None:
-                values.append(number)
+                price = event.get("price")
+                side = event.get("side")
+                observations.append({"quantity": str(number),
+                    "side": str(side).upper() if side is not None else None,
+                    "price": str(price) if price is not None else None,
+                    "level_index": None})
 
         key = (symbol, kind)
         with self._lock:
@@ -155,6 +165,7 @@ class FuturesFeedVolumeDiagnostics:
                 "min_raw_quantity": None,
                 "max_raw_quantity": None,
                 "samples": deque(maxlen=self._history_limit),
+                "sample_details": deque(maxlen=self._history_limit),
                 "events_without_quantity": 0,
                 "first_received_at_utc": None,
                 "last_received_at_utc": None,
@@ -164,9 +175,10 @@ class FuturesFeedVolumeDiagnostics:
                 row["first_received_at_utc"] = received_at
             row["last_received_at_utc"] = received_at
             row["event_count"] += 1
-            if not values:
+            if not observations:
                 row["events_without_quantity"] += 1
-            for number in values:
+            for observation in observations:
+                number = Decimal(observation["quantity"])
                 row["quantity_count"] += 1
                 current_min = row["min_raw_quantity"]
                 current_max = row["max_raw_quantity"]
@@ -175,6 +187,9 @@ class FuturesFeedVolumeDiagnostics:
                 if current_max is None or number > current_max:
                     row["max_raw_quantity"] = number
                 row["samples"].append(str(number))
+                row["sample_details"].append({**observation,
+                    "received_at_utc": received_at,
+                    "source": str(event.get("source") or "UNKNOWN")})
             self._persist_row(row)
 
     def close(self) -> None:
@@ -201,6 +216,7 @@ class FuturesFeedVolumeDiagnostics:
                     "min_raw_quantity": str(row["min_raw_quantity"]) if row["min_raw_quantity"] is not None else None,
                     "max_raw_quantity": str(row["max_raw_quantity"]) if row["max_raw_quantity"] is not None else None,
                     "samples": list(row["samples"]),
+                    "sample_details": list(row.get("sample_details", [])),
                     "events_without_quantity": row["events_without_quantity"],
                     "first_received_at_utc": row["first_received_at_utc"],
                     "last_received_at_utc": row["last_received_at_utc"],
