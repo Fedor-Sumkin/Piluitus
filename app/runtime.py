@@ -10,6 +10,7 @@ from exchange.finam_client import FinamBrokerClient
 from futures.contract_registry import FuturesContractRegistry
 from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
+from futures.paper_readiness import build_futures_paper_readiness
 
 logger = logging.getLogger("Piluitus.FuturesApp")
 
@@ -42,12 +43,16 @@ class FuturesRuntime:
         finam_demo: bool = True,
         order_flow_units: str | Mapping[str, Any] | None = None,
         allowed_mics: tuple[str, ...] | list[str] = ("RTSX",),
+        paper_config: Mapping[str, Any] | None = None,
+        session_calendars: Mapping[str, Any] | None = None,
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
         self._finam_token = str(finam_token or "").strip()
         self._finam_demo = bool(finam_demo)
         self._broker_factory = broker_factory
         self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
+        self._paper_config = dict(paper_config or {"enabled": False})
+        self._session_calendars = dict(session_calendars or {})
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units = load_order_flow_units(order_flow_units)
@@ -157,6 +162,21 @@ class FuturesRuntime:
             return {"status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0}
         return await self.market_manager.stop()
 
+    def _paper_readiness(self) -> dict[str, Any]:
+        # A fresh normalized book is not yet wired into the readiness registry.
+        # Keep every contract blocked until that evidence is actually available.
+        rows = []
+        for spec in self.registry.all_specs():
+            contract = self.registry.readiness(spec.symbol)
+            rows.append({
+                "symbol": spec.symbol,
+                "paper_readiness": False,
+                "readiness_reasons": [*contract.reasons, "FRESH_BOOK_NOT_AVAILABLE"],
+            })
+        return build_futures_paper_readiness(
+            self._paper_config, rows, self._session_calendars
+        )
+
     def status(self) -> dict[str, Any]:
         market_status = self.market_manager.status() if self.market_manager else {
             "status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0,
@@ -174,7 +194,8 @@ class FuturesRuntime:
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
             },
             "paper": {"status": "DISARMED", "worker_started": False,
-                      "order_submission_enabled": False},
+                      "order_submission_enabled": False,
+                      "readiness": self._paper_readiness()},
             "market_data": market_status,
         }
 

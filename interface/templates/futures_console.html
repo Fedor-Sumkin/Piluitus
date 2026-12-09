@@ -9,12 +9,7 @@
 <body><div class="wrap"><header><div><h1>PILUITUS · Futures</h1><div class="muted">Изолированный контур фьючерсов · Finam · Research Shadow</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="connect">Подключить Finam / получить JWT</button><button class="btn" id="refreshContracts">Обновить контракты</button><button class="btn" id="startFeed">Запустить данные</button><button class="btn" id="stopFeed">Остановить данные</button></div></header>
 <main class="grid"><section class="panel"><h2>Состояние Finam <span class="state" id="finamState">НЕ ПОДКЛЮЧЕН</span></h2><pre id="finam">JWT ещё не запрашивался. Подключение выполняется только по нажатию кнопки.</pre></section>
 <section class="panel"><h2>Futures Research Shadow <span class="state" id="researchState">ОЖИДАНИЕ</span></h2><pre id="research">Инициализация…</pre></section>
-<section class="panel"><h2>PAPER <span class="state">DISARMED</span></h2><pre>DISARMED
-Автозапуск: отключён
-Воркер: не запущен
-Отправка заявок: отключена
-
-Контур PAPER будет подключён отдельным проверяемым этапом после готовности рыночных данных и экономики контрактов.</pre></section>
+<section class="panel"><h2>PAPER <span class="state" id="paperState">DISARMED</span></h2><pre id="paper">Загрузка диагностики готовности…</pre></section>
 <section class="panel"><h2>Рыночные данные</h2><pre id="market">NOT_STARTED
 Обновите каталог контрактов, затем запустите поток. Подписки используют точные SYMBOL@MIC.</pre></section>
 <section class="panel wide"><h2>Диагностика приложения</h2><pre id="diagnostics">Загрузка…</pre><div class="notice">Поток Futures использует только ORDER_BOOK и INSTRUMENT_TRADES. Подписки выполняются по точным идентификаторам Finam; акционные Top-N и @MISX fallback не используются. PAPER остаётся DISARMED.</div></section></main></div>

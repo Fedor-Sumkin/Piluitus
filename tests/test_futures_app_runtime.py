@@ -110,3 +110,34 @@ def test_factory_does_not_construct_runtime_until_lifespan() -> None:
     app = create_app(runtime_factory=factory)
     assert created == []
     assert app.title == "PILUITUS Futures"
+
+
+def test_paper_readiness_is_exposed_and_fails_closed_without_book_and_verified_profiles() -> None:
+    runtime = FuturesRuntime(
+        paper_config={
+            "enabled": False, "fees": {}, "execution_profiles": {}, "exit_profiles": {},
+        },
+        session_calendars={},
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["status"] == "DISABLED"
+    assert readiness["ready_contract_count"] == 0
+    assert readiness["execution_started"] is False
+    assert readiness["execution_routed"] is False
+    reasons = readiness["contracts"][0]["reasons"]
+    assert "FRESH_BOOK_NOT_AVAILABLE" in reasons
+    assert "PAPER_POLICY_DISABLED" in reasons
+    assert runtime.status()["paper"]["status"] == "DISARMED"
+
+
+def test_paper_readiness_reports_missing_contract_metadata_before_start() -> None:
+    runtime = FuturesRuntime(paper_config={"enabled": False})
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["status"] == "DISABLED"
+    assert "CONTRACT_METADATA_NOT_REFRESHED" in readiness["reasons"]
