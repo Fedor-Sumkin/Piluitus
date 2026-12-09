@@ -30,10 +30,11 @@ class FakeBroker:
 def test_units_require_explicit_mapping() -> None:
     assert load_order_flow_units("") == {}
     assert load_order_flow_units("not-json") == {}
-    assert load_order_flow_units('{"SI-3.27":{"finam_symbol":"SI-3.27@RTSX","quantity_unit":"CONTRACTS","book_lot_size":1,"price_tick":"1"}}') == {
+    assert load_order_flow_units('{"SI-3.27":{"finam_symbol":"SI-3.27@RTSX","quantity_unit":"CONTRACTS","book_lot_size":1,"book_lot_size_evidence":"CONTROLLED_RECONCILIATION","price_tick":"1"}}') == {
         "SI-3.27": {
             "finam_symbol": "SI-3.27@RTSX", "quantity_unit": "CONTRACTS",
-            "book_lot_size": 1, "price_tick": "1",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION", "price_tick": "1",
         }
     }
 
@@ -73,7 +74,9 @@ def test_contract_refresh_filters_mic_and_requires_exact_unit_binding() -> None:
     units = {
         "RIH7": {
             "finam_symbol": "RIH7@RTSX", "quantity_unit": "CONTRACTS",
-            "book_lot_size": 1, "trade_size_multiplier": 1, "price_tick": "10",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION", "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION", "price_tick": "10",
         }
     }
     broker = FakeBroker(token="test-token", is_demo=True)
@@ -168,7 +171,9 @@ def test_paper_readiness_consumes_only_fresh_exactly_mapped_contract_book() -> N
                 "finam_symbol": "RIH7@RTSX",
                 "quantity_unit": "CONTRACTS",
                 "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
                 "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
                 "price_tick": "10",
             }
         },
@@ -198,7 +203,9 @@ def test_paper_readiness_rejects_stale_book_and_disconnect_clears_snapshot() -> 
                 "finam_symbol": "RIH7@RTSX",
                 "quantity_unit": "CONTRACTS",
                 "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
                 "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
                 "price_tick": "10",
             }
         },
@@ -227,7 +234,9 @@ def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
             "finam_symbol": "RIH7@RTSX",
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     })
@@ -247,7 +256,9 @@ def test_market_events_are_validated_against_active_exact_subscription_roots() -
             "finam_symbol": "RIH7@RTSX",
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     })
@@ -290,17 +301,20 @@ def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
             "finam_symbol": "RIH7@RTSX",
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
         "SIH7": {
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "1",
         },
         "NGH7": {
             "finam_symbol": "NGH7@RTSX",
             "quantity_unit": "LOTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "0.1",
         },
         "BRH7": {
@@ -322,6 +336,7 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "finam_symbol": "RIH7@RTSX",
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
@@ -332,8 +347,34 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "finam_symbol": "RIH7@RTSX",
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
     mapping = runtime.status()["research"]["unit_mapping"]
     assert mapping["trade_size_unconfigured"] == ["RIH7"]
+
+
+def test_unit_map_requires_controlled_evidence_for_every_conversion() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid, invalid = validate_order_flow_units({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "price_tick": "10",
+        },
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "price_tick": "1",
+        },
+    })
+    assert valid == {}
+    reasons = {item["symbol"]: set(item["reasons"]) for item in invalid}
+    assert "BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED" in reasons["RIH7"]
+    assert "TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED" in reasons["SIH7"]

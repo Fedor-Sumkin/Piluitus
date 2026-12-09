@@ -201,3 +201,12 @@ contracts outside this small allowlist, monetary tick value remains unknown and
 entry validation blocks trading. IMOEXF is represented as perpetual, so it does
 not receive a fabricated expiry date or automatic rollover. This work is not
 connected to order routing.
+
+
+### Stage 7 — Finam quantity-unit verification checkpoint
+
+- Reviewed the official Finam protobuf definitions for market-data streams. The streamed order-book level fields `buy_size`/`sell_size` and streamed trade field `Trade.size` are Decimal values, but the schema does not declare their unit for futures. The separate `AccountTrade.size` comment says units ("шт.") for account executions; that does not establish the unit of the market-data stream and must not be reused as evidence.
+- `GetAssetParams.trade_lot_size` is documented as the lot size for trading operations. It is not, by itself, proof that futures WebSocket depth sizes use that multiplier or that streamed trade sizes use the same unit.
+- Therefore neither book nor trade conversion may be enabled from an assumed multiplier. Runtime unit maps now require `CONTROLLED_RECONCILIATION` evidence for `book_lot_size`; a configured `trade_size_multiplier` independently requires the same evidence. Missing evidence rejects the mapping. Trade conversion remains unconfigured by default.
+- Next validation procedure: for each exact `SYMBOL@MIC`, capture raw WebSocket depth/trade sizes alongside authoritative Finam contract/trading parameters and a controlled paper/demo reconciliation. Verify integer quantities, lot relationships and repeated observations before adding the evidence flag. Do not infer units from ticker family or from account-trade schema comments.
+- No PAPER or LIVE behavior is enabled by this checkpoint. The result is a stricter fail-closed configuration contract, not a claim that any futures volume unit has already been empirically verified.

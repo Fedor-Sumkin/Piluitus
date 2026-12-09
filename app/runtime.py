@@ -69,6 +69,9 @@ def validate_order_flow_units(
         book_multiplier = positive_integer("book_lot_size")
         if book_multiplier is None:
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_INTEGER_REQUIRED")
+        book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
+        if book_evidence != "CONTROLLED_RECONCILIATION":
+            reasons.append("BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED")
 
         try:
             price_tick = Decimal(str(raw_spec.get("price_tick")))
@@ -79,10 +82,15 @@ def validate_order_flow_units(
             reasons.append("PRICE_TICK_EXPLICIT_POSITIVE_VALUE_REQUIRED")
 
         trade_multiplier = None
+        trade_evidence = str(raw_spec.get("trade_size_multiplier_evidence") or "").strip().upper()
         if raw_spec.get("trade_size_multiplier") not in (None, ""):
             trade_multiplier = positive_integer("trade_size_multiplier")
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
+            if trade_evidence != "CONTROLLED_RECONCILIATION":
+                reasons.append("TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED")
+        elif trade_evidence:
+            reasons.append("TRADE_SIZE_EVIDENCE_WITHOUT_MULTIPLIER")
 
         if reasons:
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
@@ -92,12 +100,15 @@ def validate_order_flow_units(
             "finam_symbol": finam_symbol,
             "quantity_unit": "CONTRACTS",
             "book_lot_size": book_multiplier,
+            "book_lot_size_evidence": book_evidence,
             "price_tick": str(price_tick),
         })
         if trade_multiplier is not None:
             normalized["trade_size_multiplier"] = trade_multiplier
+            normalized["trade_size_multiplier_evidence"] = trade_evidence
         else:
             normalized.pop("trade_size_multiplier", None)
+            normalized.pop("trade_size_multiplier_evidence", None)
         accepted[root] = normalized
 
     return accepted, rejected
