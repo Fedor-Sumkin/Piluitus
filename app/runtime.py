@@ -377,7 +377,8 @@ class FuturesRuntime:
         return await self.market_manager.start(symbols)
 
     def _on_market_data_disconnect(self) -> None:
-        self._active_market_roots = frozenset()
+        # Keep the exact subscription allowlist across reconnects; only the
+        # provider book snapshot is invalid until a new full snapshot arrives.
         if self.research is not None:
             self.research.reset_market_state()
 
@@ -406,9 +407,27 @@ class FuturesRuntime:
                 "paper_readiness": contract.ready,
                 "readiness_reasons": list(contract.reasons),
             })
-        return build_futures_paper_readiness(
+        market_status = self.market_manager.status() if self.market_manager else {}
+        market_reasons = list(market_status.get("readiness_reasons") or [])
+        if self.market_manager is None:
+            market_reasons = ["MARKET_DATA_NOT_STARTED"]
+        elif "ready_for_paper" not in market_status:
+            market_reasons = ["MARKET_DATA_HEALTH_UNAVAILABLE"]
+        market_ready = bool(market_status.get("ready_for_paper")) and not market_reasons
+        if not market_ready:
+            for row in rows:
+                row["paper_readiness"] = False
+                row["readiness_reasons"] = list(dict.fromkeys(
+                    list(row["readiness_reasons"]) + market_reasons
+                ))
+        readiness = build_futures_paper_readiness(
             self._paper_config, rows, self._session_calendars
         )
+        readiness["market_data_ready"] = market_ready
+        readiness["market_data_reasons"] = market_reasons
+        if not market_ready and "MARKET_DATA_NOT_READY" not in readiness["reasons"]:
+            readiness["reasons"].append("MARKET_DATA_NOT_READY")
+        return readiness
 
     def status(self) -> dict[str, Any]:
         market_status = self.market_manager.status() if self.market_manager else {

@@ -266,6 +266,8 @@ def test_market_events_are_validated_against_active_exact_subscription_roots() -
     runtime._active_market_roots = frozenset({"RIH7"})
     valid = _valid_book_event(time.monotonic())
     runtime._on_market_event(valid)
+    runtime._on_market_data_disconnect()
+    assert runtime._active_market_roots == frozenset({"RIH7"})
     unexpected = {**valid, "ticker": "SIH7"}
     runtime._on_market_event(unexpected)
     malformed = {**valid, "received_monotonic": 0}
@@ -416,3 +418,58 @@ def test_unit_map_requires_controlled_evidence_for_every_conversion() -> None:
     reasons = {item["symbol"]: set(item["reasons"]) for item in invalid}
     assert "BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED" in reasons["RIH7"]
     assert "TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED" in reasons["SIH7"]
+
+
+
+def test_paper_readiness_is_blocked_until_live_market_feed_is_healthy() -> None:
+    runtime = FuturesRuntime(
+        paper_config={"enabled": True, "fees": {}, "execution_profiles": {}, "exit_profiles": {}},
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["market_data_ready"] is False
+    assert readiness["market_data_reasons"] == ["MARKET_DATA_NOT_STARTED"]
+    assert "MARKET_DATA_NOT_READY" in readiness["reasons"]
+    assert "MARKET_DATA_NOT_STARTED" in readiness["contracts"][0]["reasons"]
+    assert readiness["ready_contract_count"] == 0
+
+
+def test_paper_readiness_uses_market_manager_feed_health() -> None:
+    runtime = FuturesRuntime(paper_config={"enabled": True})
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "ready_for_paper": False,
+            "readiness_reasons": ["TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG"],
+        },
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["market_data_ready"] is False
+    assert readiness["market_data_reasons"] == [
+        "TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG",
+    ]
+    assert readiness["ready_contract_count"] == 0
+    assert all(
+        reason in readiness["contracts"][0]["reasons"]
+        for reason in ("TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG")
+    )
+
+
+def test_paper_readiness_requires_explicit_market_health_contract() -> None:
+    runtime = FuturesRuntime(paper_config={"enabled": True})
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {"status": "RUNNING", "connected": True},
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["market_data_ready"] is False
+    assert readiness["market_data_reasons"] == ["MARKET_DATA_HEALTH_UNAVAILABLE"]
