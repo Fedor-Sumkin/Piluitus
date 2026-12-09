@@ -170,6 +170,13 @@ class FuturesTradeBarBuilder:
         key = str(symbol or "").strip().upper().split("@", 1)[0]
         return tuple(self._closed.get(key, ()))
 
+    def reset(self) -> None:
+        """Break bar continuity after a feed gap or reconnect."""
+        self._active.clear()
+        self._closed.clear()
+        self._last_received.clear()
+        self._last_event_time.clear()
+
 
 class FuturesResearchShadow:
     """Combine Finam order-flow and trade-built OHLC structure without execution."""
@@ -304,6 +311,8 @@ class FuturesResearchShadow:
     def reset_market_state(self) -> None:
         """Clear feed-derived snapshots when the WebSocket disconnects."""
         self.order_flow.reset_books()
+        self.bars.reset()
+        self._latest_structure.clear()
         for symbol in tuple(self._configured_symbols):
             self.forward.invalidate(symbol)
 
