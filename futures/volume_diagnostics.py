@@ -19,6 +19,8 @@ from typing import Any, Mapping
 class FuturesFeedVolumeDiagnostics:
     """Keep compact raw-size samples by exact contract and feed event type."""
 
+    MAX_FEED_ALIGNMENT_GAP_SECONDS = 5.0
+
     def __init__(self, *, history_limit: int = 20, contract_symbols: Mapping[str, str] | None = None, storage_path: str | None = None, max_contract_event_rows: int = 100) -> None:
         if isinstance(history_limit, bool) or not isinstance(history_limit, int) or history_limit < 1:
             raise ValueError("history_limit must be a positive integer")
@@ -230,10 +232,19 @@ class FuturesFeedVolumeDiagnostics:
                 trade = feeds.get("INSTRUMENT_TRADE") or feeds.get("INSTRUMENT_TRADES")
                 present = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if row]
                 missing = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if not row]
+                alignment_gap = None
+                if book and trade:
+                    book_times = [datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00")) for item in book["sample_details"] if item.get("received_at_utc")]
+                    trade_times = [datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00")) for item in trade["sample_details"] if item.get("received_at_utc")]
+                    if book_times and trade_times:
+                        alignment_gap = min(abs((a - b).total_seconds()) for a in book_times for b in trade_times)
+                aligned = alignment_gap is not None and alignment_gap <= self.MAX_FEED_ALIGNMENT_GAP_SECONDS
                 if missing:
                     review_status = "WAITING_FOR_BOTH_FEEDS"
                 elif min(book["quantity_count"], trade["quantity_count"]) < 5:
                     review_status = "INSUFFICIENT_OBSERVATIONS"
+                elif not aligned:
+                    review_status = "CAPTURE_WINDOWS_NOT_ALIGNED"
                 else:
                     review_status = "MANUAL_REVIEW_AVAILABLE"
                 reconciliation.append({
@@ -251,11 +262,18 @@ class FuturesFeedVolumeDiagnostics:
                     } if trade else None,
                     "book_samples": list(book["sample_details"]) if book else [],
                     "trade_samples": list(trade["sample_details"]) if trade else [],
+                    "capture_alignment": {
+                        "status": "ALIGNED" if aligned else ("NOT_ALIGNED" if alignment_gap is not None else "UNKNOWN"),
+                        "nearest_observation_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
+                        "maximum_allowed_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
+                        "uses_local_receive_timestamps": True,
+                    },
                     "unit_assignment": "UNVERIFIED",
                     "automatic_unit_inference": False,
                     "blockers": (
                         ["BOTH_FEED_TYPES_REQUIRED"] if missing else
                         ["AT_LEAST_5_VALID_SAMPLES_PER_FEED_REQUIRED"] if review_status == "INSUFFICIENT_OBSERVATIONS" else
+                        ["FEED_OBSERVATIONS_MUST_BE_WITHIN_5_SECONDS"] if review_status == "CAPTURE_WINDOWS_NOT_ALIGNED" else
                         ["MANUAL_CONTROLLED_RECONCILIATION_REQUIRED"]
                     ),
                 })
@@ -263,6 +281,7 @@ class FuturesFeedVolumeDiagnostics:
                 "purpose": "CONTROLLED_RECONCILIATION_ONLY",
                 "reconciliation_policy": {
                     "minimum_samples_per_feed_for_manual_review": 5,
+                    "maximum_nearest_feed_observation_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                     "timestamps_are_receive_times_not_exchange_event_times": True,
                     "raw_ranges_are_not_proof_of_equivalent_units": True,
                     "automatic_unit_inference": False,

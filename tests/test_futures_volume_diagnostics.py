@@ -112,6 +112,25 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["trade_quantity_count"], 5)
         self.assertEqual(report["unit_assignment"], "UNVERIFIED")
         self.assertEqual(report["blockers"], ["MANUAL_CONTROLLED_RECONCILIATION_REQUIRED"])
+        self.assertEqual(report["capture_alignment"]["status"], "ALIGNED")
+        self.assertLessEqual(report["capture_alignment"]["nearest_observation_gap_seconds"], 5)
+
+    def test_reconciliation_blocks_non_aligned_feed_observations(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "bid_levels": [[100, size]]})
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": size})
+        with diagnostics._lock:
+            row = diagnostics._rows[("RIH7@RTSX", "INSTRUMENT_TRADE")]
+            for item in row["sample_details"]:
+                item["received_at_utc"] = "2026-12-09T20:00:00.000Z"
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "CAPTURE_WINDOWS_NOT_ALIGNED")
+        self.assertEqual(report["capture_alignment"]["status"], "NOT_ALIGNED")
+        self.assertEqual(report["blockers"], ["FEED_OBSERVATIONS_MUST_BE_WITHIN_5_SECONDS"])
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
 
     def test_unknown_event_or_symbol_is_ignored(self):
         diagnostics = FuturesFeedVolumeDiagnostics()
