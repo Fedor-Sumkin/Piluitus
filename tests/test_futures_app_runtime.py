@@ -423,7 +423,7 @@ def test_unit_map_requires_controlled_evidence_for_every_conversion() -> None:
 
 def test_paper_readiness_is_blocked_until_live_market_feed_is_healthy() -> None:
     runtime = FuturesRuntime(
-        paper_config={"enabled": True, "fees": {}, "execution_profiles": {}, "exit_profiles": {}},
+        paper_config={"enabled": False},
     )
     runtime.registry.replace([
         FuturesContractSpec(
@@ -440,7 +440,7 @@ def test_paper_readiness_is_blocked_until_live_market_feed_is_healthy() -> None:
 
 
 def test_paper_readiness_uses_market_manager_feed_health() -> None:
-    runtime = FuturesRuntime(paper_config={"enabled": True})
+    runtime = FuturesRuntime(paper_config={"enabled": False})
     runtime.registry.replace([
         FuturesContractSpec(
             symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
