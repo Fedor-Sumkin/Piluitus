@@ -29,6 +29,34 @@ def _positive_int(value: Any, *, field_name: str) -> int:
 
 
 @dataclass(frozen=True, slots=True)
+class PriceTickBand:
+    """Verified price interval; min is inclusive and max is exclusive."""
+
+    min_price: Decimal | None
+    max_price: Decimal | None
+    tick: Decimal
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tick", as_decimal(self.tick, field_name="price_tick_band.tick"))
+        for name in ("min_price", "max_price"):
+            value = getattr(self, name)
+            if value is not None:
+                try:
+                    parsed = Decimal(str(value))
+                except (InvalidOperation, TypeError, ValueError):
+                    raise ValueError(f"{name} must be a finite decimal") from None
+                if not parsed.is_finite():
+                    raise ValueError(f"{name} must be a finite decimal")
+                object.__setattr__(self, name, parsed)
+        if self.min_price is not None and self.max_price is not None and self.min_price >= self.max_price:
+            raise ValueError("price tick band min_price must be below max_price")
+
+    def contains(self, price: Decimal) -> bool:
+        return ((self.min_price is None or price >= self.min_price)
+                and (self.max_price is None or price < self.max_price))
+
+
+@dataclass(frozen=True, slots=True)
 class FuturesContractSpec:
     """Exchange contract facts required by the futures execution engine.
 
@@ -53,6 +81,7 @@ class FuturesContractSpec:
     is_tradable: bool = False
     metadata_source: str = "unknown"
     tick_value_source: str = "unknown"
+    price_tick_bands: tuple[PriceTickBand, ...] = ()
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -80,6 +109,20 @@ class FuturesContractSpec:
             if value is not None:
                 object.__setattr__(self, name, as_decimal(value, field_name=name))
 
+        bands = tuple(self.price_tick_bands or ())
+        if any(not isinstance(band, PriceTickBand) for band in bands):
+            raise TypeError("price_tick_bands must contain PriceTickBand values")
+        bands = tuple(sorted(
+            bands,
+            key=lambda band: band.min_price if band.min_price is not None else Decimal("-Infinity"),
+        ))
+        for previous, current in zip(bands, bands[1:]):
+            if previous.max_price is None or current.min_price is None:
+                raise ValueError("unbounded price tick bands cannot overlap")
+            if previous.max_price > current.min_price:
+                raise ValueError("price tick bands must not overlap")
+        object.__setattr__(self, "price_tick_bands", bands)
+
         _positive_int(self.quantity_step, field_name="quantity_step")
         _positive_int(self.minimum_quantity, field_name="minimum_quantity")
         if self.minimum_quantity % self.quantity_step:
@@ -94,6 +137,21 @@ class FuturesContractSpec:
     @property
     def has_margin_spec(self) -> bool:
         return self.initial_margin_long is not None and self.initial_margin_short is not None
+
+    def price_tick_for(self, price: Decimal | int | str) -> Decimal | None:
+        """Return the verified tick for a price, or None outside configured bands."""
+        try:
+            value = Decimal(str(price))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        if not value.is_finite():
+            return None
+        if not self.price_tick_bands:
+            return self.price_tick
+        for band in self.price_tick_bands:
+            if band.contains(value):
+                return band.tick
+        return None
 
     def validate_quantity(self, quantity: int) -> None:
         if isinstance(quantity, bool) or not isinstance(quantity, int):

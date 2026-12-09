@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from futures.contracts import FuturesContractSpec
+from futures.contracts import FuturesContractSpec, PriceTickBand
 from futures.contract_registry import FuturesContractRegistry
 from futures.order_flow import BookLevel, OrderBookState
 
@@ -123,3 +123,31 @@ def test_registry_blocks_missing_expiration_date():
     result = registry.readiness("SI-3.27@RTSX")
     assert not result.ready
     assert "CONTRACT_EXPIRATION_DATE_UNCONFIRMED" in result.reasons
+
+
+def test_contract_price_tick_bands_use_inclusive_lower_exclusive_upper_bounds():
+    spec = _spec(price_tick_bands=(
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("0.1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    assert spec.price_tick_for("99.99") == Decimal("0.1")
+    assert spec.price_tick_for("100") == Decimal("0.5")
+    assert spec.price_tick_for("-0.01") is None
+
+
+def test_contract_price_tick_bands_reject_overlaps_and_invalid_ranges():
+    try:
+        _spec(price_tick_bands=(
+            PriceTickBand(Decimal("0"), Decimal("101"), Decimal("0.1")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+        ))
+    except ValueError as exc:
+        assert "must not overlap" in str(exc)
+    else:
+        raise AssertionError("overlapping price tick bands must be rejected")
+
+
+def test_contract_without_tick_bands_keeps_fixed_tick_behavior():
+    spec = _spec()
+    assert spec.price_tick_for("123.45") == Decimal("1")
+    assert spec.price_tick_for("not-a-price") is None
