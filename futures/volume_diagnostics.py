@@ -221,8 +221,53 @@ class FuturesFeedVolumeDiagnostics:
                     "first_received_at_utc": row["first_received_at_utc"],
                     "last_received_at_utc": row["last_received_at_utc"],
                 })
+            by_symbol: dict[str, dict[str, dict[str, Any]]] = {}
+            for row in rows:
+                by_symbol.setdefault(row["symbol"], {})[row["event_type"]] = row
+            reconciliation = []
+            for symbol, feeds in sorted(by_symbol.items()):
+                book = feeds.get("ORDER_BOOK")
+                trade = feeds.get("INSTRUMENT_TRADE") or feeds.get("INSTRUMENT_TRADES")
+                present = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if row]
+                missing = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if not row]
+                if missing:
+                    review_status = "WAITING_FOR_BOTH_FEEDS"
+                elif min(book["quantity_count"], trade["quantity_count"]) < 5:
+                    review_status = "INSUFFICIENT_OBSERVATIONS"
+                else:
+                    review_status = "MANUAL_REVIEW_AVAILABLE"
+                reconciliation.append({
+                    "symbol": symbol,
+                    "status": review_status,
+                    "observed_feeds": present,
+                    "missing_feeds": missing,
+                    "book_quantity_count": book["quantity_count"] if book else 0,
+                    "trade_quantity_count": trade["quantity_count"] if trade else 0,
+                    "book_raw_range": {
+                        "min": book["min_raw_quantity"], "max": book["max_raw_quantity"]
+                    } if book else None,
+                    "trade_raw_range": {
+                        "min": trade["min_raw_quantity"], "max": trade["max_raw_quantity"]
+                    } if trade else None,
+                    "book_samples": list(book["sample_details"]) if book else [],
+                    "trade_samples": list(trade["sample_details"]) if trade else [],
+                    "unit_assignment": "UNVERIFIED",
+                    "automatic_unit_inference": False,
+                    "blockers": (
+                        ["BOTH_FEED_TYPES_REQUIRED"] if missing else
+                        ["AT_LEAST_5_VALID_SAMPLES_PER_FEED_REQUIRED"] if review_status == "INSUFFICIENT_OBSERVATIONS" else
+                        ["MANUAL_CONTROLLED_RECONCILIATION_REQUIRED"]
+                    ),
+                })
             return {
                 "purpose": "CONTROLLED_RECONCILIATION_ONLY",
+                "reconciliation_policy": {
+                    "minimum_samples_per_feed_for_manual_review": 5,
+                    "timestamps_are_receive_times_not_exchange_event_times": True,
+                    "raw_ranges_are_not_proof_of_equivalent_units": True,
+                    "automatic_unit_inference": False,
+                },
+                "reconciliation": reconciliation,
                 "timestamp_semantics": "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
                 "feeds_into_research_or_paper": False,
                 "history_limit_per_contract_event_type": self._history_limit,

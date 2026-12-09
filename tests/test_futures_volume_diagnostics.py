@@ -82,6 +82,37 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             self.assertLessEqual(len(bounded.diagnostics()["contracts_event_types"]), 1)
             bounded.close()
 
+    def test_reconciliation_requires_both_feeds_and_never_assigns_units(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        diagnostics.record({
+            "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+            "bid_levels": [[100, 2]], "ask_levels": [[101, 3]],
+        })
+        result = diagnostics.diagnostics()
+        report = result["reconciliation"][0]
+        self.assertEqual(report["status"], "WAITING_FOR_BOTH_FEEDS")
+        self.assertEqual(report["missing_feeds"], ["INSTRUMENT_TRADES"])
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
+
+    def test_reconciliation_exposes_review_only_after_minimum_samples(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "bid_levels": [[100, size]],
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "size": size,
+            })
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "MANUAL_REVIEW_AVAILABLE")
+        self.assertEqual(report["book_quantity_count"], 5)
+        self.assertEqual(report["trade_quantity_count"], 5)
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertEqual(report["blockers"], ["MANUAL_CONTROLLED_RECONCILIATION_REQUIRED"])
+
     def test_unknown_event_or_symbol_is_ignored(self):
         diagnostics = FuturesFeedVolumeDiagnostics()
         diagnostics.record({"event_type": "QUOTE", "ticker": "RIH7@RTSX", "size": 2})
