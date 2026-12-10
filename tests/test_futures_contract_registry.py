@@ -134,10 +134,12 @@ def test_registry_rejects_non_finite_and_future_book_receive_clocks():
     assert "BOOK_RECEIVE_TIMESTAMP_IN_FUTURE" in future.reasons
 
 
-def test_registry_resolves_root_symbol_only_when_unique():
+def test_registry_requires_explicit_mic_even_when_root_is_unique():
     registry = FuturesContractRegistry()
     registry.replace([_spec()])
-    assert registry.get("SI-3.27") == registry.get("SI-3.27@RTSX")
+    assert registry.get("SI-3.27") is None
+    assert registry.get("SI-3.27@RTSX") is not None
+    assert not registry.readiness("SI-3.27").ready
 
 
 def test_registry_never_resolves_unknown_mic_to_another_venue():
@@ -165,9 +167,20 @@ def test_registry_rejects_ambiguous_root_symbol():
 def test_registry_blocks_expired_contract():
     registry = FuturesContractRegistry()
     registry.replace([_spec(last_trade_date=date(2026, 12, 7))])
-    result = registry.readiness("SI-3.27", today=date(2026, 12, 8))
+    result = registry.readiness("SI-3.27@RTSX", today=date(2026, 12, 8))
     assert not result.ready
     assert "CONTRACT_EXPIRED" in result.reasons
+
+def test_registry_rejects_contract_specs_without_explicit_mic():
+    registry = FuturesContractRegistry()
+    try:
+        registry.replace([_spec(symbol="SI-3.27")])
+    except ValueError as exc:
+        assert "explicit MIC" in str(exc)
+    else:
+        raise AssertionError("registry must reject contract specs without MIC")
+    assert registry.diagnostics()["count"] == 0
+
 
 def test_registry_replace_is_atomic_and_rejects_duplicate_symbols():
     registry = FuturesContractRegistry()
