@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from app.factory import create_app
@@ -136,7 +137,6 @@ def test_paper_start_requires_explicit_ready_config_and_stop_disarms() -> None:
 
 
 def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
-    from datetime import date
     from futures.contracts import FuturesContractSpec
 
     symbol = "RIH7@RTSX"
@@ -223,7 +223,6 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
 
 
 def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> None:
-    from datetime import date
     import app.runtime as runtime_module
 
     class FrozenDateTime(datetime):
@@ -284,7 +283,6 @@ def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> Non
 
 
 def test_paper_readiness_blocks_ambiguous_session_calendar_runtime(monkeypatch) -> None:
-    from datetime import date
     import app.runtime as runtime_module
 
     class FrozenDateTime(datetime):
