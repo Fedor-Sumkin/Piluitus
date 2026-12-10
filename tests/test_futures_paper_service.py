@@ -9,7 +9,7 @@ from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
 from futures.paper_service import FuturesPaperExecutionService, FuturesPaperServiceError
-from futures.portfolio_state import FuturesPaperStateStore
+from futures.portfolio_state import FuturesPaperStateError, FuturesPaperStateStore
 
 
 def make_spec():
@@ -552,3 +552,53 @@ def test_ledger_audit_rejects_non_prefix_report_fill_replay(tmp_path):
     audit = store.audit_ledger()
     assert not audit.consistent
     assert "INVALID_PAPER_EXECUTION_REPORT:non-prefix-fill-order" in audit.issues
+
+
+
+def test_replay_rejects_changed_immutable_report_without_mutating_partial_ledger(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    original_report = make_report("PARTIAL")
+    original_apply = store.apply_fill
+    calls = 0
+
+    def interrupt_after_first_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated interruption after first fill")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", interrupt_after_first_fill)
+    with pytest.raises(RuntimeError, match="after first fill"):
+        service.commit_report(
+            spec=make_spec(), order_id="immutable-report-order", report=original_report,
+        )
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted_service = FuturesPaperExecutionService(restarted_store)
+    before = restarted_store.export_state()
+    altered_report = replace(original_report, reason="altered after restart")
+
+    with pytest.raises(
+        FuturesPaperStateError, match="different persisted execution report",
+    ):
+        restarted_service.commit_report(
+            spec=make_spec(), order_id="immutable-report-order", report=altered_report,
+        )
+
+    assert restarted_store.export_state() == before
+    assert restarted_store.get_order("immutable-report-order").filled_quantity == 1
+    assert restarted_store.get_position(make_spec().symbol).quantity == 1
+    assert restarted_store.audit_ledger().consistent
+
+    recovered = restarted_service.recover_report(
+        spec=make_spec(), order_id="immutable-report-order",
+    )
+    assert recovered.order.status == "CANCELLED"
+    assert recovered.order.filled_quantity == 2
+    assert restarted_store.get_position(make_spec().symbol).quantity == 2
+    assert restarted_store.audit_ledger().consistent
