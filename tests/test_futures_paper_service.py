@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import json
+import sqlite3
 from decimal import Decimal
 
 import pytest
@@ -292,3 +294,43 @@ def test_recovery_rejects_same_root_contract_from_another_mic(tmp_path):
     assert restarted_store.get_position("SI-3.27@RTSX").quantity == 2
     assert restarted_store.get_position("SI-3.27@OTHER") is None
     assert restarted_store.audit_ledger().consistent
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [("quantity", True), ("quantity", 1.5), ("price", 100), ("source", "")],
+)
+def test_recovery_rejects_malformed_persisted_fill_types(tmp_path, monkeypatch, field, bad_value):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+
+    def interrupt_before_first_fill(**kwargs):
+        raise RuntimeError("simulated interruption")
+
+    monkeypatch.setattr(store, "apply_fill", interrupt_before_first_fill)
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        service.commit_report(
+            spec=make_spec(), order_id="malformed-recovery-report", report=make_report(),
+        )
+
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            "SELECT report_json FROM paper_execution_reports WHERE order_id=?",
+            ("malformed-recovery-report",),
+        ).fetchone()
+        payload = json.loads(row[0])
+        payload["fills"][0][field] = bad_value
+        db.execute(
+            "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
+            (json.dumps(payload), "malformed-recovery-report"),
+        )
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted = FuturesPaperExecutionService(restarted_store)
+    with pytest.raises(FuturesPaperServiceError, match="persisted execution report is invalid"):
+        restarted.recover_report(
+            spec=make_spec(), order_id="malformed-recovery-report",
+        )
+    assert restarted_store.get_order("malformed-recovery-report").status == "NEW"
+    assert restarted_store.list_positions() == ()
