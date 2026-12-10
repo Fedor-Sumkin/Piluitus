@@ -171,7 +171,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
 
         assert engine.latest_book(symbol) is not None
         assert len(engine.bars.closed_bars(symbol)) >= 8
-        assert symbol in engine.diagnostics()["symbols_with_structure"]
+        assert symbol.upper() in engine.diagnostics()["symbols_with_structure"]
 
         engine.reset_market_state()
 
