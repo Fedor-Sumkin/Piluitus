@@ -38,6 +38,8 @@ class FuturesAccountSnapshot:
     positions: tuple[ExternalPosition, ...]
     orders: tuple[ExternalOrder, ...]
     reasons: tuple[str, ...] = ()
+    # Set only by a provider adapter that queried both resources under one account-scoped ID.
+    account_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,7 @@ def reconcile_futures_account(
     snapshot: FuturesAccountSnapshot,
     now: datetime,
     max_snapshot_age_seconds: float = 10.0,
+    expected_account_id: str | None = None,
 ) -> FuturesAccountReconciliation:
     """Compare local positions and all known orders; incomplete/stale snapshots fail closed."""
     # Preserve adapter-level diagnostics: an incomplete provider response must
@@ -101,6 +104,15 @@ def reconcile_futures_account(
     source = snapshot.source if isinstance(snapshot.source, str) else ""
     if not source.strip():
         reasons.append("SNAPSHOT_SOURCE_MISSING")
+    if expected_account_id is not None:
+        expected_id = str(expected_account_id or "").strip()
+        observed_id = str(snapshot.account_id or "").strip()
+        if not expected_id:
+            reasons.append("ACCOUNT_ID_EXPECTED_MISSING")
+        elif not observed_id:
+            reasons.append("SNAPSHOT_ACCOUNT_ID_MISSING")
+        elif observed_id != expected_id:
+            reasons.append("SNAPSHOT_ACCOUNT_ID_MISMATCH")
     if (not isinstance(max_snapshot_age_seconds, (int, float))
             or isinstance(max_snapshot_age_seconds, bool)
             or not isfinite(max_snapshot_age_seconds)
@@ -162,8 +174,12 @@ def reconcile_futures_account(
             )
 
     trusted = not snapshot.reasons and not any(
-        reason in {"SNAPSHOT_SOURCE_MISSING", "SNAPSHOT_TIMEZONE_MISSING",
-                   "SNAPSHOT_FROM_FUTURE", "SNAPSHOT_STALE", "SNAPSHOT_INCOMPLETE"}
+        reason in {
+            "SNAPSHOT_SOURCE_MISSING", "SNAPSHOT_TIMEZONE_MISSING",
+            "SNAPSHOT_FROM_FUTURE", "SNAPSHOT_STALE", "SNAPSHOT_INCOMPLETE",
+            "ACCOUNT_ID_EXPECTED_MISSING", "SNAPSHOT_ACCOUNT_ID_MISSING",
+            "SNAPSHOT_ACCOUNT_ID_MISMATCH",
+        }
         or reason.startswith("SNAPSHOT_INVALID:")
         for reason in reasons
     )
