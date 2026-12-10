@@ -134,6 +134,22 @@ def test_contract_identity_and_tick_alignment_are_enforced():
     assert "ENTRY_PRICE_NOT_TICK_ALIGNED" in result.reasons
 
 
+def test_contract_identity_includes_market_identifier():
+    contract = make_contract(symbol="Si-3.27@RTSX")
+    scenario = make_scenario(symbol="Si-3.27@XNYM")
+    result = evaluate(contract=contract, scenario=scenario)
+    assert not result.eligible
+    assert "CONTRACT_SCENARIO_SYMBOL_MISMATCH" in result.reasons
+
+
+def test_contract_identity_rejects_missing_market_identifier():
+    contract = make_contract(symbol="Si-3.27@RTSX")
+    scenario = make_scenario(symbol="Si-3.27")
+    result = evaluate(contract=contract, scenario=scenario)
+    assert not result.eligible
+    assert "CONTRACT_SCENARIO_SYMBOL_MISMATCH" in result.reasons
+
+
 def test_variable_tick_band_uses_price_cost_for_stop_risk_and_alignment():
     from futures.contracts import PriceTickBand
     contract = make_contract(price_tick=Decimal("0.05"), tick_value=Decimal("0.5"), price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("0.05")), PriceTickBand(Decimal("100"), None, Decimal("0.1"))))
