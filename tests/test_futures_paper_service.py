@@ -337,3 +337,24 @@ def test_recovery_rejects_malformed_persisted_fill_types(tmp_path, monkeypatch, 
     audit = restarted_store.audit_ledger()
     assert not audit.consistent
     assert any("INVALID_PAPER_EXECUTION_REPORT:malformed-recovery-report" == issue for issue in audit.issues)
+
+
+def test_ledger_audit_detects_persisted_fill_diverging_from_execution_report(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    service.commit_report(
+        spec=make_spec(), order_id="tampered-fill-order", report=make_report(),
+    )
+    assert store.audit_ledger().consistent
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE fills SET price=? WHERE fill_id=?",
+            ("102", "tampered-fill-order:fill:0"),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_PAPER_EXECUTION_REPORT:tampered-fill-order" in audit.issues
+
+
