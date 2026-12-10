@@ -649,6 +649,7 @@ class FinamOrderBookMixin:
                 updates.append({
                     "event_type": "ORDER_BOOK",
                     "ticker": ticker,
+                    "symbol": symbol.strip().upper(),
                     "bid": 0.0,
                     "ask": 0.0,
                     "bid_size": 0.0,
@@ -713,6 +714,7 @@ class FinamOrderBookMixin:
                 updates.append({
                     "event_type": "ORDER_BOOK",
                     "ticker": ticker,
+                    "symbol": symbol.strip().upper(),
                     "bid": current_bid[0] if current_bid else 0.0,
                     "ask": current_ask[0] if current_ask else 0.0,
                     "bid_size": current_bid[1] if current_bid else 0.0,
@@ -796,6 +798,7 @@ class FinamOrderBookMixin:
             updates.append({
                 "event_type": "ORDER_BOOK",
                 "ticker": ticker,
+                "symbol": symbol.strip().upper(),
                 "bid": current_bid[0] if current_bid else 0.0,
                 "ask": current_ask[0] if current_ask else 0.0,
                 "bid_size": current_bid[1] if current_bid else 0.0,
