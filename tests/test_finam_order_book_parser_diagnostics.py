@@ -153,6 +153,16 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             self.client._last_order_book_out_of_order_tickers,
             {"RIH7@RTSX", "RIH7@OTHER"},
         )
+        self.assertEqual(
+            self.client._extract_order_book_symbol_hints({
+                "payload": {"order_book": [
+                    {"symbol": "RIH7@RTSX"},
+                    {"symbol": "RIH7@OTHER"},
+                    {"symbol": "SBER@MISX"},
+                ]}
+            }),
+            {"RIH7@RTSX", "RIH7@OTHER", "SBER"},
+        )
         self.assertEqual(self.client._order_book_state["RIH7@RTSX"]["bids"][100.0], 10.0)
         self.assertEqual(self.client._order_book_state["RIH7@OTHER"]["bids"][200.0], 10.0)
 
