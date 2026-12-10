@@ -84,6 +84,7 @@ def test_partial_commit_recovers_missing_fill_after_restart(tmp_path, monkeypatc
     assert interrupted.filled_quantity == 1
     assert store.get_position("SI-3.27@RTSX").quantity == 1
     assert store.get_execution_report("crash-after-first-fill") is not None
+    assert store.audit_ledger().consistent
 
     restarted_store = FuturesPaperStateStore(path)
     restarted = FuturesPaperExecutionService(restarted_store)
