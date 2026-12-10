@@ -466,6 +466,32 @@ def test_paper_readiness_uses_market_manager_feed_health() -> None:
     )
 
 
+def test_paper_readiness_looks_up_health_by_exact_market_symbol() -> None:
+    runtime = FuturesRuntime(paper_config={"enabled": False})
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {
+                "RIH7@RTSX": {
+                    "ready_for_paper": False,
+                    "readiness_reasons": ["TRADES_NOT_FRESH"],
+                },
+            },
+        },
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    contract = readiness["contracts"][0]
+    assert "TRADES_NOT_FRESH" in contract["reasons"]
+    assert "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED" not in contract["reasons"]
+    assert contract["market_data"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
+
+
 def test_paper_readiness_requires_explicit_market_health_contract() -> None:
     runtime = FuturesRuntime(paper_config={"enabled": True})
     runtime.market_manager = type("Manager", (), {
