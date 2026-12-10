@@ -342,11 +342,25 @@ async def fetch_finam_account_snapshot(
     # age against the reconciliation freshness limit rather than look artificially new.
     observed_at = datetime.now(timezone.utc)
     try:
-        account_payload, orders_payload = await _fetch_pair(
-            client,
-            account,
-            expected_session_token=session_token,
-        )
+        session_lock = getattr(client, "_session_lock", None)
+        if session_lock is None:
+            account_payload, orders_payload = await _fetch_pair(
+                client,
+                account,
+                expected_session_token=session_token,
+            )
+        else:
+            # FinamBrokerClient protects token rotation for the full read pair.
+            # Both GET methods are pinned to this token and will not refresh it.
+            async with session_lock:
+                if str(getattr(client, "jwt_token", "") or "").strip() != session_token:
+                    raise FinamSessionChangedError("FINAM_SESSION_CHANGED_DURING_SNAPSHOT")
+                account_payload, orders_payload = await _fetch_pair(
+                    client,
+                    account,
+                    expected_session_token=session_token,
+                    pin_session=True,
+                )
     except FinamSessionChangedError:
         return FuturesAccountSnapshot(
             source="FINAM_READ_ONLY",
@@ -381,6 +395,7 @@ async def _fetch_pair(
     account_id: str,
     *,
     expected_session_token: str | None = None,
+    pin_session: bool = False,
 ) -> tuple[Any, Any]:
     account_method = getattr(client, "get_account", None)
     orders_method = getattr(client, "get_orders", None)
@@ -395,10 +410,22 @@ async def _fetch_pair(
             # Never include either JWT in the error, logs, or persisted snapshot reasons.
             raise FinamSessionChangedError("FINAM_SESSION_CHANGED_DURING_SNAPSHOT")
 
-    # Sequential calls keep ordering deterministic and let us stop immediately
-    # after a 401-triggered token rotation instead of combining two sessions.
-    account = await account_method(account_id)
+    # Sequential calls keep ordering deterministic. A real Finam client is
+    # additionally pinned to the same JWT and cannot refresh midway through.
+    if pin_session:
+        account = await account_method(
+            account_id, session_token=expected_session_token, allow_refresh=False
+        )
+    else:
+        account = await account_method(account_id)
     ensure_session_unchanged()
-    orders = await orders_method(account_id)
+    if account is None:
+        return None, None
+    if pin_session:
+        orders = await orders_method(
+            account_id, session_token=expected_session_token, allow_refresh=False
+        )
+    else:
+        orders = await orders_method(account_id)
     ensure_session_unchanged()
     return account, orders
