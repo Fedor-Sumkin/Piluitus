@@ -110,6 +110,8 @@ def test_latest_reconciliation_returns_newest_event_after_restart(tmp_path):
 def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
     import sqlite3
 
+    from futures.portfolio_state import FuturesPaperStateStore
+
     path = tmp_path / "paper.sqlite3"
     store = FuturesPaperStateStore(path)
     with sqlite3.connect(path) as db:
