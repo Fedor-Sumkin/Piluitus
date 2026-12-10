@@ -135,3 +135,52 @@ def test_future_snapshot_is_untrusted(tmp_path):
     )
     assert not result.trusted
     assert "SNAPSHOT_FROM_FUTURE" in result.reasons
+
+
+def test_expected_account_identity_must_match_snapshot_scope(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    now = datetime.now(timezone.utc)
+    matching = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY", observed_at=now, complete=True,
+        positions=(), orders=(), account_id="DEMO-1001",
+    )
+    accepted = reconcile_futures_account(
+        store=store, snapshot=matching, now=now,
+        expected_account_id="DEMO-1001",
+    )
+    assert accepted.trusted and accepted.consistent
+
+    mismatched = reconcile_futures_account(
+        store=store, snapshot=matching, now=now,
+        expected_account_id="DEMO-OTHER",
+    )
+    assert not mismatched.trusted and not mismatched.consistent
+    assert "SNAPSHOT_ACCOUNT_ID_MISMATCH" in mismatched.reasons
+
+
+def test_expected_account_identity_rejects_unscoped_legacy_snapshot(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    now = datetime.now(timezone.utc)
+    legacy = snapshot()
+    result = reconcile_futures_account(
+        store=store, snapshot=legacy, now=now,
+        expected_account_id="DEMO-1001",
+    )
+    assert not result.trusted and not result.consistent
+    assert "SNAPSHOT_ACCOUNT_ID_MISSING" in result.reasons
+
+
+def test_expected_account_identity_rejects_empty_expected_id(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    now = datetime.now(timezone.utc)
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=FuturesAccountSnapshot(
+            source="FINAM_READ_ONLY", observed_at=now, complete=True,
+            positions=(), orders=(), account_id="DEMO-1001",
+        ),
+        now=now, expected_account_id=" ",
+    )
+    assert not result.trusted and not result.consistent
+    assert "ACCOUNT_ID_EXPECTED_MISSING" in result.reasons
+
