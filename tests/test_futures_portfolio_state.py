@@ -502,6 +502,22 @@ def test_ledger_audit_detects_orphan_realized_records(tmp_path):
     assert "ORPHAN_TRADE_OUTCOME:missing-close" in report.issues
 
 
+def test_ledger_audit_detects_deleted_realized_and_completed_trade_records(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="missing-record-open", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="missing-record-close", side="SELL", quantity=1, price="101", fee="0")
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DELETE FROM realized_events WHERE fill_id='missing-record-close'")
+        db.execute("DELETE FROM trade_outcomes WHERE close_fill_id='missing-record-close'")
+        db.execute("UPDATE account SET realized_pnl='0' WHERE singleton=1")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "MISSING_REALIZED_EVENT:missing-record-close" in report.issues
+    assert "MISSING_TRADE_OUTCOME:missing-record-close" in report.issues
+
+
 def test_ledger_audit_is_read_only(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     apply(store, fill_id="audit-read-only", side="BUY", quantity=1,
