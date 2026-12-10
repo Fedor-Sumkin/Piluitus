@@ -250,3 +250,23 @@ def test_malformed_snapshot_record_is_invalid_and_untrusted(tmp_path):
     assert not result.trusted
     assert not result.consistent
     assert "SNAPSHOT_INVALID:invalid external position record" in result.reasons
+
+
+
+@pytest.mark.parametrize("reasons", ["", None, "malformed"])
+def test_malformed_snapshot_reason_container_is_untrusted(tmp_path, reasons):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    malformed = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY",
+        observed_at=datetime.now(timezone.utc),
+        complete=True,
+        positions=(),
+        orders=(),
+        reasons=reasons,
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=malformed, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:REASONS_COLLECTION" in result.reasons
