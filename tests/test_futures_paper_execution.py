@@ -106,6 +106,16 @@ def test_stale_or_non_contract_book_is_rejected():
         )
 
 
+def test_passive_execution_rejects_fractional_contract_depth():
+    fractional = make_book(bids=(BookLevel(Decimal("99"), Decimal("1.5")),))
+    with pytest.raises(FuturesPaperExecutionError, match="whole contract"):
+        simulate_futures_passive_limit_fill(
+            spec=make_spec(), book=fractional, side="BUY", quantity=1,
+            limit_price="99", queue_ahead="0", traded_volume_at_price="1",
+            fee_per_contract="1", now_monotonic=10.1,
+        )
+
+
 def test_invalid_depth_and_limit_alignment_are_rejected():
     fractional = make_book(asks=(BookLevel(Decimal("100"), Decimal("1.5")),))
     with pytest.raises(FuturesPaperExecutionError, match="whole contract"):
