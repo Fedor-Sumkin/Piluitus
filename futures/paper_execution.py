@@ -187,9 +187,6 @@ def simulate_futures_market_order(
         if Decimal(available) != level.quantity or available <= 0:
             raise FuturesPaperExecutionError("book depth must be whole contract quantities")
         take = min(remaining, available)
-        level_tick = spec.price_tick_for(level.price)
-        if level_tick is None:
-            raise FuturesPaperExecutionError("book price is outside verified price tick bands")
         adjusted_price = level.price
         for _ in range(int(adverse + slippage)):
             adjusted_tick = spec.price_tick_for(adjusted_price)
