@@ -76,11 +76,6 @@ def _validate_request(
     if not book.bids or not book.asks:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
     normalized_levels: list[tuple[Decimal, Decimal]] = []
-        normalized_levels.append((price, level_quantity))
-    bid_levels = normalized_levels[:len(book.bids)]
-    ask_levels = normalized_levels[len(book.bids):]
-    if not bid_levels or not ask_levels or bid_levels[0][0] >= ask_levels[0][0]:
-        raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
     try:
         now_value = float(now_monotonic)
         max_book_age = float(max_book_age_sec)
@@ -111,6 +106,11 @@ def _validate_request(
             raise FuturesPaperExecutionError("book contains prices not aligned to price tick for their band")
         if level_quantity != level_quantity.to_integral_value():
             raise FuturesPaperExecutionError("book depth must use whole contract quantities")
+        normalized_levels.append((price, level_quantity))
+    bid_levels = normalized_levels[:len(book.bids)]
+    ask_levels = normalized_levels[len(book.bids):]
+    if not bid_levels or not ask_levels or bid_levels[0][0] >= ask_levels[0][0]:
+        raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
     if tuple(sorted((x.price for x in book.bids), reverse=True)) != tuple(x.price for x in book.bids):
         raise FuturesPaperExecutionError("bid depth is not sorted best-to-worst")
     if tuple(sorted(x.price for x in book.asks)) != tuple(x.price for x in book.asks):
