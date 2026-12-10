@@ -678,14 +678,68 @@ class FuturesPaperStateStore:
                 report_symbol = _exact_contract_symbol(report_data.get("symbol"))
             except FuturesPaperStateError:
                 report_symbol = ""
-            if (
+            report_invalid = (
                 not report_symbol
                 or report_symbol != str(order_row["symbol"]).upper()
                 or report_data.get("side") != order_row["side"]
+                or type(report_data.get("requested_quantity")) is not int
                 or report_data.get("requested_quantity") != int(order_row["quantity"])
+                or type(report_data.get("filled_quantity")) is not int
+                or type(report_data.get("remaining_quantity")) is not int
+                or report_data.get("side") not in {"BUY", "SELL"}
+                or not isinstance(report_data.get("status"), str)
                 or not isinstance(report_data.get("fills"), list)
-            ):
-                issues.append(f"PAPER_EXECUTION_REPORT_ORDER_MISMATCH:{order_id}")
+            )
+            if not report_invalid:
+                requested = report_data["requested_quantity"]
+                filled = report_data["filled_quantity"]
+                remaining = report_data["remaining_quantity"]
+                if requested <= 0 or filled < 0 or remaining < 0 or filled + remaining != requested:
+                    report_invalid = True
+                expected_status = "FILLED" if filled == requested else "PARTIAL" if filled else "UNFILLED"
+                if report_data["status"] != expected_status:
+                    report_invalid = True
+                fill_quantity = 0
+                fill_fees = Decimal(0)
+                weighted_notional = Decimal(0)
+                for item in report_data["fills"]:
+                    if (
+                        not isinstance(item, dict)
+                        or type(item.get("quantity")) is not int
+                        or item.get("quantity", 0) <= 0
+                        or not isinstance(item.get("price"), str)
+                        or not isinstance(item.get("fee"), str)
+                        or not isinstance(item.get("source"), str)
+                        or not item.get("source", "").strip()
+                    ):
+                        report_invalid = True
+                        continue
+                    item_price = decimal_value(item["price"], f"REPORT_PRICE:{order_id}")
+                    item_fee = decimal_value(item["fee"], f"REPORT_FEE:{order_id}")
+                    if item_price is None or item_price <= 0 or item_fee is None or item_fee < 0:
+                        report_invalid = True
+                        continue
+                    fill_quantity += item["quantity"]
+                    fill_fees += item_fee
+                    weighted_notional += item_price * item["quantity"]
+                total_fee = decimal_value(report_data.get("total_fee"), f"REPORT_TOTAL_FEE:{order_id}")
+                if fill_quantity != filled or total_fee is None or total_fee < 0 or fill_fees != total_fee:
+                    report_invalid = True
+                average_raw = report_data.get("average_price")
+                if filled:
+                    average = decimal_value(average_raw, f"REPORT_AVERAGE_PRICE:{order_id}")
+                    if average is None or average <= 0 or weighted_notional / filled != average:
+                        report_invalid = True
+                elif average_raw is not None:
+                    report_invalid = True
+                for field in ("latency_ms", "adverse_selection_ticks"):
+                    value = decimal_value(report_data.get(field), f"REPORT_{field.upper()}:{order_id}")
+                    if value is None or value < 0:
+                        report_invalid = True
+                if not isinstance(report_data.get("reason"), str):
+                    report_invalid = True
+            if report_invalid:
+                issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
 
         fill_by_id = {str(row["fill_id"]): row for row in fills}
         fills_by_order: dict[str, list[sqlite3.Row]] = {}
