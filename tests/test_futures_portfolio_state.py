@@ -481,3 +481,37 @@ def test_ledger_audit_detects_completed_trade_pnl_drift(tmp_path):
         for issue in report.issues
     )
 
+
+
+def test_paper_ledger_rejects_unqualified_contract_identity(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="explicit MIC"):
+        store.record_order(
+            order_id="bare-contract-order", symbol="Si-3.27",
+            side="BUY", quantity=1,
+        )
+
+
+def test_paper_ledger_rejects_fill_for_order_on_another_mic(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="other-mic-order", symbol="SI-3.27@OTHER",
+        side="BUY", quantity=1,
+    )
+    with pytest.raises(FuturesPaperStateError, match="recorded order identity"):
+        apply(
+            store, fill_id="cross-mic-fill", order_id="other-mic-order",
+            side="BUY", quantity=1, price="100",
+        )
+    assert store.list_positions() == ()
+
+
+def test_ledger_audit_flags_legacy_position_without_mic(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    apply(store, fill_id="legacy-audit-fill", side="BUY", quantity=1, price="100")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE positions SET symbol='SI-3.27'")
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_POSITION_CONTRACT_IDENTITY:SI-3.27" in audit.issues
