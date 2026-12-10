@@ -150,6 +150,43 @@ class FuturesPaperPipeline:
                 order_id, None, recovered.report, recovered,
             )
 
+        # A previous process may have stopped before its report was fully committed.
+        # Resolve one pending local PAPER order before evaluating any new candidate.
+        pending_order = next(
+            (
+                order for order in self.store.list_orders()
+                if order.status not in self.store.TERMINAL_ORDER_STATUSES
+            ),
+            None,
+        )
+        if pending_order is not None:
+            pending_spec = (
+                candidate.contract
+                if candidate.contract.symbol.strip().upper() == pending_order.symbol.strip().upper()
+                else contracts.get(pending_order.symbol)
+            )
+            if pending_spec is None:
+                return FuturesPaperPipelineResult(
+                    "RECOVERY_BLOCKED",
+                    ("PAPER_ORDER_RECOVERY_CONTRACT_MISSING",),
+                    pending_order.order_id, None, None, None,
+                )
+            try:
+                recovered = self.execution.recover_report(
+                    spec=pending_spec, order_id=pending_order.order_id,
+                )
+            except ValueError as exc:
+                return FuturesPaperPipelineResult(
+                    "RECOVERY_BLOCKED",
+                    (f"PAPER_ORDER_RECOVERY_FAILED:{type(exc).__name__}",),
+                    pending_order.order_id, None, None, None,
+                )
+            return FuturesPaperPipelineResult(
+                "PAPER_RECOVERY_COMPLETED",
+                ("PAPER_PENDING_ORDER_RECOVERED",),
+                pending_order.order_id, None, recovered.report, recovered,
+            )
+
         symbol = candidate.contract.symbol
         if str(candidate.scenario.symbol or "").strip().upper() != symbol.strip().upper():
             raise FuturesPaperPipelineError("candidate scenario and contract symbols differ")

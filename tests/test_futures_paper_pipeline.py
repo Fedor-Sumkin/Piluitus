@@ -177,6 +177,87 @@ def test_pipeline_recovers_interrupted_report_without_resimulating_new_book(tmp_
     assert restarted_store.get_position(candidate.contract.symbol).quantity == 2
 
 
+def test_pipeline_recovers_older_pending_order_before_new_candidate(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    pipeline = FuturesPaperPipeline(store=store)
+    first_candidate = make_candidate()
+    split_book = OrderBookState(
+        symbol="SI-3.27@RTSX",
+        bids=(BookLevel(Decimal("100"), Decimal("5")),),
+        asks=(
+            BookLevel(Decimal("101"), Decimal("1")),
+            BookLevel(Decimal("102"), Decimal("1")),
+        ),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=100.0,
+        quantity_unit="CONTRACTS", is_snapshot=True, source="TEST",
+    )
+    original_apply = store.apply_fill
+    calls = 0
+
+    def crash_before_second_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated crash")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_second_fill)
+    try:
+        run(pipeline, first_candidate, split_book)
+    except RuntimeError as exc:
+        assert "simulated crash" in str(exc)
+    else:
+        raise AssertionError("first execution must be interrupted")
+    pending_id = store.list_orders()[0].order_id
+    assert store.get_order(pending_id).status == "PARTIAL"
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted = FuturesPaperPipeline(store=restarted_store)
+    later = FuturesPaperCandidate(
+        candidate_id="candidate-002",
+        signal_time=first_candidate.signal_time + timedelta(minutes=1),
+        contract=first_candidate.contract,
+        scenario=first_candidate.scenario,
+        quantity=first_candidate.quantity,
+        stop_distance_ticks=first_candidate.stop_distance_ticks,
+        fee_round_trip_per_contract=first_candidate.fee_round_trip_per_contract,
+        slippage_ticks_per_side=first_candidate.slippage_ticks_per_side,
+        execution_fee_per_contract=first_candidate.execution_fee_per_contract,
+    )
+    result = run(restarted, later, make_book())
+
+    assert result.status == "PAPER_RECOVERY_COMPLETED"
+    assert result.reasons == ("PAPER_PENDING_ORDER_RECOVERED",)
+    assert result.order_id == pending_id
+    assert result.commit.order.status == "FILLED"
+    assert len(restarted_store.list_orders()) == 1
+    assert restarted_store.get_position(later.contract.symbol).quantity == 2
+
+    # Only the next candidate invocation may proceed to a new simulation.
+    fresh = run(restarted, later, make_book())
+    assert fresh.status == "PAPER_FILLED"
+    assert len(restarted_store.list_orders()) == 2
+
+
+def test_pipeline_blocks_new_candidate_when_pending_order_has_no_report(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="legacy-pending-order",
+        symbol="SI-3.27@RTSX",
+        side="BUY", quantity=2,
+    )
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    result = run(pipeline, candidate, make_book())
+    assert result.status == "RECOVERY_BLOCKED"
+    assert result.order_id == "legacy-pending-order"
+    assert result.reasons == ("PAPER_ORDER_RECOVERY_FAILED:FuturesPaperServiceError",)
+    assert len(store.list_orders()) == 1
+    assert store.list_orders()[0].status == "NEW"
+
+
 def test_pipeline_rejects_candidate_book_from_another_mic(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     pipeline = FuturesPaperPipeline(store=store)
