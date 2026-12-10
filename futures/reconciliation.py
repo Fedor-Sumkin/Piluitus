@@ -50,13 +50,28 @@ class FuturesAccountReconciliation:
     observed_at: datetime | None
 
 
+def _full_contract_symbol(value: object) -> str:
+    """Require an explicit ticker@MIC identity; never infer an exchange."""
+    symbol = str(value or "").strip().upper()
+    if (
+        not symbol
+        or symbol.count("@") != 1
+        or any(character.isspace() for character in symbol)
+    ):
+        raise ValueError("contract symbol must include an explicit MIC")
+    ticker, mic = symbol.split("@", 1)
+    if not ticker or not mic:
+        raise ValueError("contract symbol must include an explicit MIC")
+    return symbol
+
+
 def _position_map(items: tuple[ExternalPosition, ...]) -> dict[str, tuple[str, int]]:
     result: dict[str, tuple[str, int]] = {}
     for item in items:
         if not isinstance(item, ExternalPosition):
             raise ValueError("invalid external position record")
-        symbol = str(item.symbol or "").strip().upper()
-        if not symbol or item.side not in {"BUY", "SELL"}:
+        symbol = _full_contract_symbol(item.symbol)
+        if item.side not in {"BUY", "SELL"}:
             raise ValueError("invalid external position identity or side")
         if isinstance(item.quantity, bool) or not isinstance(item.quantity, int) or item.quantity <= 0:
             raise ValueError("external position quantity must be a positive integer")
@@ -72,8 +87,8 @@ def _order_map(items: tuple[ExternalOrder, ...]) -> dict[str, tuple[str, str, in
         if not isinstance(item, ExternalOrder):
             raise ValueError("invalid external order record")
         order_id = str(item.order_id or "").strip()
-        symbol = str(item.symbol or "").strip().upper()
-        if not order_id or not symbol or item.side not in {"BUY", "SELL"}:
+        symbol = _full_contract_symbol(item.symbol)
+        if not order_id or item.side not in {"BUY", "SELL"}:
             raise ValueError("invalid external order identity or side")
         if (isinstance(item.quantity, bool) or not isinstance(item.quantity, int)
                 or item.quantity <= 0 or isinstance(item.filled_quantity, bool)
