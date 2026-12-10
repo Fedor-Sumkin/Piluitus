@@ -772,6 +772,11 @@ class FuturesPaperStateStore:
             "reasons": tuple(json.loads(row["reasons_json"])),
         } for row in rows)
 
+    def latest_reconciliation(self) -> dict[str, Any] | None:
+        """Return the newest persisted account reconciliation metadata, if any."""
+        rows = self.reconciliation_history(limit=1)
+        return rows[0] if rows else None
+
     def export_state(self) -> dict[str, Any]:
         totals = self.portfolio_totals()
         return {
