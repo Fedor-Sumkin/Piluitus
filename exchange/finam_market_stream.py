@@ -209,6 +209,14 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
+def _order_book_state_key_for_symbol(symbol: object) -> str:
+    """Match the parser's exact state key without collapsing non-MISX MICs."""
+    instrument = str(symbol or "").strip().upper()
+    if not instrument:
+        return ""
+    return instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
+
+
 def _should_resync_position_order_book(
     bid_age_sec: object,
     ask_age_sec: object,
@@ -308,12 +316,20 @@ class FinamMarketStreamMixin:
 
         futures_research_symbols = _configured_futures_research_symbols()
         self.is_ws_running = True
+        # Preserve the prior socket's subscriptions to invalidate their delta chains.
+        order_book_subscribed: set[str] = set()
         backoff = 1
         refresh_token_before_retry = False
 
         while self.is_ws_running:
             # Never carry a previous socket's state into a reconnect attempt.
             self._market_stream_connected = False
+            for subscribed_symbol in order_book_subscribed:
+                state_key = _order_book_state_key_for_symbol(subscribed_symbol)
+                if state_key:
+                    self._order_book_snapshot_required.add(state_key)
+                    self._order_book_state.pop(state_key, None)
+            order_book_subscribed.clear()
             try:
                 if refresh_token_before_retry:
                     await self.connect()
@@ -475,7 +491,6 @@ class FinamMarketStreamMixin:
                     order_book_queue_dropped = 0
                     order_book_out_of_order = 0
                     order_book_out_of_order_age_deltas_ms: list[float] = []
-                    order_book_subscribed: set[str] = set()
                     order_book_subscribed_since: dict[str, float] = {}
                     trade_subscribed: set[str] = set()
                     trade_subscribed_since: dict[str, float] = {}
@@ -786,11 +801,14 @@ class FinamMarketStreamMixin:
                                             "action": "UNSUBSCRIBE", "type": "ORDER_BOOK",
                                             "data": {"symbol": symbol}, "token": self.jwt_token,
                                         }))
-                                        self._order_book_state.pop(symbol.split("@")[0].upper(), None)
+                                        state_key = _order_book_state_key_for_symbol(symbol)
+                                        self._order_book_state.pop(state_key, None)
                                         order_book_subscribed.discard(symbol)
                                         order_book_subscribed_since.pop(symbol, None)
                                     for symbol in sorted(added):
-                                        self._order_book_state.pop(symbol.split("@")[0].upper(), None)
+                                        state_key = _order_book_state_key_for_symbol(symbol)
+                                        self._order_book_state.pop(state_key, None)
+                                        self._order_book_snapshot_required.add(state_key)
                                         await ws.send(json.dumps({
                                             "action": "SUBSCRIBE", "type": "ORDER_BOOK",
                                             "data": {"symbol": symbol}, "token": self.jwt_token,
@@ -1419,9 +1437,21 @@ class FinamMarketStreamMixin:
 
             except asyncio.CancelledError:
                 self._market_stream_connected = False
+                for subscribed_symbol in order_book_subscribed:
+                    state_key = _order_book_state_key_for_symbol(subscribed_symbol)
+                    if state_key:
+                        self._order_book_snapshot_required.add(state_key)
+                        self._order_book_state.pop(state_key, None)
+                order_book_subscribed.clear()
                 raise
             except Exception as exc:
                 self._market_stream_connected = False
+                for subscribed_symbol in order_book_subscribed:
+                    state_key = _order_book_state_key_for_symbol(subscribed_symbol)
+                    if state_key:
+                        self._order_book_snapshot_required.add(state_key)
+                        self._order_book_state.pop(state_key, None)
+                order_book_subscribed.clear()
                 if not self.is_ws_running:
                     break
 
