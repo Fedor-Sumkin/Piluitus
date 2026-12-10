@@ -495,3 +495,35 @@ def test_concurrent_recovery_replays_are_atomic_and_idempotent(tmp_path, monkeyp
     assert final_store.audit_ledger().consistent
     assert all(result.order.status == "FILLED" for result in results)
     assert all(result.order.filled_quantity == 2 for result in results)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("source", "", "fill source"),
+        ("source", None, "fill source"),
+        ("reason", None, "reason"),
+    ],
+)
+def test_report_rejects_non_recoverable_text_fields_before_persistence(
+    tmp_path, field, bad_value, message,
+):
+    from dataclasses import replace
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = make_report()
+    if field == "source":
+        fills = (replace(report.fills[0], source=bad_value), *report.fills[1:])
+        report = replace(report, fills=fills)
+    else:
+        report = replace(report, reason=bad_value)
+
+    with pytest.raises(FuturesPaperServiceError, match=message):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="invalid-text-report", report=report,
+        )
+
+    assert store.get_order("invalid-text-report") is None
+    assert store.get_execution_report("invalid-text-report") is None
+    assert store.list_positions() == ()
+    assert store.audit_ledger().consistent
