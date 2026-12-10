@@ -51,6 +51,8 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.tick_value == Decimal("1")
     assert spec.price_cost == Decimal("1")
     assert spec.tick_value_source == "FINAM_GET_ASSET_PRICE_COST"
+    assert spec.price_cost_source == "FINAM_GET_ASSET_PRICE_COST"
+    assert spec.has_verified_price_cost
     assert spec.has_complete_pnl_spec
 
 

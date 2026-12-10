@@ -194,4 +194,7 @@ def parse_finam_futures_contract(
         ),
         price_tick_bands=price_tick_bands,
         price_cost=price_cost,
+        price_cost_source=(
+            "FINAM_GET_ASSET_PRICE_COST" if price_cost is not None else "unknown"
+        ),
     )
