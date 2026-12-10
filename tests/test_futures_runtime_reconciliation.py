@@ -43,6 +43,23 @@ def test_runtime_performs_read_only_account_reconciliation_and_persists_audit(tm
         finally:
             await runtime.close()
 
+        restarted = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        try:
+            restored = restarted.status()["paper"]["account_reconciliation"]
+            assert restored["audit_id"] == result["audit_id"]
+            assert restored["status"] == "CONSISTENT"
+            assert restored["trusted"] is True
+            assert restored["consistent"] is True
+            assert restored["restored_from_history"] is True
+            assert restored["freshness"] == "HISTORICAL_REQUIRES_NEW_RECONCILIATION"
+        finally:
+            await restarted.close()
+
     asyncio.run(scenario())
 
 
@@ -59,3 +76,76 @@ def test_runtime_refuses_account_reconciliation_without_finam_authentication(tmp
         await runtime.close()
 
     asyncio.run(scenario())
+
+
+def test_latest_reconciliation_returns_newest_event_after_restart(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from futures.portfolio_state import FuturesPaperStateStore
+
+    path = tmp_path / "history.sqlite3"
+    store = FuturesPaperStateStore(path)
+    first = datetime.now(timezone.utc)
+    first_id = store.record_reconciliation(
+        source="FINAM_READ_ONLY", trusted=True, consistent=True,
+        reasons=(), observed_at=first, attempted_at=first,
+    )
+    second = first + timedelta(seconds=1)
+    second_id = store.record_reconciliation(
+        source="FINAM_READ_ONLY", trusted=False, consistent=False,
+        reasons=("POSITION_MISMATCH:SI-3.27@RTSX",),
+        observed_at=second, attempted_at=second,
+    )
+
+    reopened = FuturesPaperStateStore(path)
+    latest = reopened.latest_reconciliation()
+    assert latest is not None
+    assert latest["id"] == second_id
+    assert latest["id"] != first_id
+    assert latest["trusted"] is False
+    assert latest["consistent"] is False
+    assert latest["reasons"] == ("POSITION_MISMATCH:SI-3.27@RTSX",)
+
+
+def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "paper.sqlite3"
+    store = FuturesPaperStateStore(path)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE account SET fees_total='99' WHERE singleton=1")
+
+    runtime = FuturesRuntime(
+        paper_config={
+            "enabled": True,
+            "starting_equity": "50000",
+            "risk_per_trade_pct": "0.01",
+            "max_daily_loss_pct": "0.03",
+            "max_margin_utilization_pct": "0.25",
+            "max_consecutive_losses": 5,
+            "max_open_positions": 2,
+            "fees": {
+                "SI-3.27@RTSX": {
+                    "round_trip_per_contract": "0.90",
+                    "execution_per_contract": "0.45",
+                    "exit_per_contract": "0.45",
+                    "source": "TEST_VERIFIED_TARIFF",
+                    "verified": True,
+                }
+            },
+        },
+        market_data_config={
+            "paper_state_database_path": str(path),
+            "diagnostics_storage_path": "",
+        },
+    )
+    try:
+        paper = runtime.status()["paper"]
+        assert paper["ledger_audit"]["available"] is True
+        assert paper["ledger_audit"]["consistent"] is False
+        assert any("ACCOUNT_FEES_MISMATCH" in x for x in paper["ledger_audit"]["issues"])
+        assert paper["readiness"]["status"] == "BLOCKED"
+        assert paper["readiness"]["ready_contract_count"] == 0
+        assert "PAPER_LEDGER_INCONSISTENT" in paper["readiness"]["reasons"]
+    finally:
+        asyncio.run(runtime.close())
