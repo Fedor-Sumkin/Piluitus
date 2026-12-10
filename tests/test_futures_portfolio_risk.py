@@ -166,3 +166,21 @@ def test_within_limits_are_allowed(tmp_path):
     )
     assert decision.allowed
     assert decision.blockers == ()
+
+
+def test_daily_loss_limit_uses_fixed_starting_equity_after_profit_growth(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    open_long(store)
+    marked = snapshot(store, starting_equity="200000")
+    decision = evaluate_portfolio_risk(
+        snapshot=marked,
+        daily_realized_pnl="-3100",
+        consecutive_losses=0,
+        policy=FuturesPortfolioRiskPolicy(
+            max_daily_loss_pct=Decimal("0.03"),
+            daily_loss_reference_equity=Decimal("100000"),
+        ),
+    )
+    assert marked.equity > Decimal("200000")
+    assert decision.daily_loss_limit == Decimal("3000")
+    assert "DAILY_LOSS_LIMIT_REACHED" in decision.blockers
