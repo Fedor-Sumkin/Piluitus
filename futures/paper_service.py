@@ -86,7 +86,11 @@ class FuturesPaperExecutionService:
             for fill in report.fills
         ):
             raise FuturesPaperServiceError("execution report contains an invalid contract quantity")
+        if not isinstance(report.reason, str):
+            raise FuturesPaperServiceError("execution report reason must be text")
         for fill in report.fills:
+            if not isinstance(fill.source, str) or not fill.source.strip():
+                raise FuturesPaperServiceError("execution report fill source must be non-empty text")
             try:
                 price = Decimal(str(fill.price))
                 fee = Decimal(str(fill.fee))
