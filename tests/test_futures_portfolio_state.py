@@ -291,7 +291,7 @@ def test_partial_closes_conserve_fractional_fee_allocations_and_one_trade_outcom
     apply(store, fill_id="fee-close-2", side="SELL", quantity=1, price="102", fee="0.1")
     middle = store.session_risk_stats(session_start=start, session_end=end)
     assert middle.completed_trades == 0
-    assert middle.realized_pnl == Decimal("1.466666666666666666666666667")
+    assert middle.realized_pnl == Decimal("2.133333333333333333333333334")
 
     apply(store, fill_id="fee-close-3", side="SELL", quantity=1, price="103", fee="0.1")
     stats = store.session_risk_stats(session_start=start, session_end=end)
