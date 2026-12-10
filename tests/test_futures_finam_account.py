@@ -133,3 +133,99 @@ def test_missing_read_only_account_id_is_rejected():
         assert "ACCOUNT_ID_REQUIRED" in str(exc)
     else:
         raise AssertionError("empty account ID must fail closed")
+
+
+def test_scoped_snapshot_keeps_requested_account_identity_when_payload_omits_it():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-1001"
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            assert account_id == "DEMO-1001"
+            return {"orders": []}
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is True
+    assert snapshot.account_id == "DEMO-1001"
+
+
+def test_scoped_snapshot_rejects_mismatched_account_identity_in_account_response():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-1001"
+            return {"account_id": "DEMO-OTHER", "positions": []}
+
+        async def get_orders(self, account_id):
+            assert account_id == "DEMO-1001"
+            return {"orders": []}
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.positions == ()
+    assert "ACCOUNT_ID_MISMATCH:ACCOUNT_RESPONSE" in snapshot.reasons
+    assert snapshot.account_id == "DEMO-1001"
+
+
+def test_scoped_snapshot_rejects_mismatched_account_identity_in_orders_response():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return {"account": {"id": account_id, "positions": []}}
+
+        async def get_orders(self, account_id):
+            return {"account_id": "DEMO-OTHER", "orders": []}
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert "ACCOUNT_ID_MISMATCH:ORDERS_RESPONSE" in snapshot.reasons
+
+
+def test_scoped_snapshot_rejects_one_order_bound_to_another_account():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return {"account_id": account_id, "positions": []}
+
+        async def get_orders(self, account_id):
+            return {
+                "orders": [{
+                    "account_id": "DEMO-OTHER",
+                    "order_id": "o-1",
+                    "status": "ORDER_STATUS_NEW",
+                    "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "1"}},
+                    "initial_quantity": {"value": "1"},
+                    "executed_quantity": {"value": "0"},
+                    "remaining_quantity": {"value": "1"},
+                }]
+            }
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.orders == ()
+    assert "ACCOUNT_ID_MISMATCH:ORDERS_RESPONSE" in snapshot.reasons
+
+
+def test_scoped_snapshot_rejects_malformed_account_identity():
+    snapshot = build_finam_account_snapshot(
+        account_payload={"account_id": {"unexpected": "object"}, "positions": []},
+        orders_payload={"orders": []},
+        account_id="DEMO-1001",
+    )
+    assert snapshot.complete is False
+    assert "ACCOUNT_ID_INVALID:RESPONSE" in snapshot.reasons
+
