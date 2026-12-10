@@ -119,6 +119,52 @@ def test_pipeline_does_not_replay_candidate_lifecycle_with_new_book(tmp_path):
     assert store.get_position(candidate.contract.symbol).quantity == 2
 
 
+def test_pipeline_rejects_candidate_book_from_another_mic(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    wrong_book = OrderBookState(
+        symbol="SI-3.27@OTHER",
+        bids=(BookLevel(Decimal("100"), Decimal("5")),),
+        asks=(BookLevel(Decimal("101"), Decimal("5")),),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=100.0,
+        quantity_unit="CONTRACTS", is_snapshot=True, source="TEST",
+    )
+    result = run(pipeline, candidate, wrong_book)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("CANDIDATE_BOOK_SYMBOL_OR_UNIT_INVALID",)
+    assert store.list_orders() == ()
+
+
+def test_pipeline_rejects_scenario_from_another_mic(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    candidate = FuturesPaperCandidate(
+        candidate_id=candidate.candidate_id,
+        signal_time=candidate.signal_time,
+        contract=candidate.contract,
+        scenario=FuturesScenario(
+            symbol="SI-3.27@OTHER", setup="TREND_CONTINUATION", direction="BUY",
+            status="SHADOW_READY", reason="TEST", evidence=("FLOW",),
+            blockers=(), order_flow_source="TEST", structure_source="TEST",
+        ),
+        quantity=candidate.quantity,
+        stop_distance_ticks=candidate.stop_distance_ticks,
+        fee_round_trip_per_contract=candidate.fee_round_trip_per_contract,
+        slippage_ticks_per_side=candidate.slippage_ticks_per_side,
+        execution_fee_per_contract=candidate.execution_fee_per_contract,
+    )
+    try:
+        run(pipeline, candidate, make_book())
+    except ValueError as exc:
+        assert "symbols differ" in str(exc)
+    else:
+        raise AssertionError("different MIC scenario must be rejected")
+    assert store.list_orders() == ()
+
+
 def test_pipeline_blocks_non_shadow_scenario_without_order(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     pipeline = FuturesPaperPipeline(store=store)
