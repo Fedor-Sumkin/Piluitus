@@ -39,6 +39,38 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(snapshot.depth_ask, 60)
         self.assertEqual(snapshot.spread_ticks, 1)
 
+    def test_dynamic_tick_band_is_used_for_spread_ticks(self) -> None:
+        shadow = FinamOrderFlowShadow({
+            "Si-3.27@RTSX": {
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 10,
+                "trade_size_multiplier": 1,
+                "price_tick": "1",
+                "price_tick_bands": [
+                    {"min_price": None, "max_price": "92000", "tick": "1"},
+                    {"min_price": "92000", "max_price": None, "tick": "0.5"},
+                ],
+            }
+        })
+        result = shadow.ingest_order_book(self.book_event())
+        self.assertIsNotNone(result)
+        self.assertEqual(result.spread_ticks, 2)
+
+    def test_dynamic_tick_band_without_matching_midpoint_has_no_base_tick_fallback(self) -> None:
+        shadow = FinamOrderFlowShadow({
+            "Si-3.27@RTSX": {
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 10,
+                "price_tick": "1",
+                "price_tick_bands": [
+                    {"min_price": "93000", "max_price": None, "tick": "0.5"},
+                ],
+            }
+        })
+        result = shadow.ingest_order_book(self.book_event())
+        self.assertIsNotNone(result)
+        self.assertIsNone(result.spread_ticks)
+
     def test_latest_book_exposes_normalized_contract_depth(self) -> None:
         self.shadow.ingest_order_book(self.book_event())
         book = self.shadow.latest_book("SI-3.27@RTSX")

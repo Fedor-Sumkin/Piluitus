@@ -332,6 +332,41 @@ def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
     assert {item["symbol"] for item in invalid} == {"SIH7", "NGH7", "BRH7"}
 
 
+def test_variable_tick_bands_are_normalized_and_overlap_is_rejected() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid, invalid = validate_order_flow_units({
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "1",
+            "price_tick_bands": [
+                {"min_price": None, "max_price": "100", "tick": "1"},
+                {"min_price": "100", "max_price": None, "tick": "0.5"},
+            ],
+        },
+        "NGH7": {
+            "finam_symbol": "NGH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "0.1",
+            "price_tick_bands": [
+                {"min_price": None, "max_price": "101", "tick": "0.1"},
+                {"min_price": "100", "max_price": None, "tick": "0.05"},
+            ],
+        },
+    })
+    assert list(valid) == ["SIH7"]
+    assert valid["SIH7"]["price_tick_bands"] == (
+        {"min_price": None, "max_price": "100", "tick": "1"},
+        {"min_price": "100", "max_price": None, "tick": "0.5"},
+    )
+    assert invalid == [{"symbol": "NGH7", "reasons": ["PRICE_TICK_BANDS_INVALID"]}]
+
+
 def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
     from app.runtime import validate_order_flow_units
 

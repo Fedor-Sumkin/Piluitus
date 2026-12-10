@@ -49,6 +49,38 @@ class FuturesOrderFlowTests(unittest.TestCase):
         self.assertEqual(result.depth_bid, Decimal("30"))
         self.assertEqual(result.depth_ask, Decimal("20"))
 
+    def test_spread_ticks_use_price_band_at_midpoint(self) -> None:
+        from futures.contracts import PriceTickBand
+
+        bands = (
+            PriceTickBand(None, Decimal("100"), Decimal("1")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+        )
+        result = build_order_flow_snapshot(
+            {
+                **self.book,
+                "bids": [{"price": "100", "quantity": "10"}],
+                "asks": [{"price": "101", "quantity": "5"}],
+            },
+            price_tick="1", price_tick_bands=bands, now_monotonic=100.2,
+        )
+        self.assertEqual(result.spread, Decimal("1"))
+        self.assertEqual(result.spread_ticks, Decimal("2"))
+
+    def test_dynamic_tick_bands_do_not_fall_back_to_base_tick(self) -> None:
+        from futures.contracts import PriceTickBand
+
+        bands = (PriceTickBand(Decimal("200"), None, Decimal("0.5")),)
+        result = build_order_flow_snapshot(
+            {
+                **self.book,
+                "bids": [{"price": "100", "quantity": "10"}],
+                "asks": [{"price": "101", "quantity": "5"}],
+            },
+            price_tick="1", price_tick_bands=bands, now_monotonic=100.2,
+        )
+        self.assertIsNone(result.spread_ticks)
+
     def test_event_ofi_uses_best_price_and_queue_changes(self) -> None:
         previous = dict(self.book)
         current = dict(self.book)
