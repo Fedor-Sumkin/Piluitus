@@ -44,6 +44,40 @@ def make_report(status="FILLED"):
     )
 
 
+@pytest.mark.parametrize("order_id", [None, "", "   ", 123, True])
+def test_commit_rejects_invalid_order_id_before_persistence(tmp_path, order_id):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperServiceError, match="order_id"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id=order_id, report=make_report(),
+        )
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
+    assert store.audit_ledger().consistent
+
+
+@pytest.mark.parametrize("report", [None, object()])
+def test_commit_rejects_invalid_report_object_before_persistence(tmp_path, report):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperServiceError, match="execution report"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="invalid-report-object", report=report,
+        )
+    assert store.list_orders() == ()
+    assert store.get_execution_report("invalid-report-object") is None
+    assert store.audit_ledger().consistent
+
+
+def test_commit_rejects_invalid_contract_spec_before_persistence(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperServiceError, match="contract specification"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=object(), order_id="invalid-spec", report=make_report(),
+        )
+    assert store.list_orders() == ()
+    assert store.audit_ledger().consistent
+
+
 def test_simulated_fills_are_committed_and_restart_replay_is_idempotent(tmp_path):
     path = tmp_path / "paper.sqlite"
     service = FuturesPaperExecutionService(FuturesPaperStateStore(path))
