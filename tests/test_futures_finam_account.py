@@ -266,3 +266,102 @@ def test_scoped_snapshot_rejects_position_record_from_another_account():
     assert snapshot.complete is False
     assert "ACCOUNT_ID_MISMATCH:ACCOUNT_RESPONSE" in snapshot.reasons
 
+
+
+
+def test_snapshot_rejects_account_cache_bound_to_an_older_jwt_before_fetch():
+    import asyncio
+
+    class Client:
+        jwt_token = "jwt-new"
+        _account_id_jwt = "jwt-old"
+        account_id = "DEMO-1001"
+
+        async def get_account(self, account_id):
+            raise AssertionError("must not fetch with stale account identity")
+
+        async def get_orders(self, account_id):
+            raise AssertionError("must not fetch with stale account identity")
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.positions == ()
+    assert snapshot.orders == ()
+    assert snapshot.reasons == ("FINAM_ACCOUNT_SCOPE_SESSION_MISMATCH",)
+
+
+def test_snapshot_rejects_account_other_than_the_selected_session_account():
+    import asyncio
+
+    class Client:
+        jwt_token = "jwt-current"
+        _account_id_jwt = "jwt-current"
+        account_id = "DEMO-1001"
+
+        async def get_account(self, account_id):
+            raise AssertionError("must not fetch a different account")
+
+        async def get_orders(self, account_id):
+            raise AssertionError("must not fetch a different account")
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-2002",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_ACCOUNT_SCOPE_SELECTION_MISMATCH",)
+
+
+def test_snapshot_stops_when_jwt_rotates_between_account_and_orders_reads():
+    import asyncio
+
+    class Client:
+        def __init__(self):
+            self.jwt_token = "jwt-old"
+            self._account_id_jwt = "jwt-old"
+            self.account_id = "DEMO-1001"
+            self.orders_calls = 0
+
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-1001"
+            self.jwt_token = "jwt-new"
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            self.orders_calls += 1
+            raise AssertionError("orders must not be fetched under a different JWT")
+
+    client = Client()
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=client, account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.positions == ()
+    assert snapshot.orders == ()
+    assert snapshot.reasons == ("FINAM_SESSION_CHANGED_DURING_SNAPSHOT",)
+    assert client.orders_calls == 0
+
+
+def test_snapshot_rejects_jwt_rotation_during_orders_read():
+    import asyncio
+
+    class Client:
+        def __init__(self):
+            self.jwt_token = "jwt-old"
+            self._account_id_jwt = "jwt-old"
+            self.account_id = "DEMO-1001"
+
+        async def get_account(self, account_id):
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            self.jwt_token = "jwt-new"
+            return {"orders": []}
+
+    client = Client()
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=client, account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_SESSION_CHANGED_DURING_SNAPSHOT",)
