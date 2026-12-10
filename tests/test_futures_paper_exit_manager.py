@@ -62,7 +62,7 @@ class _Research:
 
 def _book(bid, ask, received=100.0):
     return OrderBookState(
-        symbol="SI-3.27", quantity_unit="CONTRACTS",
+        symbol="SI-3.27@RTSX", quantity_unit="CONTRACTS",
         bids=(BookLevel(Decimal(str(bid)), Decimal("10")),),
         asks=(BookLevel(Decimal(str(ask)), Decimal("10")),),
         is_snapshot=True, received_monotonic=received,
@@ -98,7 +98,7 @@ def test_exit_profile_requires_explicit_verified_inputs():
 
 def test_initial_stop_and_target_are_persisted_without_invented_fill(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(101,102))
-    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
     assert state["stop_price"] == "90"
@@ -108,7 +108,7 @@ def test_initial_stop_and_target_are_persisted_without_invented_fill(tmp_path):
 
 def test_partial_profit_closes_only_configured_fraction(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(106,107))
-    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
     assert result["reason"] == "PARTIAL_PROFIT"
     assert result["filled_quantity"] == 2
     assert store.get_position(spec.symbol).quantity == 2
@@ -117,23 +117,76 @@ def test_partial_profit_closes_only_configured_fraction(tmp_path):
 
 def test_stop_loss_closes_position_using_bid_depth(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89,90))
-    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
     assert result["reason"] == "STOP_LOSS"
     assert result["status"] == "EXIT_FILLED"
     assert store.get_position(spec.symbol) is None
     assert manager.states.get(spec.symbol) is None
 
 
+def test_exit_manager_rejects_book_from_a_different_mic(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89, 90))
+    manager.research.book = OrderBookState(
+        symbol="SI-3.27@OTHER",
+        bids=(BookLevel(Decimal("89"), Decimal("10")),),
+        asks=(BookLevel(Decimal("90"), Decimal("10")),),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=100.0, quantity_unit="CONTRACTS", is_snapshot=True,
+    )
+    result = manager.process_symbol(
+        "SI-3.27@RTSX", now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_BOOK_SYMBOL_MISMATCH"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_exit_manager_targets_exact_mic_position_when_same_root_is_open_elsewhere(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    other = FuturesContractSpec(
+        symbol="SI-3.27@OTHER", exchange="OTHER", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("1"), tick_value_source="VERIFIED",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("100"), initial_margin_short=Decimal("100"),
+        is_tradable=True, metadata_source="TEST",
+    )
+    from futures.portfolio_state import FuturesPaperStateStore
+    store.apply_fill(
+        spec=other, fill_id="other-open", order_id="other-order",
+        side="BUY", quantity=1, price="100", fee="1",
+    )
+    manager.contracts[other.symbol] = other
+    result = manager.process_symbol(
+        "SI-3.27@RTSX", now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+    assert result["status"] == "MANAGED"
+    assert store.get_position(spec.symbol).quantity == 4
+    assert store.get_position(other.symbol).quantity == 1
+
+
+def test_exit_manager_rejects_unqualified_symbol(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89, 90))
+    result = manager.process_symbol(
+        "SI-3.27", now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_CONTRACT_SYMBOL_NOT_EXACT"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
 def test_stale_book_never_generates_exit_fill(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89,90,received=1))
-    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100)
+    result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100)
     assert result["status"] == "BLOCKED"
     assert store.get_position(spec.symbol).quantity == 4
 
 
 def test_take_profit_closes_position(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(121,122))
-    result = manager.process_symbol("SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
     assert result["reason"] == "TAKE_PROFIT"
     assert store.get_position(spec.symbol) is None
 
@@ -141,7 +194,7 @@ def test_take_profit_closes_position(tmp_path):
 def test_exit_state_survives_restart(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(101,102))
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
-    manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
     restarted = FuturesPaperExitManager(
         store=FuturesPaperStateStore(tmp_path / "paper.sqlite"), research=_Research(_book(102,103)),
         contracts={spec.symbol:spec}, paper_policy=_policy(),
@@ -159,13 +212,13 @@ def test_breakeven_and_trailing_stop_only_move_in_protective_direction(tmp_path)
     manager, store, spec = _manager(tmp_path, _book(108,109))
     manager.profiles[spec.symbol] = _profile(partial_profit_arm_r="2.0")
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
-    result = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
     assert state["breakeven_armed"] is True
     assert Decimal(state["stop_price"]) == Decimal("100")
     manager.research.book = _book(116,117,received=101.0)
-    result = manager.process_symbol("SI-3.27", now=now, now_monotonic=101.1)
+    result = manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=101.1)
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
     assert state["trailing_armed"] is True
@@ -176,22 +229,22 @@ def test_exit_retries_after_depth_partial_fill_without_losing_remaining_position
     manager, store, spec = _manager(tmp_path, _book(89,90))
     manager.research.book = _book(89,90)
     manager.research.book = OrderBookState(
-        symbol="SI-3.27", bids=(BookLevel(Decimal("89"), Decimal("1")),),
+        symbol="SI-3.27@RTSX", bids=(BookLevel(Decimal("89"), Decimal("1")),),
         asks=(BookLevel(Decimal("90"), Decimal("10")),),
         event_time=datetime(2026,12,8,10,tzinfo=timezone.utc),
         received_monotonic=100.0, quantity_unit="CONTRACTS",
     )
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
-    first = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1)
+    first = manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
     assert first["filled_quantity"] == 1
     assert store.get_position(spec.symbol).quantity == 3
     manager.research.book = OrderBookState(
-        symbol="SI-3.27", bids=(BookLevel(Decimal("88"), Decimal("10")),),
+        symbol="SI-3.27@RTSX", bids=(BookLevel(Decimal("88"), Decimal("10")),),
         asks=(BookLevel(Decimal("89"), Decimal("10")),),
         event_time=datetime(2026,12,8,10,0,2,tzinfo=timezone.utc),
         received_monotonic=102.0, quantity_unit="CONTRACTS",
     )
-    second = manager.process_symbol("SI-3.27", now=now.replace(second=2), now_monotonic=102.1)
+    second = manager.process_symbol("SI-3.27@RTSX", now=now.replace(second=2), now_monotonic=102.1)
     assert second["status"] == "EXIT_FILLED"
     assert store.get_position(spec.symbol) is None
 
@@ -200,7 +253,7 @@ def test_mfe_mae_are_persisted_without_exit(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(105,106))
     manager.profiles[spec.symbol] = _profile(partial_profit_arm_r="2.0")
     result = manager.process_symbol(
-        "SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+        "SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
     )
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
@@ -212,7 +265,7 @@ def test_mfe_mae_are_persisted_without_exit(tmp_path):
 def test_final_exit_writes_mfe_vs_realized_pnl_outcome(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(121,122))
     result = manager.process_symbol(
-        "SI-3.27", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+        "SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
     )
     assert result["status"] == "EXIT_FILLED"
     outcomes = manager.states.list_outcomes()
@@ -235,10 +288,10 @@ def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):
     )
     observation = SimpleNamespace(order_flow=flow, structure=None, scenario=None)
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
-    first = manager.process_symbol("SI-3.27", now=now, now_monotonic=100.1, observation=observation)
+    first = manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1, observation=observation)
     assert first["status"] == "MANAGED"
     manager.research.book = _book(105,106,received=101)
-    second = manager.process_symbol("SI-3.27", now=now, now_monotonic=101.1, observation=observation)
+    second = manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=101.1, observation=observation)
     assert second["reason"] == "ORDER_FLOW_MOMENTUM_WEAKENED"
     assert second["status"] == "EXIT_FILLED"
 
@@ -260,7 +313,7 @@ def test_adaptive_atr_trailing_tightens_but_never_loosens_stop(tmp_path):
     )
     now = datetime(2026,12,8,10,tzinfo=timezone.utc)
     result = manager.process_symbol(
-        "SI-3.27", now=now, now_monotonic=100.1, observation=observation
+        "SI-3.27@RTSX", now=now, now_monotonic=100.1, observation=observation
     )
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
