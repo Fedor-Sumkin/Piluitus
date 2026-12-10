@@ -244,7 +244,7 @@ class FuturesMarketDataManager:
                     if feed_key:
                         self._last_event_monotonic[feed_key] = now
                         raw_symbol = str(
-                            event.get("ticker") or event.get("symbol") or event.get("security_code") or ""
+                            event.get("symbol") or event.get("ticker") or event.get("security_code") or ""
                         ).strip().upper()
                         symbol = raw_symbol
                         symbol_health = self._symbol_event_monotonic.get(symbol)
