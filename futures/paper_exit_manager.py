@@ -9,7 +9,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
@@ -279,32 +279,35 @@ class FuturesPaperExitManager:
         }
 
     def process_symbol(self, symbol: str, *, now: datetime, now_monotonic: float, observation: Any = None) -> dict[str, Any]:
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         if now.tzinfo is None or now.utcoffset() is None:
             raise FuturesPaperExitError("now must be timezone-aware")
-        matching_positions = [
-            item for item in self.store.list_positions()
-            if item.symbol.split("@", 1)[0] == key
-        ]
-        if not matching_positions:
-            for state_symbol in self.states.list_states():
-                if state_symbol.split("@", 1)[0] == key:
-                    self.states.delete(state_symbol)
+        if (
+            key.count("@") != 1
+            or not key.split("@", 1)[0]
+            or not key.split("@", 1)[1]
+            or any(ch.isspace() for ch in key)
+        ):
+            return self._blocked(key, "EXIT_CONTRACT_SYMBOL_NOT_EXACT")
+        position = self.store.get_position(key)
+        if position is None:
+            # Exit sidecar state is keyed by the exact contract, not its ticker
+            # root. Never delete another venue/expiry's state as a side effect.
+            self.states.delete(key)
             return {"symbol": key, "status": "NO_OPEN_POSITION"}
-        if len(matching_positions) > 1:
-            return self._blocked(key, "MULTIPLE_OPEN_EXPIRIES_SHARE_RESEARCH_SYMBOL")
-        position = matching_positions[0]
         with self._lock:
             self._counts["positions_checked"] += 1
         spec = self.contracts.get(position.symbol)
         profile = self.profiles.get(position.symbol)
         if spec is None or profile is None:
             return self._blocked(key, "EXIT_CONTRACT_OR_PROFILE_MISSING")
-        book = self.research.latest_book(key)
+        book = self.research.latest_book(position.symbol)
         if book is None:
-            return self._blocked(key, "EXIT_BOOK_MISSING")
-        if book.symbol.split("@", 1)[0] != key or book.quantity_unit != "CONTRACTS" or not book.is_snapshot or not book.valid:
-            return self._blocked(key, "EXIT_BOOK_INVALID")
+            return self._blocked(position.symbol, "EXIT_BOOK_MISSING")
+        if book.symbol.strip().upper() != position.symbol:
+            return self._blocked(position.symbol, "EXIT_BOOK_SYMBOL_MISMATCH")
+        if book.quantity_unit != "CONTRACTS" or not book.is_snapshot or not book.valid:
+            return self._blocked(position.symbol, "EXIT_BOOK_INVALID")
         if (book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
                 or now_monotonic - book.received_monotonic > self.max_book_age_sec):
             return self._blocked(key, "EXIT_BOOK_STALE")
@@ -314,7 +317,7 @@ class FuturesPaperExitManager:
         if session.get("status") != "OPEN":
             return self._blocked(key, str(session.get("reason") or "EXIT_SESSION_NOT_OPEN"))
 
-        paper_book = book if book.symbol == spec.symbol else replace(book, symbol=spec.symbol)
+        paper_book = book
         mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
         state = self.states.get(spec.symbol)
         if state is None or state.get("side") != position.side:
