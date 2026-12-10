@@ -247,3 +247,43 @@ def test_execution_rejects_non_order_book_input():
             spec=make_spec(), book=None, side="BUY", quantity=1,
             fee_per_contract="0", now_monotonic=10.1,
         )
+
+
+def test_market_execution_applies_explicit_slippage_in_exchange_ticks():
+    buy = simulate_futures_market_order(
+        spec=make_spec(), book=make_book(), side="BUY", quantity=1,
+        fee_per_contract="0", now_monotonic=10.1, slippage_ticks="2",
+    )
+    sell = simulate_futures_market_order(
+        spec=make_spec(), book=make_book(), side="SELL", quantity=1,
+        fee_per_contract="0", now_monotonic=10.1, slippage_ticks="2",
+    )
+    assert buy.average_price == Decimal("102")
+    assert sell.average_price == Decimal("97")
+    assert buy.slippage_ticks == Decimal("2")
+    assert sell.slippage_ticks == Decimal("2")
+
+
+def test_execution_adjustment_walks_variable_tick_bands():
+    spec = make_spec(price_tick_bands=(
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    ))
+    book = make_book(
+        bids=(BookLevel(Decimal("99"), Decimal("2")),),
+        asks=(BookLevel(Decimal("100"), Decimal("2")),),
+    )
+    result = simulate_futures_market_order(
+        spec=spec, book=book, side="BUY", quantity=1,
+        fee_per_contract="0", now_monotonic=10.1, slippage_ticks="2",
+    )
+    # First tick reaches the 100 boundary; the next tick uses the 0.5 grid.
+    assert result.average_price == Decimal("100.5")
+
+
+def test_market_execution_rejects_fractional_slippage_ticks():
+    with pytest.raises(FuturesPaperExecutionError, match="whole number of ticks"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(), side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1, slippage_ticks="0.5",
+        )
