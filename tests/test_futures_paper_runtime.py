@@ -29,9 +29,9 @@ def _spec(**changes):
     return FuturesContractSpec(**values)
 
 
-def _book(received=100.0):
+def _book(received=100.0, symbol="SI-3.27@RTSX"):
     return OrderBookState(
-        symbol="SI-3.27",
+        symbol=symbol,
         bids=(BookLevel(Decimal("100"), Decimal("5")),),
         asks=(BookLevel(Decimal("101"), Decimal("5")),),
         event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
@@ -42,12 +42,12 @@ def _book(received=100.0):
 
 def _observation():
     scenario = FuturesScenario(
-        symbol="SI-3.27", setup="TREND_CONTINUATION", direction="BUY",
+        symbol="SI-3.27@RTSX", setup="TREND_CONTINUATION", direction="BUY",
         status="SHADOW_READY", reason="TEST", evidence=("FLOW_CONFIRMED",),
         blockers=(), order_flow_source="TEST", structure_source="TEST",
     )
     return FuturesResearchObservation(
-        symbol="SI-3.27", status="SHADOW_READY", reason="TEST",
+        symbol="SI-3.27@RTSX", status="SHADOW_READY", reason="TEST",
         closed_bar_count=10, structure=SimpleNamespace(context=object()),
         order_flow=SimpleNamespace(valid=True), scenario=scenario,
     )
@@ -142,12 +142,22 @@ def test_runtime_blocks_stale_book(tmp_path):
     assert store.list_orders() == ()
 
 
-def test_runtime_resolves_root_ticker_and_qualifies_book_for_ledger(tmp_path):
+def test_runtime_uses_exact_exchange_qualified_contract_identity(tmp_path):
     runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
     result = _run(runtime)
     assert result.status == "PAPER_FILLED"
     assert result.report.symbol == "SI-3.27@RTSX"
     assert store.get_position("SI-3.27@RTSX").quantity == 2
+
+
+def test_runtime_blocks_shadow_book_from_another_mic(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(), book=_book(symbol="SI-3.27@OTHER")
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert "BOOK_SYMBOL_MISMATCH" in result.reasons
+    assert store.list_orders() == ()
 
 
 def test_runtime_uses_registry_spec_and_shadow_book_for_paper_pipeline(tmp_path):
