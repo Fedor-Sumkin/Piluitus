@@ -60,6 +60,9 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         self.account_ids: list[str] = []
         self.session_details: dict[str, Any] = {}
         self.account_details: dict[str, dict[str, Any]] = {}
+        # Cached account contexts are valid only for the JWT that discovered them.
+        self._account_id_jwt: str = ""
+        self._metadata_account_id_jwt: str = ""
         self.client: Any = None
         self.is_ws_running = False
         # True only after the current Finam socket has confirmed HANDSHAKE_SUCCESS.
@@ -97,6 +100,18 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         # Diagnostic REST fallback backoff, isolated per instrument.
         self._order_book_http_backoff: dict[str, tuple[float, int]] = {}
 
+    def _invalidate_account_identity_cache(self) -> None:
+        """Drop all account identities and discovery details tied to an older JWT."""
+        self.account_id = ""
+        self.account_id_source = "unresolved"
+        self.metadata_account_id = ""
+        self.metadata_account_id_source = "unresolved"
+        self.account_ids = []
+        self.session_details = {}
+        self.account_details = {}
+        self._account_id_jwt = ""
+        self._metadata_account_id_jwt = ""
+
     # ------------------------------------------------------------------
     # 1️⃣  CONNECT 
     # ------------------------------------------------------------------
@@ -118,7 +133,10 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         if not jwt:
             raise RuntimeError(f"Finam не вернул JWT при авторизации: {payload!r}")
 
-        self.jwt_token = str(jwt)
+        new_jwt = str(jwt)
+        if new_jwt != self.jwt_token:
+            self._invalidate_account_identity_cache()
+        self.jwt_token = new_jwt
         self.headers = {
             "Authorization": f"Bearer {self.jwt_token}",
             "Accept": "application/json",
@@ -161,8 +179,18 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         never copied into self.account_id or used for order routing.
         """
         async with self._metadata_account_discovery_lock:
-            if self.metadata_account_id:
+            discovery_jwt = self.jwt_token
+            if not discovery_jwt:
+                return None
+            if (
+                self.metadata_account_id
+                and self._metadata_account_id_jwt == discovery_jwt
+            ):
                 return self.metadata_account_id
+            if self.metadata_account_id:
+                self.metadata_account_id = ""
+                self.metadata_account_id_source = "unresolved"
+                self._metadata_account_id_jwt = ""
 
             details = await self.get_session_details()
             session_data = details if isinstance(details, dict) else {}
@@ -213,6 +241,14 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                         selected, source = candidate_id, candidate_source
                         break
 
+            if self.jwt_token != discovery_jwt:
+                self._invalidate_account_identity_cache()
+                logger.warning(
+                    "[FINAM METADATA CONTEXT] JWT changed during account discovery; "
+                    "discarding the result from the previous session."
+                )
+                return None
+
             if not selected:
                 logger.warning(
                     "[FINAM METADATA CONTEXT] read-only account context could not be resolved; "
@@ -222,6 +258,7 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
 
             self.metadata_account_id = selected
             self.metadata_account_id_source = source
+            self._metadata_account_id_jwt = discovery_jwt
             logger.info(
                 "[FINAM METADATA CONTEXT] read-only context resolved; source=%s; "
                 "authorized_accounts=%d; selected=%s; purpose=GetAsset metadata only; "
@@ -390,8 +427,18 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         FINAM_ACCOUNT_ID must not suppress verification of FINAM_CLIENT_ID.
         """
         async with self._account_discovery_lock:
-            if self.account_id:
+            discovery_jwt = self.jwt_token
+            if not discovery_jwt:
+                return None
+            if self.account_id and self._account_id_jwt == discovery_jwt:
                 return self.account_id
+            if self.account_id:
+                self.account_id = ""
+                self.account_id_source = "unresolved"
+                self.account_ids = []
+                self.session_details = {}
+                self.account_details = {}
+                self._account_id_jwt = ""
 
             details = await self.get_session_details()
             details_available = isinstance(details, dict)
@@ -473,6 +520,13 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                         "новые входы остаются заблокированы.",
                         reason, len(account_ids),
                     )
+                    if self.jwt_token != discovery_jwt:
+                        self._invalidate_account_identity_cache()
+                        logger.warning(
+                            "[FINAM ACCOUNT DISCOVERY] JWT changed during discovery; "
+                            "discarding the result from the previous session."
+                        )
+                        return None
                     self.account_details = account_details
                     return None
             else:
@@ -532,12 +586,23 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                         "⛔ [FINAM ACCOUNT DISCOVERY] %s; новые входы заблокированы.",
                         reason,
                     )
+                    if self.jwt_token != discovery_jwt:
+                        self._invalidate_account_identity_cache()
                     return None
+
+            if self.jwt_token != discovery_jwt:
+                self._invalidate_account_identity_cache()
+                logger.warning(
+                    "[FINAM ACCOUNT DISCOVERY] JWT changed during discovery; "
+                    "discarding the result from the previous session."
+                )
+                return None
 
             self.account_ids = account_ids
             self.account_details = account_details
             self.account_id = selected
             self.account_id_source = source
+            self._account_id_jwt = discovery_jwt
             selected_details = account_details.get(selected, {})
             logger.info(
                 "✅ [FINAM ACCOUNT DISCOVERY] доступно=%d; выбран=%s; source=%s; type=%s; readonly=%s.",
