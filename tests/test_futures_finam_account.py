@@ -401,3 +401,74 @@ def test_finam_snapshot_holds_session_lock_and_pins_both_requests_to_one_jwt():
         ("orders", "jwt-current", False),
     ]
     assert client._session_lock.locked() is False
+
+
+
+def test_snapshot_reports_account_read_unavailable_without_calling_orders():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return None
+
+        async def get_orders(self, account_id):
+            raise AssertionError("orders must not be fetched without account snapshot")
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_ACCOUNT_READ_UNAVAILABLE",)
+
+
+def test_snapshot_reports_active_orders_read_unavailable_separately():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            return None
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_ACTIVE_ORDERS_READ_UNAVAILABLE",)
+
+
+def test_snapshot_sanitizes_account_read_exception_to_failure_type():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            raise RuntimeError("sensitive response content must not leak")
+
+        async def get_orders(self, account_id):
+            raise AssertionError("orders must not be fetched after account failure")
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_ACCOUNT_READ_FAILED:RuntimeError",)
+    assert "sensitive response content" not in repr(snapshot.reasons)
+
+
+def test_snapshot_sanitizes_orders_read_exception_to_failure_type():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            raise TimeoutError("sensitive timeout details must not leak")
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.reasons == ("FINAM_ACTIVE_ORDERS_READ_FAILED:TimeoutError",)
+    assert "sensitive timeout details" not in repr(snapshot.reasons)
