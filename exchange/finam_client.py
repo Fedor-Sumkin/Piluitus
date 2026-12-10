@@ -270,6 +270,33 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         return None
 
     @staticmethod
+    def _account_response_identity(
+        payload: dict[str, Any] | None,
+        expected_account_id: str,
+    ) -> tuple[bool, bool]:
+        """Validate any account identifiers returned by a scoped account GET."""
+        if not isinstance(payload, dict):
+            return False, False
+        records = [payload]
+        nested = payload.get("account")
+        if isinstance(nested, dict):
+            records.append(nested)
+        present = False
+        expected = str(expected_account_id or "").strip()
+        for record in records:
+            for key in ("account_id", "id"):
+                if key not in record or record[key] is None:
+                    continue
+                present = True
+                raw = record[key]
+                if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+                    return False, present
+                returned = str(raw).strip()
+                if not returned or returned != expected:
+                    return False, present
+        return bool(expected), present
+
+    @staticmethod
     def _mask_account_id(account_id: str) -> str:
         value = str(account_id or "")
         return f"***{value[-4:]}" if len(value) > 4 else "***"
@@ -400,20 +427,36 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
 
             if account_ids:
                 self.account_ids = account_ids
+                mismatched_identity_ids: set[str] = set()
                 for candidate_id in account_ids:
                     account_payload = await self.get_account(candidate_id)
                     if not isinstance(account_payload, dict):
+                        continue
+                    identity_ok, _ = self._account_response_identity(
+                        account_payload, candidate_id
+                    )
+                    if not identity_ok:
+                        mismatched_identity_ids.add(candidate_id)
+                        logger.error(
+                            "[FINAM ACCOUNT DISCOVERY] account identity mismatch "
+                            "for scoped GET; candidate excluded from selection."
+                        )
                         continue
                     nested = account_payload.get("account")
                     if isinstance(nested, dict):
                         account_payload = nested
                     account_details[candidate_id] = account_payload
 
+                verified_account_ids = [
+                    value for value in account_ids if value not in mismatched_identity_ids
+                ]
                 selected, source = self._choose_account_id(
-                    account_ids, explicit_id, legacy_id, account_details, self.is_demo
+                    verified_account_ids, explicit_id, legacy_id, account_details, self.is_demo
                 )
                 if not selected:
-                    if explicit_id:
+                    if mismatched_identity_ids:
+                        reason = "ответ GET счёта содержит несовпадающий account_id"
+                    elif explicit_id:
                         reason = (
                             "FINAM_ACCOUNT_ID не авторизован/не соответствует режиму, "
                             "а FINAM_CLIENT_ID не подтверждён этим списком счетов"
@@ -445,12 +488,10 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                         nested = account_payload.get("account")
                         if isinstance(nested, dict):
                             account_payload = nested
-                    returned_id = ""
-                    if isinstance(account_payload, dict):
-                        returned_id = str(
-                            account_payload.get("account_id") or account_payload.get("id") or ""
-                        ).strip()
-                    identity_ok = not returned_id or returned_id == candidate_id
+                    identity_ok, identity_present = self._account_response_identity(
+                        account_payload, candidate_id
+                    )
+                    returned_id = identity_present
                     mode_ok = isinstance(account_payload, dict) and not (
                         (self.is_demo and self._is_live_account(account_payload))
                         or (not self.is_demo and self._is_demo_account(account_payload))
@@ -466,7 +507,7 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                         logger.info(
                             "[FINAM ACCOUNT DISCOVERY] account_ids пуст/отсутствует; "
                             "%s подтверждён GET /v1/accounts/{id}; response_id_present=%s; mode_ok=%s.",
-                            candidate_source, bool(returned_id), mode_ok,
+                            candidate_source, returned_id, mode_ok,
                         )
                         break
 
