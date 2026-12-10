@@ -51,8 +51,8 @@ class FuturesPaperExecutionReport:
     fills: tuple[FuturesPaperFill, ...]
     latency_ms: Decimal
     adverse_selection_ticks: Decimal
-    slippage_ticks: Decimal
     reason: str
+    slippage_ticks: Decimal = Decimal("0")
 
 
 def _validate_request(
