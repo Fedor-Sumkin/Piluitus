@@ -82,6 +82,7 @@ def _declared_ids(
     payload: dict[str, Any],
     *,
     include_generic_id: bool,
+    inspect_positions: bool = False,
     inspect_orders: bool = False,
 ) -> tuple[list[str], list[str]]:
     values: list[str] = []
@@ -109,6 +110,17 @@ def _declared_ids(
     if isinstance(nested, dict):
         collect(nested, allow_id=True, label="NESTED_ACCOUNT")
 
+    if inspect_positions:
+        raw_positions = _unwrap(payload).get("positions")
+        if isinstance(raw_positions, list):
+            for index, raw_position in enumerate(raw_positions):
+                if not isinstance(raw_position, dict):
+                    continue
+                collect(raw_position, allow_id=False, label=f"POSITION_{index}")
+                nested_account = raw_position.get("account")
+                if isinstance(nested_account, dict):
+                    collect(nested_account, allow_id=True, label=f"POSITION_{index}_ACCOUNT")
+
     if inspect_orders:
         raw_orders = payload.get("orders")
         if isinstance(raw_orders, list):
@@ -116,6 +128,9 @@ def _declared_ids(
                 if not isinstance(raw_order, dict):
                     continue
                 collect(raw_order, allow_id=False, label=f"ORDER_{index}")
+                nested_order = raw_order.get("order")
+                if isinstance(nested_order, dict):
+                    collect(nested_order, allow_id=False, label=f"ORDER_{index}_BODY")
                 nested_account = raw_order.get("account")
                 if isinstance(nested_account, dict):
                     collect(nested_account, allow_id=True, label=f"ORDER_{index}_ACCOUNT")
@@ -133,7 +148,7 @@ def _account_scope_reasons(
     checks = (
         (
             "ACCOUNT_RESPONSE",
-            *_declared_ids(account_payload, include_generic_id=True),
+            *_declared_ids(account_payload, include_generic_id=True, inspect_positions=True),
         ),
         (
             "ORDERS_RESPONSE",
