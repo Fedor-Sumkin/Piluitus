@@ -334,3 +334,6 @@ def test_recovery_rejects_malformed_persisted_fill_types(tmp_path, monkeypatch, 
         )
     assert restarted_store.get_order("malformed-recovery-report").status == "NEW"
     assert restarted_store.list_positions() == ()
+    audit = restarted_store.audit_ledger()
+    assert not audit.consistent
+    assert any("INVALID_PAPER_EXECUTION_REPORT:malformed-recovery-report" == issue for issue in audit.issues)
