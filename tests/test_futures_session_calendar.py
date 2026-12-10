@@ -67,6 +67,50 @@ def test_missing_unverified_and_invalid_profiles_fail_closed():
     assert FuturesSessionCalendar({"SI-3.27@RTSX": bad}).profile_status("SI-3.27@RTSX")["reason"] == "SESSION_CALENDAR_INVALID"
 
 
+def test_ambiguous_dst_session_time_fails_closed():
+    profile = _profile(
+        timezone="Europe/Berlin",
+        weekly_sessions={"6": [{"start": "02:30", "end": "04:00"}]},
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+    result = calendar.resolve(
+        "SI-3.27@RTSX", datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["is_open"] is False
+    assert result["reason"] == "SESSION_TIME_AMBIGUOUS_IN_TIMEZONE"
+
+
+def test_nonexistent_dst_session_time_fails_closed():
+    profile = _profile(
+        timezone="Europe/Berlin",
+        weekly_sessions={"6": [{"start": "02:30", "end": "04:00"}]},
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+    result = calendar.resolve(
+        "SI-3.27@RTSX", datetime(2026, 3, 29, 0, 30, tzinfo=timezone.utc)
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["is_open"] is False
+    assert result["reason"] == "SESSION_TIME_NONEXISTENT_IN_TIMEZONE"
+
+
+def test_overlapping_session_windows_fail_closed():
+    profile = _profile(
+        weekly_sessions={"0": [
+            {"start": "10:00", "end": "14:00"},
+            {"start": "13:00", "end": "15:00"},
+        ]},
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+    result = calendar.resolve(
+        "SI-3.27@RTSX", datetime(2026, 12, 7, 10, 30, tzinfo=timezone.utc)
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["is_open"] is False
+    assert result["reason"] == "SESSION_WINDOWS_OVERLAP"
+
+
 def test_unknown_symbol_and_naive_time_never_open():
     calendar = FuturesSessionCalendar({"SI-3.27@RTSX": _profile()})
     assert calendar.resolve("BR-3.27@RTSX", datetime.now(timezone.utc))["status"] == "UNKNOWN"

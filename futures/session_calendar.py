@@ -6,7 +6,7 @@ operator-supplied source is named and explicitly verified.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from math import isfinite
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -138,11 +138,19 @@ class FuturesSessionCalendar:
 
     @staticmethod
     def _local_datetime(day: date, clock: time, zone: ZoneInfo) -> datetime:
-        value = datetime.combine(day, clock, tzinfo=zone)
-        # Reject nonexistent local wall times rather than silently shifting them.
-        if value.astimezone(ZoneInfo("UTC")).astimezone(zone).replace(tzinfo=None) != value.replace(tzinfo=None):
+        wall_time = datetime.combine(day, clock)
+        valid_candidates: list[datetime] = []
+        for fold in (0, 1):
+            candidate = wall_time.replace(tzinfo=zone, fold=fold)
+            round_trip = candidate.astimezone(timezone.utc).astimezone(zone)
+            if round_trip.replace(tzinfo=None) == wall_time:
+                valid_candidates.append(candidate)
+        if not valid_candidates:
             raise ValueError("SESSION_TIME_NONEXISTENT_IN_TIMEZONE")
-        return value
+        offsets = {candidate.utcoffset() for candidate in valid_candidates}
+        if len(offsets) > 1:
+            raise ValueError("SESSION_TIME_AMBIGUOUS_IN_TIMEZONE")
+        return valid_candidates[0]
 
     def _windows_for_date(self, profile: Mapping[str, Any], session_date: date) -> list[FuturesSessionWindow]:
         if session_date in profile["holidays"]:
@@ -176,10 +184,23 @@ class FuturesSessionCalendar:
         profile = self._profiles[key]
         local_now = now.astimezone(profile["zone"])
         windows: list[FuturesSessionWindow] = []
-        for offset in range(-1, 9):
-            day = local_now.date() + timedelta(days=offset)
-            windows.extend(self._windows_for_date(profile, day))
+        try:
+            for offset in range(-1, 9):
+                day = local_now.date() + timedelta(days=offset)
+                windows.extend(self._windows_for_date(profile, day))
+        except ValueError as exc:
+            return {
+                "symbol": key, "status": "UNKNOWN", "is_open": False,
+                "reason": str(exc), "session_start": None,
+                "session_end": None, "next_open_at": None,
+            }
         windows.sort(key=lambda item: item.start)
+        if any(current.start < previous.end for previous, current in zip(windows, windows[1:])):
+            return {
+                "symbol": key, "status": "UNKNOWN", "is_open": False,
+                "reason": "SESSION_WINDOWS_OVERLAP", "session_start": None,
+                "session_end": None, "next_open_at": None,
+            }
         active = [item for item in windows if item.start <= local_now < item.end]
         if len(active) > 1:
             return {
