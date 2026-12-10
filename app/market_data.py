@@ -73,7 +73,7 @@ class FuturesMarketDataManager:
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
-            symbol.split("@", 1)[0]: {"order_book": None, "trades": None}
+            symbol: {"order_book": None, "trades": None}
             for symbol in self.symbols
         }
         self._status = "STARTING"
@@ -244,9 +244,9 @@ class FuturesMarketDataManager:
                     if feed_key:
                         self._last_event_monotonic[feed_key] = now
                         raw_symbol = str(
-                            event.get("ticker") or event.get("symbol") or ""
+                            event.get("ticker") or event.get("symbol") or event.get("security_code") or ""
                         ).strip().upper()
-                        symbol = raw_symbol.split("@", 1)[0]
+                        symbol = raw_symbol
                         symbol_health = self._symbol_event_monotonic.get(symbol)
                         if symbol_health is not None:
                             symbol_health[feed_key] = now
