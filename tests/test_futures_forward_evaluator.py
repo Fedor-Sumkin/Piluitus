@@ -92,6 +92,22 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(engine.diagnostics()["active_samples"], 0)
         self.assertEqual(engine.diagnostics()["counts"]["missing_economics_config"], 1)
 
+    def test_forward_economics_do_not_fall_back_across_mics(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27@RTSX": {
+                "price_tick": "1", "tick_value": "1",
+                "fee_round_trip": "2", "slippage_ticks_per_side": "0.5",
+            }
+        }, horizons_seconds=(60, 180), max_records=20)
+        engine.observe(
+            symbol="Si-3.27@OTHER", scenario=self.ready, price="100",
+            timestamp=self.start.isoformat(), received_monotonic=100,
+            spread_ticks="2",
+        )
+        self.assertEqual(engine.diagnostics()["active_samples"], 0)
+        self.assertEqual(engine.diagnostics()["counts"]["missing_economics_config"], 1)
+
+
     def test_one_sample_per_ready_episode(self):
         self.observe(0, 100, self.ready)
         self.observe(10, 101, self.ready)
