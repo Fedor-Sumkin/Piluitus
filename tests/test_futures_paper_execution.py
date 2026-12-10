@@ -209,3 +209,23 @@ def test_execution_blocks_price_outside_configured_tick_bands():
             spec=spec, book=book, side="BUY", quantity=1,
             fee_per_contract="0", now_monotonic=10.1,
         )
+
+
+@pytest.mark.parametrize("bad_quantity", [True, "1", float("nan"), float("inf"), 0, -1])
+def test_execution_rejects_non_numeric_or_invalid_depth_quantity(bad_quantity):
+    book = make_book(asks=(BookLevel(Decimal("100"), bad_quantity),))
+    with pytest.raises(FuturesPaperExecutionError):
+        simulate_futures_market_order(
+            spec=make_spec(), book=book, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
+
+
+@pytest.mark.parametrize("bad_price", [True, "100", float("nan"), float("inf"), 0, -1])
+def test_execution_rejects_non_numeric_or_invalid_depth_price(bad_price):
+    book = make_book(asks=(BookLevel(bad_price, Decimal("1")),))
+    with pytest.raises(FuturesPaperExecutionError):
+        simulate_futures_market_order(
+            spec=make_spec(), book=book, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
