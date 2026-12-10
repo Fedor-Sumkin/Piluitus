@@ -153,7 +153,7 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
             "stop_distance_ticks": 10, "take_profit_r": "2",
             "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
             "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
-            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "partial_profit_arm_r": "2.0", "partial_profit_fraction": "0.5",
             "retry_interval_sec": "1", "source": "TEST_VERIFIED", "verified": True,
         }}, session_calendar=_sessions(),
     )
