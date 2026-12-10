@@ -100,6 +100,14 @@ def reconcile_futures_account(
     expected_account_id: str | None = None,
 ) -> FuturesAccountReconciliation:
     """Compare local positions and all known orders; incomplete/stale snapshots fail closed."""
+    if not isinstance(snapshot, FuturesAccountSnapshot):
+        return FuturesAccountReconciliation(
+            consistent=False,
+            trusted=False,
+            reasons=("SNAPSHOT_INVALID:SNAPSHOT_TYPE",),
+            observed_at=None,
+        )
+
     # Preserve adapter-level diagnostics: an incomplete provider response must
     # remain explainable all the way to the UI and durable audit history.
     reasons: list[str] = []
@@ -158,44 +166,57 @@ def reconcile_futures_account(
     if not orders_shape_valid:
         reasons.append("SNAPSHOT_INVALID:ORDERS_COLLECTION")
 
-    try:
-        if not positions_shape_valid or not orders_shape_valid:
-            raise ValueError("snapshot collections must be tuples")
-        external_positions = _position_map(snapshot.positions)
-        external_orders = _order_map(snapshot.orders)
-    except ValueError as exc:
-        reasons.append(f"SNAPSHOT_INVALID:{exc}")
-        external_positions, external_orders = {}, {}
+    snapshot_records_valid = (
+        positions_shape_valid and orders_shape_valid and snapshot.complete is True
+    )
+    external_positions: dict[str, tuple[str, int]] = {}
+    external_orders: dict[str, tuple[str, str, int, int, str]] = {}
+    if positions_shape_valid:
+        try:
+            external_positions = _position_map(snapshot.positions)
+        except ValueError as exc:
+            snapshot_records_valid = False
+            reasons.append(f"SNAPSHOT_INVALID:{exc}")
+    if orders_shape_valid:
+        try:
+            external_orders = _order_map(snapshot.orders)
+        except ValueError as exc:
+            snapshot_records_valid = False
+            reasons.append(f"SNAPSHOT_INVALID:{exc}")
 
-    local_positions = {
-        position.symbol: (position.side, position.quantity)
-        for position in store.list_positions()
-    }
-    for symbol in sorted(set(local_positions) | set(external_positions)):
-        if local_positions.get(symbol) != external_positions.get(symbol):
-            reasons.append(
-                f"POSITION_MISMATCH:{symbol}:local={local_positions.get(symbol)}:"
-                f"external={external_positions.get(symbol)}"
-            )
+    # An incomplete or malformed broker response is not a usable comparison
+    # baseline. Do not turn unavailable entries into fake "missing at broker"
+    # differences against otherwise valid local PAPER state.
+    if snapshot_records_valid:
+        local_positions = {
+            position.symbol: (position.side, position.quantity)
+            for position in store.list_positions()
+        }
+        for symbol in sorted(set(local_positions) | set(external_positions)):
+            if local_positions.get(symbol) != external_positions.get(symbol):
+                reasons.append(
+                    f"POSITION_MISMATCH:{symbol}:local={local_positions.get(symbol)}:"
+                    f"external={external_positions.get(symbol)}"
+                )
 
-    local_orders = {order.order_id: order for order in store.list_orders()}
-    for order_id in sorted(set(local_orders) | set(external_orders)):
-        local = local_orders.get(order_id)
-        external = external_orders.get(order_id)
-        if local is None:
-            reasons.append(f"EXTERNAL_ORPHAN_ORDER:{order_id}")
-            continue
-        if external is None:
-            if local.status not in store.TERMINAL_ORDER_STATUSES:
-                reasons.append(f"LOCAL_ORDER_MISSING_EXTERNALLY:{order_id}")
-            continue
-        local_tuple = (
-            local.symbol, local.side, local.quantity, local.filled_quantity, local.status
-        )
-        if local_tuple != external:
-            reasons.append(
-                f"ORDER_MISMATCH:{order_id}:local={local_tuple}:external={external}"
+        local_orders = {order.order_id: order for order in store.list_orders()}
+        for order_id in sorted(set(local_orders) | set(external_orders)):
+            local = local_orders.get(order_id)
+            external = external_orders.get(order_id)
+            if local is None:
+                reasons.append(f"EXTERNAL_ORPHAN_ORDER:{order_id}")
+                continue
+            if external is None:
+                if local.status not in store.TERMINAL_ORDER_STATUSES:
+                    reasons.append(f"LOCAL_ORDER_MISSING_EXTERNALLY:{order_id}")
+                continue
+            local_tuple = (
+                local.symbol, local.side, local.quantity, local.filled_quantity, local.status
             )
+            if local_tuple != external:
+                reasons.append(
+                    f"ORDER_MISMATCH:{order_id}:local={local_tuple}:external={external}"
+                )
 
     trusted = not raw_reasons and not any(
         reason in {
