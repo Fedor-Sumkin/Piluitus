@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Mapping
 
 from futures.portfolio_state import FuturesPaperStateStore
@@ -75,8 +76,11 @@ def _order_map(items: tuple[ExternalOrder, ...]) -> dict[str, tuple[str, str, in
             raise ValueError("invalid external order quantities")
         if order_id in result:
             raise ValueError(f"duplicate external order: {order_id}")
+        status = str(item.status or "").strip().upper()
+        if status not in FuturesPaperStateStore.ORDER_STATUSES:
+            raise ValueError(f"unsupported external order status: {status or 'MISSING'}")
         result[order_id] = (
-            symbol, item.side, item.quantity, item.filled_quantity, item.status.upper()
+            symbol, item.side, item.quantity, item.filled_quantity, status
         )
     return result
 
@@ -92,11 +96,22 @@ def reconcile_futures_account(
     # Preserve adapter-level diagnostics: an incomplete provider response must
     # remain explainable all the way to the UI and durable audit history.
     reasons: list[str] = list(dict.fromkeys(
-        str(reason).strip() for reason in snapshot.reasons if str(reason).strip()
+        str(reason).strip() for reason in (snapshot.reasons or ()) if str(reason).strip()
     ))
-    if not snapshot.source.strip():
+    source = snapshot.source if isinstance(snapshot.source, str) else ""
+    if not source.strip():
         reasons.append("SNAPSHOT_SOURCE_MISSING")
-    if snapshot.observed_at.tzinfo is None or now.tzinfo is None:
+    if (not isinstance(max_snapshot_age_seconds, (int, float))
+            or isinstance(max_snapshot_age_seconds, bool)
+            or not isfinite(max_snapshot_age_seconds)
+            or max_snapshot_age_seconds < 0):
+        reasons.append("SNAPSHOT_INVALID:MAX_AGE_LIMIT")
+        max_age_valid = False
+    else:
+        max_age_valid = True
+    if (not isinstance(snapshot.observed_at, datetime)
+            or not isinstance(now, datetime)
+            or snapshot.observed_at.tzinfo is None or now.tzinfo is None):
         reasons.append("SNAPSHOT_TIMEZONE_MISSING")
         observed = None
     else:
@@ -104,7 +119,7 @@ def reconcile_futures_account(
         age = (now.astimezone(timezone.utc) - observed).total_seconds()
         if age < -1.0:
             reasons.append("SNAPSHOT_FROM_FUTURE")
-        elif age > max_snapshot_age_seconds:
+        elif max_age_valid and age > max_snapshot_age_seconds:
             reasons.append("SNAPSHOT_STALE")
     if not snapshot.complete:
         reasons.append("SNAPSHOT_INCOMPLETE")
