@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from dataclasses import replace
 from typing import Mapping
 
 from futures.contract_registry import FuturesContractRegistry
