@@ -130,7 +130,7 @@ class FuturesPaperPipeline:
             )
 
         symbol = candidate.contract.symbol
-        if candidate.scenario.symbol.strip().upper().split("@", 1)[0] != symbol.split("@", 1)[0]:
+        if str(candidate.scenario.symbol or "").strip().upper() != symbol.strip().upper():
             raise FuturesPaperPipelineError("candidate scenario and contract symbols differ")
         if candidate.scenario.direction not in {"BUY", "SELL"}:
             return FuturesPaperPipelineResult(
@@ -142,7 +142,7 @@ class FuturesPaperPipeline:
                 "BLOCKED", ("CANDIDATE_ORDER_BOOK_MISSING",), None, None, None, None
             )
         if (
-            book.symbol.strip().upper().split("@", 1)[0] != symbol.split("@", 1)[0]
+            book.symbol.strip().upper() != symbol.strip().upper()
             or book.quantity_unit != "CONTRACTS"
         ):
             return FuturesPaperPipelineResult(
