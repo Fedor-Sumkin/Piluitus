@@ -32,6 +32,28 @@ class FuturesOrderFlowTests(unittest.TestCase):
             ],
         }
 
+    def test_book_mapping_and_snapshot_flag_are_strict(self) -> None:
+        for invalid in ("false", "true", 0, 1, None, [], {}):
+            with self.subTest(is_snapshot=invalid):
+                with self.assertRaises(OrderFlowDataError):
+                    OrderBookState.from_mapping({**self.book, "is_snapshot": invalid})
+        with self.assertRaises(OrderFlowDataError):
+            OrderBookState.from_mapping(None)  # type: ignore[arg-type]
+
+    def test_book_levels_must_be_mappings(self) -> None:
+        for invalid_level in (None, "92000", 1, []):
+            with self.subTest(level=invalid_level):
+                with self.assertRaises(OrderFlowDataError):
+                    OrderBookState.from_mapping({
+                        **self.book, "bids": [invalid_level],
+                    })
+
+    def test_snapshot_flag_defaults_only_when_absent(self) -> None:
+        self.assertTrue(OrderBookState.from_mapping(self.book).is_snapshot)
+        self.assertFalse(OrderBookState.from_mapping({
+            **self.book, "is_snapshot": False,
+        }).is_snapshot)
+
     def test_book_requires_explicit_quantity_unit(self) -> None:
         value = dict(self.book)
         value.pop("quantity_unit")
