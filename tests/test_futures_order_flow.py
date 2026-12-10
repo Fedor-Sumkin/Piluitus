@@ -54,6 +54,30 @@ class FuturesOrderFlowTests(unittest.TestCase):
             **self.book, "is_snapshot": False,
         }).is_snapshot)
 
+    def test_trade_mapping_rejects_invalid_container_and_field_types(self) -> None:
+        base = {
+            "symbol": "Si-3.27", "price": "92000", "size": "1",
+            "timestamp": self.book["timestamp"], "received_monotonic": 100.1,
+        }
+        with self.assertRaises(OrderFlowDataError):
+            TradePrint.from_mapping(None)  # type: ignore[arg-type]
+        for field, invalid in (
+            ("symbol", 123), ("side", 1), ("side", False), ("trade_id", 7),
+        ):
+            with self.subTest(field=field, value=invalid):
+                with self.assertRaises(OrderFlowDataError):
+                    TradePrint.from_mapping({**base, field: invalid})
+
+    def test_trade_mapping_rejects_malformed_timestamps_as_domain_errors(self) -> None:
+        base = {
+            "symbol": "Si-3.27", "price": "92000", "size": "1",
+            "received_monotonic": 100.1,
+        }
+        for timestamp in ("not-a-date", float("inf"), 10**100):
+            with self.subTest(timestamp=timestamp):
+                with self.assertRaises(OrderFlowDataError):
+                    TradePrint.from_mapping({**base, "timestamp": timestamp})
+
     def test_book_requires_explicit_quantity_unit(self) -> None:
         value = dict(self.book)
         value.pop("quantity_unit")
