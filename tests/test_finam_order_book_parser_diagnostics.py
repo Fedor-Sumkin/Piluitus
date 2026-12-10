@@ -278,6 +278,35 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("SBER", self.client._crossed_bbo_since)
 
 
+    def test_reconnect_requires_full_snapshot_before_accepting_futures_deltas(self) -> None:
+        symbol = "RIH7@RTSX"
+        self.client._order_book_snapshot_required.add(symbol)
+        delta = {
+            "symbol": symbol,
+            "rows": [
+                {"price": 100.0, "buySize": 10.0},
+                {"price": 101.0, "sellSize": 12.0},
+            ],
+        }
+        rejected = self.client._extract_order_book_updates(self.envelope(self.now, delta))
+        self.assertEqual(rejected, [])
+        self.assertIn(symbol, self.client._order_book_snapshot_required)
+        self.assertNotIn(symbol, self.client._order_book_state)
+        self.assertEqual(self.client._last_order_book_snapshot_wait_tickers, {symbol})
+
+        snapshot = {
+            "symbol": symbol,
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        accepted = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=1), snapshot)
+        )
+        self.assertEqual(len(accepted), 1)
+        self.assertTrue(accepted[0]["book_valid"])
+        self.assertNotIn(symbol, self.client._order_book_snapshot_required)
+
     def test_deltas_are_ignored_after_resubscribe_until_full_snapshot(self) -> None:
         self.client._order_book_snapshot_required.add("SBER")
         delta = {
