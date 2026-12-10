@@ -242,6 +242,9 @@ class FuturesPaperExecutionService:
             integer_fields = ("requested_quantity", "filled_quantity", "remaining_quantity")
             if any(type(data.get(key)) is not int for key in integer_fields):
                 raise ValueError("invalid report quantity types")
+            slippage_raw = data.get("slippage_ticks", "0")
+            if not isinstance(slippage_raw, str):
+                raise ValueError("invalid slippage ticks")
             average_raw = data.get("average_price")
             if average_raw is not None and not isinstance(average_raw, str):
                 raise ValueError("invalid average price type")
@@ -276,7 +279,7 @@ class FuturesPaperExecutionService:
                 fills=fills,
                 latency_ms=Decimal(data["latency_ms"]),
                 adverse_selection_ticks=Decimal(data["adverse_selection_ticks"]),
-                slippage_ticks=Decimal(data.get("slippage_ticks", "0")) if isinstance(data.get("slippage_ticks", "0"), str) else (_ for _ in ()).throw(ValueError("invalid slippage ticks")),
+                slippage_ticks=Decimal(slippage_raw),
                 reason=data["reason"],
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
