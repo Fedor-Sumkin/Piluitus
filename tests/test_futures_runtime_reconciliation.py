@@ -151,3 +151,37 @@ def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
         assert "PAPER_LEDGER_INCONSISTENT" in paper["readiness"]["reasons"]
     finally:
         asyncio.run(runtime.close())
+
+
+def test_runtime_blocks_and_persists_wrong_finаm_account_scope(tmp_path):
+    class WrongAccountFinam(FakeFinam):
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-ACCOUNT"
+            return {"account_id": "OTHER-ACCOUNT", "positions": []}
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        runtime.broker = WrongAccountFinam()
+        runtime._connected = True
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert result["account_scope"] == "BLOCKED"
+            assert result["snapshot_complete"] is False
+            assert "ACCOUNT_ID_MISMATCH:ACCOUNT_RESPONSE" in result["reasons"]
+            history = runtime.paper_state.latest_reconciliation()
+            assert history is not None
+            assert history["trusted"] is False
+            assert history["consistent"] is False
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())
+
