@@ -32,6 +32,25 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         for invalid in ("1100.5", "-1", "NaN", "Infinity", "bad", True, None):
             self.assertIsNone(parse(invalid))
 
+    def test_same_root_on_different_mics_keeps_independent_depth(self) -> None:
+        first = {
+            "symbol": "RIH7@RTSX", "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        second = {
+            "symbol": "RIH7@OTHER", "is_snapshot": True,
+            "bids": [{"price": 200.0, "buySize": 20.0}],
+            "asks": [{"price": 201.0, "sellSize": 22.0}],
+        }
+        updates_a = self.client._extract_order_book_updates(self.envelope(self.now, first))
+        updates_b = self.client._extract_order_book_updates(self.envelope(self.now, second))
+        self.assertEqual(updates_a[0]["symbol"], "RIH7@RTSX")
+        self.assertEqual(updates_b[0]["symbol"], "RIH7@OTHER")
+        self.assertEqual(self.client._order_book_state["RIH7@RTSX"]["bids"][100.0], 10.0)
+        self.assertEqual(self.client._order_book_state["RIH7@OTHER"]["bids"][200.0], 20.0)
+
+
     def test_fractional_book_delta_is_ignored_without_deleting_valid_level(self) -> None:
         snapshot = {
             "symbol": "SBER@MISX",
