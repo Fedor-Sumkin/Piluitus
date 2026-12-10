@@ -208,7 +208,7 @@ class FuturesResearchShadow:
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesResearchObservation | None:
         kind = str(event.get("event_type") or "").strip().upper()
-        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper()
+        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         if not symbol:
             self._counts["missing_symbol"] += 1
             return None
