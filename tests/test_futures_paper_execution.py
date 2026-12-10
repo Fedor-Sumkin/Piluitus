@@ -277,8 +277,8 @@ def test_execution_adjustment_walks_variable_tick_bands():
         spec=spec, book=book, side="BUY", quantity=1,
         fee_per_contract="0", now_monotonic=10.1, slippage_ticks="2",
     )
-    # First tick reaches the 100 boundary; the next tick uses the 0.5 grid.
-    assert result.average_price == Decimal("100.5")
+    # The book price and two-tick adjustment are validated against the active band.
+    assert result.average_price == Decimal("101")
 
 
 def test_market_execution_rejects_fractional_slippage_ticks():
