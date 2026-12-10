@@ -13,6 +13,8 @@ class FakeBroker:
 
     def __init__(self):
         self._order_book_state = {}
+        self._order_book_snapshot_required = set()
+        self._crossed_bbo_since = {}
         self.connect_calls = 0
 
     async def connect(self):
@@ -108,6 +110,7 @@ def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch
                 break
             await asyncio.sleep(0.001)
         assert manager.status()["status"] == "RUNNING"
+        assert broker._order_book_snapshot_required == {"RIH7@RTSX"}
         assert len(calls) == 1
         assert calls[0]["url"] == broker.ws_endpoint
         assert calls[0]["headers"] == {"Authorization": "test-jwt"}
