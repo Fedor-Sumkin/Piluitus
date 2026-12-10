@@ -311,6 +311,7 @@ class FuturesRuntime:
         result = reconcile_futures_account(
             store=self.paper_state, snapshot=snapshot, now=now,
             max_snapshot_age_seconds=10.0,
+            expected_account_id=account_id,
         )
         audit_id = self.paper_state.record_reconciliation(
             source=snapshot.source, trusted=result.trusted,
@@ -322,6 +323,11 @@ class FuturesRuntime:
             "trusted": result.trusted,
             "consistent": result.consistent,
             "source": snapshot.source,
+            "account_scope": (
+                "MATCHED" if snapshot.account_id == account_id
+                and not any(reason.startswith("ACCOUNT_ID_") for reason in result.reasons)
+                else "BLOCKED"
+            ),
             "observed_at": result.observed_at.isoformat() if result.observed_at else None,
             "audit_id": audit_id,
             "snapshot_complete": snapshot.complete,
