@@ -745,7 +745,9 @@ class FuturesPaperStateStore:
                     str(fill["fill_id"]) for fill in fills
                     if str(fill["order_id"]) == order_id
                 }
-                if linked_fill_ids != expected_fill_ids:
+                # A crash may leave a valid prefix of deterministic fills unapplied.
+                # Such a report remains recoverable; only unexpected ledger fills are corruption.
+                if not linked_fill_ids.issubset(expected_fill_ids):
                     report_invalid = True
                 total_fee = decimal_value(report_data.get("total_fee"), f"REPORT_TOTAL_FEE:{order_id}")
                 if fill_quantity != filled or total_fee is None or total_fee < 0 or fill_fees != total_fee:
