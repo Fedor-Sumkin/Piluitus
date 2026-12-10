@@ -466,7 +466,7 @@ class FuturesPaperExitManager:
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
         exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
         # Monetary MFE is only published when its conversion is verified.
-        if spec.price_cost is not None:
+        if spec.has_verified_price_cost:
             mfe_gross_per_contract = favorable_price * spec.price_cost
         elif not spec.price_tick_bands and spec.tick_value is not None:
             mfe_gross_per_contract = favorable_ticks * spec.tick_value

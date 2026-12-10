@@ -158,8 +158,6 @@ def calculate_futures_paper_position_size(
     if direction not in {"BUY", "SELL"}:
         raise FuturesPaperPolicyError("direction must be BUY or SELL")
     fees = config.fee_for(contract.symbol)
-    if contract.tick_value_source.lower() in {"", "unknown", "unconfirmed"}:
-        raise FuturesPaperPolicyError("verified contract tick value is required")
     if entry_price is None and contract.price_tick_bands:
         raise FuturesPaperPolicyError("entry_price is required for variable tick bands")
     entry_tick_value = contract.tick_value_for(entry_price if entry_price is not None else "1")

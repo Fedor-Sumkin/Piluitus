@@ -83,6 +83,7 @@ class FuturesContractSpec:
     tick_value_source: str = "unknown"
     price_tick_bands: tuple[PriceTickBand, ...] = ()
     price_cost: Decimal | None = None
+    price_cost_source: str = "unknown"
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -105,6 +106,12 @@ class FuturesContractSpec:
                 raise ValueError("tick_value_source is required when tick_value is supplied")
         if self.price_cost is not None:
             object.__setattr__(self, "price_cost", as_decimal(self.price_cost, field_name="price_cost"))
+            if not str(self.price_cost_source or "").strip():
+                raise ValueError("price_cost_source is required when price_cost is supplied")
+        object.__setattr__(
+            self, "price_cost_source",
+            str(self.price_cost_source or "unknown").strip(),
+        )
         if self.contract_size is not None:
             object.__setattr__(self, "contract_size", as_decimal(self.contract_size, field_name="contract_size"))
         for name in ("initial_margin_long", "initial_margin_short"):
@@ -134,17 +141,36 @@ class FuturesContractSpec:
             raise ValueError("last_trade_date cannot be after expiration_date")
 
     @property
+    def has_verified_price_cost(self) -> bool:
+        return (
+            self.price_cost is not None
+            and self.price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+        )
+
+    @property
     def has_complete_pnl_spec(self) -> bool:
-        return self.price_cost is not None or self.tick_value is not None
+        if self.has_verified_price_cost:
+            return True
+        if self.price_tick_bands:
+            # One fixed tick_value cannot represent a variable price-tick ladder.
+            return False
+        return (
+            self.tick_value is not None
+            and self.tick_value_source.lower() not in {"", "unknown", "unconfirmed"}
+        )
 
     def tick_value_for(self, price: Decimal | int | str) -> Decimal | None:
-        """Return the monetary value of one price tick at this price."""
+        """Return a verified monetary value for one price tick at this price."""
         tick = self.price_tick_for(price)
         if tick is None:
             return None
-        if self.price_cost is not None:
+        if self.has_verified_price_cost:
             return tick * self.price_cost
-        return self.tick_value if not self.price_tick_bands else None
+        if self.price_tick_bands:
+            return None
+        if self.tick_value is None or self.tick_value_source.lower() in {"", "unknown", "unconfirmed"}:
+            return None
+        return self.tick_value
 
     @property
     def has_margin_spec(self) -> bool:

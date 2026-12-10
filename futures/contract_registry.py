@@ -77,7 +77,9 @@ class FuturesContractRegistry:
         reasons: list[str] = []
         if not spec.is_tradable:
             reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
-        if spec.tick_value is None or spec.tick_value_source in {"", "unknown", "unconfirmed"}:
+        if spec.price_tick_bands and not spec.has_verified_price_cost:
+            reasons.append("VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED")
+        elif not spec.has_complete_pnl_spec:
             reasons.append("CONTRACT_TICK_VALUE_UNCONFIRMED")
         if spec.initial_margin_long is None or spec.initial_margin_short is None:
             reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
@@ -146,7 +148,10 @@ class FuturesContractRegistry:
                     "quantity_step": spec.quantity_step,
                     "minimum_quantity": spec.minimum_quantity,
                     "has_margin": spec.has_margin_spec,
-                    "has_tick_value": spec.has_complete_pnl_spec,
+                    "has_tick_value": spec.tick_value is not None,
+                    "has_complete_pnl_spec": spec.has_complete_pnl_spec,
+                    "price_cost": str(spec.price_cost) if spec.price_cost is not None else None,
+                    "price_cost_source": spec.price_cost_source,
                     "is_tradable": spec.is_tradable,
                     "last_trade_date": spec.last_trade_date.isoformat() if spec.last_trade_date else None,
                     "is_perpetual": spec.is_perpetual,

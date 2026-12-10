@@ -62,7 +62,7 @@ def calculate_gross_pnl(
     signed_change = exit_ - entry
     if side == "SELL":
         signed_change = -signed_change
-    if spec.price_cost is not None:
+    if spec.has_verified_price_cost:
         return signed_change * spec.price_cost * quantity
     if spec.price_tick_bands:
         raise FuturesEconomicsError("variable tick bands require verified price_cost for PnL")
