@@ -222,6 +222,7 @@ class FuturesMarketDataManager:
             self._status = "STOPPED" if self._stop.is_set() else "FAILED"
 
     async def _enqueue(self, event: dict[str, Any], *, replaceable: bool) -> None:
+        event["_stream_generation"] = self._stream_generation
         kind = str(event.get("event_type") or "").upper()
         if kind == "ORDER_BOOK":
             self._counts["order_book"] += 1
