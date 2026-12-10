@@ -318,6 +318,25 @@ def test_commit_rejects_unparseable_average_price_before_persistence(tmp_path, a
     assert store.audit_ledger().consistent
 
 
+@pytest.mark.parametrize("fill_quantity", [True, 1.5, "1", 0, -1])
+def test_commit_rejects_invalid_fill_quantity_before_aggregation(tmp_path, fill_quantity):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = replace(
+        make_report(),
+        fills=(replace(make_report().fills[0], quantity=fill_quantity), make_report().fills[1]),
+    )
+
+    with pytest.raises(FuturesPaperServiceError, match="invalid contract quantity"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="invalid-fill-quantity", report=report,
+        )
+
+    assert store.get_order("invalid-fill-quantity") is None
+    assert store.get_execution_report("invalid-fill-quantity") is None
+    assert store.list_positions() == ()
+    assert store.audit_ledger().consistent
+
+
 def test_execution_report_rejects_non_finite_latency_and_adverse_selection(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     report = FuturesPaperExecutionReport(
