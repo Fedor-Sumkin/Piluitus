@@ -303,7 +303,7 @@ class FuturesRuntime:
         discover = getattr(self.broker, "discover_accounts", None)
         if not callable(discover):
             raise RuntimeError("Finam account discovery is unavailable")
-        account_id = await discover()
+        account_id = str(await discover() or "").strip()
         if not account_id:
             raise RuntimeError("No unambiguous Finam account is authorized for the configured demo/live mode")
         snapshot = await fetch_finam_account_snapshot(client=self.broker, account_id=account_id)
