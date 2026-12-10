@@ -223,6 +223,7 @@ def build_finam_account_snapshot(
 
     signed_positions: dict[str, Decimal] = {}
     normalized_orders: list[ExternalOrder] = []
+    seen_order_ids: set[str] = set()
     complete = True
     reasons: list[str] = []
 
@@ -251,6 +252,9 @@ def build_finam_account_snapshot(
             status_info = _ORDER_STATUS_MAP.get(status_raw)
             if not order_id or not symbol or side is None:
                 raise FinamSnapshotError("ORDER_ID_SYMBOL_OR_SIDE_INVALID")
+            if order_id in seen_order_ids:
+                raise FinamSnapshotError("ORDER_ID_DUPLICATE")
+            seen_order_ids.add(order_id)
             if status_info is None:
                 complete = False
                 reasons.append(f"ORDER_STATUS_UNSUPPORTED:{status_raw or 'MISSING'}")
