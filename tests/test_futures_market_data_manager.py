@@ -57,7 +57,7 @@ class FakeConnection:
 
 def test_finam_symbols_require_exact_mic_and_are_deduplicated():
     assert validate_finam_symbols(["RIH7@RTSX", "RIH7@RTSX"]) == ("RIH7@RTSX",)
-    for invalid in (["RIH7@RTSX"], ["@RTSX"], ["RIH7@"], ["RIH7@RTSX EXTRA"]):
+    for invalid in (["RIH7"], ["@RTSX"], ["RIH7@"], ["RIH7@RTSX EXTRA"]):
         try:
             validate_finam_symbols(invalid)
         except ValueError:
