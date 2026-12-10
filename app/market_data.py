@@ -79,7 +79,7 @@ class FuturesMarketDataManager:
         self._stream_generation += 1
         self._drain_queue()
         self._error = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0}
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
