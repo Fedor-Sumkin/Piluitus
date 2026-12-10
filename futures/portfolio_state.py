@@ -901,6 +901,21 @@ class FuturesPaperStateStore:
             else:
                 position_state[symbol] = (side, quantity - current[1])
 
+        persisted_position_state: dict[str, tuple[str, int]] = {}
+        for position in positions:
+            symbol = str(position["symbol"])
+            try:
+                quantity = int(position["quantity"])
+            except (TypeError, ValueError):
+                continue
+            persisted_position_state[symbol] = (str(position["side"]), quantity)
+        for symbol in sorted(set(position_state) | set(persisted_position_state)):
+            if position_state.get(symbol) != persisted_position_state.get(symbol):
+                issues.append(
+                    f"POSITION_FILL_STATE_MISMATCH:{symbol}:"
+                    f"fills={position_state.get(symbol)}:stored={persisted_position_state.get(symbol)}"
+                )
+
         cycle_realized: dict[str, Decimal] = {}
         for fill in fills:
             fill_id = str(fill["fill_id"])
