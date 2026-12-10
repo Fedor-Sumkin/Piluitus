@@ -211,32 +211,48 @@ class FuturesPaperExecutionService:
             data = json.loads(payload)
             if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
                 raise ValueError("invalid report payload")
-            fills = tuple(
-                FuturesPaperFill(
-                    quantity=int(item["quantity"]),
-                    price=Decimal(str(item["price"])),
-                    fee=Decimal(str(item["fee"])),
-                    source=str(item["source"]),
-                )
-                for item in data["fills"]
-                if isinstance(item, dict)
-            )
-            if len(fills) != len(data["fills"]):
-                raise ValueError("invalid fill payload")
+            required_strings = ("symbol", "side", "status", "total_fee", "latency_ms",
+                                "adverse_selection_ticks", "reason")
+            if any(not isinstance(data.get(key), str) for key in required_strings):
+                raise ValueError("invalid report field types")
+            integer_fields = ("requested_quantity", "filled_quantity", "remaining_quantity")
+            if any(type(data.get(key)) is not int for key in integer_fields):
+                raise ValueError("invalid report quantity types")
             average_raw = data.get("average_price")
+            if average_raw is not None and not isinstance(average_raw, str):
+                raise ValueError("invalid average price type")
+            if not isinstance(data["fills"], list):
+                raise ValueError("invalid fill collection")
+            parsed_fills = []
+            for item in data["fills"]:
+                if not isinstance(item, dict):
+                    raise ValueError("invalid fill record")
+                if type(item.get("quantity")) is not int or item["quantity"] <= 0:
+                    raise ValueError("invalid fill quantity")
+                if not isinstance(item.get("price"), str) or not isinstance(item.get("fee"), str):
+                    raise ValueError("invalid fill numeric types")
+                if not isinstance(item.get("source"), str) or not item["source"].strip():
+                    raise ValueError("invalid fill source")
+                parsed_fills.append(FuturesPaperFill(
+                    quantity=item["quantity"],
+                    price=Decimal(item["price"]),
+                    fee=Decimal(item["fee"]),
+                    source=item["source"],
+                ))
+            fills = tuple(parsed_fills)
             report = FuturesPaperExecutionReport(
-                symbol=str(data["symbol"]),
-                side=str(data["side"]),
-                requested_quantity=int(data["requested_quantity"]),
-                filled_quantity=int(data["filled_quantity"]),
-                remaining_quantity=int(data["remaining_quantity"]),
-                status=str(data["status"]),
-                average_price=Decimal(str(average_raw)) if average_raw is not None else None,
-                total_fee=Decimal(str(data["total_fee"])),
+                symbol=data["symbol"],
+                side=data["side"],
+                requested_quantity=data["requested_quantity"],
+                filled_quantity=data["filled_quantity"],
+                remaining_quantity=data["remaining_quantity"],
+                status=data["status"],
+                average_price=Decimal(average_raw) if average_raw is not None else None,
+                total_fee=Decimal(data["total_fee"]),
                 fills=fills,
-                latency_ms=Decimal(str(data["latency_ms"])),
-                adverse_selection_ticks=Decimal(str(data["adverse_selection_ticks"])),
-                reason=str(data["reason"]),
+                latency_ms=Decimal(data["latency_ms"]),
+                adverse_selection_ticks=Decimal(data["adverse_selection_ticks"]),
+                reason=data["reason"],
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
             raise FuturesPaperServiceError("persisted execution report is invalid") from None
