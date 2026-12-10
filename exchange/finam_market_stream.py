@@ -217,6 +217,32 @@ def _order_book_state_key_for_symbol(symbol: object) -> str:
         return ""
     return instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
 
+def _normalize_position_subscription_symbols(raw_positions: Iterable[object]) -> set[str]:
+    """Preserve explicit MICs; default only bare legacy equity tickers to MISX."""
+    result: set[str] = set()
+    for raw_position in raw_positions:
+        instrument = str(raw_position or "").strip().upper()
+        if not instrument:
+            continue
+        if "@" not in instrument:
+            instrument = f"{instrument}@MISX"
+        ticker, separator, mic = instrument.partition("@")
+        if (
+            not separator
+            or not ticker
+            or not mic
+            or any(character.isspace() for character in instrument)
+            or "@" in mic
+        ):
+            logger.warning(
+                "[ORDER_BOOK POSITION SUBSCRIPTIONS] invalid instrument identity skipped: %r",
+                raw_position,
+            )
+            continue
+        result.add(f"{ticker}@{mic}")
+    return result
+
+
 def _find_order_book_subscription_for_state_key(state_key: object, subscribed_symbols: Iterable[str]) -> str | None:
     """Resolve an exact parser state key to its active provider subscription."""
     expected = str(state_key or "").strip().upper()
@@ -616,13 +642,9 @@ class FinamMarketStreamMixin:
                                 if self.open_positions_provider is not None:
                                     try:
                                         raw_positions = self.open_positions_provider()
-                                        seen_positions: set[str] = set()
-                                        for raw_ticker in raw_positions:
-                                            ticker = str(raw_ticker).strip().upper().split("@")[0]
-                                            if not ticker or ticker in seen_positions:
-                                                continue
-                                            seen_positions.add(ticker)
-                                            position_symbols.add(f"{ticker}@MISX")
+                                        position_symbols = _normalize_position_subscription_symbols(
+                                            raw_positions
+                                        )
                                     except Exception as position_exc:
                                         logger.warning(
                                             "Finam ORDER_BOOK: не удалось получить тикеры открытых позиций; "
