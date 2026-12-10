@@ -129,6 +129,24 @@ def test_integrated_daily_loss_limit_uses_configured_starting_equity(tmp_path):
     assert "DAILY_LOSS_LIMIT_REACHED" in result.reasons
     assert result.portfolio.daily_loss_limit == Decimal("3000")
 
+def test_integrated_daily_loss_guard_includes_open_position_losses(tmp_path):
+    from dataclasses import replace
+
+    marked = replace(
+        make_snapshot(tmp_path),
+        net_unrealized_pnl=Decimal("-3100"),
+    )
+    result = evaluate(
+        marked,
+        daily_realized_pnl="0",
+        portfolio_policy=FuturesPortfolioRiskPolicy(
+            max_daily_loss_pct=Decimal("0.03"),
+            daily_loss_reference_equity=Decimal("100000"),
+        ),
+    )
+    assert not result.eligible
+    assert "DAILY_LOSS_LIMIT_REACHED" in result.reasons
+
 
 def test_builder_fails_closed_on_missing_fresh_book(tmp_path):
     store = make_store(tmp_path)
