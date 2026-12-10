@@ -139,6 +139,7 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             )
             self.assertEqual(len(accepted), 1)
 
+        out_of_order_keys = set()
         for symbol, bid in (("RIH7@RTSX", 100.0), ("RIH7@OTHER", 200.0)):
             stale_delta = {
                 "symbol": symbol,
@@ -148,11 +149,9 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
                 self.envelope(self.now - timedelta(seconds=3), stale_delta)
             )
             self.assertEqual(rejected, [])
+            out_of_order_keys.update(self.client._last_order_book_out_of_order_tickers)
 
-        self.assertEqual(
-            self.client._last_order_book_out_of_order_tickers,
-            {"RIH7@RTSX", "RIH7@OTHER"},
-        )
+        self.assertEqual(out_of_order_keys, {"RIH7@RTSX", "RIH7@OTHER"})
         self.assertEqual(
             self.client._extract_order_book_symbol_hints({
                 "payload": {"order_book": [
