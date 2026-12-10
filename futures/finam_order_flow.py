@@ -83,7 +83,7 @@ class FinamOrderFlowShadow:
 
     def invalidate_book(self, symbol: str) -> None:
         """Drop a contract book after invalid data or a feed interruption."""
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         if key:
             self._books.pop(key, None)
             self._previous_books.pop(key, None)
@@ -95,7 +95,7 @@ class FinamOrderFlowShadow:
         self._trades.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
-        symbol = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@", 1)[0]
+        symbol = str(event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None:
             self._rejected["unconfigured_book_unit"] += 1
@@ -167,7 +167,7 @@ class FinamOrderFlowShadow:
         return self.snapshot(symbol, now_monotonic=received)
 
     def ingest_trade(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
-        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None or spec.get("trade_size_multiplier") is None:
             self._rejected["unconfigured_trade_unit"] += 1
@@ -196,11 +196,11 @@ class FinamOrderFlowShadow:
 
     def latest_book(self, symbol: str) -> OrderBookState | None:
         """Return the latest normalized immutable book for diagnostics/PAPER checks."""
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         return self._books.get(key)
 
     def snapshot(self, symbol: str, *, now_monotonic: float | None = None) -> OrderFlowSnapshot | None:
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         book = self._books.get(key)
         spec = self._units.get(key)
         if book is None or spec is None:
