@@ -58,10 +58,6 @@ class FuturesContractRegistry:
             self._updated_at = datetime.now(timezone.utc)
             return len(normalized)
 
-    @staticmethod
-    def _base_symbol(symbol: str) -> str:
-        return str(symbol or "").strip().upper().split("@", 1)[0]
-
     def get(self, symbol: str) -> FuturesContractSpec | None:
         try:
             key = _explicit_contract_symbol(symbol)
