@@ -260,7 +260,9 @@ class FuturesPaperPipeline:
                 entry_price=entry_price,
                 stop_distance_ticks=candidate.stop_distance_ticks,
                 fee_round_trip_per_contract=candidate.fee_round_trip_per_contract,
-                slippage_ticks_per_side=candidate.slippage_ticks_per_side,
+                slippage_ticks_per_side=(
+                    candidate.slippage_ticks_per_side + candidate.adverse_selection_ticks
+                ),
                 portfolio_snapshot=portfolio,
                 daily_realized_pnl=stats.realized_pnl,
                 consecutive_losses=stats.consecutive_losses,
@@ -291,6 +293,7 @@ class FuturesPaperPipeline:
                 now_monotonic=now_monotonic,
                 latency_ms=candidate.latency_ms,
                 adverse_selection_ticks=candidate.adverse_selection_ticks,
+                slippage_ticks=candidate.slippage_ticks_per_side,
                 max_book_age_sec=max_book_age_sec,
             )
             committed = self.execution.commit_report(
