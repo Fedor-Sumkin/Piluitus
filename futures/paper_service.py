@@ -90,7 +90,8 @@ class FuturesPaperExecutionService:
                 fee = Decimal(str(fill.fee))
             except (InvalidOperation, TypeError, ValueError):
                 raise FuturesPaperServiceError("execution report contains invalid price or fee") from None
-            if not price.is_finite() or price <= 0 or price % spec.price_tick:
+            fill_tick = spec.price_tick_for(price)
+            if not price.is_finite() or price <= 0 or fill_tick is None or price % fill_tick:
                 raise FuturesPaperServiceError("execution report contains an invalid or off-tick fill price")
             if not fee.is_finite() or fee < 0:
                 raise FuturesPaperServiceError("execution report contains an invalid fill fee")

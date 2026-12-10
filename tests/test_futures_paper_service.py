@@ -78,6 +78,37 @@ def test_unfilled_simulation_records_cancelled_order_without_position(tmp_path):
     assert store.list_positions() == ()
 
 
+def test_report_fill_accepts_price_aligned_to_variable_tick_band(tmp_path):
+    from futures.contracts import PriceTickBand
+
+    base = make_spec()
+    spec = FuturesContractSpec(
+        symbol=base.symbol, exchange=base.exchange, currency=base.currency,
+        price_tick=Decimal("1"), tick_value=Decimal("10"),
+        tick_value_source="OFFICIAL_TEST",
+        price_tick_bands=(
+            PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+        ),
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
+        is_tradable=True, metadata_source="TEST",
+    )
+    report = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="BUY", requested_quantity=1,
+        filled_quantity=1, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100.5"), total_fee=Decimal("1"),
+        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH"),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="band tick",
+    )
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = FuturesPaperExecutionService(store).commit_report(
+        spec=spec, order_id="band-tick-order", report=report,
+    )
+    assert result.order.status == "FILLED"
+    assert store.get_position(spec.symbol).average_entry_price == Decimal("100.5")
+
+
 def test_invalid_fill_price_is_rejected_before_order_creation(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     invalid = FuturesPaperExecutionReport(
