@@ -218,7 +218,12 @@ class FuturesPaperExecutionService:
         self, *, spec: FuturesContractSpec, order_id: str,
     ) -> FuturesPaperCommitResult:
         """Resume an interrupted commit from its immutable SQLite execution report."""
-        payload = self.store.get_execution_report(order_id)
+        if not isinstance(spec, FuturesContractSpec):
+            raise FuturesPaperServiceError("a verified futures contract specification is required")
+        if not isinstance(order_id, str) or not order_id.strip():
+            raise FuturesPaperServiceError("a local PAPER order_id must be non-empty text")
+        order_key = order_id.strip()
+        payload = self.store.get_execution_report(order_key)
         if payload is None:
             raise FuturesPaperServiceError("persisted execution report is missing; re-simulation is forbidden")
         try:
@@ -270,7 +275,7 @@ class FuturesPaperExecutionService:
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
             raise FuturesPaperServiceError("persisted execution report is invalid") from None
-        return self.commit_report(spec=spec, order_id=order_id, report=report)
+        return self.commit_report(spec=spec, order_id=order_key, report=report)
 
     def simulate_and_commit_market_order(self, *, spec: FuturesContractSpec, order_id: str, **kwargs) -> FuturesPaperCommitResult:
         report = simulate_futures_market_order(spec=spec, **kwargs)
