@@ -1138,7 +1138,7 @@ class FinamMarketStreamMixin:
                                     order_book_subscribed_since.pop(stale_symbol, None)
                                     logger.warning("[ORDER_BOOK OUT_OF_ORDER RESYNC FAILED] %s: %s; subscription will retry.", stale_symbol, type(resync_exc).__name__)
                             update_tickers = {
-                                str(item.get("ticker") or "").strip().upper().split("@")[0]
+                                _order_book_state_key_for_symbol(item.get("symbol") or item.get("ticker"))
                                 for item in book_updates
                                 if isinstance(item, dict) and item.get("ticker")
                             }
@@ -1230,7 +1230,7 @@ class FinamMarketStreamMixin:
                                     )
                                     first_order_book_logged = True
                             for book_update in book_updates:
-                                book_ticker = str(book_update.get("ticker") or "").strip().upper().split("@")[0]
+                                book_ticker = _order_book_state_key_for_symbol(book_update.get("symbol") or book_update.get("ticker"))
                                 symbol_stats = _order_book_symbol_stats(book_ticker) if book_ticker else None
                                 if symbol_stats is not None:
                                     symbol_stats["window_parsed"] += 1
@@ -2583,7 +2583,7 @@ class FinamMarketStreamMixin:
                                     order_book_subscribed_since.pop(stale_symbol, None)
                                     logger.warning("[ORDER_BOOK OUT_OF_ORDER RESYNC FAILED] %s: %s; subscription will retry.", stale_ticker, type(resync_exc).__name__)
                             update_tickers = {
-                                str(item.get("ticker") or "").strip().upper().split("@")[0]
+                                _order_book_state_key_for_symbol(item.get("symbol") or item.get("ticker"))
                                 for item in book_updates
                                 if isinstance(item, dict) and item.get("ticker")
                             }
@@ -2675,7 +2675,7 @@ class FinamMarketStreamMixin:
                                     )
                                     first_order_book_logged = True
                             for book_update in book_updates:
-                                book_ticker = str(book_update.get("ticker") or "").strip().upper().split("@")[0]
+                                book_ticker = _order_book_state_key_for_symbol(book_update.get("symbol") or book_update.get("ticker"))
                                 symbol_stats = _order_book_symbol_stats(book_ticker) if book_ticker else None
                                 if symbol_stats is not None:
                                     symbol_stats["window_parsed"] += 1
