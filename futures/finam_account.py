@@ -78,11 +78,81 @@ def _unwrap(payload: dict[str, Any]) -> dict[str, Any]:
     return nested if isinstance(nested, dict) else payload
 
 
+def _declared_ids(
+    payload: dict[str, Any],
+    *,
+    include_generic_id: bool,
+    inspect_orders: bool = False,
+) -> tuple[list[str], list[str]]:
+    values: list[str] = []
+    issues: list[str] = []
+
+    def collect(record: Any, *, allow_id: bool, label: str) -> None:
+        if not isinstance(record, dict):
+            return
+        keys = ("account_id", "id") if allow_id else ("account_id",)
+        for key in keys:
+            if key not in record or record[key] is None:
+                continue
+            raw = record[key]
+            if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+                issues.append(f"ACCOUNT_ID_INVALID:{label}")
+                continue
+            normalized = str(raw).strip()
+            if not normalized:
+                issues.append(f"ACCOUNT_ID_EMPTY:{label}")
+                continue
+            values.append(normalized)
+
+    collect(payload, allow_id=include_generic_id, label="RESPONSE")
+    nested = payload.get("account")
+    if isinstance(nested, dict):
+        collect(nested, allow_id=True, label="NESTED_ACCOUNT")
+
+    if inspect_orders:
+        raw_orders = payload.get("orders")
+        if isinstance(raw_orders, list):
+            for index, raw_order in enumerate(raw_orders):
+                if not isinstance(raw_order, dict):
+                    continue
+                collect(raw_order, allow_id=False, label=f"ORDER_{index}")
+                nested_account = raw_order.get("account")
+                if isinstance(nested_account, dict):
+                    collect(nested_account, allow_id=True, label=f"ORDER_{index}_ACCOUNT")
+
+    return values, issues
+
+
+def _account_scope_reasons(
+    *,
+    account_payload: dict[str, Any],
+    orders_payload: dict[str, Any],
+    expected_account_id: str,
+) -> tuple[str, ...]:
+    reasons: list[str] = []
+    checks = (
+        (
+            "ACCOUNT_RESPONSE",
+            *_declared_ids(account_payload, include_generic_id=True),
+        ),
+        (
+            "ORDERS_RESPONSE",
+            *_declared_ids(orders_payload, include_generic_id=False, inspect_orders=True),
+        ),
+    )
+    for source, declared_ids, issues in checks:
+        reasons.extend(issues)
+        if any(value != expected_account_id for value in declared_ids):
+            reasons.append(f"ACCOUNT_ID_MISMATCH:{source}")
+    return tuple(dict.fromkeys(reasons))
+
+
 def build_finam_account_snapshot(
     *,
     account_payload: dict[str, Any],
     orders_payload: dict[str, Any],
     observed_at: datetime | None = None,
+    account_id: str | None = None,
 ) -> FuturesAccountSnapshot:
     """Normalize documented Finam GetAccount/GetOrders responses.
 
@@ -92,6 +162,26 @@ def build_finam_account_snapshot(
     observed = observed_at or datetime.now(timezone.utc)
     if observed.tzinfo is None:
         raise FinamSnapshotError("OBSERVED_AT_TIMEZONE_REQUIRED")
+    scoped_account_id = str(account_id or "").strip() or None
+    if account_id is not None and scoped_account_id is None:
+        raise FinamSnapshotError("ACCOUNT_ID_REQUIRED")
+
+    if scoped_account_id is not None:
+        scope_reasons = _account_scope_reasons(
+            account_payload=account_payload,
+            orders_payload=orders_payload,
+            expected_account_id=scoped_account_id,
+        )
+        if scope_reasons:
+            return FuturesAccountSnapshot(
+                source="FINAM_READ_ONLY",
+                observed_at=observed.astimezone(timezone.utc),
+                complete=False,
+                positions=(),
+                orders=(),
+                reasons=scope_reasons,
+                account_id=scoped_account_id,
+            )
 
     account = _unwrap(account_payload)
     raw_positions = account.get("positions")
@@ -109,6 +199,7 @@ def build_finam_account_snapshot(
             positions=(),
             orders=(),
             reasons=tuple(missing),
+            account_id=scoped_account_id,
         )
 
     signed_positions: dict[str, Decimal] = {}
@@ -188,6 +279,7 @@ def build_finam_account_snapshot(
         positions=tuple(positions),
         orders=tuple(normalized_orders),
         reasons=tuple(reasons),
+        account_id=scoped_account_id,
     )
 
 
@@ -209,11 +301,13 @@ async def fetch_finam_account_snapshot(
             positions=(),
             orders=(),
             reasons=("FINAM_ACCOUNT_OR_ORDERS_RESPONSE_INVALID",),
+            account_id=account,
         )
     return build_finam_account_snapshot(
         account_payload=account_payload,
         orders_payload=orders_payload,
         observed_at=datetime.now(timezone.utc),
+        account_id=account,
     )
 
 
