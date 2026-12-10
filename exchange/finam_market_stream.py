@@ -117,7 +117,7 @@ def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -
     event_type = str(event.get("event_type") or "QUOTES").strip().upper()
     if event_type not in {"ORDER_BOOK", "QUOTES"}:
         return False
-    ticker = str(event.get("ticker") or event.get("security_code") or "").strip().upper()
+    ticker = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
     if not ticker:
         return False
     pending = getattr(queue, "_queue", None)
@@ -128,7 +128,7 @@ def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -
         if not isinstance(queued, dict):
             continue
         queued_type = str(queued.get("event_type") or "QUOTES").strip().upper()
-        queued_ticker = str(queued.get("ticker") or queued.get("security_code") or "").strip().upper()
+        queued_ticker = str(queued.get("symbol") or queued.get("ticker") or queued.get("security_code") or "").strip().upper()
         if queued_type == event_type and queued_ticker == ticker:
             pending[index] = event
             return True
