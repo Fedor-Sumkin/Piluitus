@@ -371,15 +371,31 @@ async def fetch_finam_account_snapshot(
             reasons=("FINAM_SESSION_CHANGED_DURING_SNAPSHOT",),
             account_id=account,
         )
-
-    if not isinstance(account_payload, dict) or not isinstance(orders_payload, dict):
+    except FinamSnapshotError as exc:
         return FuturesAccountSnapshot(
             source="FINAM_READ_ONLY",
             observed_at=observed_at,
             complete=False,
             positions=(),
             orders=(),
-            reasons=("FINAM_ACCOUNT_OR_ORDERS_RESPONSE_INVALID",),
+            reasons=(str(exc),),
+            account_id=account,
+        )
+
+    if not isinstance(account_payload, dict):
+        invalid_reason = "FINAM_ACCOUNT_RESPONSE_INVALID"
+    elif not isinstance(orders_payload, dict):
+        invalid_reason = "FINAM_ACTIVE_ORDERS_RESPONSE_INVALID"
+    else:
+        invalid_reason = ""
+    if invalid_reason:
+        return FuturesAccountSnapshot(
+            source="FINAM_READ_ONLY",
+            observed_at=observed_at,
+            complete=False,
+            positions=(),
+            orders=(),
+            reasons=(invalid_reason,),
             account_id=account,
         )
     return build_finam_account_snapshot(
@@ -412,20 +428,37 @@ async def _fetch_pair(
 
     # Sequential calls keep ordering deterministic. A real Finam client is
     # additionally pinned to the same JWT and cannot refresh midway through.
-    if pin_session:
-        account = await account_method(
-            account_id, session_token=expected_session_token, allow_refresh=False
-        )
-    else:
-        account = await account_method(account_id)
+    try:
+        if pin_session:
+            account = await account_method(
+                account_id, session_token=expected_session_token, allow_refresh=False
+            )
+        else:
+            account = await account_method(account_id)
+    except FinamSnapshotError:
+        raise
+    except Exception as exc:
+        raise FinamSnapshotError(
+            f"FINAM_ACCOUNT_READ_FAILED:{type(exc).__name__}"
+        ) from None
     ensure_session_unchanged()
     if account is None:
-        return None, None
-    if pin_session:
-        orders = await orders_method(
-            account_id, session_token=expected_session_token, allow_refresh=False
-        )
-    else:
-        orders = await orders_method(account_id)
+        raise FinamSnapshotError("FINAM_ACCOUNT_READ_UNAVAILABLE")
+
+    try:
+        if pin_session:
+            orders = await orders_method(
+                account_id, session_token=expected_session_token, allow_refresh=False
+            )
+        else:
+            orders = await orders_method(account_id)
+    except FinamSnapshotError:
+        raise
+    except Exception as exc:
+        raise FinamSnapshotError(
+            f"FINAM_ACTIVE_ORDERS_READ_FAILED:{type(exc).__name__}"
+        ) from None
     ensure_session_unchanged()
+    if orders is None:
+        raise FinamSnapshotError("FINAM_ACTIVE_ORDERS_READ_UNAVAILABLE")
     return account, orders
