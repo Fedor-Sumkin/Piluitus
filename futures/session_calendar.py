@@ -191,8 +191,8 @@ class FuturesSessionCalendar:
         except ValueError as exc:
             return {
                 "symbol": key, "status": "UNKNOWN", "is_open": False,
-                "reason": str(exc), "session_start": None,
-                "session_end": None, "next_open_at": None,
+                "reason": str(exc), "exchange_date": local_now.date().isoformat(),
+                "session_start": None, "session_end": None, "next_open_at": None,
             }
         windows.sort(key=lambda item: item.start)
         if any(current.start < previous.end for previous, current in zip(windows, windows[1:])):
@@ -213,6 +213,7 @@ class FuturesSessionCalendar:
             return {
                 "symbol": key, "status": "OPEN", "is_open": True,
                 "reason": "SESSION_OPEN", "session_date": window.session_date.isoformat(),
+                "exchange_date": local_now.date().isoformat(),
                 "session_start": window.start.isoformat(), "session_end": window.end.isoformat(),
                 "next_open_at": None, "source": profile["source"],
             }
@@ -220,6 +221,7 @@ class FuturesSessionCalendar:
         return {
             "symbol": key, "status": "CLOSED", "is_open": False,
             "reason": "OUTSIDE_VERIFIED_SESSION", "session_date": None,
+            "exchange_date": local_now.date().isoformat(),
             "session_start": None, "session_end": None,
             "next_open_at": upcoming.start.isoformat() if upcoming else None,
             "source": profile["source"],

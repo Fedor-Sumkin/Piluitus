@@ -53,7 +53,20 @@ def _observation():
     )
 
 
-def _runtime(tmp_path, spec=None, book=None, store=None):
+def _session_profile(start="10:00", end="18:50"):
+    return {
+        "timezone": "Europe/Moscow",
+        "source": "TEST_VERIFIED_MOEX_SESSION",
+        "verified": True,
+        "weekly_sessions": {
+            "1": [{"start": start, "end": end}],
+        },
+        "holidays": [],
+        "special_sessions": {},
+    }
+
+
+def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None):
     class Research:
         def latest_book(self, symbol):
             return book
@@ -85,10 +98,13 @@ def _runtime(tmp_path, spec=None, book=None, store=None):
     return FuturesPaperRuntime(
         research=Research(), registry=registry, bridge=bridge,
         paper_policy_config=policy,
+        session_calendars=session_calendars or {
+            "SI-3.27@RTSX": _session_profile(),
+        },
     ), store
 
 
-def _run(runtime):
+def _run(runtime, *, today=date(2026, 12, 8), session_open=True):
     return runtime.process_observation(
         _observation(),
         signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
@@ -100,7 +116,7 @@ def _run(runtime):
         starting_equity=Decimal("100000"),
         session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
         session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
-        today=date(2026, 12, 8), session_open=True, now_monotonic=100.5,
+        today=today, session_open=session_open, now_monotonic=100.5,
     )
 
 
@@ -123,6 +139,38 @@ def test_runtime_blocks_unverified_contract_or_missing_book(tmp_path):
     assert "CONTRACT_TICK_VALUE_UNCONFIRMED" in result.reasons
     assert store.list_orders() == ()
 
+
+
+def test_runtime_calendar_overrides_external_open_flag_and_window(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(), book=_book(),
+        session_calendars={"SI-3.27@RTSX": _session_profile(start="14:00", end="15:00")},
+    )
+    result = _run(runtime, session_open=True)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("TRADING_SESSION_CLOSED",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_requires_verified_session_calendar(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(), book=_book(), session_calendars={},
+    )
+    result = _run(runtime, session_open=True)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("SESSION_CALENDAR_MISSING",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_uses_exchange_local_date_for_expiry_checks(tmp_path):
+    runtime, store = _runtime(
+        tmp_path, spec=_spec(last_trade_date=date(2026, 12, 7)), book=_book(),
+    )
+    # A caller-supplied earlier date cannot mask an already expired contract.
+    result = _run(runtime, today=date(2026, 12, 1))
+    assert result.status == "BLOCKED"
+    assert "CONTRACT_EXPIRED" in result.reasons
+    assert store.list_orders() == ()
 
 
 def test_runtime_blocks_expired_contract_before_pipeline(tmp_path):

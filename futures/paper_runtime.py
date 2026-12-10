@@ -23,6 +23,7 @@ from futures.paper_policy import (
 )
 from futures.research import FuturesResearchObservation, FuturesResearchShadow
 from futures.research_paper_bridge import FuturesResearchPaperBridge
+from futures.session_calendar import FuturesSessionCalendar
 
 
 class FuturesPaperRuntime:
@@ -36,6 +37,7 @@ class FuturesPaperRuntime:
         bridge: FuturesResearchPaperBridge,
         max_book_age_sec: float = 1.5,
         paper_policy_config: Mapping[str, object] | None = None,
+        session_calendars: Mapping[str, object] | None = None,
     ) -> None:
         if max_book_age_sec <= 0:
             raise ValueError("max_book_age_sec must be positive")
@@ -43,6 +45,7 @@ class FuturesPaperRuntime:
         self.registry = registry
         self.bridge = bridge
         self.max_book_age_sec = float(max_book_age_sec)
+        self.session_calendar = FuturesSessionCalendar(session_calendars or {})
         if paper_policy_config is None:
             from config import get_futures_paper_config
             paper_policy_config = get_futures_paper_config()
@@ -86,10 +89,10 @@ class FuturesPaperRuntime:
         contracts: Mapping[str, FuturesContractSpec],
         exit_fee_per_contract: Mapping[str, Decimal | str | int | float],
         starting_equity: Decimal | str | int | float,
-        session_start: datetime,
-        session_end: datetime,
-        today: date,
-        session_open: bool,
+        session_start: datetime | None = None,
+        session_end: datetime | None = None,
+        today: date | None = None,
+        session_open: bool | None = None,
         now_monotonic: float,
         adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
         latency_ms: Decimal | str | int | float = Decimal("0"),
@@ -115,6 +118,35 @@ class FuturesPaperRuntime:
         if spec is None:
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("CONTRACT_METADATA_MISSING",), None, None, None, None
+            )
+
+        if session_open is False:
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("TRADING_SESSION_CLOSED",), None, None, None, None
+            )
+        try:
+            session = self.session_calendar.resolve(symbol, signal_time)
+        except (TypeError, ValueError, OverflowError):
+            session = {
+                "status": "UNKNOWN", "is_open": False,
+                "reason": "SESSION_CLOCK_INVALID",
+            }
+        if session.get("status") != "OPEN" or session.get("is_open") is not True:
+            reason = (
+                "TRADING_SESSION_CLOSED"
+                if session.get("status") == "CLOSED"
+                else str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN")
+            )
+            return FuturesPaperPipelineResult(
+                "BLOCKED", (reason,), None, None, None, None
+            )
+        try:
+            session_start = datetime.fromisoformat(str(session["session_start"]))
+            session_end = datetime.fromisoformat(str(session["session_end"]))
+            today = date.fromisoformat(str(session["exchange_date"]))
+        except (KeyError, TypeError, ValueError):
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("SESSION_CALENDAR_WINDOW_INVALID",), None, None, None, None
             )
 
         book = self.research.latest_book(symbol)
