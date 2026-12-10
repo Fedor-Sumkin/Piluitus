@@ -117,7 +117,7 @@ def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -
     event_type = str(event.get("event_type") or "QUOTES").strip().upper()
     if event_type not in {"ORDER_BOOK", "QUOTES"}:
         return False
-    ticker = str(event.get("ticker") or event.get("security_code") or "").strip().upper().split("@")[0]
+    ticker = str(event.get("ticker") or event.get("security_code") or "").strip().upper()
     if not ticker:
         return False
     pending = getattr(queue, "_queue", None)
