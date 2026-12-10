@@ -7,7 +7,7 @@ import time
 import threading
 from math import isfinite
 from typing import Any, Callable, Mapping
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from app.market_data import FuturesMarketDataManager
 from exchange.finam_client import FinamBrokerClient
@@ -16,6 +16,7 @@ from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
+from futures.session_calendar import FuturesSessionCalendar
 from futures.finam_account import fetch_finam_account_snapshot
 from futures.reconciliation import reconcile_futures_account
 from decimal import Decimal
@@ -208,6 +209,7 @@ class FuturesRuntime:
         self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
         self._paper_config = dict(paper_config or {"enabled": False})
         self._session_calendars = dict(session_calendars or {})
+        self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
         try:
             self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
@@ -762,6 +764,7 @@ class FuturesRuntime:
     def _paper_readiness(self) -> dict[str, Any]:
         rows = []
         now = time.monotonic()
+        calendar_now = datetime.now(timezone.utc)
         for spec in self.registry.all_specs():
             root = spec.symbol.split("@", 1)[0].upper()
             unit_spec = self.units.get(root)
@@ -770,14 +773,31 @@ class FuturesRuntime:
                 and str(unit_spec.get("finam_symbol") or "").strip().upper() == spec.symbol.upper()
             )
             book = self.research.latest_book(spec.symbol) if self.research and exact_mapping else None
+            session = self._session_calendar.resolve(spec.symbol, calendar_now)
+            exchange_date = None
+            if session.get("exchange_date"):
+                try:
+                    exchange_date = date.fromisoformat(str(session["exchange_date"]))
+                except ValueError:
+                    session = {
+                        **session, "status": "UNKNOWN",
+                        "reason": "SESSION_EXCHANGE_DATE_INVALID",
+                    }
             contract = self.registry.readiness_with_book(
                 spec.symbol, book, now_monotonic=now,
                 max_book_age_sec=self._max_book_age_sec,
+                today=exchange_date,
             )
+            row_reasons = list(contract.reasons)
+            if session.get("status") == "UNKNOWN":
+                row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
             rows.append({
                 "symbol": spec.symbol,
-                "paper_readiness": contract.ready,
-                "readiness_reasons": list(contract.reasons),
+                "paper_readiness": contract.ready and session.get("status") != "UNKNOWN",
+                "readiness_reasons": list(dict.fromkeys(row_reasons)),
+                "exchange_date": exchange_date.isoformat() if exchange_date else None,
+                "session_status": session.get("status"),
+                "session_reason": session.get("reason"),
             })
         market_status = self.market_manager.status() if self.market_manager else {}
         symbol_health_available = isinstance(market_status.get("symbol_health"), Mapping)

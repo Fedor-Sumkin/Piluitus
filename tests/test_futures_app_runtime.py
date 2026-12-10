@@ -222,6 +222,95 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert stopped["operator_control"]["armed"] is False
 
 
+def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> None:
+    from datetime import date
+    import app.runtime as runtime_module
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = datetime(2026, 12, 8, 22, 30, tzinfo=timezone.utc)
+            return value.astimezone(tz) if tz is not None else value.replace(tzinfo=None)
+
+    monkeypatch.setattr(runtime_module, "datetime", FrozenDateTime)
+    symbol = "RIH7@RTSX"
+    runtime = FuturesRuntime(
+        order_flow_units={
+            "RIH7": {
+                "finam_symbol": symbol,
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 1,
+                "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+                "price_tick": "10",
+            }
+        },
+        paper_config={"enabled": False},
+        session_calendars={symbol: {
+            "timezone": "Europe/Moscow",
+            "source": "TEST_VERIFIED_MOEX_SESSION",
+            "verified": True,
+            "weekly_sessions": {
+                str(day): [{"start": "00:00", "end": "23:59"}]
+                for day in range(7)
+            },
+        }},
+    )
+    runtime.registry.replace([FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="MOEX_OFFICIAL",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2026, 12, 8),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )])
+    runtime._active_market_symbols = frozenset({symbol})
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+
+    readiness = runtime.status()["paper"]["readiness"]
+    contract = readiness["contracts"][0]
+    # UTC is still December 8 here, but the verified Moscow exchange date
+    # has crossed into December 9, so last-trade-date December 8 is expired.
+    assert contract["exchange_date"] == "2026-12-09"
+    assert "CONTRACT_EXPIRED" in contract["reasons"]
+    assert contract["ready"] is False
+    assert readiness["ready_contract_count"] == 0
+
+
+def test_paper_readiness_blocks_ambiguous_session_calendar_runtime() -> None:
+    symbol = "RIH7@RTSX"
+    runtime = FuturesRuntime(
+        paper_config={"enabled": False},
+        session_calendars={symbol: {
+            "timezone": "Europe/Berlin",
+            "source": "TEST_VERIFIED_SESSION",
+            "verified": True,
+            "weekly_sessions": {"6": [{"start": "02:30", "end": "04:00"}]},
+        }},
+    )
+    runtime.registry.replace([FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="MOEX_OFFICIAL",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )])
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["ready_contract_count"] == 0
+    assert any(
+        item["reason"] == "SESSION_CALENDAR_MISSING"
+        for item in readiness["contracts"]
+    ) or not readiness["contracts"]
+
+
 def test_paper_readiness_is_exposed_and_fails_closed_without_book_and_verified_profiles() -> None:
     runtime = FuturesRuntime(
         paper_config={
