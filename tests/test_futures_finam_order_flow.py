@@ -21,7 +21,8 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
     def book_event(self, received: float = 100.0) -> dict:
         return {
             "event_type": "ORDER_BOOK",
-            "ticker": "SI-3.27@RTSX",
+            "ticker": "SI-3.27",
+            "symbol": "SI-3.27@RTSX",
             "bid_levels": [[92000, 2], [91999, 3]],
             "ask_levels": [[92001, 4], [92002, 2]],
             "book_valid": True,
@@ -40,7 +41,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
 
     def test_latest_book_exposes_normalized_contract_depth(self) -> None:
         self.shadow.ingest_order_book(self.book_event())
-        book = self.shadow.latest_book("SI-3.27@RTSX@RTSX")
+        book = self.shadow.latest_book("SI-3.27@RTSX")
         self.assertIsNotNone(book)
         self.assertEqual(book.quantity_unit, "CONTRACTS")
         self.assertEqual(book.bids[0].quantity, 20)
