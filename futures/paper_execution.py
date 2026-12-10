@@ -51,6 +51,7 @@ class FuturesPaperExecutionReport:
     fills: tuple[FuturesPaperFill, ...]
     latency_ms: Decimal
     adverse_selection_ticks: Decimal
+    slippage_ticks: Decimal
     reason: str
 
 
@@ -61,9 +62,10 @@ def _validate_request(
     quantity: int,
     latency_ms: Decimal | str | int | float,
     adverse_selection_ticks: Decimal | str | int | float,
+    slippage_ticks: Decimal | str | int | float,
     now_monotonic: float,
     max_book_age_sec: float,
-) -> tuple[Decimal, Decimal]:
+) -> tuple[Decimal, Decimal, Decimal]:
     if side not in {"BUY", "SELL"}:
         raise FuturesPaperExecutionError("side must be BUY or SELL")
     if not isinstance(book, OrderBookState):
@@ -126,9 +128,12 @@ def _validate_request(
 
     latency = _decimal(latency_ms, "latency_ms", non_negative=True)
     adverse = _decimal(adverse_selection_ticks, "adverse_selection_ticks", non_negative=True)
+    slippage = _decimal(slippage_ticks, "slippage_ticks", non_negative=True)
     if adverse != adverse.to_integral_value():
         raise FuturesPaperExecutionError("adverse_selection_ticks must be a whole number of ticks")
-    return latency, adverse
+    if slippage != slippage.to_integral_value():
+        raise FuturesPaperExecutionError("slippage_ticks must be a whole number of ticks")
+    return latency, adverse, slippage
 
 
 def _report(
@@ -138,6 +143,7 @@ def _report(
     fills: list[FuturesPaperFill],
     latency: Decimal,
     adverse: Decimal,
+    slippage: Decimal,
     reason: str,
 ) -> FuturesPaperExecutionReport:
     filled = sum(x.quantity for x in fills)
@@ -150,7 +156,8 @@ def _report(
         filled_quantity=filled, remaining_quantity=remaining,
         status="FILLED" if remaining == 0 else "PARTIAL" if filled else "UNFILLED",
         average_price=average, total_fee=total_fee, fills=tuple(fills),
-        latency_ms=latency, adverse_selection_ticks=adverse, reason=reason,
+        latency_ms=latency, adverse_selection_ticks=adverse,
+        slippage_ticks=slippage, reason=reason,
     )
 
 
@@ -164,10 +171,11 @@ def simulate_futures_market_order(
     now_monotonic: float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
     adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
+    slippage_ticks: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
     """Sweep available depth; apply explicit adverse selection, never invent size."""
-    latency, adverse = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, now_monotonic, max_book_age_sec)
+    latency, adverse, slippage = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, slippage_ticks, now_monotonic, max_book_age_sec)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
     levels = book.asks if side == "BUY" else book.bids
     remaining = quantity
@@ -182,14 +190,19 @@ def simulate_futures_market_order(
         level_tick = spec.price_tick_for(level.price)
         if level_tick is None:
             raise FuturesPaperExecutionError("book price is outside verified price tick bands")
-        adverse_price = level.price + adverse * level_tick if side == "BUY" else level.price - adverse * level_tick
-        adjusted_tick = spec.price_tick_for(adverse_price)
-        if adverse_price <= 0 or adjusted_tick is None or adverse_price % adjusted_tick != 0:
-            raise FuturesPaperExecutionError("adverse-selection adjusted fill price is invalid for its price band")
-        fills.append(FuturesPaperFill(take, adverse_price, fee * take, "BOOK_DEPTH"))
+        adjusted_price = level.price
+        for _ in range(int(adverse + slippage)):
+            adjusted_tick = spec.price_tick_for(adjusted_price)
+            if adjusted_tick is None:
+                raise FuturesPaperExecutionError("execution-adjusted fill price is outside verified price tick bands")
+            adjusted_price += adjusted_tick if side == "BUY" else -adjusted_tick
+        final_tick = spec.price_tick_for(adjusted_price)
+        if adjusted_price <= 0 or final_tick is None or adjusted_price % final_tick != 0:
+            raise FuturesPaperExecutionError("execution-adjusted fill price is invalid for its price band")
+        fills.append(FuturesPaperFill(take, adjusted_price, fee * take, "BOOK_DEPTH_WITH_EXECUTION_COSTS"))
         remaining -= take
     reason = "DEPTH_EXHAUSTED" if remaining else "DEPTH_FILLED"
-    return _report(spec, side, quantity, fills, latency, adverse, reason)
+    return _report(spec, side, quantity, fills, latency, adverse, slippage, reason)
 
 
 def simulate_futures_passive_limit_fill(
@@ -210,7 +223,7 @@ def simulate_futures_passive_limit_fill(
 
     This conservative model does not assume cancellations ahead of the order.
     """
-    latency, _ = _validate_request(spec, book, side, quantity, latency_ms, 0, now_monotonic, max_book_age_sec)
+    latency, _, _ = _validate_request(spec, book, side, quantity, latency_ms, 0, 0, now_monotonic, max_book_age_sec)
     limit = _decimal(limit_price, "limit_price")
     queue = _decimal(queue_ahead, "queue_ahead", non_negative=True)
     traded = _decimal(traded_volume_at_price, "traded_volume_at_price", non_negative=True)
@@ -232,4 +245,4 @@ def simulate_futures_passive_limit_fill(
     filled = min(quantity, int(fillable))
     fills = [FuturesPaperFill(filled, limit, fee * filled, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"
-    return _report(spec, side, quantity, fills, latency, Decimal(0), reason)
+    return _report(spec, side, quantity, fills, latency, Decimal(0), Decimal(0), reason)
