@@ -486,8 +486,8 @@ class FuturesRuntime:
             if "ready_for_paper" not in market_status and not market_reasons:
                 market_reasons = ["MARKET_DATA_HEALTH_UNAVAILABLE"]
         for row in rows:
-            root = row["symbol"].split("@", 1)[0].upper()
-            health = symbol_health.get(root) if symbol_health_available else None
+            exact_symbol = str(row["symbol"]).strip().upper()
+            health = symbol_health.get(exact_symbol) if symbol_health_available else None
             reasons = list(row["readiness_reasons"])
             if symbol_health_available:
                 if health is None:
