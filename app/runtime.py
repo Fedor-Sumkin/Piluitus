@@ -30,8 +30,6 @@ from futures.paper_runtime import FuturesPaperRuntime
 from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_service import FuturesPaperExecutionService
 from futures.paper_policy import FuturesPaperRiskConfig, FuturesPaperPolicyError
-from futures.session_calendar import FuturesSessionCalendar
-
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
