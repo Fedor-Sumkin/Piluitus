@@ -8,6 +8,7 @@ from unittest.mock import patch
 from finam_client import FinamBrokerClient, _should_resync_position_order_book
 from exchange.finam_market_stream import (
     _find_order_book_subscription_for_state_key,
+    _normalize_position_subscription_symbols,
     _order_book_state_key_for_symbol,
 )
 
@@ -353,6 +354,14 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         )
         self.assertIsNone(
             _find_order_book_subscription_for_state_key("RIH7", subscriptions)
+        )
+
+    def test_open_position_subscriptions_preserve_explicit_mic(self) -> None:
+        self.assertEqual(
+            _normalize_position_subscription_symbols(
+                ["RIH7@RTSX", "RIH7@OTHER", "SBER", "SBER@MISX"]
+            ),
+            {"RIH7@RTSX", "RIH7@OTHER", "SBER@MISX"},
         )
 
     def test_order_book_state_key_only_collapses_misx_alias(self) -> None:
