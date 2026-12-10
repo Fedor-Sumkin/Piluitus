@@ -124,6 +124,9 @@ def build_futures_paper_readiness(
             "verified_exit_profile": exit_verified,
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),
+            "exchange_date": raw.get("exchange_date"),
+            "session_status": raw.get("session_status"),
+            "session_reason": raw.get("session_reason"),
             "reasons": list(dict.fromkeys(row_reasons)),
         })
 

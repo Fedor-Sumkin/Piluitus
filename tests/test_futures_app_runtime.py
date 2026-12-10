@@ -283,7 +283,17 @@ def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> Non
     assert readiness["ready_contract_count"] == 0
 
 
-def test_paper_readiness_blocks_ambiguous_session_calendar_runtime() -> None:
+def test_paper_readiness_blocks_ambiguous_session_calendar_runtime(monkeypatch) -> None:
+    from datetime import date
+    import app.runtime as runtime_module
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
+            return value.astimezone(tz) if tz is not None else value.replace(tzinfo=None)
+
+    monkeypatch.setattr(runtime_module, "datetime", FrozenDateTime)
     symbol = "RIH7@RTSX"
     runtime = FuturesRuntime(
         paper_config={"enabled": False},
@@ -305,10 +315,7 @@ def test_paper_readiness_blocks_ambiguous_session_calendar_runtime() -> None:
     )])
     readiness = runtime.status()["paper"]["readiness"]
     assert readiness["ready_contract_count"] == 0
-    assert any(
-        item["reason"] == "SESSION_CALENDAR_MISSING"
-        for item in readiness["contracts"]
-    ) or not readiness["contracts"]
+    assert "SESSION_TIME_AMBIGUOUS_IN_TIMEZONE" in readiness["contracts"][0]["reasons"]
 
 
 def test_paper_readiness_is_exposed_and_fails_closed_without_book_and_verified_profiles() -> None:
