@@ -167,7 +167,7 @@ class FuturesTradeBarBuilder:
         return closed
 
     def closed_bars(self, symbol: str) -> tuple[FuturesBar, ...]:
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         return tuple(self._closed.get(key, ()))
 
     def reset(self) -> None:
@@ -208,7 +208,7 @@ class FuturesResearchShadow:
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesResearchObservation | None:
         kind = str(event.get("event_type") or "").strip().upper()
-        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper()
         if not symbol:
             self._counts["missing_symbol"] += 1
             return None
@@ -304,7 +304,7 @@ class FuturesResearchShadow:
         return self.order_flow.latest_book(symbol)
 
     def invalidate_book(self, symbol: str) -> None:
-        key = str(symbol or "").strip().upper().split("@", 1)[0]
+        key = str(symbol or "").strip().upper()
         self.order_flow.invalidate_book(key)
         self.forward.invalidate(key)
 
