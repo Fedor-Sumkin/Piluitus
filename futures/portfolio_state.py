@@ -393,8 +393,8 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("valid order_id, symbol and side are required")
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
             raise FuturesPaperStateError("order quantity must be a positive integer")
-        if status not in self.ORDER_STATUSES:
-            raise FuturesPaperStateError("invalid PAPER order status")
+        if status != "NEW":
+            raise FuturesPaperStateError("new PAPER orders must start in NEW status")
         now = _now_iso()
         created = created_at or now
         with self._connect() as db:
