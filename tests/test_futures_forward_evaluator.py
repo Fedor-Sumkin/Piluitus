@@ -10,7 +10,7 @@ from futures.forward_evaluator import FuturesForwardEvaluator
 class FuturesForwardEvaluatorTests(unittest.TestCase):
     def setUp(self):
         self.engine = FuturesForwardEvaluator({
-            "Si-3.27": {
+            "Si-3.27@RTSX": {
                 "price_tick": "1",
                 "tick_value": "1",
                 "fee_round_trip": "2",
@@ -24,7 +24,7 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
 
     def observe(self, seconds, price, scenario=None, *, is_trade=True):
         return self.engine.observe(
-            symbol="Si-3.27", scenario=scenario, price=str(price),
+            symbol="Si-3.27@RTSX", scenario=scenario, price=str(price),
             timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
             received_monotonic=100.0 + seconds,
             spread_ticks="2", is_trade=is_trade,
@@ -50,7 +50,7 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
 
     def test_book_confirmed_setup_enters_on_first_later_trade_print(self):
         self.engine.observe(
-            symbol="Si-3.27", scenario=self.ready, price=None,
+            symbol="Si-3.27@RTSX", scenario=self.ready, price=None,
             timestamp=self.start.isoformat(), received_monotonic=100,
             spread_ticks="2", is_trade=False,
         )
@@ -83,10 +83,10 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
 
     def test_missing_fee_or_tick_value_fails_closed(self):
         engine = FuturesForwardEvaluator({
-            "Si-3.27": {"price_tick": "1", "tick_value": "1"}
+            "Si-3.27@RTSX": {"price_tick": "1", "tick_value": "1"}
         })
         engine.observe(
-            symbol="Si-3.27", scenario=self.ready, price="100",
+            symbol="Si-3.27@RTSX", scenario=self.ready, price="100",
             timestamp=self.start.isoformat(), received_monotonic=1, spread_ticks="1",
         )
         self.assertEqual(engine.diagnostics()["active_samples"], 0)
