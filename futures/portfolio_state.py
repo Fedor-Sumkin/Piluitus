@@ -704,6 +704,7 @@ class FuturesPaperStateStore:
                 fill_fees = Decimal(0)
                 weighted_notional = Decimal(0)
                 expected_fill_ids: set[str] = set()
+                expected_fill_ids_ordered: list[str] = []
                 for index, item in enumerate(report_data["fills"]):
                     if (
                         not isinstance(item, dict)
@@ -723,6 +724,7 @@ class FuturesPaperStateStore:
                         continue
                     fill_id = f"{order_id}:fill:{index}"
                     expected_fill_ids.add(fill_id)
+                    expected_fill_ids_ordered.append(fill_id)
                     persisted_fill = fills_by_id.get(fill_id)
                     if persisted_fill is not None:
                         try:
@@ -747,7 +749,11 @@ class FuturesPaperStateStore:
                 }
                 # A crash may leave a valid prefix of deterministic fills unapplied.
                 # Such a report remains recoverable; only unexpected ledger fills are corruption.
-                if not linked_fill_ids.issubset(expected_fill_ids):
+                expected_applied_prefix = set(expected_fill_ids_ordered[:len(linked_fill_ids)])
+                if (
+                    not linked_fill_ids.issubset(expected_fill_ids)
+                    or linked_fill_ids != expected_applied_prefix
+                ):
                     report_invalid = True
                 total_fee = decimal_value(report_data.get("total_fee"), f"REPORT_TOTAL_FEE:{order_id}")
                 if fill_quantity != filled or total_fee is None or total_fee < 0 or fill_fees != total_fee:
