@@ -272,3 +272,23 @@ def test_invalid_report_is_rejected_before_order_or_position_is_created(tmp_path
         )
     assert store.list_orders() == ()
     assert store.list_positions() == ()
+
+
+def test_recovery_rejects_same_root_contract_from_another_mic(tmp_path):
+    from dataclasses import replace
+
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    report = make_report()
+    service.commit_report(spec=make_spec(), order_id="mic-bound-order", report=report)
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted = FuturesPaperExecutionService(restarted_store)
+    other_mic = replace(make_spec(), symbol="SI-3.27@OTHER", exchange="OTHER")
+    with pytest.raises(FuturesPaperServiceError, match="does not match contract"):
+        restarted.recover_report(spec=other_mic, order_id="mic-bound-order")
+
+    assert restarted_store.get_position("SI-3.27@RTSX").quantity == 2
+    assert restarted_store.get_position("SI-3.27@OTHER") is None
+    assert restarted_store.audit_ledger().consistent
