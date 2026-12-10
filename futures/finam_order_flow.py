@@ -99,13 +99,24 @@ class FinamOrderFlowShadow:
 
     @staticmethod
     def _event_time(value: Any) -> Any:
-        if isinstance(value, Mapping) and value.get("seconds") is not None:
-            seconds = Decimal(str(value.get("seconds")))
-            nanos = Decimal(str(value.get("nanos") or 0))
-            return datetime.fromtimestamp(float(seconds + nanos / Decimal("1000000000")), tz=timezone.utc)
-        if value not in (None, ""):
-            return value
-        return datetime.now(timezone.utc)
+        """Normalize an exchange timestamp; never replace missing time with local now."""
+        if value in (None, ""):
+            raise ValueError("exchange event timestamp is missing")
+        if isinstance(value, Mapping):
+            if value.get("seconds") is None:
+                raise ValueError("exchange timestamp seconds are missing")
+            seconds = Decimal(str(value["seconds"]))
+            nanos = Decimal(str(value.get("nanos", 0)))
+            if (
+                not seconds.is_finite()
+                or not nanos.is_finite()
+                or nanos != nanos.to_integral_value()
+                or nanos < 0
+                or nanos >= Decimal("1000000000")
+            ):
+                raise ValueError("exchange timestamp is invalid")
+            value = float(seconds + nanos / Decimal("1000000000"))
+        return value
 
     @property
     def configured_symbols(self) -> frozenset[str]:
@@ -125,6 +136,9 @@ class FinamOrderFlowShadow:
         self._trades.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
+        if not isinstance(event, Mapping):
+            self._rejected["malformed_book"] += 1
+            return None
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None:
@@ -175,13 +189,19 @@ class FinamOrderFlowShadow:
             self.invalidate_book(symbol)
             self._rejected["invalid_receive_timestamp"] += 1
             return None
+        try:
+            event_time = self._event_time(
+                event.get("order_book_timestamp") or event.get("bid_timestamp") or event.get("ask_timestamp")
+            )
+        except (ArithmeticError, TypeError, ValueError, OverflowError):
+            self.invalidate_book(symbol)
+            self._rejected["invalid_event_timestamp"] += 1
+            return None
         book = {
             "symbol": symbol,
             "bids": bids,
             "asks": asks,
-            "timestamp": self._event_time(
-                event.get("order_book_timestamp") or event.get("bid_timestamp") or event.get("ask_timestamp")
-            ),
+            "timestamp": event_time,
             "received_monotonic": received,
             "quantity_unit": spec["quantity_unit"],
             "is_snapshot": True,
@@ -204,6 +224,9 @@ class FinamOrderFlowShadow:
         return self.snapshot(symbol, now_monotonic=received)
 
     def ingest_trade(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
+        if not isinstance(event, Mapping):
+            self._rejected["malformed_trade"] += 1
+            return None
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None or spec.get("trade_size_multiplier") is None:
@@ -217,6 +240,7 @@ class FinamOrderFlowShadow:
             self._rejected["invalid_receive_timestamp"] += 1
             return None
         try:
+            event_time = self._event_time(event.get("timestamp"))
             raw_quantity = Decimal(str(event.get("size", event.get("quantity"))))
             if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
                 raise ValueError("Finam futures trade size must be a positive whole number")
@@ -227,7 +251,7 @@ class FinamOrderFlowShadow:
                 "quantity": str(quantity),
                 "side": event.get("side"),
                 "trade_id": event.get("trade_id"),
-                "timestamp": self._event_time(event.get("timestamp")),
+                "timestamp": event_time,
                 "received_monotonic": received,
                 "source": "FINAM_INSTRUMENT_TRADES",
             })
