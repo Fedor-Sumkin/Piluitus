@@ -184,3 +184,69 @@ def test_expected_account_identity_rejects_empty_expected_id(tmp_path):
     assert not result.trusted and not result.consistent
     assert "ACCOUNT_ID_EXPECTED_MISSING" in result.reasons
 
+
+
+
+def test_duplicate_external_order_id_is_invalid_and_untrusted(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    duplicate = ExternalOrder("broker-dup", "Si-3.27", "BUY", 1, 0, "WORKING")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(orders=[duplicate, duplicate]),
+        now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert any(reason.startswith("SNAPSHOT_INVALID:duplicate external order")
+               for reason in result.reasons)
+
+
+def test_malformed_snapshot_collections_fail_closed_without_raising(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    malformed = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY",
+        observed_at=datetime.now(timezone.utc),
+        complete=True,
+        positions=None,
+        orders=(),
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=malformed, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:POSITIONS_COLLECTION" in result.reasons
+
+
+@pytest.mark.parametrize("complete", ["true", 1, None])
+def test_non_boolean_snapshot_complete_flag_is_untrusted(tmp_path, complete):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    malformed = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY",
+        observed_at=datetime.now(timezone.utc),
+        complete=complete,
+        positions=(),
+        orders=(),
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=malformed, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:COMPLETE_FLAG" in result.reasons
+
+
+def test_malformed_snapshot_record_is_invalid_and_untrusted(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    malformed = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY",
+        observed_at=datetime.now(timezone.utc),
+        complete=True,
+        positions=(None,),
+        orders=(),
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=malformed, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:invalid external position record" in result.reasons
