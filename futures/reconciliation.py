@@ -111,7 +111,7 @@ def reconcile_futures_account(
                     reasons.append(reason.strip())
             else:
                 reasons.append("SNAPSHOT_INVALID:REASON_ENTRY")
-    elif raw_reasons:
+    else:
         reasons.append("SNAPSHOT_INVALID:REASONS_COLLECTION")
 
     source = snapshot.source if isinstance(snapshot.source, str) else ""
