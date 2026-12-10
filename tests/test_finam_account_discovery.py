@@ -451,3 +451,23 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+    async def test_connect_waits_for_inflight_account_snapshot_session_lock(self):
+        broker = FinamBrokerClient("secret", is_demo=True)
+        broker.jwt_token = "jwt-old"
+        fake = _FakeRotatingJwtAsyncClient(token="jwt-new")
+
+        await broker._session_lock.acquire()
+        try:
+            with patch("exchange.finam_client.httpx.AsyncClient", return_value=fake):
+                task = asyncio.create_task(broker.connect())
+                await asyncio.sleep(0)
+                self.assertEqual(fake.posts, [])
+        finally:
+            broker._session_lock.release()
+
+        await task
+        self.assertEqual(broker.jwt_token, "jwt-new")
+        self.assertEqual(len(fake.posts), 1)
