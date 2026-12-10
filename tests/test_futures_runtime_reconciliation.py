@@ -153,7 +153,7 @@ def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
         asyncio.run(runtime.close())
 
 
-def test_runtime_blocks_and_persists_wrong_finаm_account_scope(tmp_path):
+def test_runtime_blocks_and_persists_wrong_finam_account_scope(tmp_path):
     class WrongAccountFinam(FakeFinam):
         async def get_account(self, account_id):
             assert account_id == "DEMO-ACCOUNT"
