@@ -63,6 +63,28 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(result.trade_delta, 3)
         self.assertTrue(result.trade_data_fresh)
 
+    def test_identical_tickers_on_different_mics_keep_separate_books(self) -> None:
+        shadow = FinamOrderFlowShadow({
+            "SI-3.27@RTSX": {
+                "quantity_unit": "CONTRACTS", "book_lot_size": 1, "price_tick": "1",
+            },
+            "SI-3.27@OTHER": {
+                "quantity_unit": "CONTRACTS", "book_lot_size": 1, "price_tick": "1",
+            },
+        })
+        first = self.book_event(100.0)
+        first["ticker"] = "SI-3.27@RTSX"
+        second = self.book_event(100.2)
+        second["ticker"] = "SI-3.27@OTHER"
+        second["bid_levels"] = [[93000, 2]]
+        second["ask_levels"] = [[93001, 3]]
+
+        self.assertIsNotNone(shadow.ingest_order_book(first))
+        self.assertIsNotNone(shadow.ingest_order_book(second))
+        self.assertEqual(shadow.latest_book("SI-3.27@RTSX").bids[0].price, 92000)
+        self.assertEqual(shadow.latest_book("SI-3.27@OTHER").bids[0].price, 93000)
+
+
     def test_book_only_configuration_works_without_assuming_trade_size_units(self) -> None:
         shadow = FinamOrderFlowShadow({
             "Si-3.27@RTSX": {
