@@ -4,7 +4,7 @@ import sqlite3
 from types import SimpleNamespace
 
 from futures.contract_registry import FuturesContractRegistry
-from futures.contracts import FuturesContractSpec
+from futures.contracts import FuturesContractSpec, PriceTickBand
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_pipeline import FuturesPaperPipeline
 from futures.paper_runtime import FuturesPaperRuntime
@@ -123,6 +123,55 @@ def _run(
         session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
         today=today, session_open=session_open, now_monotonic=100.5,
     )
+
+
+def test_runtime_sizes_variable_tick_contract_from_executable_ask(tmp_path):
+    symbol = "SI-3.27@RTSX"
+    spec = _spec(
+        price_tick=Decimal("1"),
+        tick_value=None,
+        tick_value_source="unknown",
+        price_cost=Decimal("2"),
+        price_cost_source="TEST_VERIFIED",
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("1")),
+            PriceTickBand(Decimal("100"), None, Decimal("5")),
+        ),
+    )
+    book = OrderBookState(
+        symbol=symbol,
+        bids=(BookLevel(Decimal("105"), Decimal("5")),),
+        asks=(BookLevel(Decimal("110"), Decimal("5")),),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=100.0,
+        quantity_unit="CONTRACTS", is_snapshot=True, source="FINAM_ORDER_BOOK",
+    )
+    runtime, store = _runtime(tmp_path, spec=spec, book=book)
+    result = runtime.process_observation(
+        _observation(),
+        signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        calendar_now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        quantity=999, stop_distance_ticks=1,
+        fee_round_trip_per_contract=Decimal("4"),
+        slippage_ticks_per_side=Decimal("0"),
+        execution_fee_per_contract=Decimal("2"),
+        books={}, contracts={}, exit_fee_per_contract={},
+        starting_equity=Decimal("100000"),
+        session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
+        session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
+        today=date(2026, 12, 8), session_open=True, now_monotonic=100.5,
+    )
+    # At the executable BUY ask, the verified tick is 5 and its monetary
+    # value is 5 * 2 = 10 RUB. Risk is 10 + 4 fees = 14 RUB/contract,
+    # within the configured 16 RUB budget; sizing therefore permits one.
+    assert spec.tick_value_for(Decimal("110")) == Decimal("10")
+    assert result.status == "PAPER_FILLED"
+    assert result.report.filled_quantity == 1
+    assert result.report.average_price == Decimal("110")
+    position = store.get_position(symbol)
+    assert position.quantity == 1
+    assert position.average_entry_price == Decimal("110")
+    assert store.audit_ledger().consistent
 
 
 def test_runtime_blocks_missing_contract_metadata_without_ledger_mutation(tmp_path):
