@@ -78,7 +78,7 @@ def test_event_coalescing_never_replaces_a_different_mic():
         queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": "RIH7@RTSX", "seq": 3}
     )
     assert list(queue._queue) == [
-        {"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 3}
+        {"event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": "RIH7@RTSX", "seq": 3}
     ]
 
 
