@@ -51,6 +51,39 @@ class _FakeAsyncClient:
         })
 
 
+
+
+class _FakeRotatingJwtAsyncClient:
+    def __init__(self, token="jwt-new"):
+        self.token = token
+        self.posts = []
+        self.gets = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, **kwargs):
+        self.posts.append((url, kwargs))
+        if url.endswith("/v1/sessions"):
+            return _FakeResponse({"token": self.token})
+        if url.endswith("/v1/sessions/details"):
+            return _FakeResponse({"account_ids": ["DEMO-2222"]})
+        raise AssertionError(f"Unexpected Finam POST endpoint: {url}")
+
+    async def get(self, url, **kwargs):
+        self.gets.append((url, kwargs))
+        if url.endswith("/v1/accounts/DEMO-2222"):
+            return _FakeResponse({
+                "account_id": "DEMO-2222",
+                "type": "ACCOUNT_TYPE_DEMO",
+                "status": "ACTIVE",
+            })
+        raise AssertionError(f"Unexpected Finam GET endpoint: {url}")
+
+
 class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.env = patch.dict(
@@ -316,6 +349,64 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["trade_lot_size"], "10")
         self.assertEqual(fake.gets[-1][1]["params"], {"account_id": "DEMO-7777"})
 
+
+
+    async def test_rotated_jwt_invalidates_and_rediscovers_both_account_contexts(self):
+        broker = FinamBrokerClient("secret", is_demo=True)
+        broker.jwt_token = "jwt-old"
+        broker.account_id = "DEMO-1111"
+        broker.account_id_source = "old-session"
+        broker._account_id_jwt = "jwt-old"
+        broker.metadata_account_id = "DEMO-1111"
+        broker.metadata_account_id_source = "old-metadata-session"
+        broker._metadata_account_id_jwt = "jwt-old"
+        broker.account_ids = ["DEMO-1111"]
+        broker.session_details = {"account_ids": ["DEMO-1111"]}
+        broker.account_details = {"DEMO-1111": {"type": "ACCOUNT_TYPE_DEMO"}}
+        fake = _FakeRotatingJwtAsyncClient(token="jwt-new")
+
+        with patch("exchange.finam_client.httpx.AsyncClient", return_value=fake):
+            await broker.connect()
+
+            self.assertEqual(broker.jwt_token, "jwt-new")
+            self.assertEqual(broker.account_id, "")
+            self.assertEqual(broker.metadata_account_id, "")
+            self.assertEqual(broker.account_ids, [])
+            self.assertEqual(broker.session_details, {})
+            self.assertEqual(broker.account_details, {})
+
+            account_id = await broker.discover_accounts()
+            metadata_account_id = await broker.discover_metadata_account_id()
+
+        self.assertEqual(account_id, "DEMO-2222")
+        self.assertEqual(metadata_account_id, "DEMO-2222")
+        self.assertEqual(broker._account_id_jwt, "jwt-new")
+        self.assertEqual(broker._metadata_account_id_jwt, "jwt-new")
+        session_detail_posts = [
+            kwargs for url, kwargs in fake.posts if url.endswith("/v1/sessions/details")
+        ]
+        self.assertEqual(len(session_detail_posts), 2)
+        self.assertTrue(all(item["json"] == {"token": "jwt-new"} for item in session_detail_posts))
+
+    async def test_account_cache_is_not_reused_after_direct_jwt_replacement(self):
+        fake = _FakeAsyncClient(
+            {"account_ids": ["DEMO-2222"]},
+            {"DEMO-2222": {"account_id": "DEMO-2222", "type": "ACCOUNT_TYPE_DEMO"}},
+        )
+        broker = FinamBrokerClient("secret", is_demo=True)
+        broker.jwt_token = "jwt-old"
+        broker.account_id = "DEMO-1111"
+        broker.account_id_source = "old-session"
+        broker._account_id_jwt = "jwt-old"
+
+        # Simulate another authenticated path replacing the current token.
+        broker.jwt_token = "jwt-new"
+        with patch("exchange.finam_client.httpx.AsyncClient", return_value=fake):
+            selected = await broker.discover_accounts()
+
+        self.assertEqual(selected, "DEMO-2222")
+        self.assertEqual(fake.posts[0][1]["json"], {"token": "jwt-new"})
+        self.assertEqual(broker._account_id_jwt, "jwt-new")
 
     async def test_session_single_account_is_rejected_when_scoped_response_identity_conflicts(self):
         fake = _FakeAsyncClient(
