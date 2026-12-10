@@ -864,6 +864,43 @@ class FuturesPaperStateStore:
                 realized_total += value
 
         outcome_by_fill = {str(row["close_fill_id"]): row for row in outcomes}
+        # Reconstruct only side/quantity transitions from the immutable fill
+        # sequence. This does not need historical contract specs and lets the
+        # audit detect missing or misplaced realized/outcome records.
+        position_state: dict[str, tuple[str, int]] = {}
+        for fill in fills:
+            fill_id = str(fill["fill_id"])
+            symbol = str(fill["symbol"])
+            side = str(fill["side"])
+            try:
+                quantity = int(fill["quantity"])
+            except (TypeError, ValueError):
+                continue
+            if quantity <= 0 or side not in {"BUY", "SELL"}:
+                continue
+            current = position_state.get(symbol)
+            closes_position = current is not None and current[0] != side
+            completes_cycle = closes_position and quantity >= current[1]
+            has_event = fill_id in realized_by_fill
+            has_outcome = fill_id in outcome_by_fill
+            if closes_position and not has_event:
+                issues.append(f"MISSING_REALIZED_EVENT:{fill_id}")
+            elif not closes_position and has_event:
+                issues.append(f"UNEXPECTED_REALIZED_EVENT:{fill_id}")
+            if completes_cycle and not has_outcome:
+                issues.append(f"MISSING_TRADE_OUTCOME:{fill_id}")
+            elif not completes_cycle and has_outcome:
+                issues.append(f"UNEXPECTED_TRADE_OUTCOME:{fill_id}")
+
+            if current is None or current[0] == side:
+                position_state[symbol] = (side, (current[1] if current else 0) + quantity)
+            elif quantity < current[1]:
+                position_state[symbol] = (current[0], current[1] - quantity)
+            elif quantity == current[1]:
+                position_state.pop(symbol, None)
+            else:
+                position_state[symbol] = (side, quantity - current[1])
+
         cycle_realized: dict[str, Decimal] = {}
         for fill in fills:
             fill_id = str(fill["fill_id"])
