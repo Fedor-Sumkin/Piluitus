@@ -648,21 +648,36 @@ class FuturesPaperStateStore:
             if value is not None:
                 realized_total += value
 
+        outcome_by_fill = {str(row["close_fill_id"]): row for row in outcomes}
+        cycle_realized: dict[str, Decimal] = {}
+        for fill in fills:
+            fill_id = str(fill["fill_id"])
+            symbol = str(fill["symbol"])
+            event = realized_by_fill.get(fill_id)
+            if event is not None:
+                delta = decimal_value(event["realized_pnl_delta"], f"REALIZED_EVENT:{fill_id}")
+                if delta is not None:
+                    cycle_realized[symbol] = cycle_realized.get(symbol, Decimal(0)) + delta
+
+            outcome = outcome_by_fill.get(fill_id)
+            if outcome is not None:
+                if outcome["symbol"] != symbol:
+                    issues.append(f"TRADE_OUTCOME_SYMBOL_MISMATCH:{fill_id}")
+                reported = decimal_value(outcome["realized_pnl"], f"TRADE_OUTCOME:{fill_id}")
+                if event is None:
+                    issues.append(f"ORPHAN_TRADE_OUTCOME:{fill_id}")
+                elif reported is not None:
+                    accumulated = cycle_realized.get(symbol, Decimal(0))
+                    if reported != accumulated:
+                        issues.append(
+                            f"TRADE_OUTCOME_PNL_MISMATCH:{fill_id}:stored={reported}:ledger={accumulated}"
+                        )
+                    cycle_realized[symbol] = Decimal(0)
+
         for outcome in outcomes:
             fill_id = str(outcome["close_fill_id"])
-            fill = fill_by_id.get(fill_id)
-            event = realized_by_fill.get(fill_id)
-            if fill is None or event is None:
+            if fill_id not in fill_by_id:
                 issues.append(f"ORPHAN_TRADE_OUTCOME:{fill_id}")
-            elif outcome["symbol"] != fill["symbol"]:
-                issues.append(f"TRADE_OUTCOME_SYMBOL_MISMATCH:{fill_id}")
-            value = decimal_value(outcome["realized_pnl"], f"TRADE_OUTCOME:{fill_id}")
-            if value is not None and fill is not None:
-                event_value = decimal_value(
-                    event["realized_pnl_delta"], f"REALIZED_EVENT:{fill_id}"
-                ) if event is not None else None
-                if event_value is not None and not event_value.is_finite():
-                    issues.append(f"INVALID_TRADE_OUTCOME:{fill_id}")
 
         if account is None:
             issues.append("ACCOUNT_ROW_MISSING")
@@ -680,7 +695,11 @@ class FuturesPaperStateStore:
 
         for position in positions:
             symbol = str(position["symbol"])
-            if position["side"] not in {"BUY", "SELL"} or int(position["quantity"]) <= 0:
+            try:
+                position_quantity = int(position["quantity"])
+            except (TypeError, ValueError):
+                position_quantity = 0
+            if position["side"] not in {"BUY", "SELL"} or position_quantity <= 0:
                 issues.append(f"INVALID_POSITION_IDENTITY:{symbol}")
             for field in ("average_entry_price", "entry_fees_remaining", "realized_pnl", "margin_reserved"):
                 value = decimal_value(position[field], f"POSITION_{field.upper()}:{symbol}")
