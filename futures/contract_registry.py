@@ -55,11 +55,15 @@ class FuturesContractRegistry:
             exact = self._specs.get(key)
             if exact is not None:
                 return exact
+            # A supplied MIC is an exact identity claim. Never fall back to a
+            # same-root contract on another venue when that MIC is unknown.
+            if "@" in key:
+                return None
             matches = [
                 spec for spec in self._specs.values()
                 if self._base_symbol(spec.symbol) == base
             ]
-        # A root ticker may resolve only when it maps to exactly one contract.
+        # A bare root ticker may resolve only when it maps to one contract.
         return matches[0] if len(matches) == 1 else None
 
     def readiness(
@@ -99,6 +103,8 @@ class FuturesContractRegistry:
         base = self.readiness(symbol, today=today)
         reasons = list(base.reasons)
         key = str(symbol or "").strip().upper()
+        spec = self.get(key)
+        expected_symbol = spec.symbol if spec is not None else key
         if (
             not isfinite(float(now_monotonic))
             or not isfinite(float(max_book_age_sec))
@@ -108,7 +114,7 @@ class FuturesContractRegistry:
             return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
         if book is None:
             reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
-        elif book.symbol.strip().upper().split("@", 1)[0] != key.split("@", 1)[0]:
+        elif book.symbol.strip().upper() != expected_symbol:
             reasons.append("BOOK_SYMBOL_MISMATCH")
         elif book.quantity_unit != "CONTRACTS":
             reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
