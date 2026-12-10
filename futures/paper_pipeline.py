@@ -118,8 +118,15 @@ class FuturesPaperPipeline:
             raise FuturesPaperPipelineError("session_end must be after session_start")
         if not isinstance(session_open, bool):
             raise FuturesPaperPipelineError("session_open must be boolean")
-        if (not isfinite(float(now_monotonic)) or not isfinite(float(max_book_age_sec))
-                or max_book_age_sec <= 0):
+        try:
+            now_monotonic = float(now_monotonic)
+            max_book_age_sec = float(max_book_age_sec)
+        except (TypeError, ValueError, OverflowError):
+            raise FuturesPaperPipelineError("monotonic time or max_book_age_sec is invalid") from None
+        if (
+            not isfinite(now_monotonic) or now_monotonic < 0
+            or not isfinite(max_book_age_sec) or max_book_age_sec <= 0
+        ):
             raise FuturesPaperPipelineError("monotonic time or max_book_age_sec is invalid")
 
         order_id = _stable_order_id(candidate)
@@ -206,9 +213,16 @@ class FuturesPaperPipeline:
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("CANDIDATE_BOOK_SYMBOL_OR_UNIT_INVALID",), None, None, None, None
             )
-        if (not book.is_snapshot or not book.valid or book.received_monotonic <= 0
-                or now_monotonic < book.received_monotonic
-                or now_monotonic - book.received_monotonic > max_book_age_sec):
+        try:
+            book_received = float(book.received_monotonic)
+        except (TypeError, ValueError, OverflowError):
+            book_received = float("nan")
+        book_age = now_monotonic - book_received if isfinite(book_received) else float("nan")
+        if (
+            not book.is_snapshot or not book.valid
+            or not isfinite(book_received) or book_received <= 0
+            or not isfinite(book_age) or book_age < 0 or book_age > max_book_age_sec
+        ):
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("CANDIDATE_BOOK_INVALID_OR_STALE",), None, None, None, None
             )

@@ -106,6 +106,20 @@ def test_pipeline_rejects_stale_book_before_gate_or_ledger_mutation(tmp_path):
     assert store.list_positions() == ()
 
 
+def test_pipeline_blocks_non_finite_and_future_book_receive_clocks_before_ledger_mutation(tmp_path):
+    for index, received in enumerate((0.0, float("nan"), float("inf"), float("-inf"), 100.6)):
+        store = FuturesPaperStateStore(tmp_path / f"paper-invalid-clock-{index}.sqlite")
+        pipeline = FuturesPaperPipeline(store=store)
+        candidate = make_candidate()
+
+        result = run(pipeline, candidate, make_book(received=received))
+
+        assert result.status == "BLOCKED"
+        assert result.reasons == ("CANDIDATE_BOOK_INVALID_OR_STALE",)
+        assert store.list_orders() == ()
+        assert store.list_positions() == ()
+
+
 def test_pipeline_does_not_replay_candidate_lifecycle_with_new_book(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     pipeline = FuturesPaperPipeline(store=store)
