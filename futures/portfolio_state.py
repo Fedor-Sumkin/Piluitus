@@ -645,6 +645,7 @@ class FuturesPaperStateStore:
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
 
         orders_by_id = {str(row["order_id"]): row for row in orders}
+        fills_by_id = {str(row["fill_id"]): row for row in fills}
         for row in orders:
             try:
                 _exact_contract_symbol(row["symbol"])
@@ -702,7 +703,8 @@ class FuturesPaperStateStore:
                 fill_quantity = 0
                 fill_fees = Decimal(0)
                 weighted_notional = Decimal(0)
-                for item in report_data["fills"]:
+                expected_fill_ids: set[str] = set()
+                for index, item in enumerate(report_data["fills"]):
                     if (
                         not isinstance(item, dict)
                         or type(item.get("quantity")) is not int
@@ -719,9 +721,32 @@ class FuturesPaperStateStore:
                     if item_price is None or item_price <= 0 or item_fee is None or item_fee < 0:
                         report_invalid = True
                         continue
+                    fill_id = f"{order_id}:fill:{index}"
+                    expected_fill_ids.add(fill_id)
+                    persisted_fill = fills_by_id.get(fill_id)
+                    if persisted_fill is not None:
+                        try:
+                            persisted_quantity = int(persisted_fill["quantity"])
+                        except (TypeError, ValueError):
+                            persisted_quantity = -1
+                        if (
+                            persisted_fill["order_id"] != order_id
+                            or persisted_fill["symbol"] != report_symbol
+                            or persisted_fill["side"] != report_data["side"]
+                            or persisted_quantity != item["quantity"]
+                            or persisted_fill["price"] != str(item_price)
+                            or persisted_fill["fee"] != str(item_fee)
+                        ):
+                            report_invalid = True
                     fill_quantity += item["quantity"]
                     fill_fees += item_fee
                     weighted_notional += item_price * item["quantity"]
+                linked_fill_ids = {
+                    str(fill["fill_id"]) for fill in fills
+                    if str(fill["order_id"]) == order_id
+                }
+                if linked_fill_ids != expected_fill_ids:
+                    report_invalid = True
                 total_fee = decimal_value(report_data.get("total_fee"), f"REPORT_TOTAL_FEE:{order_id}")
                 if fill_quantity != filled or total_fee is None or total_fee < 0 or fill_fees != total_fee:
                     report_invalid = True
