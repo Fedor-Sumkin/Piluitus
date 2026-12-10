@@ -80,6 +80,7 @@ class FuturesPaperRuntime:
         observation: FuturesResearchObservation,
         *,
         signal_time: datetime,
+        calendar_now: datetime | None = None,
         quantity: int,
         stop_distance_ticks: int,
         fee_round_trip_per_contract: Decimal | str | int | float,
@@ -124,8 +125,12 @@ class FuturesPaperRuntime:
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("TRADING_SESSION_CLOSED",), None, None, None, None
             )
+        if calendar_now is None:
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("SESSION_CLOCK_REQUIRED",), None, None, None, None
+            )
         try:
-            session = self.session_calendar.resolve(symbol, signal_time)
+            session = self.session_calendar.resolve(symbol, calendar_now)
         except (TypeError, ValueError, OverflowError):
             session = {
                 "status": "UNKNOWN", "is_open": False,

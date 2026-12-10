@@ -105,10 +105,14 @@ def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None)
     ), store
 
 
-def _run(runtime, *, today=date(2026, 12, 8), session_open=True):
+def _run(
+    runtime, *, today=date(2026, 12, 8), session_open=True,
+    calendar_now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+):
     return runtime.process_observation(
         _observation(),
         signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        calendar_now=calendar_now,
         quantity=999, stop_distance_ticks=2,
         fee_round_trip_per_contract=Decimal("4"),
         slippage_ticks_per_side=Decimal("1"),
@@ -140,6 +144,24 @@ def test_runtime_blocks_unverified_contract_or_missing_book(tmp_path):
     assert "CONTRACT_TICK_VALUE_UNCONFIRMED" in result.reasons
     assert store.list_orders() == ()
 
+
+
+def test_runtime_requires_processing_clock_for_session_gate(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    result = _run(runtime, calendar_now=None)
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("SESSION_CLOCK_REQUIRED",)
+    assert store.list_orders() == ()
+
+
+def test_runtime_uses_processing_clock_not_stale_signal_time(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    result = _run(
+        runtime, calendar_now=datetime(2026, 12, 8, 20, tzinfo=timezone.utc),
+    )
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("TRADING_SESSION_CLOSED",)
+    assert store.list_orders() == ()
 
 
 def test_runtime_calendar_overrides_external_open_flag_and_window(tmp_path):
