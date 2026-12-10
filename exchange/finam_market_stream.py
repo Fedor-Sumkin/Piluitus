@@ -1296,20 +1296,27 @@ class FinamMarketStreamMixin:
                                                 float(book_update.get("crossed_duration_sec") or 0.0),
                                             )
                                         crossed_age_sec = float(book_update.get("crossed_duration_sec") or 0.0)
-                                        last_resubscribe = self._crossed_bbo_resubscribe_at.get(invalid_ticker, 0.0)
-                                        symbol = f"{invalid_ticker}@MISX"
+                                        crossed_state_key = _order_book_state_key_for_symbol(
+                                            book_update.get("symbol") or invalid_ticker
+                                        )
+                                        symbol = _find_order_book_subscription_for_state_key(
+                                            crossed_state_key, order_book_subscribed
+                                        )
+                                        last_resubscribe = self._crossed_bbo_resubscribe_at.get(
+                                            crossed_state_key, 0.0
+                                        )
                                         if (
                                             crossed_age_sec >= crossed_resubscribe_after_sec
-                                            and symbol in order_book_subscribed
+                                            and symbol is not None
                                             and now_monotonic - last_resubscribe >= crossed_resubscribe_cooldown_sec
                                         ):
                                             # A long-lived crossed state can indicate a poisoned delta chain.
-                                            # Restart the subscription and wait for a full provider snapshot.
-                                            self._order_book_snapshot_required.add(invalid_ticker)
-                                            self._last_order_book_snapshot_wait_tickers.discard(invalid_ticker)
-                                            self._order_book_state.pop(invalid_ticker, None)
-                                            self._crossed_bbo_since.pop(invalid_ticker, None)
-                                            self._crossed_bbo_resubscribe_at[invalid_ticker] = now_monotonic
+                                            # Restart the exact MIC subscription and wait for a full snapshot.
+                                            self._order_book_snapshot_required.add(crossed_state_key)
+                                            self._last_order_book_snapshot_wait_tickers.discard(crossed_state_key)
+                                            self._order_book_state.pop(crossed_state_key, None)
+                                            self._crossed_bbo_since.pop(crossed_state_key, None)
+                                            self._crossed_bbo_resubscribe_at[crossed_state_key] = now_monotonic
                                             try:
                                                 await ws.send(json.dumps({
                                                     "action": "UNSUBSCRIBE", "type": "ORDER_BOOK",
