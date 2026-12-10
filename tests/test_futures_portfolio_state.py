@@ -389,3 +389,22 @@ def test_ledger_audit_is_read_only(tmp_path):
     assert first.consistent and second.consistent
     assert store.export_state() == before
 
+
+
+def test_ledger_audit_detects_completed_trade_pnl_drift(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="outcome-open", side="BUY", quantity=2, price="100", fee="2")
+    apply(store, fill_id="outcome-partial", side="SELL", quantity=1, price="105", fee="1")
+    apply(store, fill_id="outcome-close", side="SELL", quantity=1, price="95", fee="1")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE trade_outcomes SET realized_pnl='50' WHERE close_fill_id='outcome-close'"
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(
+        issue.startswith("TRADE_OUTCOME_PNL_MISMATCH:outcome-close")
+        for issue in report.issues
+    )
+
