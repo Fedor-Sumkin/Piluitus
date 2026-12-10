@@ -66,6 +66,22 @@ def test_finam_symbols_require_exact_mic_and_are_deduplicated():
             raise AssertionError(f"invalid symbol was accepted: {invalid!r}")
 
 
+def test_event_coalescing_never_replaces_a_different_mic():
+    from exchange.finam_market_stream import _coalesce_queued_market_event
+
+    queue = asyncio.Queue()
+    queue.put_nowait({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 1})
+    assert not _coalesce_queued_market_event(
+        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7@OTHER", "seq": 2}
+    )
+    assert _coalesce_queued_market_event(
+        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 3}
+    )
+    assert list(queue._queue) == [
+        {"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 3}
+    ]
+
+
 def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch):
     socket = FakeWebSocket()
     calls = []
@@ -234,12 +250,12 @@ def test_symbol_feed_health_is_independent_and_requires_both_streams():
         "SIH7@RTSX": {"order_book": now, "trades": None},
     }
     health = manager.status()["symbol_health"]
-    assert health["RIH7"]["ready_for_paper"] is True
-    assert health["RIH7"]["order_book"]["fresh"] is True
-    assert health["RIH7"]["trades"]["fresh"] is True
+    assert health["RIH7@RTSX"]["ready_for_paper"] is True
+    assert health["RIH7@RTSX"]["order_book"]["fresh"] is True
+    assert health["RIH7@RTSX"]["trades"]["fresh"] is True
     assert health["SIH7@RTSX"]["ready_for_paper"] is False
-    assert health["SiH7"]["trades"]["state"] == "WAITING_FOR_DATA"
-    assert health["SiH7"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
+    assert health["SIH7@RTSX"]["trades"]["state"] == "WAITING_FOR_DATA"
+    assert health["SIH7@RTSX"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
 
 
 def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
@@ -247,13 +263,13 @@ def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
     manager = FuturesMarketDataManager(FakeBroker(), received.append)
     manager.symbols = ("RIH7@RTSX", "SiH7@RTSX")
     manager._symbol_event_monotonic = {
-        "RIH7": {"order_book": None, "trades": None},
-        "SiH7": {"order_book": None, "trades": None},
+        "RIH7@RTSX": {"order_book": None, "trades": None},
+        "SIH7@RTSX": {"order_book": None, "trades": None},
     }
 
     async def scenario():
         await manager._enqueue({
-            "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7",
+            "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
             "received_monotonic": time.monotonic(),
         }, replaceable=False)
         task = asyncio.create_task(manager._consume())
@@ -262,8 +278,8 @@ def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
                 break
             await asyncio.sleep(0.001)
         health = manager.status()["symbol_health"]
-        assert health["RIH7"]["trades"]["fresh"] is True
-        assert health["SiH7"]["trades"]["state"] == "WAITING_FOR_DATA"
+        assert health["RIH7@RTSX"]["trades"]["fresh"] is True
+        assert health["SIH7@RTSX"]["trades"]["state"] == "WAITING_FOR_DATA"
         manager._stop.set()
         task.cancel()
         try:
@@ -293,7 +309,7 @@ def test_disconnect_invalidates_all_per_symbol_feed_freshness():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("RIH7@RTSX",)
     manager._symbol_event_monotonic = {
-        "RIH7": {"order_book": time.monotonic(), "trades": time.monotonic()},
+        "RIH7@RTSX": {"order_book": time.monotonic(), "trades": time.monotonic()},
     }
     manager._last_event_monotonic = {
         "order_book": time.monotonic(), "trades": time.monotonic(),
@@ -302,8 +318,8 @@ def test_disconnect_invalidates_all_per_symbol_feed_freshness():
     async def scenario():
         await manager._notify_disconnect()
         status = manager.status()
-        assert status["symbol_health"]["RIH7"]["order_book"]["state"] == "WAITING_FOR_DATA"
-        assert status["symbol_health"]["RIH7"]["trades"]["state"] == "WAITING_FOR_DATA"
+        assert status["symbol_health"]["RIH7@RTSX"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        assert status["symbol_health"]["RIH7@RTSX"]["trades"]["state"] == "WAITING_FOR_DATA"
         assert status["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
         assert status["feed_health"]["trades"]["state"] == "WAITING_FOR_DATA"
 
