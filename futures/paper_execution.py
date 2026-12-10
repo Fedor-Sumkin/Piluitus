@@ -66,6 +66,14 @@ def _validate_request(
 ) -> tuple[Decimal, Decimal]:
     if side not in {"BUY", "SELL"}:
         raise FuturesPaperExecutionError("side must be BUY or SELL")
+    if not isinstance(book, OrderBookState):
+        raise FuturesPaperExecutionError("book must be a reconstructed OrderBookState")
+    if not isinstance(book.is_snapshot, bool):
+        raise FuturesPaperExecutionError("book snapshot flag must be boolean")
+    if not isinstance(book.symbol, str) or not book.symbol.strip():
+        raise FuturesPaperExecutionError("book symbol must be a non-empty string")
+    if not isinstance(book.quantity_unit, str):
+        raise FuturesPaperExecutionError("book quantity unit must be explicit")
     spec.validate_quantity(quantity)
     if book.symbol != spec.symbol:
         raise FuturesPaperExecutionError("book and contract symbols do not match")
