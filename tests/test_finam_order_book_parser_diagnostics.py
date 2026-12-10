@@ -215,6 +215,24 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertEqual(self.client._last_order_book_out_of_order_tickers, {"SBER"})
         self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 10.0)
 
+    def test_crossed_futures_book_keeps_exact_mic_state_key(self) -> None:
+        symbol = "RIH7@RTSX"
+        crossed = {
+            "symbol": symbol,
+            "is_snapshot": True,
+            "bids": [{"price": 102.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        updates = self.client._extract_order_book_updates(
+            self.envelope(self.now, crossed)
+        )
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0]["ticker"], "RIH7")
+        self.assertEqual(updates[0]["symbol"], symbol)
+        self.assertFalse(updates[0]["book_valid"])
+        self.assertIn(symbol, self.client._crossed_bbo_since)
+        self.assertIn(symbol, self.client._order_book_state)
+
     def test_crossed_bbo_episode_records_recovery_duration(self) -> None:
         base_mono = time.monotonic()
         snapshot = {
