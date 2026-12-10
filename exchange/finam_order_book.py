@@ -386,6 +386,7 @@ class FinamOrderBookMixin:
         self._last_order_book_out_of_order_tickers.clear()
         self._last_order_book_unrecognized_tickers.clear()
         self._last_order_book_out_of_order_details.clear()
+        self._last_order_book_invalid_timestamp_tickers: set[str] = set()
         self._last_order_book_snapshot_wait_tickers.clear()
         try:
             received_monotonic = float(envelope.get("_received_monotonic", time.monotonic()))
@@ -493,6 +494,9 @@ class FinamOrderBookMixin:
             message_event_seen = _event_timestamp_to_monotonic(
                 message_timestamp, received_monotonic
             )
+            if message_event_seen is None or not math.isfinite(message_event_seen):
+                self._last_order_book_invalid_timestamp_tickers.add(state_key)
+                continue
             prior_message_seen = float(state.get("last_event_monotonic", 0.0) or 0.0)
             if (
                 prior_message_seen > 0.0

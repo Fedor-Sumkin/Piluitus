@@ -154,7 +154,7 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             epoch = float(value)
             if not math.isfinite(epoch):
-                return receive_monotonic
+                return None
             if epoch >= 1e18:
                 epoch /= 1_000_000_000.0
             elif epoch >= 1e15:

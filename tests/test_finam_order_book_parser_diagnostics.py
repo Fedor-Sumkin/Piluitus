@@ -65,6 +65,32 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(update), 1)
         self.assertTrue(update[0]["book_valid"])
 
+    def test_missing_event_timestamp_does_not_initialize_or_mutate_book(self) -> None:
+        snapshot = {
+            "symbol": "SI-3.27@RTSX", "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        envelope = self.envelope(self.now, snapshot, received_monotonic=100.0)
+        envelope.pop("timestamp")
+        updates = self.client._extract_order_book_updates(envelope)
+        self.assertEqual(updates, [])
+        self.assertEqual(self.client._last_order_book_invalid_timestamp_tickers, {"SI-3.27@RTSX"})
+        self.assertNotIn("SI-3.27@RTSX", self.client._order_book_state)
+
+    def test_first_event_with_material_future_timestamp_is_rejected(self) -> None:
+        snapshot = {
+            "symbol": "SI-3.27@RTSX", "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        updates = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=5), snapshot, received_monotonic=100.0)
+        )
+        self.assertEqual(updates, [])
+        self.assertEqual(self.client._last_order_book_invalid_timestamp_tickers, {"SI-3.27@RTSX"})
+        self.assertNotIn("SI-3.27@RTSX", self.client._order_book_state)
+
     def test_out_of_order_delta_is_classified_by_ticker_and_not_applied(self) -> None:
         snapshot = {
             "symbol": "SBER@MISX",
