@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from finam_client import FinamBrokerClient, _should_resync_position_order_book
+from exchange.finam_market_stream import _order_book_state_key_for_symbol
 
 
 class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
@@ -244,6 +245,42 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertTrue(recovered[0]["book_valid"])
         self.assertNotIn("SBER", self.client._order_book_snapshot_required)
         self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 10.0)
+
+    def test_reconnect_snapshot_gate_preserves_exact_non_misx_mic(self) -> None:
+        symbol = "RIH7@RTSX"
+        state_key = _order_book_state_key_for_symbol(symbol)
+        self.assertEqual(state_key, symbol)
+        self.client._order_book_snapshot_required.add(state_key)
+
+        delta = {
+            "symbol": symbol,
+            "rows": [
+                {"price": 100.0, "buySize": 10.0},
+                {"price": 101.0, "sellSize": 12.0},
+            ],
+        }
+        ignored = self.client._extract_order_book_updates(self.envelope(self.now, delta))
+        self.assertEqual(ignored, [])
+        self.assertNotIn(symbol, self.client._order_book_state)
+        self.assertIn(state_key, self.client._order_book_snapshot_required)
+
+        snapshot = {
+            "symbol": symbol, "is_data_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        accepted = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=1), snapshot)
+        )
+        self.assertEqual(len(accepted), 1)
+        self.assertTrue(accepted[0]["book_valid"])
+        self.assertNotIn(state_key, self.client._order_book_snapshot_required)
+        self.assertIn(symbol, self.client._order_book_state)
+
+    def test_order_book_state_key_only_collapses_misx_alias(self) -> None:
+        self.assertEqual(_order_book_state_key_for_symbol("SBER@MISX"), "SBER")
+        self.assertEqual(_order_book_state_key_for_symbol("RIH7@RTSX"), "RIH7@RTSX")
+        self.assertEqual(_order_book_state_key_for_symbol("RIH7@OTHER"), "RIH7@OTHER")
 
     def test_active_order_book_stream_does_not_resubscribe_for_unchanged_best_level(self) -> None:
         self.assertFalse(_should_resync_position_order_book(
