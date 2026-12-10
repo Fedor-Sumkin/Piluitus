@@ -77,7 +77,8 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         first = self.book_event(100.0)
         first["ticker"] = "SI-3.27@RTSX"
         second = self.book_event(100.2)
-        second["ticker"] = "SI-3.27@OTHER"
+        second["ticker"] = "SI-3.27"
+        second["symbol"] = "SI-3.27@OTHER"
         second["bid_levels"] = [[93000, 2]]
         second["ask_levels"] = [[93001, 3]]
 
@@ -117,6 +118,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         result = self.shadow.ingest_order_book({
             **self.book_event(),
             "ticker": "UNKNOWN",
+            "symbol": "UNKNOWN@RTSX",
         })
         self.assertIsNone(result)
         self.assertEqual(
