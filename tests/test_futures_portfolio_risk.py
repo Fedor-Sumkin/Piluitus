@@ -81,6 +81,25 @@ def test_variable_tick_quotes_and_current_margin_are_used(tmp_path):
     assert result.positions[0].gross_unrealized_pnl == Decimal("5")
 
 
+def test_mark_to_market_accepts_weighted_average_entry_price(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.apply_fill(
+        spec=make_spec(), fill_id="fill-1", order_id="order-1",
+        side="BUY", quantity=1, price="101", fee="1",
+    )
+    store.apply_fill(
+        spec=make_spec(), fill_id="fill-2", order_id="order-2",
+        side="BUY", quantity=1, price="102", fee="1",
+    )
+    position = store.get_position("SI-3.27@RTSX")
+    assert position.average_entry_price == Decimal("101.5")
+    result = snapshot(store, books={
+        "SI-3.27@RTSX": make_book(bid="105", ask="106"),
+    })
+    assert result.positions[0].gross_unrealized_pnl == Decimal("70")
+    assert result.positions[0].net_unrealized_pnl == Decimal("66")
+
+
 def test_short_is_marked_at_ask(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     store.apply_fill(

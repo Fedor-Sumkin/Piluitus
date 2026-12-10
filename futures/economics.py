@@ -55,8 +55,11 @@ def calculate_gross_pnl(
         raise FuturesEconomicsError("side must be BUY or SELL")
     entry_tick = spec.price_tick_for(entry)
     exit_tick = spec.price_tick_for(exit_)
-    if entry_tick is None or entry % entry_tick != 0:
-        raise FuturesEconomicsError("entry price is not aligned to a verified price tick")
+    # A position average is a weighted mean of multiple tick-aligned fills and
+    # need not itself lie on the exchange tick grid. It must remain inside a
+    # verified contract price band; an executable exit quote must be tick-aligned.
+    if entry_tick is None:
+        raise FuturesEconomicsError("entry price is outside verified price tick bands")
     if exit_tick is None or exit_ % exit_tick != 0:
         raise FuturesEconomicsError("exit price is not aligned to a verified price tick")
     signed_change = exit_ - entry

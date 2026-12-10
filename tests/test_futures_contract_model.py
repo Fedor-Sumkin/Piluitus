@@ -42,6 +42,13 @@ def test_long_and_short_pnl_use_verified_tick_value():
     assert calculate_gross_pnl(spec, "92000", "91995", 2, "BUY") == Decimal("-10")
 
 
+def test_pnl_accepts_weighted_average_entry_between_exchange_ticks():
+    spec = make_spec(price_tick=Decimal("1"), tick_value=Decimal("10"))
+    # Two fills at 101 and 102 can produce a 101.5 average entry.
+    assert calculate_gross_pnl(spec, "101.5", "105", 2, "BUY") == Decimal("70")
+    assert calculate_gross_pnl(spec, "101.5", "100", 2, "BUY") == Decimal("-30")
+
+
 def test_pnl_fails_closed_when_tick_value_is_unknown():
     spec = make_spec(tick_value=None, tick_value_source="unknown")
     with pytest.raises(FuturesEconomicsError, match="tick_value"):
