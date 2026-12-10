@@ -10,6 +10,7 @@ from exchange.finam_market_stream import (
     _find_order_book_subscription_for_state_key,
     _normalize_position_subscription_symbols,
     _order_book_state_key_for_symbol,
+    _position_rest_snapshot_ticker,
 )
 
 
@@ -363,6 +364,12 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             ),
             {"RIH7@RTSX", "RIH7@OTHER", "SBER@MISX"},
         )
+
+    def test_position_rest_snapshot_is_limited_to_misx_equities(self) -> None:
+        self.assertEqual(_position_rest_snapshot_ticker("SBER@MISX"), "SBER")
+        self.assertIsNone(_position_rest_snapshot_ticker("RIH7@RTSX"))
+        self.assertIsNone(_position_rest_snapshot_ticker("RIH7@OTHER"))
+        self.assertIsNone(_position_rest_snapshot_ticker("RIH7"))
 
     def test_order_book_state_key_only_collapses_misx_alias(self) -> None:
         self.assertEqual(_order_book_state_key_for_symbol("SBER@MISX"), "SBER")
