@@ -99,6 +99,10 @@ def _validate_request(
     ):
         raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
     for level in (*book.bids, *book.asks):
+        if isinstance(level.price, bool) or not isinstance(level.price, (Decimal, int, float)):
+            raise FuturesPaperExecutionError("book level price must be numeric")
+        if isinstance(level.quantity, bool) or not isinstance(level.quantity, (Decimal, int, float)):
+            raise FuturesPaperExecutionError("book depth quantity must be numeric")
         price = _decimal(level.price, "book level price")
         level_quantity = _decimal(level.quantity, "book depth quantity")
         tick = spec.price_tick_for(price)
