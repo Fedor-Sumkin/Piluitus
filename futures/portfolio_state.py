@@ -374,7 +374,14 @@ class FuturesPaperStateStore:
 
             if order is not None:
                 new_filled = int(order["filled_quantity"]) + quantity
-                new_status = "FILLED" if new_filled == int(order["quantity"]) else "PARTIAL"
+                if new_filled == int(order["quantity"]):
+                    new_status = "FILLED"
+                elif order["status"] == "CANCEL_PENDING":
+                    # A fill can race with cancellation; keep cancellation pending
+                    # until the broker/simulator confirms the terminal outcome.
+                    new_status = "CANCEL_PENDING"
+                else:
+                    new_status = "PARTIAL"
                 db.execute("UPDATE orders SET filled_quantity=?, status=?, updated_at=? WHERE order_id=?",
                            (new_filled, new_status, timestamp, order_id))
             new_row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
