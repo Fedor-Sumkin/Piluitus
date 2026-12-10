@@ -472,3 +472,23 @@ def test_snapshot_sanitizes_orders_read_exception_to_failure_type():
     assert snapshot.complete is False
     assert snapshot.reasons == ("FINAM_ACTIVE_ORDERS_READ_FAILED:TimeoutError",)
     assert "sensitive timeout details" not in repr(snapshot.reasons)
+
+
+
+def test_duplicate_finam_order_id_makes_adapter_snapshot_incomplete():
+    order = {
+        "order_id": "duplicate-1",
+        "status": "ORDER_STATUS_NEW",
+        "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "1"}},
+        "initial_quantity": {"value": "1"},
+        "executed_quantity": {"value": "0"},
+        "remaining_quantity": {"value": "1"},
+    }
+    snapshot = build_finam_account_snapshot(
+        account_payload={"positions": []},
+        orders_payload={"orders": [order, dict(order)]},
+    )
+    assert snapshot.complete is False
+    assert snapshot.positions == ()
+    assert snapshot.orders == ()
+    assert "ORDER_ID_DUPLICATE" in snapshot.reasons
