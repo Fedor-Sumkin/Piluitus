@@ -128,6 +128,8 @@ class FinamOrderFlowShadow:
         if key:
             self._books.pop(key, None)
             self._previous_books.pop(key, None)
+            # A broken book invalidates the combined order-flow context too.
+            self._trades.pop(key, None)
 
     def reset_books(self) -> None:
         """Invalidate all book snapshots; old feed state cannot survive reconnect."""
