@@ -126,7 +126,7 @@ class FuturesForwardEvaluator:
         self._economics: dict[str, FuturesEconomics] = {}
         self._config_errors: dict[str, str] = {}
         for raw_symbol, config in economics.items():
-            symbol = str(raw_symbol).strip().upper().split("@", 1)[0]
+            symbol = str(raw_symbol).strip().upper()
             try:
                 self._economics[symbol] = FuturesEconomics.from_mapping(config)
             except (TypeError, ValueError) as exc:
