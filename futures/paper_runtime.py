@@ -53,7 +53,14 @@ class FuturesPaperRuntime:
         except FuturesPaperPolicyError as exc:
             self.paper_policy = None
             self.policy_error = str(exc)
+        self.ledger_audit_issues: tuple[str, ...] = ()
         if self.paper_policy is not None and self.paper_policy.enabled:
+            try:
+                audit = self.bridge.pipeline.store.audit_ledger()
+                if not audit.consistent:
+                    self.ledger_audit_issues = audit.issues or ("LEDGER_AUDIT_FAILED",)
+            except Exception as exc:
+                self.ledger_audit_issues = (f"LEDGER_AUDIT_ERROR:{type(exc).__name__}",)
             policy = self.paper_policy
             self.bridge.pipeline.gate_policy = FuturesPaperGatePolicy(
                 max_risk_per_trade_pct=policy.risk_per_trade_pct,
@@ -96,6 +103,12 @@ class FuturesPaperRuntime:
         if self.paper_policy is None or not self.paper_policy.enabled:
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("FUTURES_PAPER_DISABLED",), None, None, None, None
+            )
+        if self.ledger_audit_issues:
+            return FuturesPaperPipelineResult(
+                "BLOCKED",
+                ("FUTURES_PAPER_LEDGER_INCONSISTENT", *self.ledger_audit_issues),
+                None, None, None, None,
             )
 
         symbol = str(getattr(observation, "symbol", "") or "").strip().upper()
