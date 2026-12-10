@@ -350,7 +350,7 @@ def test_ledger_audit_detects_order_and_account_aggregate_drift(tmp_path):
           fee="2", order_id="audit-order")
     with sqlite3.connect(store.database_path) as db:
         db.execute(
-            "UPDATE orders SET filled_quantity=0, status='WORKING' WHERE order_id='audit-order'"
+            "UPDATE orders SET filled_quantity=0, status='PARTIAL' WHERE order_id='audit-order'"
         )
         db.execute("UPDATE account SET fees_total='99' WHERE singleton=1")
 
