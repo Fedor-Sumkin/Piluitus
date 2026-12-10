@@ -47,6 +47,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         self.headers: dict[str, str] = {}
         # Serializes JWT refreshes triggered by concurrent REST requests.
         self._auth_refresh_lock = asyncio.Lock()
+        # Prevent JWT rotation while a multi-resource account snapshot is in flight.
+        self._session_lock = asyncio.Lock()
         self._account_discovery_lock = asyncio.Lock()
         self._metadata_account_discovery_lock = asyncio.Lock()
         self.is_demo = bool(is_demo)
@@ -116,33 +118,34 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
     # 1️⃣  CONNECT 
     # ------------------------------------------------------------------
     async def connect(self):
-        """Получить JWT через официальный REST endpoint Finam и проверить авторизацию."""
-        if not self.token or self.token == "default_demo_token":
-            raise RuntimeError("FINAM_TOKEN не задан. Укажите API-токен Finam в .env.")
+        """Refresh JWT atomically with respect to account snapshot reads."""
+        async with self._session_lock:
+            if not self.token or self.token == "default_demo_token":
+                raise RuntimeError("FINAM_TOKEN не задан. Укажите API-токен Finam в .env.")
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(
-                f"{self.base_url}/v1/sessions",
-                json={"secret": self.token},
-                headers={"Content-Type": "application/json"},
-            )
-            response.raise_for_status()
-            payload = response.json()
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(
+                    f"{self.base_url}/v1/sessions",
+                    json={"secret": self.token},
+                    headers={"Content-Type": "application/json"},
+                )
+                response.raise_for_status()
+                payload = response.json()
 
-        jwt = payload.get("token") or payload.get("access_token")
-        if not jwt:
-            raise RuntimeError(f"Finam не вернул JWT при авторизации: {payload!r}")
+            jwt = payload.get("token") or payload.get("access_token")
+            if not jwt:
+                raise RuntimeError(f"Finam не вернул JWT при авторизации: {payload!r}")
 
-        new_jwt = str(jwt)
-        if new_jwt != self.jwt_token:
-            self._invalidate_account_identity_cache()
-        self.jwt_token = new_jwt
-        self.headers = {
-            "Authorization": f"Bearer {self.jwt_token}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        }
-        logger.info("Авторизация Finam Trade API подтверждена.")
+            new_jwt = str(jwt)
+            if new_jwt != self.jwt_token:
+                self._invalidate_account_identity_cache()
+            self.jwt_token = new_jwt
+            self.headers = {
+                "Authorization": f"Bearer {self.jwt_token}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            }
+            logger.info("Авторизация Finam Trade API подтверждена.")
 
     async def get_session_details(self) -> dict[str, Any] | None:
         """Return account IDs explicitly granted to the current JWT session."""
@@ -269,26 +272,39 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
             )
             return self.metadata_account_id
 
-    async def get_account(self, account_id: str) -> dict[str, Any] | None:
-        """Fetch account metadata for an explicit or session-authorized account ID."""
+    async def get_account(
+        self,
+        account_id: str,
+        *,
+        session_token: str | None = None,
+        allow_refresh: bool = True,
+    ) -> dict[str, Any] | None:
+        """Fetch account metadata; snapshot reads may pin the request to one JWT."""
         account = str(account_id or "").strip()
-        if not self.jwt_token or not account:
+        request_jwt = str(session_token or self.jwt_token).strip()
+        if not request_jwt or not account:
+            return None
+        session_pinned = session_token is not None
+        if session_pinned and request_jwt != self.jwt_token:
             return None
         url = f"{self.base_url}/v1/accounts/{url_quote(account, safe='')}"
-        request_jwt = self.jwt_token
-        for attempt in range(2):
+        attempts = 2 if allow_refresh and not session_pinned else 1
+        for attempt in range(attempts):
+            if session_pinned and self.jwt_token != request_jwt:
+                return None
             try:
                 async with httpx.AsyncClient(timeout=8.0) as client:
                     response = await client.get(
                         url,
-                        headers={"Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json"},
+                        headers={"Authorization": f"Bearer {request_jwt}", "Accept": "application/json"},
                     )
                     response.raise_for_status()
                     payload = response.json()
                 return payload if isinstance(payload, dict) else None
             except httpx.HTTPStatusError as exc:
-                if exc.response.status_code == 401 and attempt == 0:
+                if exc.response.status_code == 401 and attempt == 0 and allow_refresh and not session_pinned:
                     if await self._refresh_auth_if_unchanged(request_jwt):
+                        request_jwt = self.jwt_token
                         continue
                 logger.warning(
                     "Finam account details unavailable for %s: HTTP %s; response=%s",
@@ -631,20 +647,32 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                 return False
             return bool(self.jwt_token)
 
-    async def get_orders(self, account_id: str) -> dict[str, Any] | None:
-        """Read active account orders through the documented REST GET endpoint only."""
+    async def get_orders(
+        self,
+        account_id: str,
+        *,
+        session_token: str | None = None,
+        allow_refresh: bool = True,
+    ) -> dict[str, Any] | None:
+        """Read active orders; snapshot reads may pin the request to one JWT."""
         account = str(account_id or "").strip()
-        if not self.jwt_token or not account:
+        request_jwt = str(session_token or self.jwt_token).strip()
+        if not request_jwt or not account:
+            return None
+        session_pinned = session_token is not None
+        if session_pinned and request_jwt != self.jwt_token:
             return None
         url = f"{self.base_url}/v1/accounts/{url_quote(account, safe='')}/orders"
-        request_jwt = self.jwt_token
-        for attempt in range(2):
+        attempts = 2 if allow_refresh and not session_pinned else 1
+        for attempt in range(attempts):
+            if session_pinned and self.jwt_token != request_jwt:
+                return None
             try:
                 async with httpx.AsyncClient(timeout=8.0) as client:
                     response = await client.get(
                         url,
                         headers={
-                            "Authorization": f"Bearer {self.jwt_token}",
+                            "Authorization": f"Bearer {request_jwt}",
                             "Accept": "application/json",
                         },
                     )
@@ -658,8 +686,9 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                     return None
                 return payload
             except httpx.HTTPStatusError as exc:
-                if exc.response.status_code == 401 and attempt == 0:
+                if exc.response.status_code == 401 and attempt == 0 and allow_refresh and not session_pinned:
                     if await self._refresh_auth_if_unchanged(request_jwt):
+                        request_jwt = self.jwt_token
                         continue
                 logger.warning(
                     "Finam active orders unavailable for %s: HTTP %s; response=%s",
