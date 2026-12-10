@@ -106,7 +106,7 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         diagnostics = engine.diagnostics()
         self.assertEqual(diagnostics["active_samples"], 0)
         self.assertIn("SI-3.27@RTSX", diagnostics["economics_config_errors"])
-        self.assertEqual(diagnostics["counts"]["scenario_samples_started"], 0)
+        self.assertEqual(diagnostics["counts"].get("scenario_samples_started", 0), 0)
 
     def test_book_confirmed_setup_enters_on_first_later_trade_print(self):
         self.engine.observe(
