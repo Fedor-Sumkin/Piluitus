@@ -390,7 +390,7 @@ class FuturesPaperStateStore:
                 """, (contract_symbol, remaining_side, remaining_qty, str(average), str(entry_fees),
                       str(position_realized), str(margin), timestamp))
             else:
-                db.execute("DELETE FROM positions WHERE symbol=?", (spec.symbol,))
+                db.execute("DELETE FROM positions WHERE symbol=?", (contract_symbol,))
 
             if order is not None:
                 new_filled = int(order["filled_quantity"]) + quantity
@@ -404,7 +404,7 @@ class FuturesPaperStateStore:
                     new_status = "PARTIAL"
                 db.execute("UPDATE orders SET filled_quantity=?, status=?, updated_at=? WHERE order_id=?",
                            (new_filled, new_status, timestamp, order_id))
-            new_row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
+            new_row = db.execute("SELECT * FROM positions WHERE symbol=?", (contract_symbol,)).fetchone()
             db.commit()
             return FuturesPaperFillResult(
                 fill_id, False, closed, opened, realized_delta, self._position(new_row)
@@ -645,6 +645,21 @@ class FuturesPaperStateStore:
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
 
         orders_by_id = {str(row["order_id"]): row for row in orders}
+        for row in orders:
+            try:
+                _exact_contract_symbol(row["symbol"])
+            except FuturesPaperStateError:
+                issues.append(f"INVALID_ORDER_CONTRACT_IDENTITY:{row['order_id']}")
+        for row in fills:
+            try:
+                _exact_contract_symbol(row["symbol"])
+            except FuturesPaperStateError:
+                issues.append(f"INVALID_FILL_CONTRACT_IDENTITY:{row['fill_id']}")
+        for row in positions:
+            try:
+                _exact_contract_symbol(row["symbol"])
+            except FuturesPaperStateError:
+                issues.append(f"INVALID_POSITION_CONTRACT_IDENTITY:{row['symbol']}")
         for report_row in execution_reports:
             order_id = str(report_row["order_id"])
             order_row = orders_by_id.get(order_id)
@@ -659,8 +674,13 @@ class FuturesPaperStateStore:
             if not isinstance(report_data, dict):
                 issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
                 continue
+            try:
+                report_symbol = _exact_contract_symbol(report_data.get("symbol"))
+            except FuturesPaperStateError:
+                report_symbol = ""
             if (
-                str(report_data.get("symbol") or "").upper() != str(order_row["symbol"]).upper()
+                not report_symbol
+                or report_symbol != str(order_row["symbol"]).upper()
                 or report_data.get("side") != order_row["side"]
                 or report_data.get("requested_quantity") != int(order_row["quantity"])
                 or not isinstance(report_data.get("fills"), list)
