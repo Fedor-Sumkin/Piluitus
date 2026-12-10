@@ -174,10 +174,18 @@ def evaluate_portfolio_risk(
         raise FuturesPortfolioRiskError("risk percentages must be fractions in (0, 1]")
     if isinstance(consecutive_losses, bool) or not isinstance(consecutive_losses, int) or consecutive_losses < 0:
         raise FuturesPortfolioRiskError("consecutive_losses must be a non-negative integer")
-    if isinstance(policy.max_consecutive_losses, bool) or policy.max_consecutive_losses <= 0:
-        raise FuturesPortfolioRiskError("max_consecutive_losses must be positive")
-    if isinstance(policy.max_open_positions, bool) or policy.max_open_positions <= 0:
-        raise FuturesPortfolioRiskError("max_open_positions must be positive")
+    if (
+        isinstance(policy.max_consecutive_losses, bool)
+        or not isinstance(policy.max_consecutive_losses, int)
+        or policy.max_consecutive_losses <= 0
+    ):
+        raise FuturesPortfolioRiskError("max_consecutive_losses must be a positive integer")
+    if (
+        isinstance(policy.max_open_positions, bool)
+        or not isinstance(policy.max_open_positions, int)
+        or policy.max_open_positions <= 0
+    ):
+        raise FuturesPortfolioRiskError("max_open_positions must be a positive integer")
 
     daily_reference = (
         snapshot.equity
