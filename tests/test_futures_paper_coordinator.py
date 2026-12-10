@@ -59,13 +59,13 @@ def make_store(tmp_path):
     return store
 
 
-def make_snapshot(tmp_path):
+def make_snapshot(tmp_path, *, starting_equity="100000"):
     store = make_store(tmp_path)
     return mark_to_market_portfolio(
         store=store, contracts={"SI-3.27@RTSX": make_contract()},
         books={"SI-3.27@RTSX": make_book()},
         exit_fee_per_contract={"SI-3.27@RTSX": "1"},
-        starting_equity="100000", now_monotonic=10.5,
+        starting_equity=starting_equity, now_monotonic=10.5,
     )
 
 
@@ -114,6 +114,20 @@ def test_session_and_daily_loss_are_enforced_by_combined_gate(tmp_path):
     assert not result.eligible
     assert "TRADING_SESSION_CLOSED" in result.reasons
     assert "DAILY_LOSS_LIMIT_REACHED" in result.reasons
+
+
+def test_integrated_daily_loss_limit_uses_configured_starting_equity(tmp_path):
+    result = evaluate(
+        make_snapshot(tmp_path, starting_equity="200000"),
+        daily_realized_pnl="-3100",
+        portfolio_policy=FuturesPortfolioRiskPolicy(
+            max_daily_loss_pct=Decimal("0.03"),
+            daily_loss_reference_equity=Decimal("100000"),
+        ),
+    )
+    assert not result.eligible
+    assert "DAILY_LOSS_LIMIT_REACHED" in result.reasons
+    assert result.portfolio.daily_loss_limit == Decimal("3000")
 
 
 def test_builder_fails_closed_on_missing_fresh_book(tmp_path):
