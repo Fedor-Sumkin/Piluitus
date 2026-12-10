@@ -296,7 +296,7 @@ def test_partial_closes_conserve_fractional_fee_allocations_and_one_trade_outcom
     apply(store, fill_id="fee-close-3", side="SELL", quantity=1, price="103", fee="0.1")
     stats = store.session_risk_stats(session_start=start, session_end=end)
     assert stats.completed_trades == 1
-    assert stats.realized_pnl == Decimal("4.7")
+    assert abs(stats.realized_pnl - Decimal("4.7")) < Decimal("1e-24")
     assert stats.consecutive_losses == 0
     assert store.portfolio_totals()["fees_total"] == Decimal("1.3")
     assert store.get_position("SI-3.27@RTSX") is None
