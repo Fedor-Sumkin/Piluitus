@@ -95,3 +95,43 @@ def test_adapter_diagnostics_are_preserved_and_make_snapshot_untrusted(tmp_path)
     assert "ACCOUNT_POSITIONS_MISSING" in result.reasons
     assert "ORDER_STATUS_UNSUPPORTED:UNKNOWN" in result.reasons
     assert "SNAPSHOT_INCOMPLETE" in result.reasons
+
+
+@pytest.mark.parametrize("status", ["UNKNOWN", "", "PENDING"])
+def test_unsupported_external_order_status_is_untrusted(tmp_path, status):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(orders=[
+            ExternalOrder("broker-1", "Si-3.27", "BUY", 1, 0, status)
+        ]),
+        now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert any(reason.startswith("SNAPSHOT_INVALID:unsupported external order status")
+               for reason in result.reasons)
+
+
+@pytest.mark.parametrize("age_limit", [-1, float("nan"), float("inf"), True])
+def test_invalid_snapshot_age_limit_fails_closed(tmp_path, age_limit):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(),
+        now=datetime.now(timezone.utc),
+        max_snapshot_age_seconds=age_limit,
+    )
+    assert not result.trusted
+    assert "SNAPSHOT_INVALID:MAX_AGE_LIMIT" in result.reasons
+
+
+def test_future_snapshot_is_untrusted(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    now = datetime.now(timezone.utc)
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(observed_at=now + timedelta(seconds=5)),
+        now=now,
+    )
+    assert not result.trusted
+    assert "SNAPSHOT_FROM_FUTURE" in result.reasons
