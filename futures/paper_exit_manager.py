@@ -46,6 +46,25 @@ def _positive_int(value: Any, name: str) -> int:
     return value
 
 
+def _round_price_to_tick(
+    spec: FuturesContractSpec, price: Decimal, rounding: str,
+) -> Decimal | None:
+    """Round to a verified tick, rechecking when rounding crosses a tick band."""
+    candidate = Decimal(str(price))
+    for _ in range(8):
+        tick = spec.price_tick_for(candidate)
+        if tick is None:
+            return None
+        rounded = (candidate / tick).to_integral_value(rounding=rounding) * tick
+        rounded_tick = spec.price_tick_for(rounded)
+        if rounded_tick is None:
+            return None
+        if rounded % rounded_tick == 0:
+            return rounded
+        candidate = rounded
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesPaperExitProfile:
     symbol: str
@@ -258,20 +277,29 @@ class FuturesPaperExitManager:
 
     def _initial_state(self, position, profile: FuturesPaperExitProfile, spec: FuturesContractSpec) -> dict[str, Any]:
         entry = position.average_entry_price
-        risk = spec.price_tick * profile.stop_distance_ticks
+        entry_tick = spec.price_tick_for(entry)
+        if entry_tick is None:
+            raise FuturesPaperExitError("ENTRY_PRICE_OUTSIDE_VERIFIED_TICK_BANDS")
+        planned_risk = entry_tick * profile.stop_distance_ticks
         if position.side == "BUY":
-            stop = entry - risk
-            target = entry + risk * profile.take_profit_r
-            target = (target / spec.price_tick).to_integral_value(rounding=ROUND_CEILING) * spec.price_tick
+            stop = _round_price_to_tick(spec, entry - planned_risk, ROUND_FLOOR)
+            target = _round_price_to_tick(
+                spec, entry + planned_risk * profile.take_profit_r, ROUND_CEILING,
+            )
         else:
-            stop = entry + risk
-            target = entry - risk * profile.take_profit_r
-            target = (target / spec.price_tick).to_integral_value(rounding=ROUND_FLOOR) * spec.price_tick
-        if stop <= 0 or target <= 0 or stop % spec.price_tick:
-            raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_TICK_ALIGNED")
+            stop = _round_price_to_tick(spec, entry + planned_risk, ROUND_CEILING)
+            target = _round_price_to_tick(
+                spec, entry - planned_risk * profile.take_profit_r, ROUND_FLOOR,
+            )
+        if stop is None or target is None or stop <= 0 or target <= 0:
+            raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_OUTSIDE_VERIFIED_TICK_BANDS")
+        if (position.side == "BUY" and not stop < entry < target
+                or position.side == "SELL" and not target < entry < stop):
+            raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_PROTECTIVE")
+        risk = abs(entry - stop)
         return {
-            "side": position.side, "entry_price": str(entry), "initial_risk": str(risk),
-            "stop_price": str(stop), "target_price": str(target),
+            "side": position.side, "entry_price": str(entry), "entry_tick": str(entry_tick),
+            "initial_risk": str(risk), "stop_price": str(stop), "target_price": str(target),
             "high_water": str(entry), "low_water": str(entry),
             "breakeven_armed": False, "trailing_armed": False, "partial_taken": False,
             "revision": 0, "attempts": 0, "last_attempt_at": None,
@@ -311,8 +339,10 @@ class FuturesPaperExitManager:
         if (book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
                 or now_monotonic - book.received_monotonic > self.max_book_age_sec):
             return self._blocked(key, "EXIT_BOOK_STALE")
-        if any(level.price % spec.price_tick for level in (*book.bids, *book.asks)):
-            return self._blocked(key, "EXIT_BOOK_OFF_TICK")
+        for level in (*book.bids, *book.asks):
+            level_tick = spec.price_tick_for(level.price)
+            if level_tick is None or level.price % level_tick:
+                return self._blocked(key, "EXIT_BOOK_OFF_TICK")
         session = self.session_calendar.resolve(spec.symbol, now)
         if session.get("status") != "OPEN":
             return self._blocked(key, str(session.get("reason") or "EXIT_SESSION_NOT_OPEN"))
@@ -331,31 +361,53 @@ class FuturesPaperExitManager:
                 # A same-direction add changed the weighted average entry. Rebase
                 # risk/target but never loosen an already-protective stop.
                 new_entry = position.average_entry_price
-                new_risk = spec.price_tick * profile.stop_distance_ticks
+                entry_tick = spec.price_tick_for(new_entry)
+                if entry_tick is None:
+                    return self._blocked(key, "EXIT_REBASE_ENTRY_OUTSIDE_TICK_BANDS")
+                new_risk = entry_tick * profile.stop_distance_ticks
                 old_stop = Decimal(str(state.get("stop_price")))
                 old_target = Decimal(str(state.get("target_price")))
                 if position.side == "BUY":
-                    new_stop = max(old_stop, new_entry - new_risk)
-                    candidate_target = (new_entry + new_risk * profile.take_profit_r) / spec.price_tick
-                    candidate_target = candidate_target.to_integral_value(rounding=ROUND_CEILING) * spec.price_tick
+                    candidate_stop = _round_price_to_tick(spec, new_entry - new_risk, ROUND_FLOOR)
+                    candidate_target = _round_price_to_tick(
+                        spec, new_entry + new_risk * profile.take_profit_r, ROUND_CEILING,
+                    )
+                    if candidate_stop is None or candidate_target is None:
+                        return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
+                    new_stop = max(old_stop, candidate_stop)
                     new_target = min(old_target, candidate_target)
                 else:
-                    new_stop = min(old_stop, new_entry + new_risk)
-                    candidate_target = (new_entry - new_risk * profile.take_profit_r) / spec.price_tick
-                    candidate_target = candidate_target.to_integral_value(rounding=ROUND_FLOOR) * spec.price_tick
+                    candidate_stop = _round_price_to_tick(spec, new_entry + new_risk, ROUND_CEILING)
+                    candidate_target = _round_price_to_tick(
+                        spec, new_entry - new_risk * profile.take_profit_r, ROUND_FLOOR,
+                    )
+                    if candidate_stop is None or candidate_target is None:
+                        return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
+                    new_stop = min(old_stop, candidate_stop)
                     new_target = max(old_target, candidate_target)
-                if new_stop <= 0 or new_target <= 0 or new_stop % spec.price_tick or new_target % spec.price_tick:
+                stop_tick = spec.price_tick_for(new_stop)
+                target_tick = spec.price_tick_for(new_target)
+                if (new_stop <= 0 or new_target <= 0 or stop_tick is None or target_tick is None
+                        or new_stop % stop_tick or new_target % target_tick):
                     return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
                 state["entry_price"] = str(new_entry)
-                state["initial_risk"] = str(new_risk)
+                state["entry_tick"] = str(entry_tick)
+                state["initial_risk"] = str(abs(new_entry - new_stop))
                 state["stop_price"] = str(new_stop)
                 state["target_price"] = str(new_target)
                 state["high_water"] = str(max(Decimal(str(state["high_water"])), new_entry))
                 state["low_water"] = str(min(Decimal(str(state["low_water"])), new_entry))
         entry = Decimal(state["entry_price"])
+        entry_tick = spec.price_tick_for(entry)
+        if entry_tick is None:
+            return self._blocked(key, "EXIT_STATE_ENTRY_OUTSIDE_TICK_BANDS")
         risk = Decimal(state["initial_risk"])
         stop = Decimal(state["stop_price"])
         target = Decimal(state["target_price"])
+        stop_tick = spec.price_tick_for(stop)
+        target_tick = spec.price_tick_for(target)
+        if (stop_tick is None or target_tick is None or stop % stop_tick or target % target_tick):
+            return self._blocked(key, "EXIT_STATE_PRICE_NOT_TICK_ALIGNED")
         high = max(Decimal(state["high_water"]), mark)
         low = min(Decimal(state["low_water"]), mark)
         favorable = (mark - entry) if position.side == "BUY" else (entry - mark)
@@ -369,33 +421,51 @@ class FuturesPaperExitManager:
                     atr_value = Decimal(str(atr))
                     if atr_value.is_finite() and atr_value > 0:
                         adaptive_distance = atr_value * Decimal(str(profile.adaptive_policy.atr_trailing_multiplier))
-                        trailing_distance = max(spec.price_tick, min(trailing_distance, adaptive_distance))
+                        mark_tick = spec.price_tick_for(mark)
+                        if mark_tick is None:
+                            return self._blocked(key, "EXIT_MARK_OUTSIDE_TICK_BANDS")
+                        trailing_distance = max(mark_tick, min(trailing_distance, adaptive_distance))
                 except (InvalidOperation, TypeError, ValueError):
                     pass
         if position.side == "BUY":
             if r_multiple >= profile.breakeven_arm_r:
-                stop = max(stop, entry + spec.price_tick * profile.breakeven_buffer_ticks)
+                stop = max(stop, entry + entry_tick * profile.breakeven_buffer_ticks)
                 state["breakeven_armed"] = True
             if r_multiple >= profile.trailing_arm_r:
                 stop = max(stop, high - trailing_distance)
                 state["trailing_armed"] = True
         else:
             if r_multiple >= profile.breakeven_arm_r:
-                stop = min(stop, entry - spec.price_tick * profile.breakeven_buffer_ticks)
+                stop = min(stop, entry - entry_tick * profile.breakeven_buffer_ticks)
                 state["breakeven_armed"] = True
             if r_multiple >= profile.trailing_arm_r:
                 stop = min(stop, low + trailing_distance)
                 state["trailing_armed"] = True
         stop_rounding = ROUND_CEILING if position.side == "BUY" else ROUND_FLOOR
-        stop = (stop / spec.price_tick).to_integral_value(rounding=stop_rounding) * spec.price_tick
-        favorable_ticks = max(Decimal(0), (high - entry) / spec.price_tick if position.side == "BUY" else (entry - low) / spec.price_tick)
-        adverse_ticks = max(Decimal(0), (entry - low) / spec.price_tick if position.side == "BUY" else (high - entry) / spec.price_tick)
+        rounded_stop = _round_price_to_tick(spec, stop, stop_rounding)
+        if rounded_stop is None or rounded_stop <= 0:
+            return self._blocked(key, "EXIT_STOP_OUTSIDE_VERIFIED_TICK_BANDS")
+        stop = rounded_stop
+        favorable_price = max(Decimal(0), high - entry) if position.side == "BUY" else max(Decimal(0), entry - low)
+        adverse_price = max(Decimal(0), entry - low) if position.side == "BUY" else max(Decimal(0), high - entry)
+        favorable_ticks = favorable_price / entry_tick
+        adverse_ticks = adverse_price / entry_tick
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
         exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
-        mfe_gross_per_contract = favorable_ticks * spec.tick_value
-        current_mfe_net = mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract
-        prior_mfe_net = state.get("mfe_net_per_contract")
-        best_mfe_net = current_mfe_net if prior_mfe_net is None else max(Decimal(str(prior_mfe_net)), current_mfe_net)
+        # Monetary MFE is only published when its conversion is verified.
+        if spec.price_cost is not None:
+            mfe_gross_per_contract = favorable_price * spec.price_cost
+        elif not spec.price_tick_bands and spec.tick_value is not None:
+            mfe_gross_per_contract = favorable_ticks * spec.tick_value
+        else:
+            mfe_gross_per_contract = None
+        if mfe_gross_per_contract is not None:
+            current_mfe_net = mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract
+            prior_mfe_net = state.get("mfe_net_per_contract")
+            best_mfe_net = current_mfe_net if prior_mfe_net is None else max(Decimal(str(prior_mfe_net)), current_mfe_net)
+            state["mfe_net_per_contract"] = str(best_mfe_net)
+        else:
+            state.pop("mfe_net_per_contract", None)
         exit_depth = sum(
             (level.quantity for level in (paper_book.bids if position.side == "BUY" else paper_book.asks)),
             Decimal(0),
@@ -406,7 +476,7 @@ class FuturesPaperExitManager:
             "high_water": str(high), "low_water": str(low), "stop_price": str(stop),
             "target_price": str(target),
             "mfe_ticks": str(max(Decimal(str(state.get("mfe_ticks", "0"))), favorable_ticks)),
-            "mfe_r": str(max(Decimal(str(state.get("mfe_r", "0"))), favorable_ticks / Decimal(profile.stop_distance_ticks))),
+            "mfe_r": str(max(Decimal(str(state.get("mfe_r", "0"))), favorable_price / risk)),
             "mae_ticks": str(max(Decimal(str(state.get("mae_ticks", "0"))), adverse_ticks)),
             "mfe_net_per_contract": str(best_mfe_net),
         })
@@ -512,7 +582,7 @@ class FuturesPaperExitManager:
                 "realized_net_pnl": str(cycle_realized_net),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
-                "mfe_net_per_contract": str(state.get("mfe_net_per_contract", "0")),
+                "mfe_net_per_contract": state.get("mfe_net_per_contract"),
                 "mae_ticks": str(state.get("mae_ticks", "0")),
                 "filled_quantity": report.filled_quantity,
                 "average_exit_price": str(report.average_price) if report.average_price is not None else None,

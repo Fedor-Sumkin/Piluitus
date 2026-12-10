@@ -125,6 +125,53 @@ def test_stop_loss_closes_position_using_bid_depth(tmp_path):
     assert manager.states.get(spec.symbol) is None
 
 
+def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
+    from futures.contracts import PriceTickBand
+
+    _, _, base_spec = _manager(tmp_path, _book(190, 195))
+    spec = FuturesContractSpec(
+        symbol=base_spec.symbol, exchange=base_spec.exchange, currency=base_spec.currency,
+        price_tick=Decimal("1"), tick_value=None, price_cost=Decimal("2"),
+        price_tick_bands=(
+            PriceTickBand(min_price=None, max_price=Decimal("100"), tick=Decimal("1")),
+            PriceTickBand(min_price=Decimal("100"), max_price=None, tick=Decimal("5")),
+        ),
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("100"), initial_margin_short=Decimal("100"),
+        expiration_date=base_spec.expiration_date, last_trade_date=base_spec.last_trade_date,
+        is_tradable=True, metadata_source="VERIFIED",
+    )
+    store = FuturesPaperStateStore(tmp_path / "variable-paper.sqlite")
+    store.record_order(order_id="entry-variable", symbol=spec.symbol, side="BUY", quantity=4)
+    store.apply_fill(
+        spec=spec, fill_id="entry-variable-fill", order_id="entry-variable",
+        side="BUY", quantity=4, price="105", fee="0",
+    )
+    manager = FuturesPaperExitManager(
+        store=store, research=_Research(_book(190, 195)), contracts={spec.symbol: spec},
+        paper_policy=_policy(), exit_profiles={spec.symbol: {
+            "stop_distance_ticks": 10, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "1", "source": "TEST_VERIFIED", "verified": True,
+        }}, session_calendar=_sessions(),
+    )
+    manager.research.book = _book(190, 195, received=100.0)
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert Decimal(state["entry_tick"]) == Decimal("5")
+    assert Decimal(state["mfe_ticks"]) == Decimal("17")
+    assert Decimal(state["mfe_r"]) == Decimal("1.7")
+    assert Decimal(state["stop_price"]) == Decimal("155")
+    assert Decimal(state["target_price"]) == Decimal("205")
+    assert Decimal(state["mfe_net_per_contract"]) == Decimal("169")
+
+
 def test_exit_manager_rejects_book_from_a_different_mic(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89, 90))
     manager.research.book = OrderBookState(
@@ -213,6 +260,8 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
     assert store.get_position(spec.symbol).quantity == 4
 
     monkeypatch.setattr(exit_module, "simulate_futures_market_order", original_simulator)
+    # The retry must use a fresh market snapshot, not the pre-crash book.
+    manager.research.book = _book(89, 90, received=102.0)
     retried = manager.process_symbol(
         "SI-3.27@RTSX", now=now.replace(second=2), now_monotonic=102.1,
     )
@@ -222,6 +271,31 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
     assert len(orders) == 2
     assert orders[0].order_id != orders[1].order_id
     assert orders[1].status == "FILLED"
+
+
+def test_exit_manager_blocks_book_prices_outside_verified_tick_bands(tmp_path):
+    from futures.contracts import PriceTickBand
+
+    manager, store, base_spec = _manager(tmp_path, _book(89, 90))
+    spec = FuturesContractSpec(
+        symbol=base_spec.symbol, exchange=base_spec.exchange, currency=base_spec.currency,
+        price_tick=Decimal("1"), tick_value=Decimal("1"),
+        price_tick_bands=(
+            PriceTickBand(min_price=Decimal("100"), max_price=None, tick=Decimal("5")),
+        ),
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("100"), initial_margin_short=Decimal("100"),
+        expiration_date=base_spec.expiration_date, last_trade_date=base_spec.last_trade_date,
+        is_tradable=True, metadata_source="VERIFIED", tick_value_source="VERIFIED",
+    )
+    manager.contracts[spec.symbol] = spec
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_BOOK_OFF_TICK"
+    assert store.get_position(spec.symbol).quantity == 4
 
 
 def test_stale_book_never_generates_exit_fill(tmp_path):
