@@ -204,8 +204,10 @@ def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
 
 def test_runtime_blocks_inconsistent_paper_ledger_at_startup(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    apply(store, fill_id="before-audit", side="BUY", quantity=1,
-          price="100", fee="2")
+    store.apply_fill(
+        spec=_spec(), fill_id="before-audit", order_id="before-audit",
+        side="BUY", quantity=1, price="100", fee="2",
+    )
     with sqlite3.connect(store.database_path) as db:
         db.execute("UPDATE account SET fees_total='99' WHERE singleton=1")
 
