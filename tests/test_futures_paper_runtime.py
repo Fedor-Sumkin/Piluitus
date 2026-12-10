@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import sqlite3
 from types import SimpleNamespace
 
 from futures.contract_registry import FuturesContractRegistry
@@ -52,12 +53,12 @@ def _observation():
     )
 
 
-def _runtime(tmp_path, spec=None, book=None):
+def _runtime(tmp_path, spec=None, book=None, store=None):
     class Research:
         def latest_book(self, symbol):
             return book
 
-    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store = store or FuturesPaperStateStore(tmp_path / "paper.sqlite")
     pipeline = FuturesPaperPipeline(store=store)
     bridge = FuturesResearchPaperBridge(pipeline)
     registry = FuturesContractRegistry()
@@ -199,3 +200,22 @@ def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
     assert result.status == "BLOCKED"
     assert result.reasons == ("FUTURES_PAPER_FEES_UNVERIFIED",)
     assert store.list_orders() == ()
+
+
+def test_runtime_blocks_inconsistent_paper_ledger_at_startup(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="before-audit", side="BUY", quantity=1,
+          price="100", fee="2")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("UPDATE account SET fees_total='99' WHERE singleton=1")
+
+    runtime, _ = _runtime(
+        tmp_path, spec=_spec(), book=_book(), store=store,
+    )
+    result = _run(runtime)
+    assert result.status == "BLOCKED"
+    assert result.reasons[0] == "FUTURES_PAPER_LEDGER_INCONSISTENT"
+    assert any("ACCOUNT_FEES_MISMATCH" in reason for reason in result.reasons)
+    assert store.list_orders() == ()
+    assert store.get_position("SI-3.27@RTSX").quantity == 1
+
