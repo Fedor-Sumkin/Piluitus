@@ -122,6 +122,25 @@ def test_repeated_observation_uses_same_candidate_lifecycle(tmp_path):
     assert store.get_position("SI-3.27@RTSX").quantity == 2
 
 
+def test_ready_observation_with_different_mic_is_rejected(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    bridge = FuturesResearchPaperBridge(FuturesPaperPipeline(store=store))
+    observation = _observation()
+    observation = FuturesResearchObservation(
+        symbol="SI-3.27@OTHER", status=observation.status, reason=observation.reason,
+        closed_bar_count=observation.closed_bar_count, structure=observation.structure,
+        order_flow=observation.order_flow, scenario=observation.scenario,
+    )
+    try:
+        _run(bridge, observation)
+    except ValueError as exc:
+        assert "symbols must match" in str(exc)
+    else:
+        raise AssertionError("different MIC must be rejected")
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
+
+
 def test_naive_signal_time_is_rejected(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     bridge = FuturesResearchPaperBridge(FuturesPaperPipeline(store=store))
