@@ -530,6 +530,168 @@ class FuturesPaperStateStore:
             consecutive_losses=streak,
         )
 
+    def audit_ledger(self) -> FuturesPaperReconciliation:
+        """Read-only consistency audit for persisted PAPER fills and aggregates.
+
+        Position economics are not recomputed: historical contract specifications
+        are not part of this ledger, so doing so would require unsupported assumptions.
+        All rows are read from one SQLite snapshot.
+        """
+        issues: list[str] = []
+
+        def decimal_value(value: Any, label: str) -> Decimal | None:
+            try:
+                parsed = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                issues.append(f"INVALID_DECIMAL:{label}")
+                return None
+            if not parsed.is_finite():
+                issues.append(f"NON_FINITE_DECIMAL:{label}")
+                return None
+            return parsed
+
+        with self._connect() as db:
+            db.execute("BEGIN")
+            integrity_rows = db.execute("PRAGMA quick_check").fetchall()
+            for row in integrity_rows:
+                result = str(row[0])
+                if result.lower() != "ok":
+                    issues.append(f"SQLITE_INTEGRITY:{result[:256]}")
+
+            fills = db.execute("SELECT * FROM fills ORDER BY rowid").fetchall()
+            orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
+            account = db.execute(
+                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
+            ).fetchone()
+            realized_events = db.execute(
+                "SELECT * FROM realized_events ORDER BY rowid"
+            ).fetchall()
+            outcomes = db.execute(
+                "SELECT * FROM trade_outcomes ORDER BY close_fill_id"
+            ).fetchall()
+            positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
+
+        fill_by_id = {str(row["fill_id"]): row for row in fills}
+        fills_by_order: dict[str, list[sqlite3.Row]] = {}
+        fees_total = Decimal(0)
+        for row in fills:
+            fill_id = str(row["fill_id"])
+            order_id = str(row["order_id"])
+            fills_by_order.setdefault(order_id, []).append(row)
+            try:
+                quantity = int(row["quantity"])
+            except (TypeError, ValueError):
+                quantity = 0
+                issues.append(f"INVALID_FILL_QUANTITY:{fill_id}")
+            if quantity <= 0:
+                issues.append(f"INVALID_FILL_QUANTITY:{fill_id}")
+            if row["side"] not in {"BUY", "SELL"} or not str(row["symbol"]).strip():
+                issues.append(f"INVALID_FILL_IDENTITY:{fill_id}")
+            price = decimal_value(row["price"], f"FILL_PRICE:{fill_id}")
+            fee = decimal_value(row["fee"], f"FILL_FEE:{fill_id}")
+            if price is not None and price <= 0:
+                issues.append(f"INVALID_FILL_PRICE:{fill_id}")
+            if fee is not None:
+                if fee < 0:
+                    issues.append(f"NEGATIVE_FILL_FEE:{fill_id}")
+                else:
+                    fees_total += fee
+
+        for order in orders:
+            order_id = str(order["order_id"])
+            try:
+                quantity = int(order["quantity"])
+                filled_quantity = int(order["filled_quantity"])
+            except (TypeError, ValueError):
+                issues.append(f"INVALID_ORDER_QUANTITY:{order_id}")
+                continue
+            linked_fills = fills_by_order.get(order_id, [])
+            ledger_filled = 0
+            for fill in linked_fills:
+                try:
+                    ledger_filled += int(fill["quantity"])
+                except (TypeError, ValueError):
+                    pass
+                if fill["symbol"] != order["symbol"] or fill["side"] != order["side"]:
+                    issues.append(f"ORDER_FILL_IDENTITY_MISMATCH:{order_id}:{fill['fill_id']}")
+            if ledger_filled != filled_quantity:
+                issues.append(
+                    f"ORDER_FILL_QUANTITY_MISMATCH:{order_id}:stored={filled_quantity}:ledger={ledger_filled}"
+                )
+            if quantity <= 0 or filled_quantity < 0 or filled_quantity > quantity:
+                issues.append(f"INVALID_ORDER_QUANTITY:{order_id}")
+            status = str(order["status"])
+            if status not in self.ORDER_STATUSES:
+                issues.append(f"INVALID_ORDER_STATUS:{order_id}:{status}")
+            elif (
+                (status == "FILLED" and filled_quantity != quantity)
+                or (status == "PARTIAL" and not 0 < filled_quantity < quantity)
+                or (status in {"NEW", "WORKING"} and filled_quantity != 0)
+                or (status in {"CANCEL_PENDING", "CANCELLED", "REJECTED", "EXPIRED"}
+                    and filled_quantity >= quantity)
+            ):
+                issues.append(
+                    f"ORDER_STATUS_FILL_MISMATCH:{order_id}:status={status}:filled={filled_quantity}:quantity={quantity}"
+                )
+
+        realized_total = Decimal(0)
+        realized_by_fill: dict[str, sqlite3.Row] = {}
+        for event in realized_events:
+            fill_id = str(event["fill_id"])
+            realized_by_fill[fill_id] = event
+            fill = fill_by_id.get(fill_id)
+            if fill is None:
+                issues.append(f"ORPHAN_REALIZED_EVENT:{fill_id}")
+            elif event["symbol"] != fill["symbol"]:
+                issues.append(f"REALIZED_EVENT_SYMBOL_MISMATCH:{fill_id}")
+            value = decimal_value(event["realized_pnl_delta"], f"REALIZED_EVENT:{fill_id}")
+            if value is not None:
+                realized_total += value
+
+        for outcome in outcomes:
+            fill_id = str(outcome["close_fill_id"])
+            fill = fill_by_id.get(fill_id)
+            event = realized_by_fill.get(fill_id)
+            if fill is None or event is None:
+                issues.append(f"ORPHAN_TRADE_OUTCOME:{fill_id}")
+            elif outcome["symbol"] != fill["symbol"]:
+                issues.append(f"TRADE_OUTCOME_SYMBOL_MISMATCH:{fill_id}")
+            value = decimal_value(outcome["realized_pnl"], f"TRADE_OUTCOME:{fill_id}")
+            if value is not None and fill is not None:
+                event_value = decimal_value(
+                    event["realized_pnl_delta"], f"REALIZED_EVENT:{fill_id}"
+                ) if event is not None else None
+                if event_value is not None and not event_value.is_finite():
+                    issues.append(f"INVALID_TRADE_OUTCOME:{fill_id}")
+
+        if account is None:
+            issues.append("ACCOUNT_ROW_MISSING")
+        else:
+            stored_fees = decimal_value(account["fees_total"], "ACCOUNT_FEES_TOTAL")
+            stored_realized = decimal_value(account["realized_pnl"], "ACCOUNT_REALIZED_PNL")
+            if stored_fees is not None and stored_fees != fees_total:
+                issues.append(
+                    f"ACCOUNT_FEES_MISMATCH:stored={stored_fees}:ledger={fees_total}"
+                )
+            if stored_realized is not None and stored_realized != realized_total:
+                issues.append(
+                    f"ACCOUNT_REALIZED_PNL_MISMATCH:stored={stored_realized}:ledger={realized_total}"
+                )
+
+        for position in positions:
+            symbol = str(position["symbol"])
+            if position["side"] not in {"BUY", "SELL"} or int(position["quantity"]) <= 0:
+                issues.append(f"INVALID_POSITION_IDENTITY:{symbol}")
+            for field in ("average_entry_price", "entry_fees_remaining", "realized_pnl", "margin_reserved"):
+                value = decimal_value(position[field], f"POSITION_{field.upper()}:{symbol}")
+                if value is not None and field != "realized_pnl" and value < 0:
+                    issues.append(f"NEGATIVE_POSITION_VALUE:{symbol}:{field}")
+            average = decimal_value(position["average_entry_price"], f"POSITION_PRICE:{symbol}")
+            if average is not None and average == 0:
+                issues.append(f"INVALID_POSITION_PRICE:{symbol}")
+
+        return FuturesPaperReconciliation(not issues, tuple(issues))
+
     def reconcile(self, expected_positions: Mapping[str, tuple[str, int]]) -> FuturesPaperReconciliation:
         """Compare durable local positions with an independently supplied PAPER snapshot."""
         actual = {p.symbol: (p.side, p.quantity) for p in self.list_positions()}
