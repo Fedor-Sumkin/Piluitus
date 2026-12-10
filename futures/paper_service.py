@@ -49,9 +49,13 @@ class FuturesPaperExecutionService:
         order_id: str,
         report: FuturesPaperExecutionReport,
     ) -> FuturesPaperCommitResult:
-        order_key = str(order_id or "").strip()
-        if not order_key:
-            raise FuturesPaperServiceError("a local PAPER order_id is required")
+        if not isinstance(spec, FuturesContractSpec):
+            raise FuturesPaperServiceError("a verified futures contract specification is required")
+        if not isinstance(order_id, str) or not order_id.strip():
+            raise FuturesPaperServiceError("a local PAPER order_id must be non-empty text")
+        order_key = order_id.strip()
+        if not isinstance(report, FuturesPaperExecutionReport):
+            raise FuturesPaperServiceError("a valid futures PAPER execution report is required")
         if report.symbol != spec.symbol:
             raise FuturesPaperServiceError("execution report symbol does not match contract")
         if report.side not in {"BUY", "SELL"}:
