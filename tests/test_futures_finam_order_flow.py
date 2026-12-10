@@ -9,7 +9,7 @@ from futures.finam_order_flow import FinamOrderFlowShadow
 class FinamOrderFlowShadowTests(unittest.TestCase):
     def setUp(self) -> None:
         self.shadow = FinamOrderFlowShadow({
-            "Si-3.27": {
+            "Si-3.27@RTSX": {
                 "quantity_unit": "CONTRACTS",
                 "book_lot_size": 10,
                 "trade_size_multiplier": 1,
@@ -21,7 +21,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
     def book_event(self, received: float = 100.0) -> dict:
         return {
             "event_type": "ORDER_BOOK",
-            "ticker": "SI-3.27",
+            "ticker": "SI-3.27@RTSX",
             "bid_levels": [[92000, 2], [91999, 3]],
             "ask_levels": [[92001, 4], [92002, 2]],
             "book_valid": True,
@@ -40,7 +40,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
 
     def test_latest_book_exposes_normalized_contract_depth(self) -> None:
         self.shadow.ingest_order_book(self.book_event())
-        book = self.shadow.latest_book("SI-3.27@RTSX")
+        book = self.shadow.latest_book("SI-3.27@RTSX@RTSX")
         self.assertIsNotNone(book)
         self.assertEqual(book.quantity_unit, "CONTRACTS")
         self.assertEqual(book.bids[0].quantity, 20)
@@ -50,7 +50,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.shadow.ingest_order_book(self.book_event())
         result = self.shadow.ingest_trade({
             "event_type": "INSTRUMENT_TRADE",
-            "ticker": "SI-3.27",
+            "ticker": "SI-3.27@RTSX",
             "price": "92001",
             "size": "3",
             "side": "BUY",
@@ -65,7 +65,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
 
     def test_book_only_configuration_works_without_assuming_trade_size_units(self) -> None:
         shadow = FinamOrderFlowShadow({
-            "Si-3.27": {
+            "Si-3.27@RTSX": {
                 "quantity_unit": "CONTRACTS",
                 "book_lot_size": 10,
                 "price_tick": "1",
@@ -77,7 +77,7 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertFalse(snapshot.trade_data_available)
         trade = shadow.ingest_trade({
             "event_type": "INSTRUMENT_TRADE",
-            "ticker": "SI-3.27",
+            "ticker": "SI-3.27@RTSX",
             "price": "92001",
             "size": "3",
             "side": "BUY",
