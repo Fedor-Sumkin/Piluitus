@@ -221,9 +221,12 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert stopped["status"] == "DISARMED"
     assert stopped["worker_started"] is False
     assert stopped["operator_control"]["armed"] is False
+    # Disconnect invalidates the normalized order-flow snapshot immediately.
+    assert runtime.research.latest_book(symbol) is None
 
     # A recovered feed may restore readiness, but never operator arming.
     runtime._on_market_event(_valid_book_event(time.monotonic()))
+    assert runtime.research.latest_book(symbol) is not None
     recovered = runtime.status()["paper"]
     assert recovered["status"] == "DISARMED"
     assert recovered["worker_started"] is False
