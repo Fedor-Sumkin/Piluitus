@@ -317,5 +317,46 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake.gets[-1][1]["params"], {"account_id": "DEMO-7777"})
 
 
+    async def test_session_single_account_is_rejected_when_scoped_response_identity_conflicts(self):
+        fake = _FakeAsyncClient(
+            {"account_ids": ["DEMO-1234"]},
+            {"DEMO-1234": {
+                "account_id": "OTHER-ACCOUNT",
+                "type": "ACCOUNT_TYPE_DEMO",
+            }},
+        )
+        broker = FinamBrokerClient("secret", is_demo=True)
+        broker.jwt_token = "jwt"
+        with patch("exchange.finam_client.httpx.AsyncClient", return_value=fake):
+            selected = await broker.discover_accounts()
+
+        self.assertIsNone(selected)
+        self.assertEqual(broker.account_id, "")
+        self.assertEqual(broker.account_ids, ["DEMO-1234"])
+
+    async def test_identity_conflict_is_excluded_before_unique_demo_selection(self):
+        fake = _FakeAsyncClient(
+            {"account_ids": ["BAD-1111", "DEMO-2222"]},
+            {
+                "BAD-1111": {
+                    "account_id": "WRONG-ACCOUNT",
+                    "type": "ACCOUNT_TYPE_DEMO",
+                },
+                "DEMO-2222": {
+                    "account_id": "DEMO-2222",
+                    "type": "ACCOUNT_TYPE_DEMO",
+                },
+            },
+        )
+        broker = FinamBrokerClient("secret", is_demo=True)
+        broker.jwt_token = "jwt"
+        with patch("exchange.finam_client.httpx.AsyncClient", return_value=fake):
+            selected = await broker.discover_accounts()
+
+        self.assertEqual(selected, "DEMO-2222")
+        self.assertNotIn("BAD-1111", broker.account_details)
+
+
+
 if __name__ == "__main__":
     unittest.main()
