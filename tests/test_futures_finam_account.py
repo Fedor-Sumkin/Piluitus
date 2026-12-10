@@ -492,3 +492,43 @@ def test_duplicate_finam_order_id_makes_adapter_snapshot_incomplete():
     assert snapshot.positions == ()
     assert snapshot.orders == ()
     assert "ORDER_ID_DUPLICATE" in snapshot.reasons
+
+
+
+def test_scoped_snapshot_rejects_sltp_order_bound_to_another_account():
+    import asyncio
+
+    class Client:
+        async def get_account(self, account_id):
+            return {"account_id": account_id, "positions": []}
+
+        async def get_orders(self, account_id):
+            return {
+                "orders": [{
+                    "account_id": account_id,
+                    "order_id": "parent-1",
+                    "status": "ORDER_STATUS_NEW",
+                    "order": {
+                        "account_id": account_id,
+                        "symbol": "Si-3.27",
+                        "side": "SIDE_BUY",
+                        "quantity": {"value": "1"},
+                    },
+                    "sltp_order": {
+                        "account_id": "DEMO-OTHER",
+                        "symbol": "Si-3.27",
+                        "side": "SIDE_SELL",
+                        "quantity_sl": {"value": "1"},
+                    },
+                    "initial_quantity": {"value": "1"},
+                    "executed_quantity": {"value": "0"},
+                    "remaining_quantity": {"value": "1"},
+                }]
+            }
+
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=Client(), account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is False
+    assert snapshot.orders == ()
+    assert "ACCOUNT_ID_MISMATCH:ORDERS_RESPONSE" in snapshot.reasons
