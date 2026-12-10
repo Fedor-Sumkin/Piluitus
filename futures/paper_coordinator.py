@@ -89,6 +89,7 @@ def evaluate_integrated_futures_paper_entry(
         max_consecutive_losses=portfolio_policy.max_consecutive_losses,
         session_open=session_open,
         market_data_fresh=market_data_fresh,
+        daily_loss_reference_equity=portfolio_policy.daily_loss_reference_equity,
     )
     candidate = evaluate_futures_paper_candidate(
         contract=contract,
