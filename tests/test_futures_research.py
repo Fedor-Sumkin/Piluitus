@@ -133,6 +133,61 @@ class FuturesResearchShadowTests(unittest.TestCase):
         self.assertEqual(stale_observation.status, "BLOCKED")
         self.assertEqual(stale_observation.reason, "STALE_MARKET_STRUCTURE")
 
+    def test_disconnect_reset_discards_book_structure_and_bar_continuity(self):
+        symbol = "Si-3.27@RTSX"
+        engine = FuturesResearchShadow(
+            {
+                symbol: {
+                    "quantity_unit": "CONTRACTS",
+                    "book_lot_size": 1,
+                    "trade_size_multiplier": 1,
+                    "price_tick": "1",
+                }
+            },
+            min_bars=8,
+            structure_policy=MarketStructurePolicy(
+                lookback_bars=8, min_bars=8, max_bar_age_sec=120
+            ),
+        )
+        start = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+        received = 500.0
+        for minute in range(10):
+            for second, price in ((5, 100 + minute), (45, 100 + minute + 0.5)):
+                stamp = (start + timedelta(minutes=minute, seconds=second)).isoformat()
+                received += 1
+                engine.ingest({
+                    "event_type": "ORDER_BOOK", "ticker": symbol,
+                    "bid_levels": [[str(price), "20"]],
+                    "ask_levels": [[str(price + 1), "5"]],
+                    "book_valid": True, "order_book_timestamp": stamp,
+                    "received_monotonic": received,
+                })
+                received += 0.1
+                engine.ingest({
+                    "event_type": "INSTRUMENT_TRADE", "ticker": symbol,
+                    "price": str(price), "size": "1", "side": "BUY",
+                    "timestamp": stamp, "received_monotonic": received,
+                })
+
+        assert engine.latest_book(symbol) is not None
+        assert len(engine.bars.closed_bars(symbol)) >= 8
+        assert symbol in engine.diagnostics()["symbols_with_structure"]
+
+        engine.reset_market_state()
+
+        assert engine.latest_book(symbol) is None
+        assert engine.bars.closed_bars(symbol) == ()
+        assert engine.diagnostics()["symbols_with_structure"] == []
+
+        # The first post-reconnect print starts a new bar; old history is not reused.
+        reconnect_stamp = (start + timedelta(minutes=20, seconds=5)).isoformat()
+        engine.ingest({
+            "event_type": "INSTRUMENT_TRADE", "ticker": symbol,
+            "price": "120", "size": "1", "side": "BUY",
+            "timestamp": reconnect_stamp, "received_monotonic": received + 1,
+        })
+        assert engine.bars.closed_bars(symbol) == ()
+
     def test_book_only_mode_never_marks_a_setup_ready_without_trade_units(self):
         engine = FuturesResearchShadow(
             {
