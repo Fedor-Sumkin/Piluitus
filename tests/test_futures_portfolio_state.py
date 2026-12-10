@@ -515,3 +515,30 @@ def test_ledger_audit_flags_legacy_position_without_mic(tmp_path):
     audit = store.audit_ledger()
     assert not audit.consistent
     assert "INVALID_POSITION_CONTRACT_IDENTITY:SI-3.27" in audit.issues
+
+
+
+def test_fill_transaction_rolls_back_every_ledger_change_on_accounting_failure(tmp_path, monkeypatch):
+    import futures.portfolio_state as portfolio_state
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="atomic-failure", symbol="Si-3.27@RTSX", side="BUY", quantity=2,
+    )
+    before = store.export_state()
+
+    def fail_margin(*args, **kwargs):
+        raise FuturesPaperStateError("injected margin calculation failure")
+
+    monkeypatch.setattr(portfolio_state, "calculate_required_margin", fail_margin)
+    with pytest.raises(FuturesPaperStateError, match="injected margin"):
+        apply(
+            store, fill_id="atomic-failure-fill", order_id="atomic-failure",
+            side="BUY", quantity=1, price="100", fee="2",
+        )
+
+    assert store.export_state() == before
+    assert store.get_position("Si-3.27@RTSX") is None
+    assert store.get_order("atomic-failure").status == "NEW"
+    assert store.get_order("atomic-failure").filled_quantity == 0
+    assert store.audit_ledger().consistent
