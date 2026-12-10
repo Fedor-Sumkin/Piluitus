@@ -97,7 +97,7 @@ class FuturesTradeBarBuilder:
         self._last_event_time: dict[str, datetime] = {}
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesBar | None:
-        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper()
         if not symbol:
             raise ValueError("trade symbol is missing")
         try:
