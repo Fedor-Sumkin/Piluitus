@@ -270,8 +270,8 @@ def test_execution_adjustment_walks_variable_tick_bands():
         PriceTickBand(Decimal("100"), None, Decimal("0.5")),
     ))
     book = make_book(
-        bids=(BookLevel(Decimal("99"), Decimal("2")),),
-        asks=(BookLevel(Decimal("100"), Decimal("2")),),
+        bids=(BookLevel(Decimal("98"), Decimal("2")),),
+        asks=(BookLevel(Decimal("99"), Decimal("2")),),
     )
     result = simulate_futures_market_order(
         spec=spec, book=book, side="BUY", quantity=1,
