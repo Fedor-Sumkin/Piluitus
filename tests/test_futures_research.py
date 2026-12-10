@@ -14,7 +14,7 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         )
         return {
             "event_type": "INSTRUMENT_TRADE",
-            "ticker": "Si-3.27",
+            "ticker": "Si-3.27@RTSX",
             "price": str(price),
             "size": "1",
             "side": "BUY",
@@ -34,7 +34,7 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         self.assertEqual(closed.close, 101)
         self.assertEqual(closed.volume, 0)
         self.assertTrue(closed.is_closed)
-        self.assertEqual(len(builder.closed_bars("Si-3.27")), 1)
+        self.assertEqual(len(builder.closed_bars("Si-3.27@RTSX")), 1)
 
     def test_missing_minute_resets_contiguous_structure_history(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
@@ -45,14 +45,14 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         builder.ingest(self.make_event(3, 5, 103, 103.0))
         builder.ingest(self.make_event(3, 40, 103.5, 103.5))
         builder.ingest(self.make_event(4, 5, 104, 104.0))
-        self.assertEqual(len(builder.closed_bars("Si-3.27")), 1)
+        self.assertEqual(len(builder.closed_bars("Si-3.27@RTSX")), 1)
 
     def test_underfilled_bar_is_not_emitted(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
         builder.ingest(self.make_event(0, 5, 100, 100.0))
         closed = builder.ingest(self.make_event(1, 5, 101, 101.0))
         self.assertIsNone(closed)
-        self.assertEqual(builder.closed_bars("Si-3.27"), ())
+        self.assertEqual(builder.closed_bars("Si-3.27@RTSX"), ())
 
     def test_out_of_order_exchange_trade_is_rejected(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
@@ -71,7 +71,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
     def test_combines_finam_data_and_closed_bars_without_execution(self):
         engine = FuturesResearchShadow(
             {
-                "Si-3.27": {
+                "Si-3.27@RTSX": {
                     "quantity_unit": "CONTRACTS",
                     "book_lot_size": 1,
                     "trade_size_multiplier": 1,
@@ -93,7 +93,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
                 received += 1
                 engine.ingest({
                     "event_type": "ORDER_BOOK",
-                    "ticker": "Si-3.27",
+                    "ticker": "Si-3.27@RTSX",
                     "bid_levels": [[str(traded_price), "20"]],
                     "ask_levels": [[str(traded_price + 1), "5"]],
                     "book_valid": True,
@@ -103,7 +103,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
                 received += 0.1
                 observation = engine.ingest({
                     "event_type": "INSTRUMENT_TRADE",
-                    "ticker": "Si-3.27",
+                    "ticker": "Si-3.27@RTSX",
                     "price": str(traded_price),
                     "size": "1",
                     "side": "BUY",
@@ -112,7 +112,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
                     "received_monotonic": received,
                 })
         self.assertIsNotNone(observation)
-        self.assertEqual(observation.symbol, "SI-3.27")
+        self.assertEqual(observation.symbol, "SI-3.27@RTSX")
         self.assertGreaterEqual(observation.closed_bar_count, 8)
         self.assertIsNotNone(observation.structure)
         self.assertIsNotNone(observation.order_flow)
@@ -122,7 +122,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
         stale_stamp = (start + timedelta(minutes=9, seconds=5)).isoformat()
         stale_observation = engine.ingest({
             "event_type": "ORDER_BOOK",
-            "ticker": "Si-3.27",
+            "ticker": "Si-3.27@RTSX",
             "bid_levels": [["107", "20"]],
             "ask_levels": [["108", "5"]],
             "book_valid": True,
@@ -136,7 +136,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
     def test_book_only_mode_never_marks_a_setup_ready_without_trade_units(self):
         engine = FuturesResearchShadow(
             {
-                "Si-3.27": {
+                "Si-3.27@RTSX": {
                     "quantity_unit": "CONTRACTS",
                     "book_lot_size": 1,
                     "price_tick": "1",
@@ -156,7 +156,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
                 received += 1
                 engine.ingest({
                     "event_type": "ORDER_BOOK",
-                    "ticker": "Si-3.27",
+                    "ticker": "Si-3.27@RTSX",
                     "bid_levels": [[str(price), "20"]],
                     "ask_levels": [[str(price + 1), "5"]],
                     "book_valid": True,
@@ -166,7 +166,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
                 received += 0.1
                 observation = engine.ingest({
                     "event_type": "INSTRUMENT_TRADE",
-                    "ticker": "Si-3.27",
+                    "ticker": "Si-3.27@RTSX",
                     "price": str(price),
                     "size": "1",
                     "side": "BUY",
