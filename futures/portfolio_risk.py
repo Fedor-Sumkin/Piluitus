@@ -72,6 +72,7 @@ class FuturesPortfolioRiskPolicy:
     max_daily_loss_pct: Decimal = Decimal("0.03")
     max_consecutive_losses: int = 5
     max_open_positions: int = 3
+    daily_loss_reference_equity: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +179,12 @@ def evaluate_portfolio_risk(
     if isinstance(policy.max_open_positions, bool) or policy.max_open_positions <= 0:
         raise FuturesPortfolioRiskError("max_open_positions must be positive")
 
-    daily_limit = snapshot.equity * daily_pct
+    daily_reference = (
+        snapshot.equity
+        if policy.daily_loss_reference_equity is None
+        else _decimal(policy.daily_loss_reference_equity, "daily_loss_reference_equity", positive=True)
+    )
+    daily_limit = daily_reference * daily_pct
     margin_limit = snapshot.equity * margin_pct
     blockers: list[str] = []
     if snapshot.equity <= 0:
