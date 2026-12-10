@@ -124,6 +124,19 @@ class FuturesOrderFlowTests(unittest.TestCase):
         self.assertEqual(trade_result.stale_trade_count, 1)
         self.assertFalse(trade_result.trade_data_available)
 
+    def test_snapshot_uses_normalized_receive_clock_for_direct_trade_objects(self) -> None:
+        trade = TradePrint(
+            symbol="SI-3.27", price=Decimal("92001"), quantity=Decimal("2"),
+            event_time=datetime.now(timezone.utc), received_monotonic="100.1",  # type: ignore[arg-type]
+            exchange_side="BUY",
+        )
+        result = build_order_flow_snapshot(
+            self.book, [trade], now_monotonic=100.2,
+        )
+        self.assertTrue(result.trade_data_available)
+        self.assertEqual(result.trade_age_sec, 0.1)
+        self.assertEqual(result.buy_aggressor_quantity, Decimal("2"))
+
     def test_snapshot_calculates_spread_microprice_and_depth_imbalance(self) -> None:
         result = build_order_flow_snapshot(
             self.book, now_monotonic=100.2, price_tick="1"
