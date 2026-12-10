@@ -465,6 +465,23 @@ def test_ledger_audit_passes_after_partial_close_and_restart(tmp_path):
     assert report.issues == ()
 
 
+def test_ledger_audit_detects_position_side_or_quantity_drift(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="position-drift-open", side="BUY", quantity=2, price="100", fee="0")
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE positions SET side='SELL', quantity=1 WHERE symbol='SI-3.27@RTSX'"
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(
+        issue.startswith("POSITION_FILL_STATE_MISMATCH:SI-3.27@RTSX")
+        for issue in report.issues
+    )
+
+
 def test_ledger_audit_detects_order_and_account_aggregate_drift(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     store.record_order(order_id="audit-order", symbol="Si-3.27@RTSX",
