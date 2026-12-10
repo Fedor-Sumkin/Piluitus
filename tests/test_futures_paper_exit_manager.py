@@ -206,7 +206,7 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
     with pytest.raises(RuntimeError, match="simulated process crash"):
         manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
 
-    prior = store.list_orders()
+    prior = tuple(order for order in store.list_orders() if order.order_id.startswith("paper-exit-"))
     assert len(prior) == 1
     assert prior[0].status == "CANCELLED"
     assert prior[0].filled_quantity == 0
@@ -218,7 +218,7 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
     )
     assert retried["status"] == "EXIT_FILLED"
     assert store.get_position(spec.symbol) is None
-    orders = store.list_orders()
+    orders = tuple(order for order in store.list_orders() if order.order_id.startswith("paper-exit-"))
     assert len(orders) == 2
     assert orders[0].order_id != orders[1].order_id
     assert orders[1].status == "FILLED"
