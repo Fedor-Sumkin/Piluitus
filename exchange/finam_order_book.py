@@ -103,9 +103,10 @@ class FinamOrderBookMixin:
 
         def add_symbol(candidate: Any) -> None:
             if isinstance(candidate, str):
-                ticker = candidate.strip().upper().split("@", 1)[0]
-                if ticker and len(ticker) <= 32 and not any(ch.isspace() for ch in ticker):
-                    found.add(ticker)
+                instrument = candidate.strip().upper()
+                state_key = instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
+                if state_key and len(state_key) <= 32 and not any(ch.isspace() for ch in state_key):
+                    found.add(state_key)
             elif isinstance(candidate, dict):
                 for nested_key, nested_value in candidate.items():
                     normalized = str(nested_key).replace("_", "").lower()
