@@ -302,6 +302,22 @@ def test_report_average_price_must_match_weighted_fills(tmp_path):
     assert store.get_execution_report("bad-average-order") is None
 
 
+@pytest.mark.parametrize("average_price", ["not-a-number", object()])
+def test_commit_rejects_unparseable_average_price_before_persistence(tmp_path, average_price):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = replace(make_report(), average_price=average_price)
+
+    with pytest.raises(FuturesPaperServiceError, match="average_price is invalid"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="invalid-average-price", report=report,
+        )
+
+    assert store.get_order("invalid-average-price") is None
+    assert store.get_execution_report("invalid-average-price") is None
+    assert store.list_positions() == ()
+    assert store.audit_ledger().consistent
+
+
 def test_execution_report_rejects_non_finite_latency_and_adverse_selection(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     report = FuturesPaperExecutionReport(
