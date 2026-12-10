@@ -378,7 +378,7 @@ def build_order_flow_snapshot(
             stale_trade_count += 1
             continue
         total_traded += trade.quantity
-        latest_trade_mono = max(latest_trade_mono or trade.received_monotonic, trade.received_monotonic)
+        latest_trade_mono = max(latest_trade_mono or trade_received, trade_received)
         classification = classify_aggressor(
             trade,
             best_bid=current.bids[0].price if current.valid else None,
