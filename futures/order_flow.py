@@ -30,14 +30,17 @@ def _dec(value: Any, field: str, *, allow_zero: bool = True) -> Decimal:
 
 
 def _time(value: Any) -> datetime:
-    if isinstance(value, datetime):
-        result = value
-    elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        result = datetime.fromtimestamp(float(value), tz=timezone.utc)
-    elif isinstance(value, str) and value.strip():
-        result = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-    else:
-        raise OrderFlowDataError("event timestamp is missing")
+    try:
+        if isinstance(value, datetime):
+            result = value
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            result = datetime.fromtimestamp(float(value), tz=timezone.utc)
+        elif isinstance(value, str) and value.strip():
+            result = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        else:
+            raise OrderFlowDataError("event timestamp is missing")
+    except (OverflowError, OSError, TypeError, ValueError):
+        raise OrderFlowDataError("event timestamp is invalid") from None
     if result.tzinfo is None:
         result = result.replace(tzinfo=timezone.utc)
     return result.astimezone(timezone.utc)
@@ -126,7 +129,12 @@ class TradePrint:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "TradePrint":
-        symbol = str(value.get("symbol") or value.get("ticker") or "").strip().upper()
+        if not isinstance(value, Mapping):
+            raise OrderFlowDataError("trade must be a mapping")
+        raw_symbol = value.get("symbol") or value.get("ticker")
+        if not isinstance(raw_symbol, str):
+            raise OrderFlowDataError("trade symbol must be a string")
+        symbol = raw_symbol.strip().upper()
         if not symbol:
             raise OrderFlowDataError("trade symbol is missing")
         try:
@@ -135,14 +143,20 @@ class TradePrint:
             raise OrderFlowDataError("trade received_monotonic must be finite and positive") from None
         if not isfinite(received_monotonic) or received_monotonic <= 0:
             raise OrderFlowDataError("trade received_monotonic must be finite and positive")
+        raw_side = value.get("side")
+        if raw_side is not None and not isinstance(raw_side, str):
+            raise OrderFlowDataError("trade side must be a string")
+        raw_trade_id = value.get("trade_id")
+        if raw_trade_id is not None and not isinstance(raw_trade_id, str):
+            raise OrderFlowDataError("trade_id must be a string")
         return cls(
             symbol=symbol,
             price=_dec(value.get("price"), "trade.price", allow_zero=False),
             quantity=_dec(value.get("quantity", value.get("size")), "trade.quantity", allow_zero=False),
             event_time=_time(value.get("timestamp") or value.get("event_time")),
             received_monotonic=received_monotonic,
-            trade_id=str(value.get("trade_id")) if value.get("trade_id") is not None else None,
-            exchange_side=str(value.get("side") or "").strip().upper() or None,
+            trade_id=raw_trade_id.strip() or None if raw_trade_id is not None else None,
+            exchange_side=raw_side.strip().upper() or None if raw_side is not None else None,
             source=str(value.get("source") or "unknown"),
         )
 
