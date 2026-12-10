@@ -71,7 +71,16 @@ def _validate_request(
         raise FuturesPaperExecutionError("book and contract symbols do not match")
     if book.quantity_unit != "CONTRACTS":
         raise FuturesPaperExecutionError("book quantity unit must be CONTRACTS; convert lots explicitly upstream")
-    if not book.is_snapshot or not book.valid:
+    if not book.is_snapshot:
+        raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
+    if not book.bids or not book.asks:
+        raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
+    normalized_levels: list[tuple[Decimal, Decimal]] = []
+
+        normalized_levels.append((price, level_quantity))
+    bid_levels = normalized_levels[:len(book.bids)]
+    ask_levels = normalized_levels[len(book.bids):]
+    if not bid_levels or not ask_levels or bid_levels[0][0] >= ask_levels[0][0]:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
     try:
         now_value = float(now_monotonic)
