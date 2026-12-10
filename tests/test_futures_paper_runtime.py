@@ -98,9 +98,10 @@ def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None)
     return FuturesPaperRuntime(
         research=Research(), registry=registry, bridge=bridge,
         paper_policy_config=policy,
-        session_calendars=session_calendars or {
-            "SI-3.27@RTSX": _session_profile(),
-        },
+        session_calendars=(
+            session_calendars if session_calendars is not None
+            else {"SI-3.27@RTSX": _session_profile()}
+        ),
     ), store
 
 
