@@ -34,7 +34,7 @@ class FinamOrderFlowShadow:
     ) -> None:
         self._units: dict[str, dict[str, Any]] = {}
         for raw_symbol, raw_spec in contract_units.items():
-            symbol = str(raw_symbol or "").strip().upper().split("@", 1)[0]
+            symbol = str(raw_symbol or "").strip().upper()
             if not symbol or not isinstance(raw_spec, Mapping):
                 continue
             unit = str(raw_spec.get("quantity_unit") or "").strip().upper()
