@@ -128,7 +128,7 @@ def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -
         if not isinstance(queued, dict):
             continue
         queued_type = str(queued.get("event_type") or "QUOTES").strip().upper()
-        queued_ticker = str(queued.get("ticker") or queued.get("security_code") or "").strip().upper().split("@")[0]
+        queued_ticker = str(queued.get("ticker") or queued.get("security_code") or "").strip().upper()
         if queued_type == event_type and queued_ticker == ticker:
             pending[index] = event
             return True
