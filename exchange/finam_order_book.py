@@ -358,7 +358,7 @@ class FinamOrderBookMixin:
             result.append({
                 "event_type": "INSTRUMENT_TRADE",
                 "ticker": symbol.split("@", 1)[0].upper(),
-                "symbol": symbol if "@" in symbol else f"{symbol}@MISX",
+                "symbol": symbol.upper(),
                 "trade_id": item.get("trade_id") or item.get("tradeId") or item.get("id"),
                 "price": price,
                 "size": size,
