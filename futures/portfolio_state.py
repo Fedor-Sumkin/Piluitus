@@ -37,6 +37,20 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _exact_contract_symbol(value: Any) -> str:
+    """Normalize a full futures identity; never infer a venue from a ticker."""
+    symbol = str(value or "").strip().upper()
+    if (
+        not symbol or symbol.count("@") != 1
+        or any(character.isspace() for character in symbol)
+    ):
+        raise FuturesPaperStateError("futures contract symbol must include an explicit MIC")
+    ticker, mic = symbol.split("@", 1)
+    if not ticker or not mic:
+        raise FuturesPaperStateError("futures contract symbol must include an explicit MIC")
+    return symbol
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesPaperPosition:
     symbol: str
@@ -242,6 +256,7 @@ class FuturesPaperStateStore:
         fee: Decimal | str | int | float,
     ) -> FuturesPaperFillResult:
         """Apply one fill atomically; duplicate fill IDs are acknowledged, not replayed."""
+        contract_symbol = _exact_contract_symbol(spec.symbol)
         fill_id = str(fill_id or "").strip()
         order_id = str(order_id or "").strip()
         if not fill_id or not order_id:
@@ -266,7 +281,7 @@ class FuturesPaperStateStore:
             existing = db.execute("SELECT * FROM fills WHERE fill_id=?", (fill_id,)).fetchone()
             if existing:
                 expected = (
-                    order_id, spec.symbol, side, quantity, str(fill_price), str(fill_fee)
+                    order_id, contract_symbol, side, quantity, str(fill_price), str(fill_fee)
                 )
                 stored = (
                     existing["order_id"], existing["symbol"], existing["side"],
@@ -274,13 +289,13 @@ class FuturesPaperStateStore:
                 )
                 if stored != expected:
                     raise FuturesPaperStateError("fill_id already exists with different fill data")
-                row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
+                row = db.execute("SELECT * FROM positions WHERE symbol=?", (contract_symbol,)).fetchone()
                 db.commit()
                 return FuturesPaperFillResult(fill_id, True, 0, 0, Decimal(0), self._position(row))
 
             order = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
             if order is not None:
-                if order["symbol"] != spec.symbol or order["side"] != side:
+                if order["symbol"] != contract_symbol or order["side"] != side:
                     raise FuturesPaperStateError("fill does not match the recorded order identity")
                 if order["status"] in self.TERMINAL_ORDER_STATUSES:
                     raise FuturesPaperStateError("cannot apply a fill to a terminal PAPER order")
@@ -288,7 +303,7 @@ class FuturesPaperStateStore:
                 if quantity > remaining_order_quantity:
                     raise FuturesPaperStateError("fill quantity exceeds the recorded order's remaining quantity")
 
-            row = db.execute("SELECT * FROM positions WHERE symbol=?", (spec.symbol,)).fetchone()
+            row = db.execute("SELECT * FROM positions WHERE symbol=?", (contract_symbol,)).fetchone()
             current = self._position(row)
             closed = opened = 0
             realized_delta = Decimal(0)
@@ -340,17 +355,17 @@ class FuturesPaperStateStore:
 
             db.execute(
                 "INSERT INTO fills(fill_id,order_id,symbol,side,quantity,price,fee,applied_at) VALUES(?,?,?,?,?,?,?,?)",
-                (fill_id, order_id, spec.symbol, side, quantity, str(fill_price), str(fill_fee), timestamp),
+                (fill_id, order_id, contract_symbol, side, quantity, str(fill_price), str(fill_fee), timestamp),
             )
             if closed:
                 db.execute(
                     "INSERT INTO realized_events(fill_id,symbol,realized_pnl_delta,occurred_at) VALUES(?,?,?,?)",
-                    (fill_id, spec.symbol, str(realized_delta), timestamp),
+                    (fill_id, contract_symbol, str(realized_delta), timestamp),
                 )
             if closed_trade_pnl is not None:
                 db.execute(
                     "INSERT INTO trade_outcomes(close_fill_id,symbol,realized_pnl,closed_at) VALUES(?,?,?,?)",
-                    (fill_id, spec.symbol, str(closed_trade_pnl), timestamp),
+                    (fill_id, contract_symbol, str(closed_trade_pnl), timestamp),
                 )
 
             db.execute(
@@ -372,7 +387,7 @@ class FuturesPaperStateStore:
                       entry_fees_remaining=excluded.entry_fees_remaining,
                       realized_pnl=excluded.realized_pnl, margin_reserved=excluded.margin_reserved,
                       updated_at=excluded.updated_at
-                """, (spec.symbol, remaining_side, remaining_qty, str(average), str(entry_fees),
+                """, (contract_symbol, remaining_side, remaining_qty, str(average), str(entry_fees),
                       str(position_realized), str(margin), timestamp))
             else:
                 db.execute("DELETE FROM positions WHERE symbol=?", (spec.symbol,))
@@ -401,8 +416,8 @@ class FuturesPaperStateStore:
         execution_report_json: str | None = None,
     ) -> FuturesPaperOrder:
         order_id = str(order_id or "").strip()
-        symbol = str(symbol or "").strip().upper()
-        if not order_id or not symbol or side not in {"BUY", "SELL"}:
+        symbol = _exact_contract_symbol(symbol)
+        if not order_id or side not in {"BUY", "SELL"}:
             raise FuturesPaperStateError("valid order_id, symbol and side are required")
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
             raise FuturesPaperStateError("order quantity must be a positive integer")
