@@ -95,8 +95,11 @@ def evaluate_futures_paper_candidate(
         reasons.append("SCENARIO_HAS_BLOCKERS")
     if not scenario.evidence:
         reasons.append("SCENARIO_EVIDENCE_MISSING")
-    scenario_symbol = scenario.symbol.strip().upper().split("@", 1)[0]
-    contract_symbol = contract.symbol.strip().upper().split("@", 1)[0]
+    # The full instrument key includes the market identifier (MIC). Do not
+    # collapse it to a ticker root: the same ticker on another venue is a
+    # different contract and must never pass the PAPER identity gate.
+    scenario_symbol = str(scenario.symbol or "").strip().upper()
+    contract_symbol = contract.symbol.strip().upper()
     if not scenario_symbol or scenario_symbol != contract_symbol:
         reasons.append("CONTRACT_SCENARIO_SYMBOL_MISMATCH")
 
