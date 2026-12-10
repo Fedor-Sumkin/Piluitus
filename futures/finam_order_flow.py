@@ -219,6 +219,14 @@ class FinamOrderFlowShadow:
             return None
         previous = self._books.get(symbol)
         if previous is not None:
+            # Never let a delayed/replayed snapshot roll the live book backwards.
+            if (
+                state.received_monotonic <= previous.received_monotonic
+                or state.event_time < previous.event_time
+            ):
+                self.invalidate_book(symbol)
+                self._rejected["out_of_order_book"] += 1
+                return None
             self._previous_books[symbol] = previous
         self._books[symbol] = state
         return self.snapshot(symbol, now_monotonic=received)
@@ -258,7 +266,22 @@ class FinamOrderFlowShadow:
         except (OrderFlowDataError, TypeError, ValueError, ArithmeticError):
             self._rejected["malformed_trade"] += 1
             return None
-        self._trades[symbol].append(trade)
+        recent_trades = self._trades[symbol]
+        if recent_trades:
+            latest = recent_trades[-1]
+            # Trade prints are consumed in stream order; delayed/replayed prints
+            # must not contaminate tick-rule classification or trade delta.
+            if (
+                trade.received_monotonic <= latest.received_monotonic
+                or trade.event_time < latest.event_time
+                or (
+                    trade.trade_id is not None
+                    and any(item.trade_id == trade.trade_id for item in recent_trades)
+                )
+            ):
+                self._rejected["out_of_order_or_duplicate_trade"] += 1
+                return None
+        recent_trades.append(trade)
         return self.snapshot(symbol, now_monotonic=received)
 
     def latest_book(self, symbol: str) -> OrderBookState | None:
