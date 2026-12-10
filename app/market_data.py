@@ -65,8 +65,9 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0}
         self._connected = False
+        self._stream_generation = 0
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
@@ -75,6 +76,8 @@ class FuturesMarketDataManager:
         if not str(getattr(self.broker, "jwt_token", "") or "").strip():
             raise RuntimeError("Finam JWT is not available")
         self._stop = asyncio.Event()
+        self._stream_generation += 1
+        self._drain_queue()
         self._error = None
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0}
         self._last_event_monotonic = {"order_book": None, "trades": None}
@@ -97,7 +100,24 @@ class FuturesMarketDataManager:
                 }, ensure_ascii=False))
                 await asyncio.sleep(0.025)
 
+    def _drain_queue(self) -> int:
+        """Discard queued events from a prior/ending stream generation."""
+        dropped = 0
+        while True:
+            try:
+                self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            else:
+                self.queue.task_done()
+                dropped += 1
+        return dropped
+
     async def _notify_disconnect(self) -> None:
+        # Invalidate the generation before draining: a consumer must never
+        # apply queued events from the stream that just disconnected.
+        self._stream_generation += 1
+        self._counts["session_dropped"] += self._drain_queue()
         # A reconnect must obtain fresh observations for every contract; never
         # carry pre-disconnect feed timestamps into the new stream session.
         self._last_event_monotonic = {"order_book": None, "trades": None}
@@ -234,6 +254,10 @@ class FuturesMarketDataManager:
                         received = float(event.get("received_monotonic") or 0.0)
                     except (TypeError, ValueError, OverflowError):
                         received = 0.0
+                    generation = event.get("_stream_generation", self._stream_generation)
+                    if generation != self._stream_generation:
+                        self._counts["session_dropped"] += 1
+                        continue
                     now = time.monotonic()
                     age = now - received
                     if (
@@ -352,6 +376,7 @@ class FuturesMarketDataManager:
             "symbol_health": symbol_health,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "counts": dict(self._counts), "queue_depth": queue_depth,
+            "stream_generation": self._stream_generation,
             "ready_for_paper": not ready_reasons,
             "readiness_reasons": ready_reasons,
             "feed_health": {
