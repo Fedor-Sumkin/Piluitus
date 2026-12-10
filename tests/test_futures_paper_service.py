@@ -443,3 +443,55 @@ def test_recovery_rejects_same_root_contract_with_wrong_mic_without_mutation(tmp
     assert FuturesPaperStateStore(path).export_state() == before
 
 
+
+
+
+def test_concurrent_recovery_replays_are_atomic_and_idempotent(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    report = make_report()
+    original_apply = store.apply_fill
+    calls = 0
+
+    def interrupt_after_first_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated interruption before second fill")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", interrupt_after_first_fill)
+    with pytest.raises(RuntimeError, match="before second fill"):
+        service.commit_report(
+            spec=make_spec(), order_id="concurrent-recovery", report=report,
+        )
+
+    # Independent service/store instances model simultaneous workers after restart.
+    restarted_services = [
+        FuturesPaperExecutionService(FuturesPaperStateStore(path))
+        for _ in range(8)
+    ]
+
+    def recover(candidate):
+        return candidate.recover_report(
+            spec=make_spec(), order_id="concurrent-recovery",
+        )
+
+    with ThreadPoolExecutor(max_workers=len(restarted_services)) as pool:
+        results = list(pool.map(recover, restarted_services))
+
+    final_store = FuturesPaperStateStore(path)
+    order = final_store.get_order("concurrent-recovery")
+    assert order is not None
+    assert order.status == "FILLED"
+    assert order.filled_quantity == 2
+    position = final_store.get_position(make_spec().symbol)
+    assert position is not None
+    assert position.quantity == 2
+    assert final_store.portfolio_totals()["fees_total"] == Decimal("4")
+    assert final_store.audit_ledger().consistent
+    assert all(result.order.status == "FILLED" for result in results)
+    assert all(result.order.filled_quantity == 2 for result in results)
