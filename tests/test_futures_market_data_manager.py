@@ -400,3 +400,52 @@ def test_consumer_rejects_event_tagged_with_old_stream_generation():
         assert manager.status()["counts"]["session_dropped"] == 1
 
     asyncio.run(scenario())
+
+class DisconnectOnceWebSocket(FakeWebSocket):
+    def __init__(self):
+        super().__init__()
+        self.recv_count = 0
+
+    async def recv(self):
+        self.recv_count += 1
+        if self.recv_count == 1:
+            return await super().recv()
+        raise ConnectionError("simulated Finam disconnect")
+
+
+def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
+    sockets = [DisconnectOnceWebSocket(), FakeWebSocket()]
+    calls = []
+
+    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None):
+        socket = sockets[len(calls)]
+        calls.append({"headers": extra_headers, "socket": socket})
+        return FakeConnection(socket)
+
+    monkeypatch.setattr("app.market_data.websockets.connect", fake_connect)
+    broker = FakeBroker()
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+
+    async def scenario():
+        await manager.start(["RIH7@RTSX", "SIH7@RTSX"])
+        for _ in range(2500):
+            if broker.connect_calls and manager.status()["status"] == "RUNNING":
+                break
+            await asyncio.sleep(0.001)
+        assert broker.connect_calls == 1
+        assert len(calls) == 2
+        assert calls[0]["headers"] == {"Authorization": "test-jwt"}
+        assert calls[1]["headers"] == {"Authorization": "refreshed-jwt"}
+        expected = [
+            (kind, symbol)
+            for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES")
+            for symbol in ("RIH7@RTSX", "SIH7@RTSX")
+        ]
+        for call in calls:
+            sent = call["socket"].sent
+            assert [(item["type"], item["data"]["symbol"]) for item in sent] == expected
+            assert all(item["action"] == "SUBSCRIBE" for item in sent)
+        assert broker._order_book_snapshot_required == {"RIH7@RTSX", "SIH7@RTSX"}
+        await manager.stop()
+
+    asyncio.run(scenario())
