@@ -512,9 +512,13 @@ class FuturesPaperStateStore:
 
     def find_stuck_orders(self, *, now: datetime, max_age_seconds: Decimal | str | int) -> tuple[FuturesPaperOrder, ...]:
         age_limit = _money(max_age_seconds, "max_age_seconds", allow_zero=False)
-        if now.tzinfo is None:
+        if (
+            not isinstance(now, datetime)
+            or now.tzinfo is None
+            or now.utcoffset() is None
+        ):
             raise FuturesPaperStateError("now must be timezone-aware")
-        cutoff = now.timestamp() - float(age_limit)
+        cutoff = now.astimezone(timezone.utc).timestamp() - float(age_limit)
         with self._connect() as db:
             rows = db.execute(
                 "SELECT * FROM orders WHERE status NOT IN ('FILLED','CANCELLED','REJECTED','EXPIRED')"
@@ -524,10 +528,16 @@ class FuturesPaperStateStore:
             order = self._order(row)
             assert order is not None
             try:
-                updated = datetime.fromisoformat(order.updated_at).timestamp()
-            except ValueError:
+                updated_at = datetime.fromisoformat(order.updated_at)
+            except (TypeError, ValueError, OverflowError):
+                # An undecodable timestamp cannot prove that the order is fresh.
+                stuck.append(order)
                 continue
-            if updated <= cutoff:
+            if updated_at.tzinfo is None or updated_at.utcoffset() is None:
+                # Do not interpret naive timestamps in the host machine timezone.
+                stuck.append(order)
+                continue
+            if updated_at.astimezone(timezone.utc).timestamp() <= cutoff:
                 stuck.append(order)
         return tuple(stuck)
 

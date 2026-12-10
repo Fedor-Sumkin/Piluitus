@@ -148,6 +148,43 @@ def test_stuck_order_detection_ignores_terminal_orders(tmp_path):
     assert [order.order_id for order in stuck] == ["old"]
 
 
+def test_stuck_order_detection_fails_closed_on_invalid_or_naive_timestamps(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    for order_id in ("old", "naive", "malformed", "fresh", "terminal"):
+        store.record_order(
+            order_id=order_id, symbol="SI-3.27@RTSX", side="BUY", quantity=1,
+        )
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE orders SET updated_at=? WHERE order_id='old'",
+            ((now - timedelta(hours=1)).isoformat(),),
+        )
+        db.execute(
+            "UPDATE orders SET updated_at=? WHERE order_id='naive'",
+            (datetime(2026, 12, 10, 9).isoformat(),),
+        )
+        db.execute(
+            "UPDATE orders SET updated_at='not-a-timestamp' WHERE order_id='malformed'"
+        )
+        db.execute(
+            "UPDATE orders SET updated_at=? WHERE order_id='fresh'",
+            ((now - timedelta(seconds=1)).isoformat(),),
+        )
+        db.execute(
+            "UPDATE orders SET updated_at=? WHERE order_id='terminal'",
+            ((now - timedelta(hours=1)).isoformat(),),
+        )
+    store.update_order_status("terminal", "CANCELLED")
+    stuck = store.find_stuck_orders(now=now, max_age_seconds=300)
+    assert {order.order_id for order in stuck} == {"old", "naive", "malformed"}
+
+    with pytest.raises(FuturesPaperStateError, match="timezone-aware"):
+        store.find_stuck_orders(
+            now=datetime(2026, 12, 10, 12, 0), max_age_seconds=300,
+        )
+
+
 def test_variable_tick_contract_requires_verified_price_cost_for_pnl(tmp_path):
     from futures.contracts import PriceTickBand
 

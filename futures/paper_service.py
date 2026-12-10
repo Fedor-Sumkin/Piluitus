@@ -109,6 +109,27 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("filled execution report is missing average_price")
         if not report.filled_quantity and report.average_price is not None:
             raise FuturesPaperServiceError("unfilled execution report cannot have average_price")
+        if report.filled_quantity:
+            average_price = Decimal(str(report.average_price))
+            if not average_price.is_finite() or average_price <= 0:
+                raise FuturesPaperServiceError("execution report average_price is invalid")
+            weighted_notional = sum(
+                (Decimal(str(fill.price)) * fill.quantity for fill in report.fills),
+                Decimal(0),
+            )
+            if weighted_notional / report.filled_quantity != average_price:
+                raise FuturesPaperServiceError("execution report average_price does not match its fills")
+
+        for value, name in (
+            (report.latency_ms, "latency_ms"),
+            (report.adverse_selection_ticks, "adverse_selection_ticks"),
+        ):
+            try:
+                parsed_value = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                raise FuturesPaperServiceError(f"execution report {name} is invalid") from None
+            if not parsed_value.is_finite() or parsed_value < 0:
+                raise FuturesPaperServiceError(f"execution report {name} is invalid")
 
         report_payload = json.dumps({
             "symbol": report.symbol,

@@ -216,6 +216,47 @@ def test_same_order_id_cannot_be_reused_for_different_report(tmp_path):
         service.commit_report(spec=make_spec(), order_id="paper-order", report=changed)
 
 
+def test_report_average_price_must_match_weighted_fills(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=2,
+        filled_quantity=2, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("4"),
+        fills=(
+            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+        ),
+        latency_ms=Decimal("20"), adverse_selection_ticks=Decimal("0"),
+        reason="bad weighted average",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="average_price does not match"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="bad-average-order", report=report,
+        )
+    assert store.list_orders() == ()
+    assert store.get_execution_report("bad-average-order") is None
+
+
+def test_execution_report_rejects_non_finite_latency_and_adverse_selection(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=2,
+        filled_quantity=2, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100.5"), total_fee=Decimal("4"),
+        fills=(
+            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+        ),
+        latency_ms=Decimal("NaN"), adverse_selection_ticks=Decimal("0"),
+        reason="bad latency",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="latency_ms is invalid"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="bad-latency-order", report=report,
+        )
+    assert store.list_orders() == ()
+
+
 def test_invalid_report_is_rejected_before_order_or_position_is_created(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     invalid = FuturesPaperExecutionReport(
