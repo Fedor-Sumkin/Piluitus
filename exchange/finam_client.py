@@ -331,6 +331,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         legacy_client_id: str,
         account_details: dict[str, dict[str, Any]],
         is_demo: bool,
+        *,
+        allow_single_account_selection: bool = True,
     ) -> tuple[str, str]:
         """Choose only an account authorized by the current JWT session."""
         ids = list(dict.fromkeys(str(value).strip() for value in account_ids if str(value).strip()))
@@ -363,7 +365,7 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
         if legacy_client_id and legacy_client_id in ids:
             return "", "FINAM_CLIENT_ID_mode_mismatch"
 
-        if len(ids) == 1:
+        if len(ids) == 1 and allow_single_account_selection:
             only_id = ids[0]
             if not mode_matches(only_id):
                 return "", "single_account_mode_mismatch"
@@ -451,7 +453,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOr
                     value for value in account_ids if value not in mismatched_identity_ids
                 ]
                 selected, source = self._choose_account_id(
-                    verified_account_ids, explicit_id, legacy_id, account_details, self.is_demo
+                    verified_account_ids, explicit_id, legacy_id, account_details, self.is_demo,
+                    allow_single_account_selection=len(account_ids) == 1,
                 )
                 if not selected:
                     if mismatched_identity_ids:
