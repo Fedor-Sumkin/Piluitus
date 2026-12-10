@@ -90,20 +90,20 @@ def _validate_request(
     ):
         raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
     for level in (*book.bids, *book.asks):
-        tick = spec.price_tick_for(level.price)
+        price = _decimal(level.price, "book level price")
+        level_quantity = _decimal(level.quantity, "book depth quantity")
+        tick = spec.price_tick_for(price)
         if tick is None:
             raise FuturesPaperExecutionError("book price is outside verified price tick bands")
-        if level.price % tick != 0:
+        if price % tick != 0:
             raise FuturesPaperExecutionError("book contains prices not aligned to price tick for their band")
+        if level_quantity != level_quantity.to_integral_value():
+            raise FuturesPaperExecutionError("book depth must use whole contract quantities")
     if tuple(sorted((x.price for x in book.bids), reverse=True)) != tuple(x.price for x in book.bids):
         raise FuturesPaperExecutionError("bid depth is not sorted best-to-worst")
     if tuple(sorted(x.price for x in book.asks)) != tuple(x.price for x in book.asks):
         raise FuturesPaperExecutionError("ask depth is not sorted best-to-worst")
-    for level in (*book.bids, *book.asks):
-        if level.quantity <= 0:
-            raise FuturesPaperExecutionError("book depth quantities must be positive")
-        if level.quantity != level.quantity.to_integral_value():
-            raise FuturesPaperExecutionError("book depth must use whole contract quantities")
+
     latency = _decimal(latency_ms, "latency_ms", non_negative=True)
     adverse = _decimal(adverse_selection_ticks, "adverse_selection_ticks", non_negative=True)
     if adverse != adverse.to_integral_value():
