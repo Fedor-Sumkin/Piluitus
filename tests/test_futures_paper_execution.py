@@ -229,3 +229,21 @@ def test_execution_rejects_non_numeric_or_invalid_depth_price(bad_price):
             spec=make_spec(), book=book, side="BUY", quantity=1,
             fee_per_contract="0", now_monotonic=10.1,
         )
+
+
+
+@pytest.mark.parametrize("snapshot_flag", ["false", 1, None])
+def test_execution_rejects_non_boolean_snapshot_flag(snapshot_flag):
+    with pytest.raises(FuturesPaperExecutionError, match="snapshot flag must be boolean"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(is_snapshot=snapshot_flag),
+            side="BUY", quantity=1, fee_per_contract="0", now_monotonic=10.1,
+        )
+
+
+def test_execution_rejects_non_order_book_input():
+    with pytest.raises(FuturesPaperExecutionError, match="OrderBookState"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=None, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
