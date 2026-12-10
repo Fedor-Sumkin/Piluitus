@@ -13,7 +13,7 @@ from typing import Mapping
 from futures.contracts import FuturesContractSpec
 from futures.economics import calculate_gross_pnl, calculate_required_margin
 from futures.order_flow import OrderBookState
-from futures.portfolio_state import FuturesPaperPosition, FuturesPaperStateStore
+from futures.portfolio_state import FuturesPaperStateStore
 
 
 class FuturesPortfolioRiskError(ValueError):
