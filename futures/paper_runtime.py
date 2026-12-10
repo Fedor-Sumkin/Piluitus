@@ -203,6 +203,11 @@ class FuturesPaperRuntime:
                 now_monotonic=now_monotonic,
                 max_book_age_sec=self.max_book_age_sec,
             )
+            entry_price = (
+                book.asks[0].price
+                if observation.scenario.direction == "BUY"
+                else book.bids[0].price
+            )
             sizing = calculate_futures_paper_position_size(
                 config=self.paper_policy,
                 contract=spec,
@@ -210,6 +215,7 @@ class FuturesPaperRuntime:
                 stop_distance_ticks=stop_distance_ticks,
                 slippage_ticks_per_side=slippage_ticks_per_side,
                 available_margin=max(Decimal("0"), portfolio.available_equity),
+                entry_price=entry_price,
             )
         except (FuturesPaperPolicyError, AttributeError, TypeError) as exc:
             reason = "FUTURES_PAPER_SIZING_BLOCKED"

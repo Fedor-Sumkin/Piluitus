@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+import threading
 from math import isfinite
 from typing import Any, Callable, Mapping
 from datetime import datetime, timezone
@@ -295,6 +296,7 @@ class FuturesRuntime:
         self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
         self.paper_control = FuturesPaperOperatorControl()
         self.paper_worker = FuturesPaperWorker()
+        self._paper_lifecycle_lock = threading.RLock()
         self._paper_runtime: FuturesPaperRuntime | None = None
         self._paper_exit_manager: FuturesPaperExitManager | None = None
 
@@ -534,6 +536,10 @@ class FuturesRuntime:
             }
 
     def start_paper(self) -> dict[str, Any]:
+        with self._paper_lifecycle_lock:
+            return self._start_paper_locked()
+
+    def _start_paper_locked(self) -> dict[str, Any]:
         """Start the local PAPER worker only after explicit operator action and recovery."""
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
@@ -718,11 +724,13 @@ class FuturesRuntime:
         return self._paper_status()
 
     def stop_paper(self) -> dict[str, Any]:
-        self.paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
-        self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
-        self._paper_runtime = None
-        self._paper_exit_manager = None
-        return self._paper_status()
+        with self._paper_lifecycle_lock:
+            self.paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
+            self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
+            self._paper_runtime = None
+            self._paper_exit_manager = None
+            return self._paper_status()
+
 
     def _paper_status(self) -> dict[str, Any]:
         worker = self.paper_worker.status()
