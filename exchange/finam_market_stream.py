@@ -209,6 +209,14 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
+
+def _order_book_state_key_for_symbol(symbol: object) -> str:
+    """Match the parser's exact state key without collapsing non-MISX MICs."""
+    instrument = str(symbol or "").strip().upper()
+    if not instrument:
+        return ""
+    return instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
+
 def _find_order_book_subscription_for_state_key(state_key: object, subscribed_symbols: Iterable[str]) -> str | None:
     """Resolve an exact parser state key to its active provider subscription."""
     expected = str(state_key or "").strip().upper()
@@ -220,12 +228,6 @@ def _find_order_book_subscription_for_state_key(state_key: object, subscribed_sy
     )
     return matches[0] if matches else None
 
-
-    """Match the parser's exact state key without collapsing non-MISX MICs."""
-    instrument = str(symbol or "").strip().upper()
-    if not instrument:
-        return ""
-    return instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
 
 
 def _should_resync_position_order_book(
@@ -1676,11 +1678,6 @@ class FinamMarketStreamMixin:
     # ------------------------------------------------------------------
     # 4️⃣  PLACE_ORDER
     # ------------------------------------------------------------------
-    """Match the parser's exact state key without collapsing non-MISX MICs."""
-    instrument = str(symbol or "").strip().upper()
-    if not instrument:
-        return ""
-    return instrument.split("@", 1)[0] if instrument.endswith("@MISX") else instrument
 
 
 def _should_resync_position_order_book(
