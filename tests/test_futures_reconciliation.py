@@ -270,3 +270,65 @@ def test_malformed_snapshot_reason_container_is_untrusted(tmp_path, reasons):
     assert not result.trusted
     assert not result.consistent
     assert "SNAPSHOT_INVALID:REASONS_COLLECTION" in result.reasons
+
+
+
+def test_incomplete_snapshot_does_not_report_false_local_position_missing_at_broker(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with store._connect() as db:
+        db.execute(
+            """INSERT INTO positions
+               (symbol, side, quantity, average_entry_price, entry_fees_remaining,
+                realized_pnl, margin_reserved, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("Si-3.27@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
+        )
+
+    incomplete = snapshot(
+        complete=False,
+        positions=(),
+        reasons=("ORDER_STATUS_UNSUPPORTED:UNKNOWN",),
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=incomplete, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INCOMPLETE" in result.reasons
+    assert not any(reason.startswith("POSITION_MISMATCH:") for reason in result.reasons)
+
+
+def test_invalid_snapshot_collection_does_not_compare_empty_fallback_with_local_state(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with store._connect() as db:
+        db.execute(
+            """INSERT INTO positions
+               (symbol, side, quantity, average_entry_price, entry_fees_remaining,
+                realized_pnl, margin_reserved, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("Si-3.27@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
+        )
+
+    malformed = FuturesAccountSnapshot(
+        source="FINAM_READ_ONLY",
+        observed_at=datetime.now(timezone.utc),
+        complete=True,
+        positions=None,
+        orders=(),
+    )
+    result = reconcile_futures_account(
+        store=store, snapshot=malformed, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert "SNAPSHOT_INVALID:POSITIONS_COLLECTION" in result.reasons
+    assert not any(reason.startswith("POSITION_MISMATCH:") for reason in result.reasons)
+
+
+def test_non_snapshot_input_fails_closed_without_raising(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store, snapshot=None, now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert result.reasons == ("SNAPSHOT_INVALID:SNAPSHOT_TYPE",)
