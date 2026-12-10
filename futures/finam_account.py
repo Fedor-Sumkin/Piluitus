@@ -135,6 +135,13 @@ def _declared_ids(
                 nested_order = raw_order.get("order")
                 if isinstance(nested_order, dict):
                     collect(nested_order, allow_id=False, label=f"ORDER_{index}_BODY")
+                nested_sltp_order = raw_order.get("sltp_order")
+                if isinstance(nested_sltp_order, dict):
+                    collect(
+                        nested_sltp_order,
+                        allow_id=False,
+                        label=f"ORDER_{index}_SLTP",
+                    )
                 nested_account = raw_order.get("account")
                 if isinstance(nested_account, dict):
                     collect(nested_account, allow_id=True, label=f"ORDER_{index}_ACCOUNT")
