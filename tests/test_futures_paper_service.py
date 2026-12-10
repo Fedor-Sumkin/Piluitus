@@ -733,3 +733,40 @@ def test_commit_rejects_invalid_report_quantity_and_fill_container_before_persis
     assert store.get_order("invalid-report-shape") is None
     assert store.get_execution_report("invalid-report-shape") is None
     assert store.audit_ledger().consistent
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("adverse_selection_ticks", Decimal("0.5")),
+        ("slippage_ticks", Decimal("0.5")),
+        ("adverse_selection_ticks", Decimal("-1")),
+        ("slippage_ticks", Decimal("NaN")),
+    ],
+)
+def test_commit_rejects_invalid_execution_cost_ticks_before_persistence(tmp_path, field, value):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = replace(make_report(), **{field: value})
+
+    with pytest.raises(FuturesPaperServiceError, match=field):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="invalid-execution-cost-ticks", report=report,
+        )
+
+    assert store.get_order("invalid-execution-cost-ticks") is None
+    assert store.get_execution_report("invalid-execution-cost-ticks") is None
+    assert store.list_positions() == ()
+    assert store.audit_ledger().consistent
+
+
+def test_commit_rejects_blank_execution_reason_before_persistence(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    report = replace(make_report(), reason="  ")
+
+    with pytest.raises(FuturesPaperServiceError, match="reason"):
+        FuturesPaperExecutionService(store).commit_report(
+            spec=make_spec(), order_id="blank-execution-reason", report=report,
+        )
+
+    assert store.get_order("blank-execution-reason") is None
+    assert store.audit_ledger().consistent
