@@ -8,7 +8,10 @@ from math import isfinite
 import time
 from typing import Any, Callable, Iterable
 import websockets
-from exchange.finam_market_stream import _coalesce_queued_market_event, _websocket_keepalive_settings
+from exchange.finam_market_stream import (
+    _coalesce_queued_market_event, _order_book_state_key_for_symbol,
+    _websocket_keepalive_settings,
+)
 
 logger = logging.getLogger("Piluitus.FuturesMarketData")
 
@@ -148,6 +151,18 @@ class FuturesMarketDataManager:
                         "open_timeout": 10,
                     }
                     self.broker._order_book_state.clear()
+                    snapshot_required = getattr(self.broker, "_order_book_snapshot_required", None)
+                    if isinstance(snapshot_required, set):
+                        snapshot_required.clear()
+                        snapshot_required.update(
+                            key for key in (
+                                _order_book_state_key_for_symbol(symbol)
+                                for symbol in self.symbols
+                            ) if key
+                        )
+                    crossed_episodes = getattr(self.broker, "_crossed_bbo_since", None)
+                    if isinstance(crossed_episodes, dict):
+                        crossed_episodes.clear()
                     async with websockets.connect(self.broker.ws_endpoint, **kwargs) as ws:
                         deadline = asyncio.get_running_loop().time() + 10.0
                         while True:
