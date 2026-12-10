@@ -184,3 +184,23 @@ def test_daily_loss_limit_uses_fixed_starting_equity_after_profit_growth(tmp_pat
     assert marked.equity > Decimal("200000")
     assert decision.daily_loss_limit == Decimal("3000")
     assert "DAILY_LOSS_LIMIT_REACHED" in decision.blockers
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_consecutive_losses", 1.5),
+        ("max_consecutive_losses", True),
+        ("max_open_positions", 1.5),
+        ("max_open_positions", True),
+    ],
+)
+def test_portfolio_risk_rejects_non_integer_count_limits(tmp_path, field, value):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    policy = FuturesPortfolioRiskPolicy(**{field: value})
+    with pytest.raises(FuturesPortfolioRiskError, match="positive integer"):
+        evaluate_portfolio_risk(
+            snapshot=snapshot(store),
+            daily_realized_pnl="0",
+            consecutive_losses=0,
+            policy=policy,
+        )
