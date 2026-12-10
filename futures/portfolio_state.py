@@ -92,6 +92,12 @@ class FuturesPaperStateStore:
         "CANCELLED", "REJECTED", "EXPIRED",
     })
     TERMINAL_ORDER_STATUSES = frozenset({"FILLED", "CANCELLED", "REJECTED", "EXPIRED"})
+    ORDER_STATUS_TRANSITIONS = {
+        "NEW": frozenset({"WORKING", "CANCEL_PENDING", "CANCELLED", "REJECTED", "EXPIRED"}),
+        "WORKING": frozenset({"CANCEL_PENDING", "CANCELLED", "REJECTED", "EXPIRED"}),
+        "PARTIAL": frozenset({"CANCEL_PENDING", "CANCELLED", "REJECTED", "EXPIRED"}),
+        "CANCEL_PENDING": frozenset({"CANCELLED", "REJECTED", "EXPIRED"}),
+    }
 
     def __init__(self, database_path: str | Path) -> None:
         if str(database_path) == ":memory:":
@@ -414,13 +420,25 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("invalid PAPER order status")
         now = _now_iso()
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
             if row is None:
                 raise FuturesPaperStateError("unknown PAPER order_id")
-            if row["status"] in self.TERMINAL_ORDER_STATUSES and status != row["status"]:
-                raise FuturesPaperStateError("terminal PAPER order status cannot be changed")
-            db.execute("UPDATE orders SET status=?, updated_at=? WHERE order_id=?", (status, now, order_id))
-            updated = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
+            current = row["status"]
+            if status == current:
+                updated = row
+            else:
+                if current in self.TERMINAL_ORDER_STATUSES:
+                    raise FuturesPaperStateError("terminal PAPER order status cannot be changed")
+                if status not in self.ORDER_STATUS_TRANSITIONS.get(current, frozenset()):
+                    raise FuturesPaperStateError(
+                        f"invalid PAPER order status transition: {current}->{status}"
+                    )
+                db.execute(
+                    "UPDATE orders SET status=?, updated_at=? WHERE order_id=?",
+                    (status, now, order_id),
+                )
+                updated = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
         result = self._order(updated)
         assert result is not None
         return result
