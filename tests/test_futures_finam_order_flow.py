@@ -276,5 +276,56 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
             1_800_000_000.5,
         )
 
+    def test_out_of_order_book_invalidates_previous_snapshot(self) -> None:
+        self.assertIsNotNone(self.shadow.ingest_order_book(self.book_event(100.0)))
+        delayed = self.book_event(100.2)
+        delayed["order_book_timestamp"] = "2020-01-01T00:00:00Z"
+        self.assertIsNone(self.shadow.ingest_order_book(delayed))
+        self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["out_of_order_book"], 1
+        )
+
+    def test_non_increasing_book_receive_clock_is_rejected(self) -> None:
+        self.assertIsNotNone(self.shadow.ingest_order_book(self.book_event(100.0)))
+        self.assertIsNone(self.shadow.ingest_order_book(self.book_event(100.0)))
+        self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["out_of_order_book"], 1
+        )
+
+    def test_out_of_order_and_duplicate_trades_do_not_change_order_flow(self) -> None:
+        self.shadow.ingest_order_book(self.book_event(100.0))
+        first = {
+            "symbol": "SI-3.27@RTSX", "price": "92001", "size": "2",
+            "side": "BUY", "trade_id": "trade-1", "timestamp": self.stamp,
+            "received_monotonic": 100.1,
+        }
+        accepted = self.shadow.ingest_trade(first)
+        self.assertIsNotNone(accepted)
+        duplicate = {**first, "received_monotonic": 100.2}
+        self.assertIsNone(self.shadow.ingest_trade(duplicate))
+        delayed = {
+            **first, "trade_id": "trade-2", "received_monotonic": 100.3,
+            "timestamp": "2020-01-01T00:00:00Z",
+        }
+        self.assertIsNone(self.shadow.ingest_trade(delayed))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["out_of_order_or_duplicate_trade"], 2
+        )
+        self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 1)
+
+    def test_trade_receive_clock_must_increase(self) -> None:
+        self.shadow.ingest_order_book(self.book_event(100.0))
+        event = {
+            "symbol": "SI-3.27@RTSX", "price": "92001", "size": "2",
+            "side": "BUY", "timestamp": self.stamp, "received_monotonic": 100.1,
+        }
+        self.assertIsNotNone(self.shadow.ingest_trade(event))
+        self.assertIsNone(self.shadow.ingest_trade({**event, "received_monotonic": 100.1}))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["out_of_order_or_duplicate_trade"], 1
+        )
+
 if __name__ == "__main__":
     unittest.main()
