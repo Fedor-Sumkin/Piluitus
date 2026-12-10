@@ -53,6 +53,8 @@ class FuturesAccountReconciliation:
 def _position_map(items: tuple[ExternalPosition, ...]) -> dict[str, tuple[str, int]]:
     result: dict[str, tuple[str, int]] = {}
     for item in items:
+        if not isinstance(item, ExternalPosition):
+            raise ValueError("invalid external position record")
         symbol = str(item.symbol or "").strip().upper()
         if not symbol or item.side not in {"BUY", "SELL"}:
             raise ValueError("invalid external position identity or side")
@@ -67,6 +69,8 @@ def _position_map(items: tuple[ExternalPosition, ...]) -> dict[str, tuple[str, i
 def _order_map(items: tuple[ExternalOrder, ...]) -> dict[str, tuple[str, str, int, int, str]]:
     result: dict[str, tuple[str, str, int, int, str]] = {}
     for item in items:
+        if not isinstance(item, ExternalOrder):
+            raise ValueError("invalid external order record")
         order_id = str(item.order_id or "").strip()
         symbol = str(item.symbol or "").strip().upper()
         if not order_id or not symbol or item.side not in {"BUY", "SELL"}:
@@ -98,9 +102,18 @@ def reconcile_futures_account(
     """Compare local positions and all known orders; incomplete/stale snapshots fail closed."""
     # Preserve adapter-level diagnostics: an incomplete provider response must
     # remain explainable all the way to the UI and durable audit history.
-    reasons: list[str] = list(dict.fromkeys(
-        str(reason).strip() for reason in (snapshot.reasons or ()) if str(reason).strip()
-    ))
+    reasons: list[str] = []
+    raw_reasons = snapshot.reasons
+    if isinstance(raw_reasons, (tuple, list)):
+        for reason in raw_reasons:
+            if isinstance(reason, str) and reason.strip():
+                if reason.strip() not in reasons:
+                    reasons.append(reason.strip())
+            else:
+                reasons.append("SNAPSHOT_INVALID:REASON_ENTRY")
+    elif raw_reasons:
+        reasons.append("SNAPSHOT_INVALID:REASONS_COLLECTION")
+
     source = snapshot.source if isinstance(snapshot.source, str) else ""
     if not source.strip():
         reasons.append("SNAPSHOT_SOURCE_MISSING")
@@ -133,10 +146,21 @@ def reconcile_futures_account(
             reasons.append("SNAPSHOT_FROM_FUTURE")
         elif max_age_valid and age > max_snapshot_age_seconds:
             reasons.append("SNAPSHOT_STALE")
-    if not snapshot.complete:
+    if not isinstance(snapshot.complete, bool):
+        reasons.append("SNAPSHOT_INVALID:COMPLETE_FLAG")
+    elif not snapshot.complete:
         reasons.append("SNAPSHOT_INCOMPLETE")
 
+    positions_shape_valid = isinstance(snapshot.positions, tuple)
+    orders_shape_valid = isinstance(snapshot.orders, tuple)
+    if not positions_shape_valid:
+        reasons.append("SNAPSHOT_INVALID:POSITIONS_COLLECTION")
+    if not orders_shape_valid:
+        reasons.append("SNAPSHOT_INVALID:ORDERS_COLLECTION")
+
     try:
+        if not positions_shape_valid or not orders_shape_valid:
+            raise ValueError("snapshot collections must be tuples")
         external_positions = _position_map(snapshot.positions)
         external_orders = _order_map(snapshot.orders)
     except ValueError as exc:
@@ -173,7 +197,7 @@ def reconcile_futures_account(
                 f"ORDER_MISMATCH:{order_id}:local={local_tuple}:external={external}"
             )
 
-    trusted = not snapshot.reasons and not any(
+    trusted = not raw_reasons and not any(
         reason in {
             "SNAPSHOT_SOURCE_MISSING", "SNAPSHOT_TIMEZONE_MISSING",
             "SNAPSHOT_FROM_FUTURE", "SNAPSHOT_STALE", "SNAPSHOT_INCOMPLETE",
