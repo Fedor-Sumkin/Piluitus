@@ -124,7 +124,10 @@ class FuturesPaperExecutionService:
         if not report.filled_quantity and report.average_price is not None:
             raise FuturesPaperServiceError("unfilled execution report cannot have average_price")
         if report.filled_quantity:
-            average_price = Decimal(str(report.average_price))
+            try:
+                average_price = Decimal(str(report.average_price))
+            except (InvalidOperation, TypeError, ValueError):
+                raise FuturesPaperServiceError("execution report average_price is invalid") from None
             if not average_price.is_finite() or average_price <= 0:
                 raise FuturesPaperServiceError("execution report average_price is invalid")
             weighted_notional = sum(
