@@ -242,6 +242,18 @@ def _normalize_position_subscription_symbols(raw_positions: Iterable[object]) ->
         result.add(f"{ticker}@{mic}")
     return result
 
+def _position_rest_snapshot_ticker(symbol: object) -> str | None:
+    """Return a REST lookup ticker only for the legacy MISX equity route.
+
+    The REST order-book endpoint used here accepts a ticker without MIC. Using
+    that endpoint for a futures contract could silently query a different venue.
+    """
+    instrument = str(symbol or "").strip().upper()
+    if not instrument.endswith("@MISX"):
+        return None
+    ticker = instrument[:-5]
+    return ticker if ticker and "@" not in ticker and not any(c.isspace() for c in ticker) else None
+
 
 def _find_order_book_subscription_for_state_key(state_key: object, subscribed_symbols: Iterable[str]) -> str | None:
     """Resolve an exact parser state key to its active provider subscription."""
@@ -591,13 +603,21 @@ class FinamMarketStreamMixin:
                     )
 
                     async def _refresh_position_snapshot(symbol: str) -> None:
-                        ticker = symbol.split("@", 1)[0].strip().upper()
+                        state_key = _order_book_state_key_for_symbol(symbol)
+                        ticker = _position_rest_snapshot_ticker(symbol)
                         try:
+                            if ticker is None:
+                                logger.debug(
+                                    "Finam REST BBO control snapshot skipped for non-MISX position %s; "
+                                    "exact-MIC WebSocket book remains authoritative.",
+                                    symbol,
+                                )
+                                return
                             await self.refresh_order_book_snapshot(ticker, queue)
                         except Exception as refresh_exc:
-                            logger.warning("Finam REST BBO refresh %s failed: %s", ticker, refresh_exc)
+                            logger.warning("Finam REST BBO refresh %s failed: %s", symbol, refresh_exc)
                         finally:
-                            position_snapshot_inflight.discard(ticker)
+                            position_snapshot_inflight.discard(state_key)
                     last_no_data_warning_at = 0.0
                     try:
                         order_book_refresh_sec = max(1.0, float(os.getenv("FINAM_ORDER_BOOK_REFRESH_SEC", "1")))
@@ -730,8 +750,8 @@ class FinamMarketStreamMixin:
                                     if (
                                         not position_ticker
                                         or not position_state_key
-                                        or position_ticker in position_snapshot_inflight
-                                        or now_loop - position_snapshot_last_at.get(position_ticker, 0.0)
+                                        or position_state_key in position_snapshot_inflight
+                                        or now_loop - position_snapshot_last_at.get(position_state_key, 0.0)
                                         < position_rest_refresh_interval_sec
                                     ):
                                         continue
@@ -804,13 +824,15 @@ class FinamMarketStreamMixin:
                                     if max(bid_age, ask_age) < position_rest_refresh_trigger_age_sec:
                                         continue
 
+                                    rest_snapshot_ticker = _position_rest_snapshot_ticker(position_symbol)
                                     if (
-                                        position_ticker not in position_snapshot_inflight
-                                        and now_loop - position_snapshot_last_at.get(position_ticker, 0.0)
+                                        rest_snapshot_ticker is not None
+                                        and position_state_key not in position_snapshot_inflight
+                                        and now_loop - position_snapshot_last_at.get(position_state_key, 0.0)
                                         >= position_rest_refresh_interval_sec
                                     ):
-                                        position_snapshot_inflight.add(position_ticker)
-                                        position_snapshot_last_at[position_ticker] = now_loop
+                                        position_snapshot_inflight.add(position_state_key)
+                                        position_snapshot_last_at[position_state_key] = now_loop
                                         asyncio.create_task(_refresh_position_snapshot(position_symbol))
 
                                 # Keep a small subscription overlap during Top-N rotation.
