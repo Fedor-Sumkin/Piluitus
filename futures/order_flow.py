@@ -75,6 +75,12 @@ class OrderBookState:
         unit = str(value.get("quantity_unit") or "").strip().upper()
         if not unit:
             raise OrderFlowDataError("quantity_unit must be explicit (e.g. LOTS or CONTRACTS)")
+        try:
+            received_monotonic = float(value.get("received_monotonic", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            raise OrderFlowDataError("book received_monotonic must be finite and positive") from None
+        if not isfinite(received_monotonic) or received_monotonic <= 0:
+            raise OrderFlowDataError("book received_monotonic must be finite and positive")
         bids_raw, asks_raw = value.get("bids"), value.get("asks")
         if not isinstance(bids_raw, (list, tuple)) or not isinstance(asks_raw, (list, tuple)):
             raise OrderFlowDataError("book bids and asks must be arrays")
@@ -85,7 +91,7 @@ class OrderBookState:
             bids=bids,
             asks=asks,
             event_time=_time(value.get("timestamp") or value.get("event_time")),
-            received_monotonic=float(value.get("received_monotonic", 0.0)),
+            received_monotonic=received_monotonic,
             quantity_unit=unit,
             is_snapshot=bool(value.get("is_snapshot", True)),
             source=str(value.get("source") or "unknown"),
@@ -116,12 +122,18 @@ class TradePrint:
         symbol = str(value.get("symbol") or value.get("ticker") or "").strip().upper()
         if not symbol:
             raise OrderFlowDataError("trade symbol is missing")
+        try:
+            received_monotonic = float(value.get("received_monotonic", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            raise OrderFlowDataError("trade received_monotonic must be finite and positive") from None
+        if not isfinite(received_monotonic) or received_monotonic <= 0:
+            raise OrderFlowDataError("trade received_monotonic must be finite and positive")
         return cls(
             symbol=symbol,
             price=_dec(value.get("price"), "trade.price", allow_zero=False),
             quantity=_dec(value.get("quantity", value.get("size")), "trade.quantity", allow_zero=False),
             event_time=_time(value.get("timestamp") or value.get("event_time")),
-            received_monotonic=float(value.get("received_monotonic", 0.0)),
+            received_monotonic=received_monotonic,
             trade_id=str(value.get("trade_id")) if value.get("trade_id") is not None else None,
             exchange_side=str(value.get("side") or "").strip().upper() or None,
             source=str(value.get("source") or "unknown"),
@@ -233,6 +245,21 @@ def build_order_flow_snapshot(
     depth_levels: int = 5,
 ) -> OrderFlowSnapshot:
     """Build deterministic features; invalid/stale data is explicitly rejected."""
+    try:
+        now_value = float(now_monotonic)
+        max_book_age = float(max_book_age_sec)
+        max_trade_age = float(max_trade_age_sec)
+    except (TypeError, ValueError, OverflowError):
+        raise OrderFlowDataError("freshness clock and age limits must be finite numbers") from None
+    if not isfinite(now_value) or now_value < 0:
+        raise OrderFlowDataError("now_monotonic must be finite and non-negative")
+    if not isfinite(max_book_age) or max_book_age <= 0:
+        raise OrderFlowDataError("max_book_age_sec must be finite and positive")
+    if not isfinite(max_trade_age) or max_trade_age <= 0:
+        raise OrderFlowDataError("max_trade_age_sec must be finite and positive")
+    now_monotonic = now_value
+    max_book_age_sec = max_book_age
+    max_trade_age_sec = max_trade_age
     current = book if isinstance(book, OrderBookState) else OrderBookState.from_mapping(book)
     previous = (
         previous_book if isinstance(previous_book, OrderBookState)
@@ -245,13 +272,26 @@ def build_order_flow_snapshot(
     if previous_trade is not None and not isinstance(previous_trade, TradePrint):
         previous_trade = TradePrint.from_mapping(previous_trade)
 
-    book_age = max(0.0, float(now_monotonic) - current.received_monotonic)
+    try:
+        book_received = float(current.received_monotonic)
+    except (TypeError, ValueError, OverflowError):
+        book_received = float("nan")
+    book_age = (
+        now_monotonic - book_received
+        if isfinite(book_received) and book_received > 0 else 0.0
+    )
     book_reason = "OK"
     if not current.is_snapshot:
         book_reason = "DELTA_WITHOUT_RECONSTRUCTED_SNAPSHOT"
     elif not current.valid:
         book_reason = "EMPTY_OR_CROSSED_BOOK"
-    elif current.received_monotonic <= 0 or book_age > max_book_age_sec:
+    elif not isfinite(book_received) or book_received <= 0:
+        book_reason = "BOOK_RECEIVE_TIMESTAMP_INVALID"
+    elif not isfinite(book_age):
+        book_reason = "BOOK_RECEIVE_TIMESTAMP_INVALID"
+    elif book_age < 0:
+        book_reason = "BOOK_RECEIVE_TIMESTAMP_IN_FUTURE"
+    elif book_age > max_book_age_sec:
         book_reason = "STALE_BOOK"
 
     bids, asks = current.bids[:max(1, depth_levels)], current.asks[:max(1, depth_levels)]
@@ -287,12 +327,33 @@ def build_order_flow_snapshot(
     latest_trade_mono: float | None = None
     stale_trade_count = 0
     prev = previous_trade
+    if prev is not None:
+        try:
+            prev_received = float(prev.received_monotonic)
+            prev_age = now_monotonic - prev_received
+        except (TypeError, ValueError, OverflowError):
+            prev_received = float("nan")
+            prev_age = float("nan")
+        if (
+            not isfinite(prev_received) or prev_received <= 0
+            or not isfinite(prev_age) or prev_age < 0 or prev_age > max_trade_age_sec
+        ):
+            prev = None
     for raw in trades:
         trade = raw if isinstance(raw, TradePrint) else TradePrint.from_mapping(raw)
         if trade.symbol != current.symbol:
             continue
-        trade_age_now = max(0.0, float(now_monotonic) - trade.received_monotonic)
-        if trade.received_monotonic <= 0 or trade_age_now > max_trade_age_sec:
+        try:
+            trade_received = float(trade.received_monotonic)
+            trade_age_now = now_monotonic - trade_received
+        except (TypeError, ValueError, OverflowError):
+            trade_received = float("nan")
+            trade_age_now = float("nan")
+        if (
+            not isfinite(trade_received) or trade_received <= 0
+            or not isfinite(trade_age_now) or trade_age_now < 0
+            or trade_age_now > max_trade_age_sec
+        ):
             stale_trade_count += 1
             continue
         total_traded += trade.quantity
@@ -314,7 +375,7 @@ def build_order_flow_snapshot(
         prev = trade
 
     trade_age = (
-        max(0.0, float(now_monotonic) - latest_trade_mono)
+        now_monotonic - latest_trade_mono
         if latest_trade_mono is not None else None
     )
     trade_delta = buy - sell

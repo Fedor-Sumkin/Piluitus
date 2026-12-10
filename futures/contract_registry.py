@@ -107,23 +107,43 @@ class FuturesContractRegistry:
         key = str(symbol or "").strip().upper()
         spec = self.get(key)
         expected_symbol = spec.symbol if spec is not None else key
+        try:
+            now_value = float(now_monotonic)
+            max_book_age = float(max_book_age_sec)
+        except (TypeError, ValueError, OverflowError):
+            now_value = float("nan")
+            max_book_age = float("nan")
         if (
-            not isfinite(float(now_monotonic))
-            or not isfinite(float(max_book_age_sec))
-            or max_book_age_sec <= 0
+            not isfinite(now_value) or now_value < 0
+            or not isfinite(max_book_age) or max_book_age <= 0
         ):
             reasons.append("BOOK_FRESHNESS_POLICY_INVALID")
             return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
+        now_monotonic = now_value
+        max_book_age_sec = max_book_age
         if book is None:
             reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
         elif book.symbol.strip().upper() != expected_symbol:
             reasons.append("BOOK_SYMBOL_MISMATCH")
         elif book.quantity_unit != "CONTRACTS":
             reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
-        elif not book.is_snapshot or not book.valid or book.received_monotonic <= 0:
+        elif not book.is_snapshot or not book.valid:
             reasons.append("BOOK_INVALID")
-        elif now_monotonic < book.received_monotonic or now_monotonic - book.received_monotonic > max_book_age_sec:
-            reasons.append("BOOK_STALE")
+        else:
+            try:
+                book_received = float(book.received_monotonic)
+            except (TypeError, ValueError, OverflowError):
+                book_received = float("nan")
+            if not isfinite(book_received) or book_received <= 0:
+                reasons.append("BOOK_RECEIVE_TIMESTAMP_INVALID")
+            else:
+                book_age = now_monotonic - book_received
+                if not isfinite(book_age):
+                    reasons.append("BOOK_RECEIVE_TIMESTAMP_INVALID")
+                elif book_age < 0:
+                    reasons.append("BOOK_RECEIVE_TIMESTAMP_IN_FUTURE")
+                elif book_age > max_book_age_sec:
+                    reasons.append("BOOK_STALE")
         return FuturesContractReadiness(key, not reasons, tuple(dict.fromkeys(reasons)))
 
     def all_specs(self) -> tuple[FuturesContractSpec, ...]:

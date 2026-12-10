@@ -117,6 +117,23 @@ def test_registry_requires_fresh_contracts_unit_book():
 
 
 
+def test_registry_rejects_non_finite_and_future_book_receive_clocks():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    for received in (0.0, float("nan"), float("inf"), float("-inf")):
+        result = registry.readiness_with_book(
+            "SI-3.27@RTSX", _book(received=received), now_monotonic=100.5,
+        )
+        assert not result.ready
+        assert "BOOK_RECEIVE_TIMESTAMP_INVALID" in result.reasons
+
+    future = registry.readiness_with_book(
+        "SI-3.27@RTSX", _book(received=101.0), now_monotonic=100.5,
+    )
+    assert not future.ready
+    assert "BOOK_RECEIVE_TIMESTAMP_IN_FUTURE" in future.reasons
+
+
 def test_registry_resolves_root_symbol_only_when_unique():
     registry = FuturesContractRegistry()
     registry.replace([_spec()])

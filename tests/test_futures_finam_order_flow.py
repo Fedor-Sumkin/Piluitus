@@ -30,6 +30,46 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
             "received_monotonic": received,
         }
 
+    def test_book_rejects_missing_zero_and_non_finite_receive_clock(self) -> None:
+        for received in (None, 0.0, float("nan"), float("inf")):
+            shadow = FinamOrderFlowShadow({
+                "Si-3.27@RTSX": {
+                    "quantity_unit": "CONTRACTS",
+                    "book_lot_size": 10,
+                    "trade_size_multiplier": 1,
+                    "price_tick": "1",
+                }
+            })
+            event = self.book_event()
+            if received is None:
+                event.pop("received_monotonic")
+            else:
+                event["received_monotonic"] = received
+            self.assertIsNone(shadow.ingest_order_book(event))
+            self.assertIsNone(shadow.latest_book("SI-3.27@RTSX"))
+            self.assertEqual(
+                shadow.diagnostics()["rejected"]["invalid_receive_timestamp"], 1
+            )
+
+    def test_trade_rejects_missing_zero_and_non_finite_receive_clock(self) -> None:
+        self.shadow.ingest_order_book(self.book_event())
+        for received in (None, 0.0, float("nan"), float("inf")):
+            event = {
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "SI-3.27@RTSX",
+                "ticker": "SI-3.27",
+                "price": "92001",
+                "size": "2",
+                "side": "BUY",
+                "timestamp": self.stamp,
+            }
+            if received is not None:
+                event["received_monotonic"] = received
+            self.assertIsNone(self.shadow.ingest_trade(event))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["invalid_receive_timestamp"], 4
+        )
+
     def test_book_lots_are_converted_only_by_explicit_verified_multiplier(self) -> None:
         snapshot = self.shadow.ingest_order_book(self.book_event())
         self.assertIsNotNone(snapshot)

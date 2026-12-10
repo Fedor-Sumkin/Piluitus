@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+from math import isfinite
 import time
 from typing import Any, Callable, Iterable
 import websockets
@@ -44,8 +45,14 @@ class FuturesMarketDataManager:
         self.on_event = on_event
         self.on_disconnect = on_disconnect
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
-        self.max_book_age_sec = max(0.0, float(max_book_age_sec))
-        self.max_trade_age_sec = max(0.0, float(max_trade_age_sec))
+        raw_book_age = float(max_book_age_sec)
+        raw_trade_age = float(max_trade_age_sec)
+        self.max_book_age_sec = (
+            raw_book_age if isfinite(raw_book_age) and raw_book_age > 0 else 0.0
+        )
+        self.max_trade_age_sec = (
+            raw_trade_age if isfinite(raw_trade_age) and raw_trade_age > 0 else 0.0
+        )
         self.max_queue_depth_for_ready = max(1, int(max_queue_depth_for_ready))
         self._last_event_monotonic: dict[str, float | None] = {
             "order_book": None, "trades": None,
@@ -229,7 +236,10 @@ class FuturesMarketDataManager:
                         received = 0.0
                     now = time.monotonic()
                     age = now - received
-                    if max_age <= 0 or received <= 0 or age < 0 or age > max_age:
+                    if (
+                        max_age <= 0 or not isfinite(received) or received <= 0
+                        or not isfinite(age) or age < 0 or age > max_age
+                    ):
                         self._counts["stale_dropped"] += 1
                         continue
                     self._last_processed_lag_sec = age

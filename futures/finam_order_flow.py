@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from decimal import Decimal
+from math import isfinite
 import time
 from typing import Any, Mapping
 
@@ -166,7 +167,14 @@ class FinamOrderFlowShadow:
             self._rejected["malformed_book"] += 1
             return None
 
-        received = float(event.get("received_monotonic") or time.monotonic())
+        try:
+            received = float(event.get("received_monotonic"))
+        except (TypeError, ValueError, OverflowError):
+            received = float("nan")
+        if not isfinite(received) or received <= 0:
+            self.invalidate_book(symbol)
+            self._rejected["invalid_receive_timestamp"] += 1
+            return None
         book = {
             "symbol": symbol,
             "bids": bids,
@@ -201,7 +209,13 @@ class FinamOrderFlowShadow:
         if spec is None or spec.get("trade_size_multiplier") is None:
             self._rejected["unconfigured_trade_unit"] += 1
             return None
-        received = float(event.get("received_monotonic") or time.monotonic())
+        try:
+            received = float(event.get("received_monotonic"))
+        except (TypeError, ValueError, OverflowError):
+            received = float("nan")
+        if not isfinite(received) or received <= 0:
+            self._rejected["invalid_receive_timestamp"] += 1
+            return None
         try:
             raw_quantity = Decimal(str(event.get("size", event.get("quantity"))))
             if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():

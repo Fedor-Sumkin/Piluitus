@@ -167,6 +167,33 @@ def test_market_manager_drops_stale_queued_events_before_research():
     asyncio.run(scenario())
 
 
+def test_market_manager_drops_non_finite_receive_timestamps():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+
+    async def scenario():
+        manager._stop = asyncio.Event()
+        for received in (float("nan"), float("inf")):
+            await manager.queue.put({
+                "event_type": "ORDER_BOOK",
+                "ticker": "RIH7",
+                "received_monotonic": received,
+            })
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["stale_dropped"] == 2:
+                break
+            await asyncio.sleep(0.001)
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        assert manager.status()["counts"]["stale_dropped"] == 2
+
+    asyncio.run(scenario())
+
+
 def test_market_manager_reports_book_and_trade_freshness_independently():
     broker = FakeBroker()
     manager = FuturesMarketDataManager(broker, lambda event: None)

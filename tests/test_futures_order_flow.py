@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from futures.order_flow import (
     OrderFlowDataError,
+    BookLevel,
     OrderBookState,
     TradePrint,
     build_order_flow_snapshot,
@@ -36,6 +37,46 @@ class FuturesOrderFlowTests(unittest.TestCase):
         value.pop("quantity_unit")
         with self.assertRaises(OrderFlowDataError):
             OrderBookState.from_mapping(value)
+
+    def test_book_and_trade_mappings_reject_non_finite_or_non_positive_receive_clocks(self) -> None:
+        invalid_values = (0.0, float("nan"), float("inf"), float("-inf"))
+        for received in invalid_values:
+            with self.subTest(received=received):
+                with self.assertRaises(OrderFlowDataError):
+                    OrderBookState.from_mapping({
+                        **self.book, "received_monotonic": received,
+                    })
+                with self.assertRaises(OrderFlowDataError):
+                    TradePrint.from_mapping({
+                        "symbol": "Si-3.27", "price": "92000", "size": "1",
+                        "timestamp": self.book["timestamp"],
+                        "received_monotonic": received,
+                    })
+
+    def test_snapshot_fails_closed_for_non_finite_book_clock_and_excludes_invalid_trade(self) -> None:
+        invalid_book = OrderBookState(
+            symbol="SI-3.27",
+            bids=(BookLevel(Decimal("92000"), Decimal("10")),),
+            asks=(BookLevel(Decimal("92001"), Decimal("10")),),
+            event_time=datetime.now(timezone.utc),
+            received_monotonic=float("nan"),
+            quantity_unit="CONTRACTS",
+        )
+        invalid_book_result = build_order_flow_snapshot(
+            invalid_book, now_monotonic=100.2,
+        )
+        self.assertFalse(invalid_book_result.valid)
+        self.assertEqual(invalid_book_result.reason, "BOOK_RECEIVE_TIMESTAMP_INVALID")
+
+        invalid_trade = TradePrint(
+            symbol="SI-3.27", price=Decimal("92001"), quantity=Decimal("1"),
+            event_time=datetime.now(timezone.utc), received_monotonic=float("nan"),
+        )
+        trade_result = build_order_flow_snapshot(
+            self.book, [invalid_trade], now_monotonic=100.2,
+        )
+        self.assertEqual(trade_result.stale_trade_count, 1)
+        self.assertFalse(trade_result.trade_data_available)
 
     def test_snapshot_calculates_spread_microprice_and_depth_imbalance(self) -> None:
         result = build_order_flow_snapshot(
