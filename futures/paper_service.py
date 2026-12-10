@@ -236,7 +236,7 @@ class FuturesPaperExecutionService:
             if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
                 raise ValueError("invalid report payload")
             required_strings = ("symbol", "side", "status", "total_fee", "latency_ms",
-                                "adverse_selection_ticks", "slippage_ticks", "reason")
+                                "adverse_selection_ticks", "reason")
             if any(not isinstance(data.get(key), str) for key in required_strings):
                 raise ValueError("invalid report field types")
             integer_fields = ("requested_quantity", "filled_quantity", "remaining_quantity")
@@ -276,7 +276,7 @@ class FuturesPaperExecutionService:
                 fills=fills,
                 latency_ms=Decimal(data["latency_ms"]),
                 adverse_selection_ticks=Decimal(data["adverse_selection_ticks"]),
-                slippage_ticks=Decimal(data["slippage_ticks"]),
+                slippage_ticks=Decimal(data.get("slippage_ticks", "0")) if isinstance(data.get("slippage_ticks", "0"), str) else (_ for _ in ()).throw(ValueError("invalid slippage ticks")),
                 reason=data["reason"],
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
