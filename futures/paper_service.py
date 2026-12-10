@@ -96,8 +96,8 @@ class FuturesPaperExecutionService:
         )
         if report.status != expected_status:
             raise FuturesPaperServiceError("execution report status is inconsistent with its quantities")
-        if not isinstance(report.reason, str):
-            raise FuturesPaperServiceError("execution report reason must be text")
+        if not isinstance(report.reason, str) or not report.reason.strip():
+            raise FuturesPaperServiceError("execution report reason must be non-empty text")
         for fill in report.fills:
             if not isinstance(fill.source, str) or not fill.source.strip():
                 raise FuturesPaperServiceError("execution report fill source must be non-empty text")
@@ -148,6 +148,8 @@ class FuturesPaperExecutionService:
                 raise FuturesPaperServiceError(f"execution report {name} is invalid") from None
             if not parsed_value.is_finite() or parsed_value < 0:
                 raise FuturesPaperServiceError(f"execution report {name} is invalid")
+            if name in {"adverse_selection_ticks", "slippage_ticks"} and parsed_value != parsed_value.to_integral_value():
+                raise FuturesPaperServiceError(f"execution report {name} must be a whole number of ticks")
 
         report_payload = json.dumps({
             "symbol": report.symbol,
