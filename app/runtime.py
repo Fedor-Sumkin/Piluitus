@@ -236,7 +236,7 @@ class FuturesRuntime:
         self._connected = False
         self._closed = False
         self.market_manager: FuturesMarketDataManager | None = None
-        self._active_market_roots: frozenset[str] = frozenset()
+        self._active_market_symbols: frozenset[str] = frozenset()
         self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
 
     async def connect_finam(self) -> dict[str, Any]:
@@ -376,7 +376,7 @@ class FuturesRuntime:
             received = float(event.get("received_monotonic") or 0.0)
         except (TypeError, ValueError, OverflowError):
             received = 0.0
-        if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not root or received <= 0 or not isfinite(received):
+        if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not symbol or "@" not in symbol or received <= 0 or not isfinite(received):
             self._feed_validation["malformed"] += 1
             return
         if self._active_market_roots and root not in self._active_market_roots:
@@ -458,7 +458,7 @@ class FuturesRuntime:
                 isinstance(unit_spec, Mapping)
                 and str(unit_spec.get("finam_symbol") or "").strip().upper() == spec.symbol.upper()
             )
-            book = self.research.latest_book(root) if self.research and exact_mapping else None
+            book = self.research.latest_book(spec.symbol) if self.research and exact_mapping else None
             contract = self.registry.readiness_with_book(
                 spec.symbol, book, now_monotonic=now,
                 max_book_age_sec=self._max_book_age_sec,
