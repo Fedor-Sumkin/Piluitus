@@ -50,6 +50,8 @@ class BookLevel:
 
     @classmethod
     def from_value(cls, value: Mapping[str, Any]) -> "BookLevel":
+        if not isinstance(value, Mapping):
+            raise OrderFlowDataError("book level must be a mapping")
         return cls(
             _dec(value.get("price"), "level.price", allow_zero=False),
             _dec(value.get("quantity", value.get("size")), "level.quantity"),
@@ -69,6 +71,11 @@ class OrderBookState:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "OrderBookState":
+        if not isinstance(value, Mapping):
+            raise OrderFlowDataError("book must be a mapping")
+        is_snapshot = value.get("is_snapshot", True)
+        if not isinstance(is_snapshot, bool):
+            raise OrderFlowDataError("book is_snapshot must be a boolean")
         symbol = str(value.get("symbol") or value.get("ticker") or "").strip().upper()
         if not symbol:
             raise OrderFlowDataError("book symbol is missing")
@@ -93,7 +100,7 @@ class OrderBookState:
             event_time=_time(value.get("timestamp") or value.get("event_time")),
             received_monotonic=received_monotonic,
             quantity_unit=unit,
-            is_snapshot=bool(value.get("is_snapshot", True)),
+            is_snapshot=is_snapshot,
             source=str(value.get("source") or "unknown"),
         )
 
