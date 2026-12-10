@@ -283,20 +283,24 @@ class FuturesPaperExitManager:
         planned_risk = entry_tick * profile.stop_distance_ticks
         if position.side == "BUY":
             stop = _round_price_to_tick(spec, entry - planned_risk, ROUND_FLOOR)
-            target = _round_price_to_tick(
-                spec, entry + planned_risk * profile.take_profit_r, ROUND_CEILING,
-            )
         else:
             stop = _round_price_to_tick(spec, entry + planned_risk, ROUND_CEILING)
+        if stop is None or stop <= 0:
+            raise FuturesPaperExitError("INITIAL_STOP_OUTSIDE_VERIFIED_TICK_BANDS")
+        risk = abs(entry - stop)
+        if position.side == "BUY":
             target = _round_price_to_tick(
-                spec, entry - planned_risk * profile.take_profit_r, ROUND_FLOOR,
+                spec, entry + risk * profile.take_profit_r, ROUND_CEILING,
             )
-        if stop is None or target is None or stop <= 0 or target <= 0:
-            raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_OUTSIDE_VERIFIED_TICK_BANDS")
+        else:
+            target = _round_price_to_tick(
+                spec, entry - risk * profile.take_profit_r, ROUND_FLOOR,
+            )
+        if target is None or target <= 0:
+            raise FuturesPaperExitError("INITIAL_TARGET_OUTSIDE_VERIFIED_TICK_BANDS")
         if (position.side == "BUY" and not stop < entry < target
                 or position.side == "SELL" and not target < entry < stop):
             raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_PROTECTIVE")
-        risk = abs(entry - stop)
         return {
             "side": position.side, "entry_price": str(entry), "entry_tick": str(entry_tick),
             "initial_risk": str(risk), "stop_price": str(stop), "target_price": str(target),
@@ -351,7 +355,10 @@ class FuturesPaperExitManager:
         mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
         state = self.states.get(spec.symbol)
         if state is None or state.get("side") != position.side:
-            state = self._initial_state(position, profile, spec)
+            try:
+                state = self._initial_state(position, profile, spec)
+            except FuturesPaperExitError as exc:
+                return self._blocked(key, str(exc))
         else:
             try:
                 stored_entry = Decimal(str(state.get("entry_price")))
@@ -364,26 +371,32 @@ class FuturesPaperExitManager:
                 entry_tick = spec.price_tick_for(new_entry)
                 if entry_tick is None:
                     return self._blocked(key, "EXIT_REBASE_ENTRY_OUTSIDE_TICK_BANDS")
-                new_risk = entry_tick * profile.stop_distance_ticks
+                planned_risk = entry_tick * profile.stop_distance_ticks
                 old_stop = Decimal(str(state.get("stop_price")))
                 old_target = Decimal(str(state.get("target_price")))
                 if position.side == "BUY":
-                    candidate_stop = _round_price_to_tick(spec, new_entry - new_risk, ROUND_FLOOR)
+                    candidate_stop = _round_price_to_tick(spec, new_entry - planned_risk, ROUND_FLOOR)
+                    if candidate_stop is None:
+                        return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
+                    new_stop = max(old_stop, candidate_stop)
+                    new_risk = abs(new_entry - new_stop)
                     candidate_target = _round_price_to_tick(
                         spec, new_entry + new_risk * profile.take_profit_r, ROUND_CEILING,
                     )
-                    if candidate_stop is None or candidate_target is None:
+                    if candidate_target is None:
                         return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
-                    new_stop = max(old_stop, candidate_stop)
                     new_target = min(old_target, candidate_target)
                 else:
-                    candidate_stop = _round_price_to_tick(spec, new_entry + new_risk, ROUND_CEILING)
+                    candidate_stop = _round_price_to_tick(spec, new_entry + planned_risk, ROUND_CEILING)
+                    if candidate_stop is None:
+                        return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
+                    new_stop = min(old_stop, candidate_stop)
+                    new_risk = abs(new_stop - new_entry)
                     candidate_target = _round_price_to_tick(
                         spec, new_entry - new_risk * profile.take_profit_r, ROUND_FLOOR,
                     )
-                    if candidate_stop is None or candidate_target is None:
+                    if candidate_target is None:
                         return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
-                    new_stop = min(old_stop, candidate_stop)
                     new_target = max(old_target, candidate_target)
                 stop_tick = spec.price_tick_for(new_stop)
                 target_tick = spec.price_tick_for(new_target)

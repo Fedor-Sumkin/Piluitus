@@ -133,7 +133,7 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
         symbol=base_spec.symbol, exchange=base_spec.exchange, currency=base_spec.currency,
         price_tick=Decimal("1"), tick_value=None, price_cost=Decimal("2"),
         price_tick_bands=(
-            PriceTickBand(min_price=None, max_price=Decimal("100"), tick=Decimal("1")),
+            PriceTickBand(min_price=None, max_price=Decimal("100"), tick=Decimal("3")),
             PriceTickBand(min_price=Decimal("100"), max_price=None, tick=Decimal("5")),
         ),
         quantity_step=1, minimum_quantity=1,
@@ -165,10 +165,11 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
     assert result["status"] == "MANAGED"
     state = manager.states.get(spec.symbol)
     assert Decimal(state["entry_tick"]) == Decimal("5")
+    assert Decimal(state["initial_risk"]) == Decimal("51")
     assert Decimal(state["mfe_ticks"]) == Decimal("17")
-    assert Decimal(state["mfe_r"]) == Decimal("1.7")
+    assert Decimal(state["mfe_r"]) == Decimal("85") / Decimal("51")
     assert Decimal(state["stop_price"]) == Decimal("155")
-    assert Decimal(state["target_price"]) == Decimal("205")
+    assert Decimal(state["target_price"]) == Decimal("210")
     assert Decimal(state["mfe_net_per_contract"]) == Decimal("169")
 
 
