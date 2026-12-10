@@ -119,6 +119,64 @@ def test_pipeline_does_not_replay_candidate_lifecycle_with_new_book(tmp_path):
     assert store.get_position(candidate.contract.symbol).quantity == 2
 
 
+def test_pipeline_recovers_interrupted_report_without_resimulating_new_book(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    original_book = OrderBookState(
+        symbol="SI-3.27@RTSX",
+        bids=(BookLevel(Decimal("100"), Decimal("5")),),
+        asks=(
+            BookLevel(Decimal("101"), Decimal("1")),
+            BookLevel(Decimal("102"), Decimal("1")),
+        ),
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        received_monotonic=100.0,
+        quantity_unit="CONTRACTS", is_snapshot=True, source="TEST",
+    )
+    original_apply = store.apply_fill
+    calls = 0
+
+    def crash_before_second_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated process crash")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_second_fill)
+    try:
+        run(pipeline, candidate, original_book)
+    except RuntimeError as exc:
+        assert "simulated process crash" in str(exc)
+    else:
+        raise AssertionError("the simulated crash must interrupt the first commit")
+
+    order_id = store.list_orders()[0].order_id
+    assert store.get_order(order_id).status == "PARTIAL"
+    assert store.get_position(candidate.contract.symbol).quantity == 1
+    assert store.get_execution_report(order_id) is not None
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted_pipeline = FuturesPaperPipeline(store=restarted_store)
+    # This book is stale and has a different ask. Recovery must use the stored
+    # simulator report and must not validate or execute against this new book.
+    changed_book = make_book(received=1.0, ask_size=10)
+    recovered = run(restarted_pipeline, candidate, changed_book)
+    assert recovered.status == "PAPER_FILLED"
+    assert recovered.reasons == ("PAPER_EXECUTION_RECOVERED",)
+    assert recovered.report.fills[0].price == Decimal("101")
+    assert recovered.report.fills[1].price == Decimal("102")
+    assert restarted_store.get_position(candidate.contract.symbol).quantity == 2
+    assert restarted_store.get_position(candidate.contract.symbol).average_entry_price == Decimal("101.5")
+    assert restarted_store.audit_ledger().consistent
+
+    repeated = run(restarted_pipeline, candidate, changed_book)
+    assert repeated.status == "ALREADY_PROCESSED"
+    assert restarted_store.get_position(candidate.contract.symbol).quantity == 2
+
+
 def test_pipeline_rejects_candidate_book_from_another_mic(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     pipeline = FuturesPaperPipeline(store=store)

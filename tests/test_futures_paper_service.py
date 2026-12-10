@@ -58,6 +58,80 @@ def test_simulated_fills_are_committed_and_restart_replay_is_idempotent(tmp_path
     assert restarted.store.portfolio_totals()["fees_total"] == Decimal("4")
 
 
+def test_partial_commit_recovers_missing_fill_after_restart(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    report = make_report()
+    original_apply = store.apply_fill
+    calls = 0
+
+    def crash_before_second_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated process crash")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_second_fill)
+    with pytest.raises(RuntimeError, match="simulated process crash"):
+        service.commit_report(spec=make_spec(), order_id="crash-after-first-fill", report=report)
+
+    interrupted = store.get_order("crash-after-first-fill")
+    assert interrupted.status == "PARTIAL"
+    assert interrupted.filled_quantity == 1
+    assert store.get_position("SI-3.27@RTSX").quantity == 1
+    assert store.get_execution_report("crash-after-first-fill") is not None
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted = FuturesPaperExecutionService(restarted_store)
+    recovered = restarted.recover_report(
+        spec=make_spec(), order_id="crash-after-first-fill",
+    )
+    assert recovered.order.status == "FILLED"
+    assert recovered.order.filled_quantity == 2
+    assert recovered.fills[0].duplicate
+    assert not recovered.fills[1].duplicate
+    assert restarted_store.get_position("SI-3.27@RTSX").quantity == 2
+    assert restarted_store.portfolio_totals()["fees_total"] == Decimal("4")
+    assert restarted_store.audit_ledger().consistent
+
+    replay = restarted.recover_report(
+        spec=make_spec(), order_id="crash-after-first-fill",
+    )
+    assert replay.replayed
+    assert restarted_store.get_position("SI-3.27@RTSX").quantity == 2
+    assert restarted_store.portfolio_totals()["fees_total"] == Decimal("4")
+
+
+def test_report_is_persisted_atomically_before_any_fill(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+
+    def crash_before_first_fill(**kwargs):
+        raise RuntimeError("simulated process crash before fill")
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_first_fill)
+    with pytest.raises(RuntimeError, match="before fill"):
+        service.commit_report(
+            spec=make_spec(), order_id="crash-before-first-fill",
+            report=make_report(),
+        )
+    interrupted = store.get_order("crash-before-first-fill")
+    assert interrupted.status == "NEW"
+    assert interrupted.filled_quantity == 0
+    assert store.get_execution_report("crash-before-first-fill") is not None
+
+    restarted = FuturesPaperExecutionService(FuturesPaperStateStore(path))
+    recovered = restarted.recover_report(
+        spec=make_spec(), order_id="crash-before-first-fill",
+    )
+    assert recovered.order.status == "FILLED"
+    assert restarted.store.get_position("SI-3.27@RTSX").quantity == 2
+    assert restarted.store.audit_ledger().consistent
+
+
 def test_partial_simulation_persists_fills_and_cancels_unfilled_remainder(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     result = FuturesPaperExecutionService(store).commit_report(
