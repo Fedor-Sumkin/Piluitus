@@ -174,6 +174,41 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
     assert Decimal(state["mfe_net_per_contract"]) == Decimal("169")
 
 
+def test_exit_manager_rejects_invalid_and_future_book_receive_clocks(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    base = manager.research.book
+    for received, expected_reason in (
+        (0.0, "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID"),
+        (float("nan"), "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID"),
+        (float("inf"), "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID"),
+        (float("-inf"), "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID"),
+        (100.2, "EXIT_BOOK_RECEIVE_TIMESTAMP_IN_FUTURE"),
+    ):
+        manager.research.book = OrderBookState(
+            symbol=base.symbol, quantity_unit=base.quantity_unit,
+            bids=base.bids, asks=base.asks, is_snapshot=True,
+            received_monotonic=received, event_time=base.event_time,
+        )
+        result = manager.process_symbol(
+            "SI-3.27@RTSX", now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            now_monotonic=100.1,
+        )
+        assert result["status"] == "BLOCKED"
+        assert result["reason"] == expected_reason
+        assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_exit_manager_rejects_invalid_monotonic_clock(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    result = manager.process_symbol(
+        "SI-3.27@RTSX", now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=float("nan"),
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_MONOTONIC_CLOCK_INVALID"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
 def test_exit_manager_rejects_book_from_a_different_mic(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89, 90))
     manager.research.book = OrderBookState(

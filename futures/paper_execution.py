@@ -73,9 +73,21 @@ def _validate_request(
         raise FuturesPaperExecutionError("book quantity unit must be CONTRACTS; convert lots explicitly upstream")
     if not book.is_snapshot or not book.valid:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
-    if (not isfinite(float(now_monotonic)) or not isfinite(float(max_book_age_sec)) or max_book_age_sec <= 0
-            or book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
-            or now_monotonic - book.received_monotonic > max_book_age_sec):
+    try:
+        now_value = float(now_monotonic)
+        max_book_age = float(max_book_age_sec)
+        book_received = float(book.received_monotonic)
+    except (TypeError, ValueError, OverflowError):
+        now_value = float("nan")
+        max_book_age = float("nan")
+        book_received = float("nan")
+    if (
+        not isfinite(now_value) or now_value < 0
+        or not isfinite(max_book_age) or max_book_age <= 0
+        or not isfinite(book_received) or book_received <= 0
+        or now_value < book_received
+        or now_value - book_received > max_book_age
+    ):
         raise FuturesPaperExecutionError("book snapshot is stale or receive time is invalid")
     for level in (*book.bids, *book.asks):
         tick = spec.price_tick_for(level.price)

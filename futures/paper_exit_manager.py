@@ -12,6 +12,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
+from math import isfinite
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -215,8 +216,12 @@ class FuturesPaperExitManager:
         exit_profiles: Mapping[str, Mapping[str, Any]], session_calendar: FuturesSessionCalendar,
         max_book_age_sec: float = 1.5,
     ) -> None:
-        if max_book_age_sec <= 0:
-            raise ValueError("max_book_age_sec must be positive")
+        try:
+            max_book_age = float(max_book_age_sec)
+        except (TypeError, ValueError, OverflowError):
+            max_book_age = float("nan")
+        if not isfinite(max_book_age) or max_book_age <= 0:
+            raise ValueError("max_book_age_sec must be finite and positive")
         if not paper_policy.enabled:
             raise FuturesPaperExitError("FUTURES_PAPER_POLICY_DISABLED")
         self.store = store
@@ -224,7 +229,7 @@ class FuturesPaperExitManager:
         self.contracts = {str(k).strip().upper(): v for k, v in contracts.items()}
         self.paper_policy = paper_policy
         self.session_calendar = session_calendar
-        self.max_book_age_sec = float(max_book_age_sec)
+        self.max_book_age_sec = max_book_age
         self.execution = FuturesPaperExecutionService(store)
         self.states = FuturesPaperExitStateStore(store.database_path)
         self.profiles: dict[str, FuturesPaperExitProfile] = {}
@@ -314,6 +319,12 @@ class FuturesPaperExitManager:
         key = str(symbol or "").strip().upper()
         if now.tzinfo is None or now.utcoffset() is None:
             raise FuturesPaperExitError("now must be timezone-aware")
+        try:
+            now_monotonic = float(now_monotonic)
+        except (TypeError, ValueError, OverflowError):
+            return self._blocked(key, "EXIT_MONOTONIC_CLOCK_INVALID")
+        if not isfinite(now_monotonic) or now_monotonic < 0:
+            return self._blocked(key, "EXIT_MONOTONIC_CLOCK_INVALID")
         if (
             key.count("@") != 1
             or not key.split("@", 1)[0]
@@ -340,8 +351,18 @@ class FuturesPaperExitManager:
             return self._blocked(position.symbol, "EXIT_BOOK_SYMBOL_MISMATCH")
         if book.quantity_unit != "CONTRACTS" or not book.is_snapshot or not book.valid:
             return self._blocked(position.symbol, "EXIT_BOOK_INVALID")
-        if (book.received_monotonic <= 0 or now_monotonic < book.received_monotonic
-                or now_monotonic - book.received_monotonic > self.max_book_age_sec):
+        try:
+            book_received = float(book.received_monotonic)
+        except (TypeError, ValueError, OverflowError):
+            book_received = float("nan")
+        if not isfinite(book_received) or book_received <= 0:
+            return self._blocked(key, "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID")
+        book_age = now_monotonic - book_received
+        if not isfinite(book_age):
+            return self._blocked(key, "EXIT_BOOK_RECEIVE_TIMESTAMP_INVALID")
+        if book_age < 0:
+            return self._blocked(key, "EXIT_BOOK_RECEIVE_TIMESTAMP_IN_FUTURE")
+        if book_age > self.max_book_age_sec:
             return self._blocked(key, "EXIT_BOOK_STALE")
         for level in (*book.bids, *book.asks):
             level_tick = spec.price_tick_for(level.price)

@@ -71,6 +71,29 @@ def test_market_sell_uses_bid_depth_and_fills():
     assert result.total_fee == Decimal("2")
 
 
+@pytest.mark.parametrize("received", [0.0, float("nan"), float("inf"), float("-inf")])
+def test_execution_rejects_invalid_book_receive_clocks(received):
+    with pytest.raises(FuturesPaperExecutionError, match="receive time is invalid"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(received_monotonic=received),
+            side="BUY", quantity=1, fee_per_contract="1", now_monotonic=10.1,
+        )
+
+
+def test_execution_rejects_future_receive_clock_and_invalid_clock_policy():
+    with pytest.raises(FuturesPaperExecutionError, match="receive time is invalid"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(received_monotonic=10.2),
+            side="BUY", quantity=1, fee_per_contract="1", now_monotonic=10.1,
+        )
+    for now, max_age in ((float("nan"), 1.5), (10.1, float("inf"))):
+        with pytest.raises(FuturesPaperExecutionError, match="receive time is invalid"):
+            simulate_futures_market_order(
+                spec=make_spec(), book=make_book(), side="BUY", quantity=1,
+                fee_per_contract="1", now_monotonic=now, max_book_age_sec=max_age,
+            )
+
+
 def test_passive_fill_requires_observed_volume_beyond_queue_ahead():
     result = simulate_futures_passive_limit_fill(
         spec=make_spec(), book=make_book(), side="BUY", quantity=4,
