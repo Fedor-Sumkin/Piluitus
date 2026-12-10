@@ -54,6 +54,10 @@ class FinamSnapshotError(ValueError):
     """Raised when a Finam response cannot be normalized without guessing."""
 
 
+class FinamSessionChangedError(FinamSnapshotError):
+    """Raised when the authenticated session rotates during a multi-request snapshot."""
+
+
 def _decimal_field(value: Any, field: str) -> Decimal:
     if isinstance(value, dict):
         value = value.get("value")
@@ -303,15 +307,61 @@ async def fetch_finam_account_snapshot(
     client: Any,
     account_id: str,
 ) -> FuturesAccountSnapshot:
-    """Fetch one account and its active orders using read-only GET methods only."""
+    """Fetch account and orders only under the selected account's current JWT session."""
     account = str(account_id or "").strip()
     if not account:
         raise FinamSnapshotError("FINAM_ACCOUNT_ID_REQUIRED")
-    account_payload, orders_payload = await _fetch_pair(client, account)
+
+    session_token = getattr(client, "jwt_token", None)
+    session_token = str(session_token).strip() if session_token else None
+    if hasattr(client, "_account_id_jwt"):
+        bound_token = str(getattr(client, "_account_id_jwt", "") or "").strip()
+        selected_account = str(getattr(client, "account_id", "") or "").strip()
+        if not session_token or bound_token != session_token:
+            return FuturesAccountSnapshot(
+                source="FINAM_READ_ONLY",
+                observed_at=datetime.now(timezone.utc),
+                complete=False,
+                positions=(),
+                orders=(),
+                reasons=("FINAM_ACCOUNT_SCOPE_SESSION_MISMATCH",),
+                account_id=account,
+            )
+        if selected_account != account:
+            return FuturesAccountSnapshot(
+                source="FINAM_READ_ONLY",
+                observed_at=datetime.now(timezone.utc),
+                complete=False,
+                positions=(),
+                orders=(),
+                reasons=("FINAM_ACCOUNT_SCOPE_SELECTION_MISMATCH",),
+                account_id=account,
+            )
+
+    # Record the start, not the end, of the two-request read. Slow responses must
+    # age against the reconciliation freshness limit rather than look artificially new.
+    observed_at = datetime.now(timezone.utc)
+    try:
+        account_payload, orders_payload = await _fetch_pair(
+            client,
+            account,
+            expected_session_token=session_token,
+        )
+    except FinamSessionChangedError:
+        return FuturesAccountSnapshot(
+            source="FINAM_READ_ONLY",
+            observed_at=observed_at,
+            complete=False,
+            positions=(),
+            orders=(),
+            reasons=("FINAM_SESSION_CHANGED_DURING_SNAPSHOT",),
+            account_id=account,
+        )
+
     if not isinstance(account_payload, dict) or not isinstance(orders_payload, dict):
         return FuturesAccountSnapshot(
             source="FINAM_READ_ONLY",
-            observed_at=datetime.now(timezone.utc),
+            observed_at=observed_at,
             complete=False,
             positions=(),
             orders=(),
@@ -321,17 +371,34 @@ async def fetch_finam_account_snapshot(
     return build_finam_account_snapshot(
         account_payload=account_payload,
         orders_payload=orders_payload,
-        observed_at=datetime.now(timezone.utc),
+        observed_at=observed_at,
         account_id=account,
     )
 
 
-async def _fetch_pair(client: Any, account_id: str) -> tuple[Any, Any]:
+async def _fetch_pair(
+    client: Any,
+    account_id: str,
+    *,
+    expected_session_token: str | None = None,
+) -> tuple[Any, Any]:
     account_method = getattr(client, "get_account", None)
     orders_method = getattr(client, "get_orders", None)
     if not callable(account_method) or not callable(orders_method):
         raise FinamSnapshotError("FINAM_READ_ONLY_METHODS_UNAVAILABLE")
-    # Sequential calls keep token refresh and API request ordering deterministic.
+
+    def ensure_session_unchanged() -> None:
+        if expected_session_token is None:
+            return
+        current = str(getattr(client, "jwt_token", "") or "").strip()
+        if current != expected_session_token:
+            # Never include either JWT in the error, logs, or persisted snapshot reasons.
+            raise FinamSessionChangedError("FINAM_SESSION_CHANGED_DURING_SNAPSHOT")
+
+    # Sequential calls keep ordering deterministic and let us stop immediately
+    # after a 401-triggered token rotation instead of combining two sessions.
     account = await account_method(account_id)
+    ensure_session_unchanged()
     orders = await orders_method(account_id)
+    ensure_session_unchanged()
     return account, orders
