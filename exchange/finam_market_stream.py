@@ -704,14 +704,16 @@ class FinamMarketStreamMixin:
                                 # Refresh stale/missing sides with a coherent control snapshot.
                                 for position_symbol in sorted(position_symbols):
                                     position_ticker = position_symbol.split("@", 1)[0].strip().upper()
+                                    position_state_key = _order_book_state_key_for_symbol(position_symbol)
                                     if (
                                         not position_ticker
+                                        or not position_state_key
                                         or position_ticker in position_snapshot_inflight
                                         or now_loop - position_snapshot_last_at.get(position_ticker, 0.0)
                                         < position_rest_refresh_interval_sec
                                     ):
                                         continue
-                                    state = self._order_book_state.get(position_ticker, {})
+                                    state = self._order_book_state.get(position_state_key, {})
                                     bid_stamp = state.get("bid_bbo_timestamp")
                                     ask_stamp = state.get("ask_bbo_timestamp")
                                     bid_seen = _event_timestamp_to_monotonic(bid_stamp, now_loop)
@@ -735,17 +737,17 @@ class FinamMarketStreamMixin:
                                     # resubscribe only after both the executable BBO age threshold
                                     # and a genuine ORDER_BOOK stream-idle interval are exceeded.
                                     last_resubscribe = self._crossed_bbo_resubscribe_at.get(
-                                        position_ticker, 0.0
+                                        position_state_key, 0.0
                                     )
                                     if (
                                         should_resync
                                         and position_symbol in order_book_subscribed
                                         and now_loop - last_resubscribe >= crossed_resubscribe_cooldown_sec
                                     ):
-                                        self._order_book_snapshot_required.add(position_ticker)
-                                        self._last_order_book_snapshot_wait_tickers.discard(position_ticker)
-                                        self._order_book_state.pop(position_ticker, None)
-                                        self._crossed_bbo_resubscribe_at[position_ticker] = now_loop
+                                        self._order_book_snapshot_required.add(position_state_key)
+                                        self._last_order_book_snapshot_wait_tickers.discard(position_state_key)
+                                        self._order_book_state.pop(position_state_key, None)
+                                        self._crossed_bbo_resubscribe_at[position_state_key] = now_loop
                                         try:
                                             await ws.send(json.dumps({
                                                 "action": "UNSUBSCRIBE", "type": "ORDER_BOOK",
