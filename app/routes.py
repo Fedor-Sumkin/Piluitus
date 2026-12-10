@@ -56,6 +56,19 @@ async def futures_account_reconcile(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.post("/api/v1/futures/paper/start")
+async def futures_paper_start(request: Request) -> dict[str, Any]:
+    try:
+        return _runtime(request).start_paper()
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/v1/futures/paper/stop")
+async def futures_paper_stop(request: Request) -> dict[str, Any]:
+    return _runtime(request).stop_paper()
+
+
 @router.post("/api/v1/futures/market-data/start")
 async def futures_market_data_start(request: Request) -> dict[str, Any]:
     try:

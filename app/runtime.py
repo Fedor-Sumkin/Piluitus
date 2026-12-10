@@ -17,7 +17,18 @@ from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.finam_account import fetch_finam_account_snapshot
 from futures.reconciliation import reconcile_futures_account
+from decimal import Decimal
+
 from futures.portfolio_state import FuturesPaperStateStore
+from futures.paper_control import FuturesPaperOperatorControl
+from futures.paper_worker import FuturesPaperWorker
+from futures.paper_pipeline import FuturesPaperPipeline
+from futures.research_paper_bridge import FuturesResearchPaperBridge
+from futures.paper_runtime import FuturesPaperRuntime
+from futures.paper_exit_manager import FuturesPaperExitManager
+from futures.paper_service import FuturesPaperExecutionService
+from futures.paper_policy import FuturesPaperRiskConfig, FuturesPaperPolicyError
+from futures.session_calendar import FuturesSessionCalendar
 
 logger = logging.getLogger("Piluitus.FuturesApp")
 
@@ -282,6 +293,10 @@ class FuturesRuntime:
         self.market_manager: FuturesMarketDataManager | None = None
         self._active_market_symbols: frozenset[str] = frozenset()
         self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
+        self.paper_control = FuturesPaperOperatorControl()
+        self.paper_worker = FuturesPaperWorker()
+        self._paper_runtime: FuturesPaperRuntime | None = None
+        self._paper_exit_manager: FuturesPaperExitManager | None = None
 
     async def connect_finam(self) -> dict[str, Any]:
         if self._closed:
@@ -323,6 +338,8 @@ class FuturesRuntime:
         }
 
     async def refresh_contracts(self) -> dict[str, Any]:
+        if self.paper_worker.status()["running"]:
+            raise RuntimeError("Stop Futures PAPER before refreshing contract metadata")
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam must be authenticated before contract discovery")
         if self.market_manager and self.market_manager.status().get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
@@ -434,6 +451,9 @@ class FuturesRuntime:
         observation = self.research.ingest(event)
         if observation is not None:
             self.diagnostics.record(observation)
+            if self.paper_worker.status()["running"]:
+                self.paper_worker.process_observation(observation)
+                self._refresh_paper_ledger_audit()
 
     def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
         """Return explicitly allowlisted catalog symbols for raw-unit observation only."""
@@ -482,15 +502,254 @@ class FuturesRuntime:
         return await self.market_manager.start(symbols)
 
     def _on_market_data_disconnect(self) -> None:
-        # Keep the exact subscription allowlist across reconnects; only the
-        # provider book snapshot is invalid until a new full snapshot arrives.
+        # Without a fresh feed, PAPER cannot protect open positions. Disarm it
+        # immediately; operator must explicitly start it after feed recovery.
+        if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
+            self.stop_paper()
         if self.research is not None:
             self.research.reset_market_state()
 
     async def stop_market_data(self) -> dict[str, Any]:
+        if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
+            self.stop_paper()
         if self.market_manager is None:
             return {"status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0}
         return await self.market_manager.stop()
+
+    def _refresh_paper_ledger_audit(self) -> None:
+        if self.paper_state is None:
+            return
+        checked_at = datetime.now(timezone.utc).isoformat()
+        try:
+            report = self.paper_state.audit_ledger()
+            self._paper_ledger_audit = {
+                "available": True, "consistent": report.consistent,
+                "issues": list(report.issues), "checked_at": checked_at,
+            }
+        except Exception as exc:
+            self._paper_ledger_audit = {
+                "available": False, "consistent": False,
+                "issues": [f"PAPER_LEDGER_AUDIT_ERROR:{type(exc).__name__}"],
+                "checked_at": checked_at,
+            }
+
+    def start_paper(self) -> dict[str, Any]:
+        """Start the local PAPER worker only after explicit operator action and recovery."""
+        if self._closed:
+            raise RuntimeError("FUTURES_RUNTIME_CLOSED")
+        if self.paper_worker.status()["running"]:
+            return self._paper_status()
+        readiness = self._paper_readiness()
+        if (
+            readiness.get("status") != "READY_FOR_EXPLICIT_START"
+            or readiness.get("market_data_ready") is not True
+        ):
+            raise RuntimeError("FUTURES_PAPER_READINESS_BLOCKED")
+        market_status = self.market_manager.status() if self.market_manager else {}
+        if (
+            not self._connected or self.broker is None
+            or market_status.get("status") != "RUNNING"
+            or market_status.get("connected") is not True
+        ):
+            raise RuntimeError("FUTURES_PAPER_MARKET_FEED_NOT_RUNNING")
+        if self.research is None or self.paper_state is None:
+            raise RuntimeError("FUTURES_PAPER_RUNTIME_COMPONENTS_MISSING")
+
+        try:
+            policy = FuturesPaperRiskConfig.from_mapping(self._paper_config)
+        except FuturesPaperPolicyError as exc:
+            raise RuntimeError("FUTURES_PAPER_POLICY_INVALID") from exc
+        contracts = {
+            spec.symbol.strip().upper(): spec
+            for spec in self.registry.all_specs()
+            if spec.exchange.strip().upper() in self._allowed_mics
+        }
+        execution_profiles = self._paper_config.get("execution_profiles", {})
+        exit_profiles = self._paper_config.get("exit_profiles", {})
+        if not isinstance(execution_profiles, Mapping) or not isinstance(exit_profiles, Mapping):
+            raise RuntimeError("FUTURES_PAPER_EXECUTION_OR_EXIT_PROFILES_INVALID")
+        ready_symbols = {
+            str(row.get("symbol") or "").strip().upper()
+            for row in readiness.get("contracts", [])
+            if isinstance(row, Mapping) and row.get("ready") is True
+        }
+        if not ready_symbols or not ready_symbols.issubset(contracts):
+            raise RuntimeError("FUTURES_PAPER_READY_CONTRACT_METADATA_MISSING")
+
+        pipeline = FuturesPaperPipeline(store=self.paper_state)
+        bridge = FuturesResearchPaperBridge(pipeline)
+        execution = FuturesPaperExecutionService(self.paper_state)
+
+        # Recover every pending local order before arming the worker. A missing
+        # report/spec is a hard stop; no new simulator run may replace it.
+        for order in self.paper_state.list_orders():
+            if order.status in self.paper_state.TERMINAL_ORDER_STATUSES:
+                continue
+            spec = contracts.get(order.symbol.strip().upper())
+            if spec is None:
+                raise RuntimeError("PAPER_PENDING_ORDER_CONTRACT_MISSING")
+            try:
+                execution.recover_report(spec=spec, order_id=order.order_id)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"PAPER_PENDING_ORDER_RECOVERY_BLOCKED:{type(exc).__name__}"
+                ) from exc
+        self._refresh_paper_ledger_audit()
+        if not self._paper_ledger_audit.get("consistent", False):
+            raise RuntimeError("PAPER_LEDGER_INCONSISTENT_AFTER_RECOVERY")
+
+        paper_runtime = FuturesPaperRuntime(
+            research=self.research,
+            registry=self.registry,
+            bridge=bridge,
+            max_book_age_sec=self._max_book_age_sec,
+            paper_policy_config=self._paper_config,
+            session_calendars=self._session_calendars,
+        )
+        exit_manager = FuturesPaperExitManager(
+            store=self.paper_state,
+            research=self.research,
+            contracts=contracts,
+            paper_policy=policy,
+            exit_profiles=exit_profiles,
+            session_calendar=FuturesSessionCalendar(self._session_calendars),
+            max_book_age_sec=self._max_book_age_sec,
+        )
+
+        for position in self.paper_state.list_positions():
+            if position.symbol.strip().upper() not in contracts:
+                raise RuntimeError("PAPER_OPEN_POSITION_CONTRACT_MISSING")
+            if position.symbol.strip().upper() not in exit_manager.profiles:
+                raise RuntimeError("PAPER_OPEN_POSITION_EXIT_PROFILE_MISSING")
+            try:
+                policy.fee_for(position.symbol)
+            except FuturesPaperPolicyError as exc:
+                raise RuntimeError("PAPER_OPEN_POSITION_FEE_SCHEDULE_MISSING") from exc
+
+        def process_candidate(observation):
+            symbol = str(observation.symbol or "").strip().upper()
+            spec = contracts.get(symbol)
+            profile = execution_profiles.get(symbol)
+            if spec is None or not isinstance(profile, Mapping):
+                return {"status": "BLOCKED", "reasons": ["PAPER_EXECUTION_PROFILE_MISSING"]}
+            fee = policy.fee_for(symbol)
+            now = datetime.now(timezone.utc)
+            now_monotonic = time.monotonic()
+            books = {}
+            for contract_symbol in contracts:
+                book = self.research.latest_book(contract_symbol)
+                if book is not None:
+                    books[contract_symbol] = book
+            exit_fees = {}
+            for position in self.paper_state.list_positions():
+                exit_fees[position.symbol] = policy.fee_for(position.symbol).exit_per_contract
+            exit_fees[symbol] = fee.exit_per_contract
+            return paper_runtime.process_observation(
+                observation,
+                signal_time=now,
+                calendar_now=now,
+                quantity=spec.minimum_quantity,
+                stop_distance_ticks=profile["stop_distance_ticks"],
+                fee_round_trip_per_contract=fee.round_trip_per_contract,
+                slippage_ticks_per_side=profile["slippage_ticks_per_side"],
+                execution_fee_per_contract=fee.execution_per_contract,
+                books=books,
+                contracts=contracts,
+                exit_fee_per_contract=exit_fees,
+                starting_equity=policy.starting_equity,
+                session_start=None,
+                session_end=None,
+                today=None,
+                session_open=None,
+                now_monotonic=now_monotonic,
+                adverse_selection_ticks=profile["adverse_selection_ticks"],
+                latency_ms=profile["latency_ms"],
+            )
+
+        def manage_open_positions(observation):
+            positions = self.paper_state.list_positions()
+            if not positions:
+                return {"status": "NO_OPEN_POSITION"}
+            now = datetime.now(timezone.utc)
+            now_monotonic = time.monotonic()
+            blocked = []
+            for position in positions:
+                result = exit_manager.process_symbol(
+                    position.symbol,
+                    now=now,
+                    now_monotonic=now_monotonic,
+                    observation=(
+                        observation
+                        if str(observation.symbol).strip().upper() == position.symbol.strip().upper()
+                        else None
+                    ),
+                )
+                status = str(result.get("status") or "UNKNOWN")
+                if status in {"EXIT_FILLED", "EXIT_PARTIAL_OR_PENDING"}:
+                    return result
+                if status not in {"MANAGED", "NO_OPEN_POSITION"}:
+                    blocked.append({
+                        "symbol": position.symbol,
+                        "reason": str(result.get("reason") or status),
+                    })
+            if blocked:
+                return {"status": "BLOCKED", "reasons": [item["reason"] for item in blocked]}
+            self._refresh_paper_ledger_audit()
+            return {"status": "MANAGED"}
+
+        manage_open_positions.status = exit_manager.status
+        armed = self.paper_control.arm(
+            readiness, changed_at=datetime.now(timezone.utc).isoformat()
+        )
+        try:
+            self.paper_worker.start(
+                armed=bool(armed.get("armed")),
+                readiness=readiness,
+                processor=process_candidate,
+                position_manager=manage_open_positions,
+                started_at=datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
+            raise
+
+        self._paper_runtime = paper_runtime
+        self._paper_exit_manager = exit_manager
+        return self._paper_status()
+
+    def stop_paper(self) -> dict[str, Any]:
+        self.paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
+        self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
+        self._paper_runtime = None
+        self._paper_exit_manager = None
+        return self._paper_status()
+
+    def _paper_status(self) -> dict[str, Any]:
+        worker = self.paper_worker.status()
+        operator = self.paper_control.status()
+        status = "RUNNING" if worker.get("running") else "DISARMED"
+        return {
+            "status": status,
+            "armed": bool(operator.get("armed")),
+            "worker_started": bool(worker.get("running")),
+            "execution_started": bool(worker.get("running")),
+            "execution_routed": False,
+            "order_submission_enabled": False,
+            "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
+            "operator_control": operator,
+            "worker": worker,
+            "position_management": (
+                self._paper_exit_manager.status()
+                if self._paper_exit_manager is not None else None
+            ),
+            "readiness": self._paper_readiness(),
+            "ledger_audit": dict(self._paper_ledger_audit),
+            "account_reconciliation": self._last_account_reconciliation,
+            "reconciliation_history": (
+                list(self.paper_state.reconciliation_history(limit=10))
+                if self.paper_state else []
+            ),
+        }
 
     def _paper_readiness(self) -> dict[str, Any]:
         rows = []
@@ -605,17 +864,13 @@ class FuturesRuntime:
                 "feed_validation": dict(self._feed_validation),
                 "raw_volume_observations": self.volume_diagnostics.diagnostics(),
             },
-            "paper": {"status": "DISARMED", "worker_started": False,
-                      "order_submission_enabled": False,
-                      "readiness": self._paper_readiness(),
-                      "ledger_audit": dict(self._paper_ledger_audit),
-                      "account_reconciliation": self._last_account_reconciliation,
-                      "reconciliation_history": list(self.paper_state.reconciliation_history(limit=10)) if self.paper_state else []},
+            "paper": self._paper_status(),
             "market_data": market_status,
         }
 
     async def close(self) -> None:
         self._closed = True
+        self.stop_paper()
         await self.stop_market_data()
         self._connected = False
         self.broker = None
