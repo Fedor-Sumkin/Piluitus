@@ -80,14 +80,6 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("execution report fills must be a tuple of valid fill records")
         if report.filled_quantity + report.remaining_quantity != report.requested_quantity:
             raise FuturesPaperServiceError("execution report quantity conservation failed")
-        if sum(fill.quantity for fill in report.fills) != report.filled_quantity:
-            raise FuturesPaperServiceError("execution report fill details do not match filled quantity")
-        expected_status = (
-            "FILLED" if report.filled_quantity == report.requested_quantity
-            else "PARTIAL" if report.filled_quantity else "UNFILLED"
-        )
-        if report.status != expected_status:
-            raise FuturesPaperServiceError("execution report status is inconsistent with its quantities")
         if any(
             isinstance(fill.quantity, bool)
             or not isinstance(fill.quantity, int)
@@ -96,6 +88,14 @@ class FuturesPaperExecutionService:
             for fill in report.fills
         ):
             raise FuturesPaperServiceError("execution report contains an invalid contract quantity")
+        if sum(fill.quantity for fill in report.fills) != report.filled_quantity:
+            raise FuturesPaperServiceError("execution report fill details do not match filled quantity")
+        expected_status = (
+            "FILLED" if report.filled_quantity == report.requested_quantity
+            else "PARTIAL" if report.filled_quantity else "UNFILLED"
+        )
+        if report.status != expected_status:
+            raise FuturesPaperServiceError("execution report status is inconsistent with its quantities")
         if not isinstance(report.reason, str):
             raise FuturesPaperServiceError("execution report reason must be text")
         for fill in report.fills:
