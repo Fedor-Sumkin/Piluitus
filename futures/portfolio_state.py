@@ -368,11 +368,16 @@ class FuturesPaperStateStore:
                     (fill_id, contract_symbol, str(closed_trade_pnl), timestamp),
                 )
 
+            account = db.execute(
+                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
+            ).fetchone()
+            if account is None:
+                raise FuturesPaperStateError("PAPER account ledger row is missing")
             db.execute(
                 "UPDATE account SET realized_pnl=?, fees_total=? WHERE singleton=1",
                 (
-                    str(Decimal(db.execute("SELECT realized_pnl FROM account WHERE singleton=1").fetchone()[0]) + realized_delta),
-                    str(Decimal(db.execute("SELECT fees_total FROM account WHERE singleton=1").fetchone()[0]) + fill_fee),
+                    str(Decimal(account["realized_pnl"]) + realized_delta),
+                    str(Decimal(account["fees_total"]) + fill_fee),
                 ),
             )
 
@@ -565,7 +570,14 @@ class FuturesPaperStateStore:
         Partial closes accumulate into their position cycle and count as one
         completed trade only when that cycle is fully closed or reversed.
         """
-        if session_start.tzinfo is None or session_end.tzinfo is None:
+        if (
+            not isinstance(session_start, datetime)
+            or not isinstance(session_end, datetime)
+            or session_start.tzinfo is None
+            or session_end.tzinfo is None
+            or session_start.utcoffset() is None
+            or session_end.utcoffset() is None
+        ):
             raise FuturesPaperStateError("session boundaries must be timezone-aware")
         start = session_start.astimezone(timezone.utc)
         end = session_end.astimezone(timezone.utc)
