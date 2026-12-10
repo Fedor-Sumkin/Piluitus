@@ -459,8 +459,20 @@ class FuturesPaperExitManager:
                 return self._blocked(position.symbol, "EXIT_RETRY_COOLDOWN")
         close_side = "SELL" if position.side == "BUY" else "BUY"
         revision = int(state.get("revision", 0))
-        material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
-        order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+        # The ledger commit and the exit-state sidecar are separate durable
+        # writes. If the process crashes after an UNFILLED report is committed
+        # but before the sidecar revision is saved, the same deterministic ID
+        # already belongs to a terminal CANCELLED order. Advance to the next
+        # unused revision instead of trying to apply a late fill to that order.
+        for _ in range(1000):
+            material = f"{position.symbol}|{revision}|{reason}|{quantity}|{position.quantity}"
+            order_id = "paper-exit-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+            prior_order = self.store.get_order(order_id)
+            if prior_order is None or prior_order.status not in self.store.TERMINAL_ORDER_STATUSES:
+                break
+            revision += 1
+        else:
+            return self._blocked(position.symbol, "EXIT_ORDER_ID_REVISION_EXHAUSTED")
         realized_before = self.store.portfolio_totals()["realized_pnl"]
         prior_position_realized_net = position.realized_pnl
         try:
