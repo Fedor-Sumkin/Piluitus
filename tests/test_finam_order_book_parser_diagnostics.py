@@ -6,7 +6,10 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from finam_client import FinamBrokerClient, _should_resync_position_order_book
-from exchange.finam_market_stream import _order_book_state_key_for_symbol
+from exchange.finam_market_stream import (
+    _find_order_book_subscription_for_state_key,
+    _order_book_state_key_for_symbol,
+)
 
 
 class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
@@ -276,6 +279,24 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertTrue(accepted[0]["book_valid"])
         self.assertNotIn(state_key, self.client._order_book_snapshot_required)
         self.assertIn(symbol, self.client._order_book_state)
+
+    def test_out_of_order_resubscribe_resolves_exact_mic_subscription(self) -> None:
+        subscriptions = {"RIH7@RTSX", "RIH7@OTHER", "SBER@MISX"}
+        self.assertEqual(
+            _find_order_book_subscription_for_state_key("RIH7@RTSX", subscriptions),
+            "RIH7@RTSX",
+        )
+        self.assertEqual(
+            _find_order_book_subscription_for_state_key("RIH7@OTHER", subscriptions),
+            "RIH7@OTHER",
+        )
+        self.assertEqual(
+            _find_order_book_subscription_for_state_key("SBER", subscriptions),
+            "SBER@MISX",
+        )
+        self.assertIsNone(
+            _find_order_book_subscription_for_state_key("RIH7", subscriptions)
+        )
 
     def test_order_book_state_key_only_collapses_misx_alias(self) -> None:
         self.assertEqual(_order_book_state_key_for_symbol("SBER@MISX"), "SBER")
