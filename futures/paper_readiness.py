@@ -57,18 +57,26 @@ def build_futures_paper_readiness(
         if isinstance(execution_profile, Mapping):
             stop_ticks = execution_profile.get("stop_distance_ticks")
             slippage_ticks = execution_profile.get("slippage_ticks_per_side")
+            latency_ms = execution_profile.get("latency_ms")
+            adverse_selection_ticks = execution_profile.get("adverse_selection_ticks")
             try:
                 stop_valid = isinstance(stop_ticks, int) and not isinstance(stop_ticks, bool) and stop_ticks > 0
                 if isinstance(slippage_ticks, bool):
                     raise ValueError("boolean slippage is invalid")
+                if isinstance(latency_ms, bool) or isinstance(adverse_selection_ticks, bool):
+                    raise ValueError("boolean execution assumptions are invalid")
                 slippage_value = float(slippage_ticks)
+                latency_value = float(latency_ms)
+                adverse_value = float(adverse_selection_ticks)
                 slippage_valid = slippage_value >= 0 and slippage_value < float("inf")
+                latency_valid = latency_value >= 0 and latency_value < float("inf")
+                adverse_valid = adverse_value >= 0 and adverse_value < float("inf")
             except (TypeError, ValueError, OverflowError):
-                stop_valid = slippage_valid = False
+                stop_valid = slippage_valid = latency_valid = adverse_valid = False
             execution_verified = (
                 execution_profile.get("verified") is True
                 and bool(str(execution_profile.get("source") or "").strip())
-                and stop_valid and slippage_valid
+                and stop_valid and slippage_valid and latency_valid and adverse_valid
             )
         if not execution_verified:
             row_reasons.append("VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID")

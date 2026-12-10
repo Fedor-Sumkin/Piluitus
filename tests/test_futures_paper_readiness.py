@@ -13,7 +13,11 @@ def _config(enabled=True):
         "max_consecutive_losses": 5,
         "max_open_positions": 2,
         "execution_profiles": {
-            "SI-3.27@RTSX": {"stop_distance_ticks": 8, "slippage_ticks_per_side": "1", "source": "TEST_VERIFIED_EXECUTION_MODEL", "verified": True}
+            "SI-3.27@RTSX": {
+                "stop_distance_ticks": 8, "slippage_ticks_per_side": "1",
+                "latency_ms": "0", "adverse_selection_ticks": "0",
+                "source": "TEST_VERIFIED_EXECUTION_MODEL", "verified": True,
+            }
         },
         "exit_profiles": {
             "SI-3.27@RTSX": {
@@ -118,6 +122,21 @@ def test_missing_or_unverified_execution_profile_blocks_contract():
     }
     unverified = build_futures_paper_readiness(config, rows, _sessions())
     assert unverified["status"] == "BLOCKED"
+
+
+def test_latency_and_adverse_selection_must_be_explicit_and_non_negative():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["execution_profiles"]["SI-3.27@RTSX"].pop("latency_ms")
+    missing = build_futures_paper_readiness(config, rows, _sessions())
+    assert missing["status"] == "BLOCKED"
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in missing["contracts"][0]["reasons"]
+
+    config = _config()
+    config["execution_profiles"]["SI-3.27@RTSX"]["adverse_selection_ticks"] = "-0.1"
+    negative = build_futures_paper_readiness(config, rows, _sessions())
+    assert negative["status"] == "BLOCKED"
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in negative["contracts"][0]["reasons"]
 
 
 def test_missing_or_unverified_exit_profile_blocks_contract():
