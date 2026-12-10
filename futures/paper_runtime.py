@@ -73,6 +73,7 @@ class FuturesPaperRuntime:
                 max_daily_loss_pct=policy.max_daily_loss_pct,
                 max_consecutive_losses=policy.max_consecutive_losses,
                 max_open_positions=policy.max_open_positions,
+                daily_loss_reference_equity=policy.starting_equity,
             )
 
     def process_observation(
