@@ -120,6 +120,16 @@ def test_daily_loss_and_per_trade_stop_risk_are_enforced():
     assert "STOP_RISK_EXCEEDS_TRADE_BUDGET" in result.reasons
 
 
+def test_daily_loss_gate_uses_fixed_starting_equity_after_equity_growth():
+    risk = make_risk(
+        equity=Decimal("200000"),
+        daily_loss_reference_equity=Decimal("100000"),
+        daily_realized_pnl=Decimal("-3100"),
+    )
+    result = evaluate(risk=risk)
+    assert "DAILY_LOSS_LIMIT_REACHED" in result.reasons
+
+
 def test_margin_budget_is_enforced():
     risk = make_risk(available_margin=Decimal("1000"))
     result = evaluate(risk=risk)
