@@ -123,10 +123,31 @@ class FuturesPaperPipeline:
             raise FuturesPaperPipelineError("monotonic time or max_book_age_sec is invalid")
 
         order_id = _stable_order_id(candidate)
-        if self.store.get_order(order_id) is not None:
+        existing_order = self.store.get_order(order_id)
+        if existing_order is not None:
+            if existing_order.status in self.store.TERMINAL_ORDER_STATUSES:
+                return FuturesPaperPipelineResult(
+                    "ALREADY_PROCESSED", ("CANDIDATE_LIFECYCLE_ALREADY_COMMITTED",),
+                    order_id, None, None, None,
+                )
+            try:
+                recovered = self.execution.recover_report(
+                    spec=candidate.contract, order_id=order_id,
+                )
+            except ValueError as exc:
+                return FuturesPaperPipelineResult(
+                    "RECOVERY_BLOCKED",
+                    (f"PAPER_ORDER_RECOVERY_FAILED:{type(exc).__name__}",),
+                    order_id, None, None, None,
+                )
+            recovered_status = (
+                "PAPER_FILLED" if recovered.report.status == "FILLED"
+                else "PAPER_PARTIAL_CANCELLED" if recovered.report.status == "PARTIAL"
+                else "PAPER_UNFILLED_CANCELLED"
+            )
             return FuturesPaperPipelineResult(
-                "ALREADY_PROCESSED", ("CANDIDATE_LIFECYCLE_ALREADY_COMMITTED",),
-                order_id, None, None, None,
+                recovered_status, ("PAPER_EXECUTION_RECOVERED",),
+                order_id, None, recovered.report, recovered,
             )
 
         symbol = candidate.contract.symbol

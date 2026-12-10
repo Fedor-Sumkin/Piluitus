@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+import json
 
 from futures.contracts import FuturesContractSpec
 from futures.paper_execution import (
+    FuturesPaperFill,
     FuturesPaperExecutionReport,
     simulate_futures_market_order,
     simulate_futures_passive_limit_fill,
@@ -108,6 +110,29 @@ class FuturesPaperExecutionService:
         if not report.filled_quantity and report.average_price is not None:
             raise FuturesPaperServiceError("unfilled execution report cannot have average_price")
 
+        report_payload = json.dumps({
+            "symbol": report.symbol,
+            "side": report.side,
+            "requested_quantity": report.requested_quantity,
+            "filled_quantity": report.filled_quantity,
+            "remaining_quantity": report.remaining_quantity,
+            "status": report.status,
+            "average_price": str(report.average_price) if report.average_price is not None else None,
+            "total_fee": str(report.total_fee),
+            "fills": [
+                {
+                    "quantity": fill.quantity,
+                    "price": str(fill.price),
+                    "fee": str(fill.fee),
+                    "source": fill.source,
+                }
+                for fill in report.fills
+            ],
+            "latency_ms": str(report.latency_ms),
+            "adverse_selection_ticks": str(report.adverse_selection_ticks),
+            "reason": report.reason,
+        }, sort_keys=True, separators=(",", ":"))
+
         existing = self.store.get_order(order_key)
         if existing is not None and (
             existing.symbol != spec.symbol
@@ -121,6 +146,7 @@ class FuturesPaperExecutionService:
             symbol=spec.symbol,
             side=report.side,
             quantity=report.requested_quantity,
+            execution_report_json=report_payload,
         )
         committed: list[FuturesPaperFillResult] = []
         replayed = existing is not None
@@ -152,6 +178,48 @@ class FuturesPaperExecutionService:
             fills=tuple(committed),
             replayed=replayed,
         )
+
+    def recover_report(
+        self, *, spec: FuturesContractSpec, order_id: str,
+    ) -> FuturesPaperCommitResult:
+        """Resume an interrupted commit from its immutable SQLite execution report."""
+        payload = self.store.get_execution_report(order_id)
+        if payload is None:
+            raise FuturesPaperServiceError("persisted execution report is missing; re-simulation is forbidden")
+        try:
+            data = json.loads(payload)
+            if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
+                raise ValueError("invalid report payload")
+            fills = tuple(
+                FuturesPaperFill(
+                    quantity=int(item["quantity"]),
+                    price=Decimal(str(item["price"])),
+                    fee=Decimal(str(item["fee"])),
+                    source=str(item["source"]),
+                )
+                for item in data["fills"]
+                if isinstance(item, dict)
+            )
+            if len(fills) != len(data["fills"]):
+                raise ValueError("invalid fill payload")
+            average_raw = data.get("average_price")
+            report = FuturesPaperExecutionReport(
+                symbol=str(data["symbol"]),
+                side=str(data["side"]),
+                requested_quantity=int(data["requested_quantity"]),
+                filled_quantity=int(data["filled_quantity"]),
+                remaining_quantity=int(data["remaining_quantity"]),
+                status=str(data["status"]),
+                average_price=Decimal(str(average_raw)) if average_raw is not None else None,
+                total_fee=Decimal(str(data["total_fee"])),
+                fills=fills,
+                latency_ms=Decimal(str(data["latency_ms"])),
+                adverse_selection_ticks=Decimal(str(data["adverse_selection_ticks"])),
+                reason=str(data["reason"]),
+            )
+        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
+            raise FuturesPaperServiceError("persisted execution report is invalid") from None
+        return self.commit_report(spec=spec, order_id=order_id, report=report)
 
     def simulate_and_commit_market_order(self, *, spec: FuturesContractSpec, order_id: str, **kwargs) -> FuturesPaperCommitResult:
         report = simulate_futures_market_order(spec=spec, **kwargs)

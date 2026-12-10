@@ -147,6 +147,11 @@ class FuturesPaperStateStore:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS paper_execution_reports (
+                    order_id TEXT PRIMARY KEY REFERENCES orders(order_id) ON DELETE CASCADE,
+                    report_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS account (
                     singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
                     realized_pnl TEXT NOT NULL,
@@ -393,6 +398,7 @@ class FuturesPaperStateStore:
     def record_order(
         self, *, order_id: str, symbol: str, side: str, quantity: int,
         status: str = "NEW", created_at: str | None = None,
+        execution_report_json: str | None = None,
     ) -> FuturesPaperOrder:
         order_id = str(order_id or "").strip()
         symbol = str(symbol or "").strip().upper()
@@ -402,6 +408,15 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("order quantity must be a positive integer")
         if status != "NEW":
             raise FuturesPaperStateError("new PAPER orders must start in NEW status")
+        if execution_report_json is not None:
+            if not isinstance(execution_report_json, str) or not execution_report_json.strip():
+                raise FuturesPaperStateError("execution report payload must be non-empty JSON text")
+            try:
+                payload = json.loads(execution_report_json)
+            except (TypeError, ValueError):
+                raise FuturesPaperStateError("execution report payload is invalid JSON") from None
+            if not isinstance(payload, dict):
+                raise FuturesPaperStateError("execution report payload must be a JSON object")
         now = _now_iso()
         created = created_at or now
         with self._connect() as db:
@@ -418,9 +433,39 @@ class FuturesPaperStateStore:
                     (order_id, symbol, side, quantity, status, created, now),
                 )
                 row = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
+
+            if execution_report_json is not None:
+                saved_report = db.execute(
+                    "SELECT report_json FROM paper_execution_reports WHERE order_id=?",
+                    (order_id,),
+                ).fetchone()
+                if saved_report is None:
+                    if existing is not None and (
+                        existing["status"] != "NEW" or int(existing["filled_quantity"]) != 0
+                    ):
+                        raise FuturesPaperStateError(
+                            "cannot attach an execution report to an order that has already advanced"
+                        )
+                    db.execute(
+                        "INSERT INTO paper_execution_reports(order_id,report_json,created_at) VALUES(?,?,?)",
+                        (order_id, execution_report_json, now),
+                    )
+                elif saved_report["report_json"] != execution_report_json:
+                    raise FuturesPaperStateError(
+                        "order_id already has a different persisted execution report"
+                    )
         result = self._order(row)
         assert result is not None
         return result
+
+    def get_execution_report(self, order_id: str) -> str | None:
+        """Return the immutable simulator report reserved with a local PAPER order."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT report_json FROM paper_execution_reports WHERE order_id=?",
+                (str(order_id or "").strip(),),
+            ).fetchone()
+        return str(row["report_json"]) if row is not None else None
 
     def update_order_status(self, order_id: str, status: str) -> FuturesPaperOrder:
         if status not in self.ORDER_STATUSES:
@@ -560,6 +605,9 @@ class FuturesPaperStateStore:
 
             fills = db.execute("SELECT * FROM fills ORDER BY rowid").fetchall()
             orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
+            execution_reports = db.execute(
+                "SELECT * FROM paper_execution_reports ORDER BY order_id"
+            ).fetchall()
             account = db.execute(
                 "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
             ).fetchone()
@@ -570,6 +618,29 @@ class FuturesPaperStateStore:
                 "SELECT * FROM trade_outcomes ORDER BY close_fill_id"
             ).fetchall()
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
+
+        orders_by_id = {str(row["order_id"]): row for row in orders}
+        for report_row in execution_reports:
+            order_id = str(report_row["order_id"])
+            order_row = orders_by_id.get(order_id)
+            if order_row is None:
+                issues.append(f"ORPHAN_PAPER_EXECUTION_REPORT:{order_id}")
+                continue
+            try:
+                report_data = json.loads(report_row["report_json"])
+            except (TypeError, ValueError):
+                issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
+                continue
+            if not isinstance(report_data, dict):
+                issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
+                continue
+            if (
+                str(report_data.get("symbol") or "").upper() != str(order_row["symbol"]).upper()
+                or report_data.get("side") != order_row["side"]
+                or report_data.get("requested_quantity") != int(order_row["quantity"])
+                or not isinstance(report_data.get("fills"), list)
+            ):
+                issues.append(f"PAPER_EXECUTION_REPORT_ORDER_MISMATCH:{order_id}")
 
         fill_by_id = {str(row["fill_id"]): row for row in fills}
         fills_by_order: dict[str, list[sqlite3.Row]] = {}
