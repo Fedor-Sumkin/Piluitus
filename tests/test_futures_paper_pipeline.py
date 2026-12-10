@@ -235,10 +235,12 @@ def test_pipeline_recovers_older_pending_order_before_new_candidate(tmp_path, mo
     assert len(restarted_store.list_orders()) == 1
     assert restarted_store.get_position(later.contract.symbol).quantity == 2
 
-    # Only the next candidate invocation may proceed to a new simulation.
+    # The next candidate is evaluated against the recovered portfolio and
+    # correctly blocked by the portfolio-wide margin limit.
     fresh = run(restarted, later, make_book())
-    assert fresh.status == "PAPER_FILLED"
-    assert len(restarted_store.list_orders()) == 2
+    assert fresh.status == "BLOCKED"
+    assert "PROJECTED_PORTFOLIO_MARGIN_LIMIT_EXCEEDED" in fresh.reasons
+    assert len(restarted_store.list_orders()) == 1
 
 
 def test_pipeline_blocks_new_candidate_when_pending_order_has_no_report(tmp_path):
