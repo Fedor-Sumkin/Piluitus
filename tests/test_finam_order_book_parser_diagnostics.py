@@ -126,6 +126,36 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         state = self.client._order_book_state["SBER"]
         self.assertEqual(state["bids"][100.0], 10.0)
 
+    def test_out_of_order_futures_deltas_keep_exact_mic_when_roots_match(self) -> None:
+        for symbol, bid, ask in (("RIH7@RTSX", 100.0, 101.0), ("RIH7@OTHER", 200.0, 201.0)):
+            snapshot = {
+                "symbol": symbol,
+                "is_snapshot": True,
+                "bids": [{"price": bid, "buySize": 10.0}],
+                "asks": [{"price": ask, "sellSize": 12.0}],
+            }
+            accepted = self.client._extract_order_book_updates(
+                self.envelope(self.now, snapshot)
+            )
+            self.assertEqual(len(accepted), 1)
+
+        for symbol, bid in (("RIH7@RTSX", 100.0), ("RIH7@OTHER", 200.0)):
+            stale_delta = {
+                "symbol": symbol,
+                "rows": [{"price": bid, "buySize": 5.0}],
+            }
+            rejected = self.client._extract_order_book_updates(
+                self.envelope(self.now - timedelta(seconds=3), stale_delta)
+            )
+            self.assertEqual(rejected, [])
+
+        self.assertEqual(
+            self.client._last_order_book_out_of_order_tickers,
+            {"RIH7@RTSX", "RIH7@OTHER"},
+        )
+        self.assertEqual(self.client._order_book_state["RIH7@RTSX"]["bids"][100.0], 10.0)
+        self.assertEqual(self.client._order_book_state["RIH7@OTHER"]["bids"][200.0], 10.0)
+
     def test_small_provider_timestamp_regression_is_tolerated_without_rewinding_watermark(self) -> None:
         snapshot = {
             "symbol": "SBER@MISX",
