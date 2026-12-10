@@ -148,6 +148,42 @@ def test_stuck_order_detection_ignores_terminal_orders(tmp_path):
     assert [order.order_id for order in stuck] == ["old"]
 
 
+def test_variable_tick_contract_requires_verified_price_cost_for_pnl(tmp_path):
+    from futures.contracts import PriceTickBand
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    bands = (
+        PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+        PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+    )
+    incomplete = make_spec(
+        tick_value=Decimal("1"), tick_value_source="OFFICIAL_TEST",
+        price_tick_bands=bands,
+    )
+    assert not incomplete.has_complete_pnl_spec
+    with pytest.raises(FuturesPaperStateError, match="price_cost/tick_value"):
+        store.apply_fill(
+            spec=incomplete, fill_id="incomplete-band-fill", order_id="incomplete",
+            side="BUY", quantity=1, price="100", fee="0",
+        )
+    assert store.list_positions() == ()
+
+    verified = make_spec(
+        tick_value=None, tick_value_source="unknown", price_tick_bands=bands,
+        price_cost=Decimal("10"), price_cost_source="MOEX_OFFICIAL",
+    )
+    store.apply_fill(
+        spec=verified, fill_id="band-open", order_id="band-open-order",
+        side="BUY", quantity=1, price="100", fee="0",
+    )
+    closed = store.apply_fill(
+        spec=verified, fill_id="band-close", order_id="band-close-order",
+        side="SELL", quantity=1, price="100.5", fee="0",
+    )
+    assert closed.realized_pnl_delta == Decimal("5")
+    assert closed.position is None
+
+
 def test_unknown_tick_value_and_invalid_fill_values_fail_closed(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with pytest.raises(FuturesPaperStateError, match="tick_value"):

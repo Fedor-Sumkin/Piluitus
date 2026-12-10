@@ -132,6 +132,7 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
     spec = FuturesContractSpec(
         symbol=base_spec.symbol, exchange=base_spec.exchange, currency=base_spec.currency,
         price_tick=Decimal("1"), tick_value=None, price_cost=Decimal("2"),
+        price_cost_source="TEST_VERIFIED",
         price_tick_bands=(
             PriceTickBand(min_price=None, max_price=Decimal("100"), tick=Decimal("3")),
             PriceTickBand(min_price=Decimal("100"), max_price=None, tick=Decimal("5")),

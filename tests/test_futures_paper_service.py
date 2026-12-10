@@ -84,8 +84,9 @@ def test_report_fill_accepts_price_aligned_to_variable_tick_band(tmp_path):
     base = make_spec()
     spec = FuturesContractSpec(
         symbol=base.symbol, exchange=base.exchange, currency=base.currency,
-        price_tick=Decimal("1"), tick_value=Decimal("10"),
-        tick_value_source="OFFICIAL_TEST",
+        price_tick=Decimal("1"), tick_value=None,
+        tick_value_source="unknown", price_cost=Decimal("10"),
+        price_cost_source="OFFICIAL_TEST",
         price_tick_bands=(
             PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
             PriceTickBand(Decimal("100"), None, Decimal("0.5")),

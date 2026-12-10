@@ -65,6 +65,40 @@ def test_registry_blocks_unknown_tick_value_margin_and_last_trade_date():
     assert "CONTRACT_LAST_TRADE_DATE_UNCONFIRMED" in result.reasons
 
 
+def test_registry_accepts_variable_bands_only_with_verified_price_cost():
+    spec = _spec(
+        tick_value=None, tick_value_source="unknown",
+        price_tick_bands=(
+            PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+        ),
+        price_cost=Decimal("10"), price_cost_source="MOEX_OFFICIAL",
+    )
+    registry = FuturesContractRegistry()
+    registry.replace([spec])
+    readiness = registry.readiness(spec.symbol)
+    assert readiness.ready
+    assert spec.has_complete_pnl_spec
+    assert spec.tick_value_for("100.5") == Decimal("5")
+
+
+def test_registry_blocks_variable_bands_with_only_fixed_tick_value():
+    spec = _spec(
+        price_tick_bands=(
+            PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.5")),
+        ),
+        tick_value=Decimal("1"), tick_value_source="MOEX_OFFICIAL",
+    )
+    registry = FuturesContractRegistry()
+    registry.replace([spec])
+    readiness = registry.readiness(spec.symbol)
+    assert not readiness.ready
+    assert "VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED" in readiness.reasons
+    assert not spec.has_complete_pnl_spec
+    assert spec.tick_value_for("100.5") is None
+
+
 def test_registry_requires_fresh_contracts_unit_book():
     registry = FuturesContractRegistry()
     registry.replace([_spec()])
