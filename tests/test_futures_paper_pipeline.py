@@ -180,10 +180,11 @@ def test_pipeline_recovers_interrupted_report_without_resimulating_new_book(tmp_
     recovered = run(restarted_pipeline, candidate, changed_book)
     assert recovered.status == "PAPER_FILLED"
     assert recovered.reasons == ("PAPER_EXECUTION_RECOVERED",)
-    assert recovered.report.fills[0].price == Decimal("101")
-    assert recovered.report.fills[1].price == Decimal("102")
+    assert recovered.report.fills[0].price == Decimal("102")
+    assert recovered.report.fills[1].price == Decimal("103")
+    assert recovered.report.slippage_ticks == Decimal("1")
     assert restarted_store.get_position(candidate.contract.symbol).quantity == 2
-    assert restarted_store.get_position(candidate.contract.symbol).average_entry_price == Decimal("101.5")
+    assert restarted_store.get_position(candidate.contract.symbol).average_entry_price == Decimal("102.5")
     assert restarted_store.audit_ledger().consistent
 
     repeated = run(restarted_pipeline, candidate, changed_book)
