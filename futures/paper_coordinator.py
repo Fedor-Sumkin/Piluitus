@@ -66,9 +66,17 @@ def evaluate_integrated_futures_paper_entry(
     if not isinstance(session_open, bool) or not isinstance(market_data_fresh, bool):
         raise ValueError("session_open and market_data_fresh must be booleans")
 
+    realized_daily_pnl = Decimal(str(daily_realized_pnl))
+    if not realized_daily_pnl.is_finite() or not portfolio_snapshot.net_unrealized_pnl.is_finite():
+        raise ValueError("daily and unrealized portfolio PnL must be finite")
+    # Include open-position losses in the daily stop. Open gains do not enlarge
+    # the loss budget; older open positions may make this check more conservative.
+    daily_risk_pnl = realized_daily_pnl + min(
+        Decimal(0), portfolio_snapshot.net_unrealized_pnl
+    )
     portfolio_decision = evaluate_portfolio_risk(
         snapshot=portfolio_snapshot,
-        daily_realized_pnl=daily_realized_pnl,
+        daily_realized_pnl=daily_risk_pnl,
         consecutive_losses=consecutive_losses,
         policy=portfolio_policy,
     )
@@ -83,7 +91,7 @@ def evaluate_integrated_futures_paper_entry(
     risk_state = FuturesPaperRiskState(
         equity=portfolio_snapshot.equity,
         available_margin=max(Decimal(0), portfolio_snapshot.available_equity),
-        daily_realized_pnl=Decimal(str(daily_realized_pnl)),
+        daily_realized_pnl=daily_risk_pnl,
         daily_loss_limit_pct=portfolio_policy.max_daily_loss_pct,
         consecutive_losses=consecutive_losses,
         max_consecutive_losses=portfolio_policy.max_consecutive_losses,
