@@ -155,6 +155,7 @@ def _valid_book_event(received: float) -> dict:
     return {
         "event_type": "ORDER_BOOK",
         "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
         "bid_levels": [[100, 2], [90, 4]],
         "ask_levels": [[110, 3], [120, 5]],
         "book_valid": True,
@@ -245,11 +246,11 @@ def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
     invalid = _valid_book_event(time.monotonic())
     invalid["book_valid"] = False
     runtime._on_market_event(invalid)
-    assert runtime.research.latest_book("RIH7") is None
+    assert runtime.research.latest_book("RIH7@RTSX") is None
 
 
 
-def test_market_events_are_validated_against_active_exact_subscription_roots() -> None:
+def test_market_events_are_validated_against_active_exact_subscriptions() -> None:
     import time
 
     runtime = FuturesRuntime(order_flow_units={
@@ -263,12 +264,12 @@ def test_market_events_are_validated_against_active_exact_subscription_roots() -
             "price_tick": "10",
         }
     })
-    runtime._active_market_roots = frozenset({"RIH7"})
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
     valid = _valid_book_event(time.monotonic())
     runtime._on_market_event(valid)
     runtime._on_market_data_disconnect()
-    assert runtime._active_market_roots == frozenset({"RIH7"})
-    unexpected = {**valid, "ticker": "SIH7"}
+    assert runtime._active_market_symbols == frozenset({"RIH7@RTSX"})
+    unexpected = {**valid, "ticker": "RIH7", "symbol": "RIH7@OTHER"}
     runtime._on_market_event(unexpected)
     malformed = {**valid, "received_monotonic": 0}
     runtime._on_market_event(malformed)
@@ -362,9 +363,9 @@ def test_raw_volume_diagnostics_run_without_research_unit_mapping() -> None:
     import time
 
     runtime = FuturesRuntime(order_flow_units="")
-    runtime._active_market_roots = frozenset({"RIH7"})
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
     event = _valid_book_event(time.monotonic())
-    event["ticker"] = "RIH7@RTSX"
+    event["symbol"] = "RIH7@RTSX"
     runtime._on_market_event(event)
     status = runtime.status()["research"]
     assert status["enabled"] is False
