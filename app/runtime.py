@@ -325,7 +325,11 @@ class FuturesRuntime:
             "source": snapshot.source,
             "account_scope": (
                 "MATCHED" if snapshot.account_id == account_id
-                and not any(reason.startswith("ACCOUNT_ID_") for reason in result.reasons)
+                and not any(reason.startswith((
+                    "ACCOUNT_ID_",
+                    "FINAM_ACCOUNT_SCOPE_",
+                    "FINAM_SESSION_CHANGED_",
+                )) for reason in result.reasons)
                 else "BLOCKED"
             ),
             "observed_at": result.observed_at.isoformat() if result.observed_at else None,
