@@ -78,6 +78,33 @@ def test_commit_rejects_invalid_contract_spec_before_persistence(tmp_path):
     assert store.audit_ledger().consistent
 
 
+@pytest.mark.parametrize("order_id", [None, "", "   ", 123, True])
+def test_recovery_rejects_invalid_order_id_before_database_lookup(tmp_path, monkeypatch, order_id):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+
+    def unexpected_lookup(_order_id):
+        raise AssertionError("database lookup must not run for invalid order_id")
+
+    monkeypatch.setattr(store, "get_execution_report", unexpected_lookup)
+    with pytest.raises(FuturesPaperServiceError, match="order_id"):
+        FuturesPaperExecutionService(store).recover_report(
+            spec=make_spec(), order_id=order_id,
+        )
+
+
+def test_recovery_rejects_invalid_contract_spec_before_database_lookup(tmp_path, monkeypatch):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+
+    def unexpected_lookup(_order_id):
+        raise AssertionError("database lookup must not run for invalid contract spec")
+
+    monkeypatch.setattr(store, "get_execution_report", unexpected_lookup)
+    with pytest.raises(FuturesPaperServiceError, match="contract specification"):
+        FuturesPaperExecutionService(store).recover_report(
+            spec=object(), order_id="valid-order",
+        )
+
+
 def test_simulated_fills_are_committed_and_restart_replay_is_idempotent(tmp_path):
     path = tmp_path / "paper.sqlite"
     service = FuturesPaperExecutionService(FuturesPaperStateStore(path))
