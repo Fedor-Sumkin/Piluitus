@@ -12,6 +12,7 @@ from decimal import Decimal
 import time
 from typing import Any, Mapping
 
+from futures.contracts import PriceTickBand
 from futures.order_flow import (
     OrderBookState,
     TradePrint,
@@ -33,6 +34,7 @@ class FinamOrderFlowShadow:
         max_trade_age_sec: float = 3.0,
     ) -> None:
         self._units: dict[str, dict[str, Any]] = {}
+        self._rejected: dict[str, int] = defaultdict(int)
         for raw_symbol, raw_spec in contract_units.items():
             if not isinstance(raw_spec, Mapping):
                 continue
@@ -44,11 +46,37 @@ class FinamOrderFlowShadow:
             trade_multiplier = self._positive_int(raw_spec.get("trade_size_multiplier"))
             if not unit or book_multiplier is None:
                 continue
+            try:
+                raw_bands = raw_spec.get("price_tick_bands") or ()
+                bands = tuple(
+                    band if isinstance(band, PriceTickBand) else PriceTickBand(
+                        min_price=band.get("min_price"),
+                        max_price=band.get("max_price"),
+                        tick=band.get("tick"),
+                    )
+                    for band in raw_bands
+                )
+                if any(not isinstance(band, PriceTickBand) for band in bands):
+                    raise ValueError("tick band must be a PriceTickBand or mapping")
+                bands = tuple(sorted(
+                    bands,
+                    key=lambda band: band.min_price
+                    if band.min_price is not None else Decimal("-Infinity"),
+                ))
+                for previous, current in zip(bands, bands[1:]):
+                    if previous.max_price is None or current.min_price is None:
+                        raise ValueError("unbounded tick bands overlap")
+                    if previous.max_price > current.min_price:
+                        raise ValueError("tick bands overlap")
+            except (AttributeError, TypeError, ValueError):
+                self._rejected["invalid_price_tick_bands"] += 1
+                continue
             self._units[symbol] = {
                 "quantity_unit": unit,
                 "book_lot_size": book_multiplier,
                 "trade_size_multiplier": trade_multiplier,
                 "price_tick": raw_spec.get("price_tick"),
+                "price_tick_bands": bands,
             }
         self._books: dict[str, OrderBookState] = {}
         self._previous_books: dict[str, OrderBookState] = {}
@@ -57,7 +85,6 @@ class FinamOrderFlowShadow:
         )
         self._max_book_age = max(0.1, float(max_book_age_sec))
         self._max_trade_age = max(0.1, float(max_trade_age_sec))
-        self._rejected: dict[str, int] = defaultdict(int)
 
     @staticmethod
     def _positive_int(value: Any) -> int | None:
@@ -213,6 +240,7 @@ class FinamOrderFlowShadow:
             tuple(self._trades[key]),
             previous_book=self._previous_books.get(key),
             price_tick=spec.get("price_tick"),
+            price_tick_bands=spec.get("price_tick_bands"),
             now_monotonic=now,
             max_book_age_sec=self._max_book_age,
             max_trade_age_sec=self._max_trade_age,

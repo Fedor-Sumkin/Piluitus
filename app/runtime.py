@@ -39,6 +39,7 @@ def validate_order_flow_units(
         return {}, [{"symbol": "", "reasons": ["UNIT_MAP_MUST_BE_OBJECT"]}]
 
     from decimal import Decimal, InvalidOperation
+    from futures.contracts import PriceTickBand
     accepted: dict[str, dict[str, Any]] = {}
     rejected: list[dict[str, Any]] = []
     for raw_root, raw_spec in value.items():
@@ -86,6 +87,45 @@ def validate_order_flow_units(
             price_tick = None
             reasons.append("PRICE_TICK_EXPLICIT_POSITIVE_VALUE_REQUIRED")
 
+        normalized_bands: tuple[dict[str, str | None], ...] = ()
+        raw_bands = raw_spec.get("price_tick_bands")
+        if raw_bands not in (None, (), []):
+            if not isinstance(raw_bands, (list, tuple)):
+                reasons.append("PRICE_TICK_BANDS_INVALID")
+            else:
+                try:
+                    parsed_bands = []
+                    for raw_band in raw_bands:
+                        if isinstance(raw_band, PriceTickBand):
+                            band = raw_band
+                        elif isinstance(raw_band, Mapping):
+                            band = PriceTickBand(
+                                min_price=raw_band.get("min_price"),
+                                max_price=raw_band.get("max_price"),
+                                tick=raw_band.get("tick"),
+                            )
+                        else:
+                            raise ValueError("tick band must be an object")
+                        parsed_bands.append(band)
+                    parsed_bands.sort(
+                        key=lambda band: band.min_price
+                        if band.min_price is not None else Decimal("-Infinity")
+                    )
+                    for previous, current in zip(parsed_bands, parsed_bands[1:]):
+                        if previous.max_price is None or current.min_price is None:
+                            raise ValueError("unbounded tick bands overlap")
+                        if previous.max_price > current.min_price:
+                            raise ValueError("tick bands overlap")
+                    normalized_bands = tuple({
+                        "min_price": str(band.min_price) if band.min_price is not None else None,
+                        "max_price": str(band.max_price) if band.max_price is not None else None,
+                        "tick": str(band.tick),
+                    } for band in parsed_bands)
+                    if not normalized_bands:
+                        reasons.append("PRICE_TICK_BANDS_EMPTY")
+                except (TypeError, ValueError):
+                    reasons.append("PRICE_TICK_BANDS_INVALID")
+
         trade_multiplier = None
         trade_evidence = str(raw_spec.get("trade_size_multiplier_evidence") or "").strip().upper()
         if raw_spec.get("trade_size_multiplier") not in (None, ""):
@@ -108,6 +148,10 @@ def validate_order_flow_units(
             "book_lot_size_evidence": book_evidence,
             "price_tick": str(price_tick),
         })
+        if normalized_bands:
+            normalized["price_tick_bands"] = normalized_bands
+        else:
+            normalized.pop("price_tick_bands", None)
         if trade_multiplier is not None:
             normalized["trade_size_multiplier"] = trade_multiplier
             normalized["trade_size_multiplier_evidence"] = trade_evidence

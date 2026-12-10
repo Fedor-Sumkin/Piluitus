@@ -12,6 +12,8 @@ from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import Any, Iterable, Mapping
 
+from futures.contracts import PriceTickBand
+
 
 class OrderFlowDataError(ValueError):
     """Raised when market data cannot be interpreted without guessing."""
@@ -224,6 +226,7 @@ def build_order_flow_snapshot(
     previous_book: OrderBookState | Mapping[str, Any] | None = None,
     previous_trade: TradePrint | Mapping[str, Any] | None = None,
     price_tick: Decimal | str | float | None = None,
+    price_tick_bands: tuple[PriceTickBand, ...] | list[PriceTickBand] | None = None,
     now_monotonic: float,
     max_book_age_sec: float = 1.5,
     max_trade_age_sec: float = 3.0,
@@ -258,9 +261,18 @@ def build_order_flow_snapshot(
     queue_imbalance = _ratio(depth_bid - depth_ask, total_depth)
     spread = current.asks[0].price - current.bids[0].price if current.valid else None
     spread_ticks = None
-    if spread is not None and price_tick is not None:
-        tick = _dec(price_tick, "price_tick", allow_zero=False)
-        spread_ticks = spread / tick
+    if spread is not None:
+        bands = tuple(price_tick_bands or ())
+        if bands:
+            if any(not isinstance(band, PriceTickBand) for band in bands):
+                raise OrderFlowDataError("price_tick_bands must contain verified PriceTickBand values")
+            midpoint = (current.bids[0].price + current.asks[0].price) / Decimal("2")
+            tick = next((band.tick for band in bands if band.contains(midpoint)), None)
+            if tick is not None:
+                spread_ticks = spread / tick
+        elif price_tick is not None:
+            tick = _dec(price_tick, "price_tick", allow_zero=False)
+            spread_ticks = spread / tick
     microprice = None
     if current.valid:
         bid, ask = current.bids[0], current.asks[0]
