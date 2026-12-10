@@ -131,28 +131,20 @@ class FuturesPaperRuntime:
                 "BLOCKED", readiness.reasons, None, None, None, None
             )
 
-        # Research Shadow uses the root ticker (e.g. SI-3.27), while the
-        # registry/ledger use the exchange-qualified symbol (e.g. SI-3.27@RTSX).
-        # Preserve the exact contract identity in the PAPER book snapshot.
-        paper_book = replace(book, symbol=spec.symbol)
+        # Market data, registry metadata and ledger state must identify the
+        # same exchange-qualified contract. Never relabel a root/other-MIC book.
+        paper_book = book
         effective_contracts = dict(contracts)
         effective_contracts[spec.symbol] = spec
         effective_books: dict[str, OrderBookState] = {}
         for contract_symbol, contract_spec in effective_contracts.items():
             raw_book = books.get(contract_symbol)
-            if raw_book is None:
-                root_symbol = contract_symbol.split("@", 1)[0].upper()
-                raw_book = next(
-                    (
-                        value for key, value in books.items()
-                        if str(key).strip().upper().split("@", 1)[0] == root_symbol
-                    ),
-                    None,
-                )
-            if raw_book is not None:
-                effective_books[contract_symbol] = replace(
-                    raw_book, symbol=contract_spec.symbol
-                )
+            if (
+                raw_book is not None
+                and str(contract_symbol).strip().upper() == contract_spec.symbol.strip().upper()
+                and raw_book.symbol.strip().upper() == contract_spec.symbol.strip().upper()
+            ):
+                effective_books[contract_symbol] = raw_book
         effective_books[spec.symbol] = paper_book
 
         effective_exit_fees = dict(exit_fee_per_contract)
