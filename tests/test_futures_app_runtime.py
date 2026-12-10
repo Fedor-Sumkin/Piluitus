@@ -489,7 +489,7 @@ def test_paper_readiness_looks_up_health_by_exact_market_symbol() -> None:
     contract = readiness["contracts"][0]
     assert "TRADES_NOT_FRESH" in contract["reasons"]
     assert "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED" not in contract["reasons"]
-    assert contract["market_data"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
+    assert readiness["market_data_ready"] is False
 
 
 def test_paper_readiness_requires_explicit_market_health_contract() -> None:
