@@ -149,7 +149,7 @@ class FuturesForwardEvaluator:
         spread_ticks: Any,
         is_trade: bool = True,
     ) -> tuple[ForwardOutcome, ...]:
-        symbol_key = str(symbol or "").strip().upper().split("@", 1)[0]
+        symbol_key = str(symbol or "").strip().upper()
         if not symbol_key:
             self._counts["missing_symbol"] += 1
             return ()
@@ -266,7 +266,7 @@ class FuturesForwardEvaluator:
 
     def invalidate(self, symbol: str) -> None:
         """Cancel an unentered setup after an invalid/stale market-data event."""
-        symbol_key = str(symbol or "").strip().upper().split("@", 1)[0]
+        symbol_key = str(symbol or "").strip().upper()
         self._pending.pop(symbol_key, None)
         for latch_key in list(self._ready_latch):
             if latch_key[0] == symbol_key:
