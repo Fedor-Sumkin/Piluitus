@@ -56,18 +56,24 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("execution report symbol does not match contract")
         if report.side not in {"BUY", "SELL"}:
             raise FuturesPaperServiceError("execution report side is invalid")
-        if report.requested_quantity <= 0:
-            raise FuturesPaperServiceError("execution report requested quantity must be positive")
+        for value, name in (
+            (report.requested_quantity, "requested_quantity"),
+            (report.filled_quantity, "filled_quantity"),
+            (report.remaining_quantity, "remaining_quantity"),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise FuturesPaperServiceError(f"execution report {name} must be an integer")
+            if value < 0 or (name == "requested_quantity" and value == 0):
+                qualifier = "positive" if name == "requested_quantity" else "non-negative"
+                raise FuturesPaperServiceError(f"execution report {name} must be {qualifier}")
         try:
             spec.validate_quantity(report.requested_quantity)
         except ValueError as exc:
             raise FuturesPaperServiceError(str(exc)) from None
-        for value, name in (
-            (report.filled_quantity, "filled_quantity"),
-            (report.remaining_quantity, "remaining_quantity"),
+        if not isinstance(report.fills, tuple) or any(
+            not isinstance(fill, FuturesPaperFill) for fill in report.fills
         ):
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise FuturesPaperServiceError(f"execution report {name} must be a non-negative integer")
+            raise FuturesPaperServiceError("execution report fills must be a tuple of valid fill records")
         if report.filled_quantity + report.remaining_quantity != report.requested_quantity:
             raise FuturesPaperServiceError("execution report quantity conservation failed")
         if sum(fill.quantity for fill in report.fills) != report.filled_quantity:
