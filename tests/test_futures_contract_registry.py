@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -86,6 +87,19 @@ def test_registry_resolves_root_symbol_only_when_unique():
     registry = FuturesContractRegistry()
     registry.replace([_spec()])
     assert registry.get("SI-3.27") == registry.get("SI-3.27@RTSX")
+
+
+def test_registry_never_resolves_unknown_mic_to_another_venue():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    assert registry.get("SI-3.27@OTHER") is None
+    result = registry.readiness_with_book(
+        "SI-3.27@OTHER", replace(_book(), symbol="SI-3.27@RTSX"),
+        now_monotonic=100.5,
+    )
+    assert not result.ready
+    assert "CONTRACT_METADATA_MISSING" in result.reasons
+    assert "BOOK_SYMBOL_MISMATCH" in result.reasons
 
 
 def test_registry_rejects_ambiguous_root_symbol():
