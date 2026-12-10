@@ -359,3 +359,87 @@ def test_ledger_audit_detects_persisted_fill_diverging_from_execution_report(tmp
     assert "INVALID_PAPER_EXECUTION_REPORT:tampered-fill-order" in audit.issues
 
 
+def test_multiple_unfinished_reports_recover_independently_across_mics(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    primary_spec = make_spec()
+    secondary_spec = replace(primary_spec, symbol="SI-3.27@OTHER", exchange="OTHER")
+    primary_report = make_report()
+    secondary_report = replace(primary_report, symbol=secondary_spec.symbol)
+
+    original_apply = store.apply_fill
+    interrupted_orders = {"paper-rtsx", "paper-other"}
+    calls = 0
+
+    def interrupt_after_first_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls in {2, 4}:
+            raise RuntimeError("simulated restart between fills")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", interrupt_after_first_fill)
+    with pytest.raises(RuntimeError, match="between fills"):
+        service.commit_report(
+            spec=primary_spec, order_id="paper-rtsx", report=primary_report,
+        )
+    with pytest.raises(RuntimeError, match="between fills"):
+        service.commit_report(
+            spec=secondary_spec, order_id="paper-other", report=secondary_report,
+        )
+
+    assert store.get_position(primary_spec.symbol).quantity == 1
+    assert store.get_position(secondary_spec.symbol).quantity == 1
+    assert store.audit_ledger().consistent
+
+    restarted_store = FuturesPaperStateStore(path)
+    restarted = FuturesPaperExecutionService(restarted_store)
+    recovered_other = restarted.recover_report(
+        spec=secondary_spec, order_id="paper-other",
+    )
+    recovered_primary = restarted.recover_report(
+        spec=primary_spec, order_id="paper-rtsx",
+    )
+
+    assert recovered_other.order.status == "FILLED"
+    assert recovered_primary.order.status == "FILLED"
+    assert restarted_store.get_position(primary_spec.symbol).quantity == 2
+    assert restarted_store.get_position(secondary_spec.symbol).quantity == 2
+    assert restarted_store.audit_ledger().consistent
+
+    replay_primary = restarted.recover_report(
+        spec=primary_spec, order_id="paper-rtsx",
+    )
+    replay_other = restarted.recover_report(
+        spec=secondary_spec, order_id="paper-other",
+    )
+    assert replay_primary.replayed and replay_other.replayed
+    assert restarted_store.get_position(primary_spec.symbol).quantity == 2
+    assert restarted_store.get_position(secondary_spec.symbol).quantity == 2
+    assert restarted_store.portfolio_totals()["fees_total"] == Decimal("8")
+
+
+def test_recovery_rejects_same_root_contract_with_wrong_mic_without_mutation(tmp_path):
+    from dataclasses import replace
+
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    spec = make_spec()
+    service.commit_report(
+        spec=spec, order_id="mic-bound-recovery", report=make_report(),
+    )
+    before = store.export_state()
+    wrong_mic = replace(spec, symbol="SI-3.27@OTHER", exchange="OTHER")
+
+    with pytest.raises(FuturesPaperServiceError, match="does not match contract"):
+        FuturesPaperExecutionService(FuturesPaperStateStore(path)).recover_report(
+            spec=wrong_mic, order_id="mic-bound-recovery",
+        )
+
+    assert FuturesPaperStateStore(path).export_state() == before
+
+
