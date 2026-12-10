@@ -455,38 +455,8 @@ class FinamOrderBookMixin:
             # It is authoritative evidence that the reconstructed book is empty,
             # unlike a malformed/empty delta which must remain unrecognized.
             empty_snapshot = bool(snapshot_flag and not has_level_payload)
-            # A forced resubscription breaks the previous delta chain. Until a
-            # fresh provider snapshot arrives, deltas cannot safely rebuild BBO.
-            if state_key in self._order_book_snapshot_required and not snapshot_flag:
-                self._last_order_book_snapshot_wait_tickers.add(state_key)
-                continue
-            if snapshot_flag:
-                self._order_book_snapshot_required.discard(state_key)
-            if empty_snapshot:
-                self._crossed_bbo_since.pop(state_key, None)
-            if not has_level_payload and not empty_snapshot:
-                self._last_order_book_unrecognized_tickers.add(state_key)
-                continue
-            self._last_order_book_payload_valid = True
-            state = self._order_book_state.setdefault(
-                state_key,
-                {
-                    "bids": {}, "asks": {},
-                    "bid_timestamps": {}, "ask_timestamps": {},
-                    "initialized": False,
-                    # Last BBO state actually delivered to the screener. Internal
-                    # book mutations can temporarily form a crossed market; do not
-                    # lose those changes while waiting for a coherent pair.
-                    "published_bid": None, "published_ask": None,
-                    "published_bid_timestamp": "", "published_ask_timestamp": "",
-                    "bid_bbo_timestamp": "", "ask_bbo_timestamp": "",
-                    "last_event_monotonic": 0.0,
-                },
-            )
-            # WebSocket DATA frames are delivered in stream order, but Finam event
-            # timestamps can step backwards slightly between sequential frames.
-            # Tolerate only the measured sub-20ms jitter; material reversals are
-            # rejected before mutating reconstructed depth.
+            # Validate provider time before creating state or consuming a required
+            # resnapshot. An invalid snapshot must not make an old delta chain usable.
             message_timestamp = (
                 envelope.get("timestamp") or envelope.get("datetime") or envelope.get("time")
                 or payload.get("timestamp")
@@ -497,7 +467,15 @@ class FinamOrderBookMixin:
             if message_event_seen is None or not math.isfinite(message_event_seen):
                 self._last_order_book_invalid_timestamp_tickers.add(state_key)
                 continue
-            prior_message_seen = float(state.get("last_event_monotonic", 0.0) or 0.0)
+
+            state = self._order_book_state.get(state_key)
+            prior_message_seen = float(
+                (state or {}).get("last_event_monotonic", 0.0) or 0.0
+            )
+            # WebSocket DATA frames are delivered in stream order, but Finam event
+            # timestamps can step backwards slightly between sequential frames.
+            # Tolerate only the measured sub-20ms jitter; material reversals are
+            # rejected before mutating reconstructed depth.
             if (
                 prior_message_seen > 0.0
                 and message_event_seen + _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC < prior_message_seen
@@ -511,6 +489,36 @@ class FinamOrderBookMixin:
                     "age_delta_ms": round((prior_message_seen - message_event_seen) * 1000.0, 1),
                 }
                 continue
+
+            # A forced resubscription breaks the previous delta chain. Until a
+            # fresh provider snapshot arrives, deltas cannot safely rebuild BBO.
+            if state_key in self._order_book_snapshot_required and not snapshot_flag:
+                self._last_order_book_snapshot_wait_tickers.add(state_key)
+                continue
+            if snapshot_flag:
+                self._order_book_snapshot_required.discard(state_key)
+            if empty_snapshot:
+                self._crossed_bbo_since.pop(state_key, None)
+            if not has_level_payload and not empty_snapshot:
+                self._last_order_book_unrecognized_tickers.add(state_key)
+                continue
+            self._last_order_book_payload_valid = True
+            if state is None:
+                state = self._order_book_state.setdefault(
+                    state_key,
+                    {
+                        "bids": {}, "asks": {},
+                        "bid_timestamps": {}, "ask_timestamps": {},
+                        "initialized": False,
+                        # Last BBO state actually delivered to the screener. Internal
+                        # book mutations can temporarily form a crossed market; do not
+                        # lose those changes while waiting for a coherent pair.
+                        "published_bid": None, "published_ask": None,
+                        "published_bid_timestamp": "", "published_ask_timestamp": "",
+                        "bid_bbo_timestamp": "", "ask_bbo_timestamp": "",
+                        "last_event_monotonic": 0.0,
+                    },
+                )
             state["last_event_monotonic"] = max(prior_message_seen, message_event_seen)
             bids: dict[float, float] = state["bids"]
             asks: dict[float, float] = state["asks"]
