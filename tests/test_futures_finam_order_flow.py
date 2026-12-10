@@ -51,7 +51,8 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.shadow.ingest_order_book(self.book_event())
         result = self.shadow.ingest_trade({
             "event_type": "INSTRUMENT_TRADE",
-            "ticker": "SI-3.27@RTSX",
+            "ticker": "SI-3.27",
+            "symbol": "SI-3.27@RTSX",
             "price": "92001",
             "size": "3",
             "side": "BUY",
