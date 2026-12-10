@@ -207,6 +207,32 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
             self.shadow.diagnostics()["rejected"]["malformed_book"], 1
         )
 
+    def test_invalid_book_clears_buffered_trade_context(self) -> None:
+        self.assertIsNotNone(self.shadow.ingest_order_book(self.book_event(100.0)))
+        trade = {
+            "event_type": "INSTRUMENT_TRADE",
+            "ticker": "SI-3.27",
+            "symbol": "SI-3.27@RTSX",
+            "price": "92001",
+            "size": "3",
+            "side": "BUY",
+            "trade_id": "before-invalid-book",
+            "timestamp": self.stamp,
+            "received_monotonic": 100.2,
+        }
+        self.assertIsNotNone(self.shadow.ingest_trade(trade))
+        self.assertEqual(self.shadow.diagnostics()["buffered_trades"], 1)
+
+        invalid = {**self.book_event(100.3), "book_valid": False}
+        self.assertIsNone(self.shadow.ingest_order_book(invalid))
+        self.assertEqual(self.shadow.diagnostics()["buffered_trades"], 0)
+        self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
+
+        recovered = self.shadow.ingest_order_book(self.book_event(100.4))
+        self.assertIsNotNone(recovered)
+        self.assertFalse(recovered.trade_data_available)
+        self.assertEqual(recovered.buy_aggressor_quantity, 0)
+
     def test_invalid_provider_book_is_rejected(self) -> None:
         result = self.shadow.ingest_order_book({
             **self.book_event(),
