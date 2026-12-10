@@ -426,6 +426,7 @@ class FinamOrderBookMixin:
                 continue
             ticker = symbol.split("@")[0].upper()
             instrument_key = symbol.strip().upper()
+            state_key = ticker if instrument_key.endswith("@MISX") else instrument_key
             if not ticker or not instrument_key:
                 continue
 
@@ -455,19 +456,19 @@ class FinamOrderBookMixin:
             empty_snapshot = bool(snapshot_flag and not has_level_payload)
             # A forced resubscription breaks the previous delta chain. Until a
             # fresh provider snapshot arrives, deltas cannot safely rebuild BBO.
-            if instrument_key in self._order_book_snapshot_required and not snapshot_flag:
-                self._last_order_book_snapshot_wait_tickers.add(instrument_key)
+            if state_key in self._order_book_snapshot_required and not snapshot_flag:
+                self._last_order_book_snapshot_wait_tickers.add(state_key)
                 continue
             if snapshot_flag:
-                self._order_book_snapshot_required.discard(instrument_key)
+                self._order_book_snapshot_required.discard(state_key)
             if empty_snapshot:
-                self._crossed_bbo_since.pop(instrument_key, None)
+                self._crossed_bbo_since.pop(state_key, None)
             if not has_level_payload and not empty_snapshot:
-                self._last_order_book_unrecognized_tickers.add(instrument_key)
+                self._last_order_book_unrecognized_tickers.add(state_key)
                 continue
             self._last_order_book_payload_valid = True
             state = self._order_book_state.setdefault(
-                instrument_key,
+                state_key,
                 {
                     "bids": {}, "asks": {},
                     "bid_timestamps": {}, "ask_timestamps": {},
@@ -498,8 +499,8 @@ class FinamOrderBookMixin:
                 and message_event_seen + _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC < prior_message_seen
             ):
                 self._last_order_book_out_of_order = True
-                self._last_order_book_out_of_order_tickers.add(instrument_key)
-                self._last_order_book_out_of_order_details[instrument_key] = {
+                self._last_order_book_out_of_order_tickers.add(state_key)
+                self._last_order_book_out_of_order_details[state_key] = {
                     "event_timestamp": str(message_timestamp or ""),
                     "event_monotonic": message_event_seen,
                     "prior_monotonic": prior_message_seen,
@@ -708,8 +709,8 @@ class FinamOrderBookMixin:
             # snapshot. The next coherent update will then publish all sides that
             # changed during the crossed interval.
             if best_bid > 0 and best_ask > 0 and best_ask < best_bid:
-                crossed_started = instrument_key not in self._crossed_bbo_since
-                crossed_since = self._crossed_bbo_since.setdefault(instrument_key, received_monotonic)
+                crossed_started = state_key not in self._crossed_bbo_since
+                crossed_since = self._crossed_bbo_since.setdefault(state_key, received_monotonic)
                 crossed_duration = max(0.0, received_monotonic - crossed_since)
                 bid_levels = [[float(px), float(sz)] for px, sz in sorted(bids.items(), reverse=True)]
                 ask_levels = [[float(px), float(sz)] for px, sz in sorted(asks.items())]
@@ -783,7 +784,7 @@ class FinamOrderBookMixin:
             if ask_present:
                 state["published_ask"] = current_ask
                 state["published_ask_timestamp"] = ask_timestamp
-            crossed_since = self._crossed_bbo_since.get(instrument_key)
+            crossed_since = self._crossed_bbo_since.get(state_key)
             coherent_bbo = bool(
                 current_bid and current_ask and current_ask[0] >= current_bid[0]
             )
@@ -792,7 +793,7 @@ class FinamOrderBookMixin:
                 if crossed_since is not None and coherent_bbo else None
             )
             if crossed_recovered_after is not None:
-                self._crossed_bbo_since.pop(instrument_key, None)
+                self._crossed_bbo_since.pop(state_key, None)
             # Retain current full depth for diagnostics and later execution-model
             # calibration. The quantity unit must be verified before using it to
             # simulate multi-level fills.
