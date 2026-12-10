@@ -68,16 +68,8 @@ class FuturesPaperWorker:
                 return None
             self._counts["observations_seen"] += 1
             symbol = str(observation.symbol or "").strip().upper()
-            if observation.status != "SHADOW_READY":
-                self._ready_latch.discard(symbol)
-                return None
-            if symbol in self._ready_latch:
-                self._counts["ready_updates_deduplicated"] += 1
-                return None
-
-            # One entry attempt is permitted per READY episode. A failed
-            # position-management pass consumes this episode as well.
-            self._ready_latch.add(symbol)
+            managed_status = None
+            management_error = None
             try:
                 managed = self._position_manager(observation)
                 self._counts["position_checks"] += 1
@@ -93,19 +85,39 @@ class FuturesPaperWorker:
                     )
                     if int(filled or 0) > 0:
                         self._counts["position_exit_fills"] += 1
-                if managed_status not in {"NO_OPEN_POSITION", "MANAGED"}:
-                    self._counts["entry_blocked_by_position_manager"] += 1
-                    self._last_result = {
-                        "symbol": symbol, "status": "ENTRY_BLOCKED_POSITION_MANAGEMENT",
-                        "reasons": [str(managed_status or "POSITION_MANAGER_STATUS_MISSING")],
-                    }
-                    return None
             except Exception as exc:
                 self._counts["position_management_errors"] += 1
                 self._counts["entry_blocked_by_position_manager"] += 1
+                management_error = type(exc).__name__
+
+            # Position management runs for every observation. A non-ready
+            # signal still carries fresh book updates needed to protect exits.
+            if observation.status != "SHADOW_READY":
+                self._ready_latch.discard(symbol)
+                if management_error is not None:
+                    self._last_result = {
+                        "symbol": symbol, "status": "POSITION_MANAGEMENT_ERROR",
+                        "reasons": [management_error],
+                    }
+                return None
+            if symbol in self._ready_latch:
+                self._counts["ready_updates_deduplicated"] += 1
+                return None
+
+            # One entry attempt is permitted per READY episode. A failed
+            # position-management pass consumes this episode as well.
+            self._ready_latch.add(symbol)
+            if management_error is not None:
                 self._last_result = {
                     "symbol": symbol, "status": "ENTRY_BLOCKED_POSITION_MANAGEMENT",
-                    "reasons": [type(exc).__name__],
+                    "reasons": [management_error],
+                }
+                return None
+            if managed_status not in {"NO_OPEN_POSITION", "MANAGED"}:
+                self._counts["entry_blocked_by_position_manager"] += 1
+                self._last_result = {
+                    "symbol": symbol, "status": "ENTRY_BLOCKED_POSITION_MANAGEMENT",
+                    "reasons": [str(managed_status or "POSITION_MANAGER_STATUS_MISSING")],
                 }
                 return None
 

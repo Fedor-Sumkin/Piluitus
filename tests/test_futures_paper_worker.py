@@ -113,5 +113,6 @@ def test_position_manager_runs_even_when_observation_is_not_entry_ready():
                  started_at="now")
     blocked = FuturesResearchObservation("SI-3.27@RTSX", "WAITING", "not ready", 0, None, None, None)
     worker.process_observation(blocked)
-    assert len(calls) == 0
-    assert worker.status()["counts"]["position_checks"] == 0
+    assert len(calls) == 1
+    assert worker.status()["counts"]["position_checks"] == 1
+    assert worker.status()["counts"]["signals_processed"] == 0
