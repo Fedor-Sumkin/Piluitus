@@ -185,3 +185,50 @@ def test_runtime_blocks_and_persists_wrong_finam_account_scope(tmp_path):
 
     asyncio.run(scenario())
 
+
+
+
+def test_runtime_blocks_and_persists_snapshot_when_jwt_rotates_mid_read(tmp_path):
+    class RotatingSessionFinam(FakeFinam):
+        def __init__(self):
+            self.jwt_token = "jwt-old"
+            self._account_id_jwt = "jwt-old"
+            self.account_id = "DEMO-ACCOUNT"
+            self.orders_calls = 0
+
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-ACCOUNT"
+            self.jwt_token = "jwt-new"
+            return {"positions": []}
+
+        async def get_orders(self, account_id):
+            self.orders_calls += 1
+            raise AssertionError("orders must not be fetched after session rotation")
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        finam = RotatingSessionFinam()
+        runtime.broker = finam
+        runtime._connected = True
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert result["account_scope"] == "BLOCKED"
+            assert result["snapshot_complete"] is False
+            assert "FINAM_SESSION_CHANGED_DURING_SNAPSHOT" in result["reasons"]
+            history = runtime.paper_state.latest_reconciliation()
+            assert history is not None
+            assert history["trusted"] is False
+            assert history["consistent"] is False
+            assert finam.orders_calls == 0
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())
