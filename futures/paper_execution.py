@@ -76,7 +76,6 @@ def _validate_request(
     if not book.bids or not book.asks:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
     normalized_levels: list[tuple[Decimal, Decimal]] = []
-
         normalized_levels.append((price, level_quantity))
     bid_levels = normalized_levels[:len(book.bids)]
     ask_levels = normalized_levels[len(book.bids):]
