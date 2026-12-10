@@ -228,5 +228,53 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(result.order_flow_imbalance, 20.0)
 
 
+    def test_missing_or_malformed_exchange_timestamps_are_rejected(self) -> None:
+        for field in ("order_book_timestamp", "bid_timestamp", "ask_timestamp"):
+            event = self.book_event()
+            event.pop("order_book_timestamp", None)
+            event.pop("bid_timestamp", None)
+            event.pop("ask_timestamp", None)
+            if field != "order_book_timestamp":
+                event[field] = None
+            self.assertIsNone(self.shadow.ingest_order_book(event))
+            self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
+
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["invalid_event_timestamp"], 3
+        )
+
+        self.shadow.ingest_order_book(self.book_event())
+        for timestamp in (None, {}, {"nanos": 1}, {"seconds": "bad"},
+                          {"seconds": 1, "nanos": 1_000_000_000}):
+            event = {
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "SI-3.27@RTSX",
+                "price": "92001",
+                "size": "2",
+                "timestamp": timestamp,
+                "received_monotonic": 100.2,
+            }
+            self.assertIsNone(self.shadow.ingest_trade(event))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["malformed_trade"], 5
+        )
+
+    def test_non_mapping_events_are_rejected_without_exception(self) -> None:
+        self.assertIsNone(self.shadow.ingest_order_book(None))
+        self.assertIsNone(self.shadow.ingest_trade([]))
+        rejected = self.shadow.diagnostics()["rejected"]
+        self.assertEqual(rejected["malformed_book"], 1)
+        self.assertEqual(rejected["malformed_trade"], 1)
+
+    def test_protobuf_timestamp_is_normalized_without_local_clock_fallback(self) -> None:
+        event = self.book_event()
+        event["order_book_timestamp"] = {"seconds": 1_800_000_000, "nanos": 500_000_000}
+        result = self.shadow.ingest_order_book(event)
+        self.assertIsNotNone(result)
+        self.assertEqual(
+            self.shadow.latest_book("SI-3.27@RTSX").event_time.timestamp(),
+            1_800_000_000.5,
+        )
+
 if __name__ == "__main__":
     unittest.main()
