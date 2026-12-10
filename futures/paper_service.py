@@ -140,6 +140,7 @@ class FuturesPaperExecutionService:
         for value, name in (
             (report.latency_ms, "latency_ms"),
             (report.adverse_selection_ticks, "adverse_selection_ticks"),
+            (report.slippage_ticks, "slippage_ticks"),
         ):
             try:
                 parsed_value = Decimal(str(value))
@@ -168,6 +169,7 @@ class FuturesPaperExecutionService:
             ],
             "latency_ms": str(report.latency_ms),
             "adverse_selection_ticks": str(report.adverse_selection_ticks),
+            "slippage_ticks": str(report.slippage_ticks),
             "reason": report.reason,
         }, sort_keys=True, separators=(",", ":"))
 
@@ -234,7 +236,7 @@ class FuturesPaperExecutionService:
             if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
                 raise ValueError("invalid report payload")
             required_strings = ("symbol", "side", "status", "total_fee", "latency_ms",
-                                "adverse_selection_ticks", "reason")
+                                "adverse_selection_ticks", "slippage_ticks", "reason")
             if any(not isinstance(data.get(key), str) for key in required_strings):
                 raise ValueError("invalid report field types")
             integer_fields = ("requested_quantity", "filled_quantity", "remaining_quantity")
@@ -274,6 +276,7 @@ class FuturesPaperExecutionService:
                 fills=fills,
                 latency_ms=Decimal(data["latency_ms"]),
                 adverse_selection_ticks=Decimal(data["adverse_selection_ticks"]),
+                slippage_ticks=Decimal(data["slippage_ticks"]),
                 reason=data["reason"],
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
