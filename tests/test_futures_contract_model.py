@@ -96,6 +96,7 @@ def test_pnl_uses_finam_price_cost_and_supports_variable_tick_bands():
     spec = make_spec(
         tick_value=None,
         price_cost=Decimal("10"),
+        price_cost_source="FINAM_OFFICIAL",
         price_tick=Decimal("0.01"),
         price_tick_bands=(
             PriceTickBand(None, Decimal("100"), Decimal("0.01")),
@@ -113,6 +114,7 @@ def test_pnl_rejects_price_not_aligned_to_its_dynamic_tick_band():
     spec = make_spec(
         tick_value=None,
         price_cost=Decimal("10"),
+        price_cost_source="FINAM_OFFICIAL",
         price_tick=Decimal("0.01"),
         price_tick_bands=(
             PriceTickBand(None, Decimal("100"), Decimal("0.01")),

@@ -73,7 +73,7 @@ def test_long_is_marked_at_bid_and_net_pnl_includes_entry_and_exit_fees(tmp_path
 
 def test_variable_tick_quotes_and_current_margin_are_used(tmp_path):
     from futures.contracts import PriceTickBand
-    spec = make_spec(price_cost=Decimal("10"), price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("1")), PriceTickBand(Decimal("100"), None, Decimal("0.5"))), initial_margin_long=Decimal("13000"))
+    spec = make_spec(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("1")), PriceTickBand(Decimal("100"), None, Decimal("0.5"))), initial_margin_long=Decimal("13000"))
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     store.apply_fill(spec=spec, fill_id="fill-1", order_id="order-1", side="BUY", quantity=1, price="100", fee="2")
     result = snapshot(store, contracts={spec.symbol: spec}, books={spec.symbol: make_book(bid="100.5", ask="101")})
