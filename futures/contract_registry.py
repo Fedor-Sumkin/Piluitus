@@ -19,6 +19,19 @@ class FuturesContractReadiness:
     reasons: tuple[str, ...]
 
 
+def _explicit_contract_symbol(value: object) -> str:
+    symbol = str(value or "").strip().upper()
+    if (
+        not symbol or symbol.count("@") != 1
+        or any(character.isspace() for character in symbol)
+    ):
+        raise ValueError("futures contract symbol must include an explicit MIC")
+    ticker, mic = symbol.split("@", 1)
+    if not ticker or not mic:
+        raise ValueError("futures contract symbol must include an explicit MIC")
+    return symbol
+
+
 class FuturesContractRegistry:
     """In-memory registry populated only from authoritative metadata adapters.
 
@@ -36,9 +49,10 @@ class FuturesContractRegistry:
         for spec in specs:
             if not isinstance(spec, FuturesContractSpec):
                 raise TypeError("all registry entries must be FuturesContractSpec")
-            if spec.symbol in normalized:
-                raise ValueError(f"duplicate futures contract: {spec.symbol}")
-            normalized[spec.symbol] = spec
+            symbol = _explicit_contract_symbol(spec.symbol)
+            if symbol in normalized:
+                raise ValueError(f"duplicate futures contract: {symbol}")
+            normalized[symbol] = spec
         with self._lock:
             self._specs = normalized
             self._updated_at = datetime.now(timezone.utc)
@@ -49,22 +63,12 @@ class FuturesContractRegistry:
         return str(symbol or "").strip().upper().split("@", 1)[0]
 
     def get(self, symbol: str) -> FuturesContractSpec | None:
-        key = str(symbol or "").strip().upper()
-        base = self._base_symbol(key)
+        try:
+            key = _explicit_contract_symbol(symbol)
+        except ValueError:
+            return None
         with self._lock:
-            exact = self._specs.get(key)
-            if exact is not None:
-                return exact
-            # A supplied MIC is an exact identity claim. Never fall back to a
-            # same-root contract on another venue when that MIC is unknown.
-            if "@" in key:
-                return None
-            matches = [
-                spec for spec in self._specs.values()
-                if self._base_symbol(spec.symbol) == base
-            ]
-        # A bare root ticker may resolve only when it maps to one contract.
-        return matches[0] if len(matches) == 1 else None
+            return self._specs.get(key)
 
     def readiness(
         self, symbol: str, *, today: date | None = None
