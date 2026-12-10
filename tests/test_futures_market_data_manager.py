@@ -70,12 +70,12 @@ def test_event_coalescing_never_replaces_a_different_mic():
     from exchange.finam_market_stream import _coalesce_queued_market_event
 
     queue = asyncio.Queue()
-    queue.put_nowait({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 1})
+    queue.put_nowait({"event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": "RIH7@RTSX", "seq": 1})
     assert not _coalesce_queued_market_event(
-        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7@OTHER", "seq": 2}
+        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": "RIH7@OTHER", "seq": 2}
     )
     assert _coalesce_queued_market_event(
-        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 3}
+        queue, {"event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": "RIH7@RTSX", "seq": 3}
     )
     assert list(queue._queue) == [
         {"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "seq": 3}
