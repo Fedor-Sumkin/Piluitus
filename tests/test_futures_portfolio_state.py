@@ -319,3 +319,73 @@ def test_full_fill_during_cancel_pending_wins_cancel_race(tmp_path):
     assert store.get_order("cancel-race-full").filled_quantity == 2
     with pytest.raises(FuturesPaperStateError, match="terminal"):
         store.update_order_status("cancel-race-full", "CANCELLED")
+
+
+def test_ledger_audit_passes_after_partial_close_and_restart(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    store.record_order(order_id="open-audit", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
+    apply(store, fill_id="audit-open", side="BUY", quantity=2, price="100",
+          fee="2", order_id="open-audit")
+    store.record_order(order_id="close-audit-1", symbol="Si-3.27@RTSX",
+                       side="SELL", quantity=1)
+    apply(store, fill_id="audit-close-1", side="SELL", quantity=1, price="105",
+          fee="1", order_id="close-audit-1")
+    store.record_order(order_id="close-audit-2", symbol="Si-3.27@RTSX",
+                       side="SELL", quantity=1)
+    apply(store, fill_id="audit-close-2", side="SELL", quantity=1, price="95",
+          fee="1", order_id="close-audit-2")
+
+    restarted = FuturesPaperStateStore(path)
+    report = restarted.audit_ledger()
+    assert report.consistent
+    assert report.issues == ()
+
+
+def test_ledger_audit_detects_order_and_account_aggregate_drift(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="audit-order", symbol="Si-3.27@RTSX",
+                       side="BUY", quantity=2)
+    apply(store, fill_id="audit-fill", side="BUY", quantity=1, price="100",
+          fee="2", order_id="audit-order")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE orders SET filled_quantity=0, status='WORKING' WHERE order_id='audit-order'"
+        )
+        db.execute("UPDATE account SET fees_total='99' WHERE singleton=1")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(issue.startswith("ORDER_FILL_QUANTITY_MISMATCH:audit-order") for issue in report.issues)
+    assert any(issue.startswith("ORDER_STATUS_FILL_MISMATCH:audit-order") for issue in report.issues)
+    assert any(issue.startswith("ACCOUNT_FEES_MISMATCH") for issue in report.issues)
+
+
+def test_ledger_audit_detects_orphan_realized_records(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            """INSERT INTO realized_events(fill_id,symbol,realized_pnl_delta,occurred_at)
+               VALUES('missing-fill','Si-3.27@RTSX','3','2026-12-10T00:00:00+00:00')"""
+        )
+        db.execute(
+            """INSERT INTO trade_outcomes(close_fill_id,symbol,realized_pnl,closed_at)
+               VALUES('missing-close','Si-3.27@RTSX','3','2026-12-10T00:00:00+00:00')"""
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "ORPHAN_REALIZED_EVENT:missing-fill" in report.issues
+    assert "ORPHAN_TRADE_OUTCOME:missing-close" in report.issues
+
+
+def test_ledger_audit_is_read_only(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="audit-read-only", side="BUY", quantity=1,
+          price="100", fee="2")
+    before = store.export_state()
+    first = store.audit_ledger()
+    second = store.audit_ledger()
+    assert first.consistent and second.consistent
+    assert store.export_state() == before
+
