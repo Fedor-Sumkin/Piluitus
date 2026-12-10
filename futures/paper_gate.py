@@ -43,6 +43,7 @@ class FuturesPaperRiskState:
     max_consecutive_losses: int
     session_open: bool
     market_data_fresh: bool
+    daily_loss_reference_equity: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +136,12 @@ def evaluate_futures_paper_candidate(
 
     risk_budget = equity * risk_pct
     margin_budget = min(available_margin, equity * margin_pct)
-    daily_loss_limit = equity * daily_limit_pct
+    daily_reference = (
+        equity
+        if risk.daily_loss_reference_equity is None
+        else _decimal(risk.daily_loss_reference_equity, "daily_loss_reference_equity", positive=True)
+    )
+    daily_loss_limit = daily_reference * daily_limit_pct
     if max(Decimal("0"), -daily_pnl) >= daily_loss_limit:
         reasons.append("DAILY_LOSS_LIMIT_REACHED")
 
