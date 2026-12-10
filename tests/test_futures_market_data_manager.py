@@ -57,7 +57,7 @@ class FakeConnection:
 
 def test_finam_symbols_require_exact_mic_and_are_deduplicated():
     assert validate_finam_symbols(["RIH7@RTSX", "RIH7@RTSX"]) == ("RIH7@RTSX",)
-    for invalid in (["RIH7"], ["@RTSX"], ["RIH7@"], ["RIH7@RTSX EXTRA"]):
+    for invalid in (["RIH7@RTSX"], ["@RTSX"], ["RIH7@"], ["RIH7@RTSX EXTRA"]):
         try:
             validate_finam_symbols(invalid)
         except ValueError:
@@ -230,14 +230,14 @@ def test_symbol_feed_health_is_independent_and_requires_both_streams():
     manager._connected = True
     now = time.monotonic()
     manager._symbol_event_monotonic = {
-        "RIH7": {"order_book": now, "trades": now},
-        "SiH7": {"order_book": now, "trades": None},
+        "RIH7@RTSX": {"order_book": now, "trades": now},
+        "SIH7@RTSX": {"order_book": now, "trades": None},
     }
     health = manager.status()["symbol_health"]
     assert health["RIH7"]["ready_for_paper"] is True
     assert health["RIH7"]["order_book"]["fresh"] is True
     assert health["RIH7"]["trades"]["fresh"] is True
-    assert health["SiH7"]["ready_for_paper"] is False
+    assert health["SIH7@RTSX"]["ready_for_paper"] is False
     assert health["SiH7"]["trades"]["state"] == "WAITING_FOR_DATA"
     assert health["SiH7"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
 
@@ -272,6 +272,21 @@ def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
             pass
 
     asyncio.run(scenario())
+
+
+def test_same_ticker_on_different_mics_has_independent_health():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._connected = True
+    now = time.monotonic()
+    manager.symbols = ("RIH7@RTSX", "RIH7@OTHER")
+    manager._symbol_event_monotonic = {
+        "RIH7@RTSX": {"order_book": now, "trades": now},
+        "RIH7@OTHER": {"order_book": now, "trades": None},
+    }
+    health = manager.status()["symbol_health"]
+    assert health["RIH7@RTSX"]["ready_for_paper"] is True
+    assert health["RIH7@OTHER"]["ready_for_paper"] is False
+    assert health["RIH7@OTHER"]["readiness_reasons"] == ["TRADES_NOT_FRESH"]
 
 
 def test_disconnect_invalidates_all_per_symbol_feed_freshness():
