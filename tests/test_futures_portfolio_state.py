@@ -243,3 +243,32 @@ def test_recorded_terminal_order_rejects_late_fill_atomically(tmp_path):
         apply(store, fill_id="late-fill", side="BUY", quantity=1, price="100", order_id="o1")
     assert store.list_positions() == ()
     assert store.get_order("o1").status == "REJECTED"
+
+
+def test_order_status_rejects_skipped_and_backward_transitions(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
+    with pytest.raises(FuturesPaperStateError, match="transition"):
+        store.update_order_status("o1", "FILLED")
+    store.update_order_status("o1", "WORKING")
+    with pytest.raises(FuturesPaperStateError, match="transition"):
+        store.update_order_status("o1", "NEW")
+    store.update_order_status("o1", "CANCEL_PENDING")
+    with pytest.raises(FuturesPaperStateError, match="transition"):
+        store.update_order_status("o1", "WORKING")
+    store.update_order_status("o1", "CANCELLED")
+    assert store.get_order("o1").status == "CANCELLED"
+
+
+def test_order_status_same_state_is_idempotent_and_restart_preserves_partial(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
+    store.update_order_status("o1", "WORKING")
+    store.update_order_status("o1", "WORKING")
+    apply(store, fill_id="restart-fill", side="BUY", quantity=1, price="100", order_id="o1")
+    restarted = FuturesPaperStateStore(path)
+    order = restarted.get_order("o1")
+    assert order.status == "PARTIAL"
+    assert order.filled_quantity == 1
+    assert restarted.get_position("Si-3.27@RTSX").quantity == 1
