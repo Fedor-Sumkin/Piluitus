@@ -31,7 +31,7 @@ def test_position_mismatch_blocks_reconciliation(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     result = reconcile_futures_account(
         store=store,
-        snapshot=snapshot(positions=[ExternalPosition("Si-3.27", "BUY", 1)]),
+        snapshot=snapshot(positions=[ExternalPosition("Si-3.27@RTSX", "BUY", 1)]),
         now=datetime.now(timezone.utc),
     )
     assert not result.consistent
@@ -53,13 +53,40 @@ def test_incomplete_or_stale_snapshot_is_not_trusted(tmp_path):
     assert "SNAPSHOT_STALE" in stale.reasons
 
 
+@pytest.mark.parametrize("symbol", ["Si-3.27", "@RTSX", "Si-3.27@", "Si-3.27@RTSX@OTHER", "Si 3.27@RTSX"])
+def test_external_position_without_unambiguous_mic_is_untrusted(tmp_path, symbol):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(positions=[ExternalPosition(symbol, "BUY", 1)]),
+        now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:contract symbol must include an explicit MIC" in result.reasons
+
+
+def test_external_order_without_explicit_mic_is_untrusted(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    result = reconcile_futures_account(
+        store=store,
+        snapshot=snapshot(orders=[
+            ExternalOrder("broker-1", "Si-3.27", "BUY", 1, 0, "WORKING")
+        ]),
+        now=datetime.now(timezone.utc),
+    )
+    assert not result.trusted
+    assert not result.consistent
+    assert "SNAPSHOT_INVALID:contract symbol must include an explicit MIC" in result.reasons
+
+
 def test_duplicate_external_position_is_invalid_and_untrusted(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     result = reconcile_futures_account(
         store=store,
         snapshot=snapshot(positions=[
-            ExternalPosition("Si-3.27", "BUY", 1),
-            ExternalPosition("Si-3.27", "BUY", 1),
+            ExternalPosition("Si-3.27@RTSX", "BUY", 1),
+            ExternalPosition("Si-3.27@RTSX", "BUY", 1),
         ]),
         now=datetime.now(timezone.utc),
     )
@@ -72,7 +99,7 @@ def test_orphan_external_order_is_detected(tmp_path):
     result = reconcile_futures_account(
         store=store,
         snapshot=snapshot(orders=[
-            ExternalOrder("broker-1", "Si-3.27", "BUY", 1, 0, "WORKING")
+            ExternalOrder("broker-1", "Si-3.27@RTSX", "BUY", 1, 0, "WORKING")
         ]),
         now=datetime.now(timezone.utc),
     )
@@ -103,7 +130,7 @@ def test_unsupported_external_order_status_is_untrusted(tmp_path, status):
     result = reconcile_futures_account(
         store=store,
         snapshot=snapshot(orders=[
-            ExternalOrder("broker-1", "Si-3.27", "BUY", 1, 0, status)
+            ExternalOrder("broker-1", "Si-3.27@RTSX", "BUY", 1, 0, status)
         ]),
         now=datetime.now(timezone.utc),
     )
@@ -189,7 +216,7 @@ def test_expected_account_identity_rejects_empty_expected_id(tmp_path):
 
 def test_duplicate_external_order_id_is_invalid_and_untrusted(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    duplicate = ExternalOrder("broker-dup", "Si-3.27", "BUY", 1, 0, "WORKING")
+    duplicate = ExternalOrder("broker-dup", "Si-3.27@RTSX", "BUY", 1, 0, "WORKING")
     result = reconcile_futures_account(
         store=store,
         snapshot=snapshot(orders=[duplicate, duplicate]),
@@ -281,7 +308,7 @@ def test_incomplete_snapshot_does_not_report_false_local_position_missing_at_bro
                (symbol, side, quantity, average_entry_price, entry_fees_remaining,
                 realized_pnl, margin_reserved, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            ("Si-3.27@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
+            ("Si-3.27@RTSX@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
         )
 
     incomplete = snapshot(
@@ -306,7 +333,7 @@ def test_invalid_snapshot_collection_does_not_compare_empty_fallback_with_local_
                (symbol, side, quantity, average_entry_price, entry_fees_remaining,
                 realized_pnl, margin_reserved, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            ("Si-3.27@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
+            ("Si-3.27@RTSX@RTSX", "BUY", 1, "100", "0", "0", "12000", "2026-12-10T00:00:00+00:00"),
         )
 
     malformed = FuturesAccountSnapshot(
