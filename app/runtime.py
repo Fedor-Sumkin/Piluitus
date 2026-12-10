@@ -179,7 +179,58 @@ class FuturesRuntime:
             "paper_state_database_path", "data/futures/paper_state.sqlite3"
         ) or "").strip()
         self.paper_state = FuturesPaperStateStore(paper_state_path) if paper_state_path else None
+        self._paper_ledger_audit: dict[str, Any] = {
+            "available": False,
+            "consistent": False,
+            "issues": ["PAPER_STATE_STORE_UNAVAILABLE"],
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
         self._last_account_reconciliation: dict[str, Any] | None = None
+        if self.paper_state is not None:
+            checked_at = datetime.now(timezone.utc).isoformat()
+            try:
+                ledger_report = self.paper_state.audit_ledger()
+                self._paper_ledger_audit = {
+                    "available": True,
+                    "consistent": ledger_report.consistent,
+                    "issues": list(ledger_report.issues),
+                    "checked_at": checked_at,
+                }
+            except Exception as exc:
+                self._paper_ledger_audit = {
+                    "available": False,
+                    "consistent": False,
+                    "issues": [f"PAPER_LEDGER_AUDIT_ERROR:{type(exc).__name__}"],
+                    "checked_at": checked_at,
+                }
+            try:
+                latest = self.paper_state.latest_reconciliation()
+            except Exception as exc:
+                latest = None
+                logger.warning("Unable to restore last futures reconciliation: %s", type(exc).__name__)
+            if latest is not None:
+                reasons = list(latest.get("reasons") or ())
+                trusted = bool(latest.get("trusted"))
+                consistent = bool(latest.get("consistent"))
+                self._last_account_reconciliation = {
+                    "status": "CONSISTENT" if trusted and consistent else "BLOCKED",
+                    "trusted": trusted,
+                    "consistent": consistent,
+                    "source": latest.get("source"),
+                    "observed_at": latest.get("observed_at"),
+                    "attempted_at": latest.get("attempted_at"),
+                    "audit_id": latest.get("id"),
+                    "snapshot_complete": "SNAPSHOT_INCOMPLETE" not in reasons,
+                    "snapshot_reasons": reasons,
+                    "reasons": reasons,
+                    "positions_count": None,
+                    "orders_count": None,
+                    "read_only": True,
+                    "state_repair_performed": False,
+                    "order_actions_performed": False,
+                    "restored_from_history": True,
+                    "freshness": "HISTORICAL_REQUIRES_NEW_RECONCILIATION",
+                }
         self._connection_status = "NOT_CONNECTED"
         self._connection_error: str | None = None
         self._connected = False
@@ -461,6 +512,17 @@ class FuturesRuntime:
         ))
         if not market_ready and "MARKET_DATA_NOT_READY" not in readiness["reasons"]:
             readiness["reasons"].append("MARKET_DATA_NOT_READY")
+        if not self._paper_ledger_audit.get("consistent", False):
+            ledger_reason = "PAPER_LEDGER_INCONSISTENT"
+            if ledger_reason not in readiness["reasons"]:
+                readiness["reasons"].append(ledger_reason)
+            for contract in readiness.get("contracts", []):
+                contract["ready"] = False
+                if ledger_reason not in contract["reasons"]:
+                    contract["reasons"].append(ledger_reason)
+            readiness["ready_contract_count"] = 0
+            if readiness.get("enabled"):
+                readiness["status"] = "BLOCKED"
         return readiness
 
     def status(self) -> dict[str, Any]:
@@ -492,6 +554,7 @@ class FuturesRuntime:
             "paper": {"status": "DISARMED", "worker_started": False,
                       "order_submission_enabled": False,
                       "readiness": self._paper_readiness(),
+                      "ledger_audit": dict(self._paper_ledger_audit),
                       "account_reconciliation": self._last_account_reconciliation,
                       "reconciliation_history": list(self.paper_state.reconciliation_history(limit=10)) if self.paper_state else []},
             "market_data": market_status,
