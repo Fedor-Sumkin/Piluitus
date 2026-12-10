@@ -283,3 +283,39 @@ def test_new_order_cannot_be_created_in_a_terminal_or_advanced_status(tmp_path):
                 side="BUY", quantity=1, status=status,
             )
     assert store.list_orders() == ()
+
+
+def test_partial_fill_during_cancel_pending_preserves_cancellation_state(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    store.record_order(order_id="cancel-race", symbol="Si-3.27@RTSX", side="BUY", quantity=3)
+    store.update_order_status("cancel-race", "WORKING")
+    store.update_order_status("cancel-race", "CANCEL_PENDING")
+
+    apply(store, fill_id="cancel-race-fill-1", side="BUY", quantity=1,
+          price="100", order_id="cancel-race")
+    assert store.get_order("cancel-race").status == "CANCEL_PENDING"
+    assert store.get_order("cancel-race").filled_quantity == 1
+
+    restarted = FuturesPaperStateStore(path)
+    assert restarted.get_order("cancel-race").status == "CANCEL_PENDING"
+    assert restarted.get_order("cancel-race").filled_quantity == 1
+    assert restarted.get_position("Si-3.27@RTSX").quantity == 1
+
+    restarted.update_order_status("cancel-race", "CANCELLED")
+    assert restarted.get_order("cancel-race").status == "CANCELLED"
+
+
+def test_full_fill_during_cancel_pending_wins_cancel_race(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(order_id="cancel-race-full", symbol="Si-3.27@RTSX",
+                       side="BUY", quantity=2)
+    store.update_order_status("cancel-race-full", "WORKING")
+    store.update_order_status("cancel-race-full", "CANCEL_PENDING")
+
+    apply(store, fill_id="cancel-race-full-1", side="BUY", quantity=2,
+          price="100", order_id="cancel-race-full")
+    assert store.get_order("cancel-race-full").status == "FILLED"
+    assert store.get_order("cancel-race-full").filled_quantity == 2
+    with pytest.raises(FuturesPaperStateError, match="terminal"):
+        store.update_order_status("cancel-race-full", "CANCELLED")
