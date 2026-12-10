@@ -272,3 +272,14 @@ def test_order_status_same_state_is_idempotent_and_restart_preserves_partial(tmp
     assert order.status == "PARTIAL"
     assert order.filled_quantity == 1
     assert restarted.get_position("Si-3.27@RTSX").quantity == 1
+
+
+def test_new_order_cannot_be_created_in_a_terminal_or_advanced_status(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    for status in ("WORKING", "PARTIAL", "FILLED", "CANCELLED", "REJECTED"):
+        with pytest.raises(FuturesPaperStateError, match="start in NEW"):
+            store.record_order(
+                order_id=f"bad-{status}", symbol="Si-3.27@RTSX",
+                side="BUY", quantity=1, status=status,
+            )
+    assert store.list_orders() == ()
