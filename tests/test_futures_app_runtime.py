@@ -222,6 +222,13 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert stopped["worker_started"] is False
     assert stopped["operator_control"]["armed"] is False
 
+    # Receiving fresh events after the feed recovers must not re-arm PAPER.
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    recovered = runtime.status()["paper"]
+    assert recovered["status"] == "DISARMED"
+    assert recovered["worker_started"] is False
+    assert recovered["operator_control"]["armed"] is False
+
 
 def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> None:
     import app.runtime as runtime_module
