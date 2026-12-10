@@ -134,7 +134,7 @@ class FuturesOrderFlowTests(unittest.TestCase):
             self.book, [trade], now_monotonic=100.2,
         )
         self.assertTrue(result.trade_data_available)
-        self.assertEqual(result.trade_age_sec, 0.1)
+        self.assertAlmostEqual(result.trade_age_sec, 0.1, places=9)
         self.assertEqual(result.buy_aggressor_quantity, Decimal("2"))
 
     def test_snapshot_calculates_spread_microprice_and_depth_imbalance(self) -> None:
