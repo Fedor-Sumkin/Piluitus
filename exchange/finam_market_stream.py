@@ -135,8 +135,20 @@ def _coalesce_queued_market_event(queue: asyncio.Queue, event: dict[str, Any]) -
     return False
 
 
-def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> float:
-    """Map provider event time to the local monotonic clock without aging it."""
+def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> float | None:
+    """Map a valid provider event time to the local monotonic clock.
+
+    Missing, malformed, non-finite and materially future provider timestamps
+    are rejected. Falling back to receive time would incorrectly make an
+    untrusted event appear fresh and could admit a broken order-book delta.
+    """
+    try:
+        received = float(receive_monotonic)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(received) or received <= 0.0 or value is None:
+        return None
+
     event_dt: datetime | None = None
     try:
         if isinstance(value, datetime):
@@ -144,13 +156,15 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
         elif isinstance(value, dict):
             seconds_raw = value.get("seconds")
             nanos_raw = value.get("nanos", 0)
-            if seconds_raw is not None:
-                seconds = float(seconds_raw)
-                nanos = float(nanos_raw or 0.0)
-                if math.isfinite(seconds) and math.isfinite(nanos):
-                    event_dt = datetime.fromtimestamp(
-                        seconds + nanos / 1_000_000_000.0, tz=timezone.utc
-                    )
+            if seconds_raw is None:
+                return None
+            seconds = float(seconds_raw)
+            nanos = float(nanos_raw or 0.0)
+            if not math.isfinite(seconds) or not math.isfinite(nanos):
+                return None
+            event_dt = datetime.fromtimestamp(
+                seconds + nanos / 1_000_000_000.0, tz=timezone.utc
+            )
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             epoch = float(value)
             if not math.isfinite(epoch):
@@ -163,14 +177,14 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
                 epoch /= 1_000.0
             event_dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
         elif isinstance(value, str) and value.strip():
-            text = value.strip()
+            raw = value.strip()
             try:
-                epoch = float(text)
+                epoch = float(raw)
             except ValueError:
-                event_dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+                event_dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             else:
                 if not math.isfinite(epoch):
-                    return receive_monotonic
+                    return None
                 if epoch >= 1e18:
                     epoch /= 1_000_000_000.0
                 elif epoch >= 1e15:
@@ -178,17 +192,22 @@ def _event_timestamp_to_monotonic(value: object, receive_monotonic: float) -> fl
                 elif epoch >= 1e12:
                     epoch /= 1_000.0
                 event_dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        else:
+            return None
+
         if event_dt is None:
-            return receive_monotonic
+            return None
         if event_dt.tzinfo is None:
             event_dt = event_dt.replace(tzinfo=timezone.utc)
-        age_seconds = (datetime.now(timezone.utc) - event_dt.astimezone(timezone.utc)).total_seconds()
-        if age_seconds < -2.0:
-            return receive_monotonic
-        return receive_monotonic - max(0.0, age_seconds)
+        age_seconds = (
+            datetime.now(timezone.utc) - event_dt.astimezone(timezone.utc)
+        ).total_seconds()
+        if not math.isfinite(age_seconds) or age_seconds < -2.0:
+            return None
+        mapped = received - max(0.0, age_seconds)
+        return mapped if math.isfinite(mapped) and mapped > 0.0 else None
     except (TypeError, ValueError, OverflowError, OSError):
-        return receive_monotonic
-
+        return None
 
 def _should_resync_position_order_book(
     bid_age_sec: object,
