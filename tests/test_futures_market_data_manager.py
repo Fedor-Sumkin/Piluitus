@@ -269,7 +269,7 @@ def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
 
     async def scenario():
         await manager._enqueue({
-            "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+            "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7", "symbol": "RIH7@RTSX",
             "received_monotonic": time.monotonic(),
         }, replaceable=False)
         task = asyncio.create_task(manager._consume())
