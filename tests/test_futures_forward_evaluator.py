@@ -48,6 +48,66 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(result.net_markout_ticks, -6)
         self.assertEqual(self.observe(215, 105, self.ready)[0].horizon_seconds, 180)
 
+    def test_variable_tick_bands_use_entry_tick_and_verified_price_cost(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27@RTSX": {
+                "price_tick": "1",
+                "price_tick_bands": [
+                    {"min_price": None, "max_price": "100", "tick": "1"},
+                    {"min_price": "100", "max_price": None, "tick": "0.5"},
+                ],
+                "price_cost": "10",
+                "price_cost_source": "FINAM_GET_ASSET_PRICE_COST",
+                "fee_round_trip": "5",
+                "slippage_ticks_per_side": "0.5",
+            }
+        }, horizons_seconds=(60,), max_records=20)
+
+        def observe(seconds, price):
+            return engine.observe(
+                symbol="Si-3.27@RTSX", scenario=self.ready, price=str(price),
+                timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
+                received_monotonic=100.0 + seconds,
+                spread_ticks=None, spread="1",
+            )
+
+        self.assertEqual(observe(0, "100.5"), ())
+        self.assertEqual(observe(1, "100.5"), ())
+        result = observe(61, "101.5")[0]
+        self.assertEqual(result.gross_markout_ticks, 2)
+        self.assertEqual(result.mfe_ticks, 2)
+        self.assertEqual(result.entry_spread_ticks, 2)
+        self.assertEqual(result.exit_spread_ticks, 2)
+        self.assertEqual(result.spread_cost_ticks, 4)
+        self.assertEqual(result.slippage_cost_ticks, 1)
+        self.assertEqual(result.fee_cost_ticks, 1)
+        self.assertEqual(result.net_markout_ticks, -4)
+        self.assertEqual(result.net_markout_value, -20)
+
+    def test_unverified_variable_price_cost_does_not_start_forward_sample(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27@RTSX": {
+                "price_tick": "1",
+                "price_tick_bands": [
+                    {"min_price": "100", "max_price": None, "tick": "0.5"},
+                ],
+                "price_cost": "10",
+                "price_cost_source": "unknown",
+                "fee_round_trip": "5",
+                "slippage_ticks_per_side": "0.5",
+            }
+        }, horizons_seconds=(60,), max_records=20)
+        for seconds in (0, 1):
+            engine.observe(
+                symbol="Si-3.27@RTSX", scenario=self.ready, price="100.5",
+                timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
+                received_monotonic=100.0 + seconds, spread="1",
+            )
+        diagnostics = engine.diagnostics()
+        self.assertEqual(diagnostics["active_samples"], 0)
+        self.assertIn("Si-3.27@RTSX", diagnostics["economics_config_errors"])
+        self.assertEqual(diagnostics["counts"]["scenario_samples_started"], 0)
+
     def test_book_confirmed_setup_enters_on_first_later_trade_print(self):
         self.engine.observe(
             symbol="Si-3.27@RTSX", scenario=self.ready, price=None,
