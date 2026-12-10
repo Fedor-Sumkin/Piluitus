@@ -527,3 +527,28 @@ def test_report_rejects_non_recoverable_text_fields_before_persistence(
     assert store.get_execution_report("invalid-text-report") is None
     assert store.list_positions() == ()
     assert store.audit_ledger().consistent
+
+
+
+def test_ledger_audit_rejects_non_prefix_report_fill_replay(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    service.commit_report(
+        spec=make_spec(), order_id="non-prefix-fill-order", report=make_report(),
+    )
+
+    # A real interrupted commit can only leave fill IDs [0..N), never a later fill alone.
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "DELETE FROM fills WHERE fill_id=?",
+            ("non-prefix-fill-order:fill:0",),
+        )
+        db.execute(
+            "UPDATE orders SET filled_quantity=1, status='PARTIAL' WHERE order_id=?",
+            ("non-prefix-fill-order",),
+        )
+        db.execute("UPDATE account SET fees_total='2' WHERE singleton=1")
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_PAPER_EXECUTION_REPORT:non-prefix-fill-order" in audit.issues
