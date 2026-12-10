@@ -282,7 +282,7 @@ class FuturesResearchShadow:
         self, event: Mapping[str, Any], symbol: str, scenario: FuturesScenario | None,
         snapshot: OrderFlowSnapshot, kind: str,
     ) -> tuple[ForwardOutcome, ...]:
-        if not snapshot.valid or snapshot.spread_ticks is None:
+        if not snapshot.valid or snapshot.spread is None:
             self.forward.invalidate(symbol)
             return ()
         try:
@@ -293,6 +293,7 @@ class FuturesResearchShadow:
                 timestamp=(event.get("timestamp") or event.get("order_book_timestamp")),
                 received_monotonic=float(event.get("received_monotonic") or 0.0),
                 spread_ticks=snapshot.spread_ticks,
+                spread=snapshot.spread,
                 is_trade=(kind == "INSTRUMENT_TRADE"),
             )
         except (TypeError, ValueError, ArithmeticError):

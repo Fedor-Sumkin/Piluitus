@@ -8,6 +8,8 @@ from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import Any, Mapping
 
+from futures.contracts import PriceTickBand
+
 
 def _decimal(value: Any, field: str, *, positive: bool = False) -> Decimal:
     try:
@@ -46,22 +48,105 @@ def _event_time(value: Any) -> datetime:
 @dataclass(frozen=True, slots=True)
 class FuturesEconomics:
     price_tick: Decimal
-    tick_value: Decimal
+    tick_value: Decimal | None
     fee_round_trip: Decimal
     slippage_ticks_per_side: Decimal
+    price_tick_bands: tuple[PriceTickBand, ...] = ()
+    price_cost: Decimal | None = None
+    price_cost_source: str = "unknown"
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "FuturesEconomics":
-        required = ("price_tick", "tick_value", "fee_round_trip", "slippage_ticks_per_side")
+        required = ("price_tick", "fee_round_trip", "slippage_ticks_per_side")
         missing = [key for key in required if key not in value or value[key] in (None, "")]
         if missing:
             raise ValueError("missing explicit economics: " + ",".join(missing))
-        return cls(
-            price_tick=_decimal(value["price_tick"], "price_tick", positive=True),
-            tick_value=_decimal(value["tick_value"], "tick_value", positive=True),
-            fee_round_trip=_decimal(value["fee_round_trip"], "fee_round_trip"),
-            slippage_ticks_per_side=_decimal(value["slippage_ticks_per_side"], "slippage_ticks_per_side"),
+
+        price_tick = _decimal(value["price_tick"], "price_tick", positive=True)
+        fee_round_trip = _decimal(value["fee_round_trip"], "fee_round_trip")
+        slippage = _decimal(
+            value["slippage_ticks_per_side"], "slippage_ticks_per_side",
         )
+        raw_bands = value.get("price_tick_bands") or ()
+        if not isinstance(raw_bands, (list, tuple)):
+            raise ValueError("price_tick_bands must be an array")
+        bands: list[PriceTickBand] = []
+        try:
+            for raw_band in raw_bands:
+                if isinstance(raw_band, PriceTickBand):
+                    band = raw_band
+                elif isinstance(raw_band, Mapping):
+                    band = PriceTickBand(
+                        min_price=raw_band.get("min_price"),
+                        max_price=raw_band.get("max_price"),
+                        tick=raw_band.get("tick"),
+                    )
+                else:
+                    raise ValueError("tick band must be an object")
+                bands.append(band)
+        except (TypeError, ValueError):
+            raise ValueError("price_tick_bands contains an invalid band") from None
+        bands.sort(
+            key=lambda band: band.min_price
+            if band.min_price is not None else Decimal("-Infinity")
+        )
+        for previous, current in zip(bands, bands[1:]):
+            if previous.max_price is None or current.min_price is None:
+                raise ValueError("price_tick_bands overlap")
+            if previous.max_price > current.min_price:
+                raise ValueError("price_tick_bands overlap")
+
+        price_cost = (
+            _decimal(value["price_cost"], "price_cost", positive=True)
+            if value.get("price_cost") not in (None, "") else None
+        )
+        price_cost_source = str(value.get("price_cost_source") or "unknown").strip()
+        verified_price_cost = (
+            price_cost is not None
+            and price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+        )
+        tick_value = (
+            _decimal(value["tick_value"], "tick_value", positive=True)
+            if value.get("tick_value") not in (None, "") else None
+        )
+        if bands and not verified_price_cost:
+            raise ValueError("variable tick bands require verified price_cost and source")
+        if not bands and tick_value is None and not verified_price_cost:
+            raise ValueError("missing explicit economics: tick_value or verified price_cost")
+        return cls(
+            price_tick=price_tick,
+            tick_value=tick_value,
+            fee_round_trip=fee_round_trip,
+            slippage_ticks_per_side=slippage,
+            price_tick_bands=tuple(bands),
+            price_cost=price_cost,
+            price_cost_source=price_cost_source,
+        )
+
+    @property
+    def has_verified_price_cost(self) -> bool:
+        return (
+            self.price_cost is not None
+            and self.price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+        )
+
+    def price_tick_for(self, price: Decimal) -> Decimal | None:
+        if self.price_tick_bands:
+            return next(
+                (band.tick for band in self.price_tick_bands if band.contains(price)),
+                None,
+            )
+        return self.price_tick
+
+    def tick_value_for(self, price: Decimal) -> Decimal | None:
+        tick = self.price_tick_for(price)
+        if tick is None:
+            return None
+        if self.has_verified_price_cost:
+            return tick * self.price_cost
+        if self.price_tick_bands:
+            return None
+        return self.tick_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +179,8 @@ class _ActiveScenario:
     last_event_time: datetime
     entry_monotonic: float
     entry_price: Decimal
+    entry_tick: Decimal
+    entry_tick_value: Decimal
     spread_ticks: Decimal
     economics: FuturesEconomics
     mfe_ticks: Decimal = Decimal("0")
@@ -146,7 +233,8 @@ class FuturesForwardEvaluator:
         price: Any,
         timestamp: Any,
         received_monotonic: float,
-        spread_ticks: Any,
+        spread_ticks: Any = None,
+        spread: Any = None,
         is_trade: bool = True,
     ) -> tuple[ForwardOutcome, ...]:
         symbol_key = str(symbol or "").strip().upper()
@@ -155,7 +243,16 @@ class FuturesForwardEvaluator:
             return ()
         try:
             mark = _decimal(price, "price", positive=True) if is_trade else None
-            spread = _decimal(spread_ticks, "spread_ticks")
+            spread_ticks_value = (
+                _decimal(spread_ticks, "spread_ticks")
+                if spread_ticks not in (None, "") else None
+            )
+            spread_price = (
+                _decimal(spread, "spread")
+                if spread not in (None, "") else None
+            )
+            if spread_ticks_value is None and spread_price is None:
+                raise ValueError("spread or spread_ticks is required")
             event_at = _event_time(timestamp)
             received = float(received_monotonic)
             if not isfinite(received) or received <= 0:
@@ -181,10 +278,14 @@ class FuturesForwardEvaluator:
             if received <= active.last_monotonic or event_at <= active.last_event_time:
                 self._counts["out_of_order_mark"] += 1
                 continue
+            mark_tick = active.economics.price_tick_for(mark)
+            if mark_tick is None or mark % mark_tick:
+                self._counts["mark_outside_verified_tick_bands"] += 1
+                continue
             active.last_monotonic = received
             active.last_event_time = event_at
             signed_ticks = (
-                (mark - active.entry_price) / active.economics.price_tick
+                (mark - active.entry_price) / active.entry_tick
                 * (Decimal("1") if active.direction == "BUY" else Decimal("-1"))
             )
             active.mfe_ticks = max(active.mfe_ticks, signed_ticks)
@@ -202,10 +303,16 @@ class FuturesForwardEvaluator:
                 gross = signed_ticks
                 # A round trip crosses the spread on entry and again on exit.
                 entry_spread = active.spread_ticks
-                exit_spread = spread
+                exit_spread = (
+                    spread_price / active.entry_tick
+                    if spread_price is not None else spread_ticks_value
+                )
+                if exit_spread is None:
+                    self._counts["exit_spread_unavailable"] += 1
+                    continue
                 spread_cost = entry_spread + exit_spread
                 slippage_cost = active.economics.slippage_ticks_per_side * 2
-                fee_cost = active.economics.fee_round_trip / active.economics.tick_value
+                fee_cost = active.economics.fee_round_trip / active.entry_tick_value
                 net = gross - spread_cost - slippage_cost - fee_cost
                 outcome = ForwardOutcome(
                     symbol=active.symbol, setup=active.setup, direction=active.direction,
@@ -216,7 +323,7 @@ class FuturesForwardEvaluator:
                     exit_spread_ticks=exit_spread, spread_cost_ticks=spread_cost,
                     slippage_cost_ticks=slippage_cost, fee_cost_ticks=fee_cost,
                     net_markout_ticks=net,
-                    net_markout_value=net * active.economics.tick_value,
+                    net_markout_value=net * active.entry_tick_value,
                 )
                 completed.append(outcome)
                 self._records.append(outcome)
@@ -244,16 +351,29 @@ class FuturesForwardEvaluator:
                 if event_at > confirmed_at:
                     economics = self._economics.get(symbol_key)
                     if economics is not None and len(self._active) < self.max_records:
-                        self._sample_sequence += 1
-                        active_key = (*key, self._sample_sequence)
-                        self._active[active_key] = _ActiveScenario(
-                            symbol=symbol_key, setup=setup, direction=direction,
-                            entry_time=event_at, last_event_time=event_at,
-                            entry_monotonic=received, entry_price=mark,
-                            spread_ticks=spread, economics=economics,
-                            completed_horizons=set(), last_monotonic=received,
-                        )
-                        self._counts["scenario_samples_started"] += 1
+                        entry_tick = economics.price_tick_for(mark)
+                        entry_tick_value = economics.tick_value_for(mark)
+                        if entry_tick is None or mark % entry_tick or entry_tick_value is None:
+                            self._counts["entry_economics_unavailable"] += 1
+                        else:
+                            entry_spread = (
+                                spread_price / entry_tick
+                                if spread_price is not None else spread_ticks_value
+                            )
+                            if entry_spread is None:
+                                self._counts["entry_spread_unavailable"] += 1
+                            else:
+                                self._sample_sequence += 1
+                                active_key = (*key, self._sample_sequence)
+                                self._active[active_key] = _ActiveScenario(
+                                    symbol=symbol_key, setup=setup, direction=direction,
+                                    entry_time=event_at, last_event_time=event_at,
+                                    entry_monotonic=received, entry_price=mark,
+                                    entry_tick=entry_tick, entry_tick_value=entry_tick_value,
+                                    spread_ticks=entry_spread, economics=economics,
+                                    completed_horizons=set(), last_monotonic=received,
+                                )
+                                self._counts["scenario_samples_started"] += 1
                     elif len(self._active) >= self.max_records:
                         self._counts["active_sample_capacity_reached"] += 1
                     self._pending.pop(symbol_key, None)
