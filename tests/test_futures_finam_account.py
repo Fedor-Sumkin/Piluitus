@@ -365,3 +365,39 @@ def test_snapshot_rejects_jwt_rotation_during_orders_read():
     ))
     assert snapshot.complete is False
     assert snapshot.reasons == ("FINAM_SESSION_CHANGED_DURING_SNAPSHOT",)
+
+
+
+def test_finam_snapshot_holds_session_lock_and_pins_both_requests_to_one_jwt():
+    import asyncio
+
+    class SessionBoundClient:
+        def __init__(self):
+            self.jwt_token = "jwt-current"
+            self._account_id_jwt = "jwt-current"
+            self.account_id = "DEMO-1001"
+            self._session_lock = asyncio.Lock()
+            self.calls = []
+
+        async def get_account(self, account_id, *, session_token=None, allow_refresh=True):
+            assert self._session_lock.locked()
+            assert account_id == "DEMO-1001"
+            self.calls.append(("account", session_token, allow_refresh))
+            return {"positions": []}
+
+        async def get_orders(self, account_id, *, session_token=None, allow_refresh=True):
+            assert self._session_lock.locked()
+            assert account_id == "DEMO-1001"
+            self.calls.append(("orders", session_token, allow_refresh))
+            return {"orders": []}
+
+    client = SessionBoundClient()
+    snapshot = asyncio.run(fetch_finam_account_snapshot(
+        client=client, account_id="DEMO-1001",
+    ))
+    assert snapshot.complete is True
+    assert client.calls == [
+        ("account", "jwt-current", False),
+        ("orders", "jwt-current", False),
+    ]
+    assert client._session_lock.locked() is False
