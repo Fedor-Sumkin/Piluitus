@@ -34,8 +34,10 @@ class FinamOrderFlowShadow:
     ) -> None:
         self._units: dict[str, dict[str, Any]] = {}
         for raw_symbol, raw_spec in contract_units.items():
-            symbol = str(raw_symbol or "").strip().upper()
-            if not symbol or not isinstance(raw_spec, Mapping):
+            if not isinstance(raw_spec, Mapping):
+                continue
+            symbol = str(raw_spec.get("finam_symbol") or raw_symbol or "").strip().upper()
+            if not symbol:
                 continue
             unit = str(raw_spec.get("quantity_unit") or "").strip().upper()
             book_multiplier = self._positive_int(raw_spec.get("book_lot_size"))
@@ -95,7 +97,7 @@ class FinamOrderFlowShadow:
         self._trades.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
-        symbol = str(event.get("ticker") or event.get("security_code") or "").strip().upper()
+        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None:
             self._rejected["unconfigured_book_unit"] += 1
@@ -167,7 +169,7 @@ class FinamOrderFlowShadow:
         return self.snapshot(symbol, now_monotonic=received)
 
     def ingest_trade(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
-        symbol = str(event.get("ticker") or event.get("symbol") or "").strip().upper()
+        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None or spec.get("trade_size_multiplier") is None:
             self._rejected["unconfigured_trade_unit"] += 1
