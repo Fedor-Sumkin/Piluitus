@@ -371,7 +371,7 @@ class FuturesRuntime:
             self._feed_validation["malformed"] += 1
             return
         kind = str(event.get("event_type") or "").strip().upper()
-        root = str(event.get("ticker") or event.get("symbol") or "").strip().upper().split("@", 1)[0]
+        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         try:
             received = float(event.get("received_monotonic") or 0.0)
         except (TypeError, ValueError, OverflowError):
@@ -379,7 +379,7 @@ class FuturesRuntime:
         if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not symbol or "@" not in symbol or received <= 0 or not isfinite(received):
             self._feed_validation["malformed"] += 1
             return
-        if self._active_market_roots and root not in self._active_market_roots:
+        if self._active_market_symbols and symbol not in self._active_market_symbols:
             self._feed_validation["unexpected_symbol"] += 1
             return
         self._feed_validation["accepted"] += 1
@@ -428,7 +428,7 @@ class FuturesRuntime:
         # A new stream must build a new provider snapshot; never reuse an old book.
         if self.research is not None:
             self.research.reset_market_state()
-        self._active_market_roots = frozenset(x.split("@", 1)[0] for x in symbols)
+        self._active_market_symbols = frozenset(str(x).strip().upper() for x in symbols)
         self.market_manager = FuturesMarketDataManager(
             self.broker, self._on_market_event,
             on_disconnect=self._on_market_data_disconnect,
