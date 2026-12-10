@@ -281,6 +281,56 @@ def test_session_risk_requires_valid_timezone_aware_window(tmp_path):
         )
 
 
+def test_partial_closes_conserve_fractional_fee_allocations_and_one_trade_outcome(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    apply(store, fill_id="fee-open", side="BUY", quantity=3, price="100", fee="1")
+    apply(store, fill_id="fee-close-1", side="SELL", quantity=1, price="101", fee="0.1")
+    apply(store, fill_id="fee-close-2", side="SELL", quantity=1, price="102", fee="0.1")
+    middle = store.session_risk_stats(session_start=start, session_end=end)
+    assert middle.completed_trades == 0
+    assert middle.realized_pnl == Decimal("1.466666666666666666666666667")
+
+    apply(store, fill_id="fee-close-3", side="SELL", quantity=1, price="103", fee="0.1")
+    stats = store.session_risk_stats(session_start=start, session_end=end)
+    assert stats.completed_trades == 1
+    assert stats.realized_pnl == Decimal("4.7")
+    assert stats.consecutive_losses == 0
+    assert store.portfolio_totals()["fees_total"] == Decimal("1.3")
+    assert store.get_position("SI-3.27@RTSX") is None
+    assert store.audit_ledger().consistent
+
+
+def test_reversal_records_two_independent_trade_cycles_with_allocated_fees(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    apply(store, fill_id="reverse-open-long", side="BUY", quantity=2, price="100", fee="2")
+    reversed_position = apply(
+        store, fill_id="reverse-to-short", side="SELL", quantity=3, price="110", fee="3",
+    )
+    assert reversed_position.realized_pnl_delta == Decimal("16")
+    assert reversed_position.position.side == "SELL"
+    assert reversed_position.position.quantity == 1
+    assert reversed_position.position.entry_fees_remaining == Decimal("1")
+
+    closed_short = apply(
+        store, fill_id="reverse-close-short", side="BUY", quantity=1, price="100", fee="1",
+    )
+    assert closed_short.position is None
+    assert closed_short.realized_pnl_delta == Decimal("8")
+
+    stats = store.session_risk_stats(session_start=start, session_end=end)
+    assert stats.completed_trades == 2
+    assert stats.realized_pnl == Decimal("24")
+    assert stats.consecutive_losses == 0
+    assert store.portfolio_totals()["fees_total"] == Decimal("6")
+    assert store.audit_ledger().consistent
+
+
 def test_recorded_order_rejects_mismatched_fill_identity_atomically(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     store.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
