@@ -5,6 +5,7 @@ from decimal import Decimal
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_exit_manager import FuturesPaperExitManager, FuturesPaperExitProfile
+from futures.paper_execution import FuturesPaperExecutionReport
 from futures.paper_policy import FuturesPaperRiskConfig
 from futures.portfolio_state import FuturesPaperStateStore
 from futures.research import FuturesResearchShadow
@@ -175,6 +176,52 @@ def test_exit_manager_rejects_unqualified_symbol(tmp_path):
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "EXIT_CONTRACT_SYMBOL_NOT_EXACT"
     assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_path, monkeypatch):
+    import pytest
+    import futures.paper_exit_manager as exit_module
+
+    manager, store, spec = _manager(tmp_path, _book(89, 90))
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    unfilled_report = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="SELL", requested_quantity=4,
+        filled_quantity=0, remaining_quantity=4, status="UNFILLED",
+        average_price=None, total_fee=Decimal("0"), fills=(),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="SIMULATED_NO_EXECUTABLE_DEPTH",
+    )
+    original_simulator = exit_module.simulate_futures_market_order
+    monkeypatch.setattr(
+        exit_module, "simulate_futures_market_order",
+        lambda **_kwargs: unfilled_report,
+    )
+    original_save = manager.states.save
+
+    def crash_before_sidecar_commit(symbol, state):
+        manager.states.save = original_save
+        raise RuntimeError("simulated process crash after ledger commit")
+
+    manager.states.save = crash_before_sidecar_commit
+    with pytest.raises(RuntimeError, match="simulated process crash"):
+        manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
+
+    prior = store.list_orders()
+    assert len(prior) == 1
+    assert prior[0].status == "CANCELLED"
+    assert prior[0].filled_quantity == 0
+    assert store.get_position(spec.symbol).quantity == 4
+
+    monkeypatch.setattr(exit_module, "simulate_futures_market_order", original_simulator)
+    retried = manager.process_symbol(
+        "SI-3.27@RTSX", now=now.replace(second=2), now_monotonic=102.1,
+    )
+    assert retried["status"] == "EXIT_FILLED"
+    assert store.get_position(spec.symbol) is None
+    orders = store.list_orders()
+    assert len(orders) == 2
+    assert orders[0].order_id != orders[1].order_id
+    assert orders[1].status == "FILLED"
 
 
 def test_stale_book_never_generates_exit_fill(tmp_path):
