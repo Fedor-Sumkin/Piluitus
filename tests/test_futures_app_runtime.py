@@ -119,6 +119,109 @@ def test_factory_does_not_construct_runtime_until_lifespan() -> None:
     assert app.title == "PILUITUS Futures"
 
 
+def test_paper_start_requires_explicit_ready_config_and_stop_disarms() -> None:
+    runtime = FuturesRuntime(finam_token="", order_flow_units="")
+    assert runtime.paper_worker.status()["running"] is False
+    assert runtime.paper_control.status()["armed"] is False
+    try:
+        runtime.start_paper()
+    except RuntimeError as exc:
+        assert "FUTURES_PAPER_READINESS_BLOCKED" in str(exc)
+    else:
+        raise AssertionError("disabled PAPER config must not start")
+    stopped = runtime.stop_paper()
+    assert stopped["status"] == "DISARMED"
+    assert stopped["worker_started"] is False
+    assert stopped["operator_control"]["armed"] is False
+
+
+def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
+    from datetime import date
+    from futures.contracts import FuturesContractSpec
+
+    symbol = "RIH7@RTSX"
+    unit_map = {
+        "RIH7": {
+            "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1, "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.01", "max_daily_loss_pct": "0.02",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {symbol: {
+            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "execution_profiles": {symbol: {
+            "stop_distance_ticks": 5, "slippage_ticks_per_side": "0.1",
+            "latency_ms": "5", "adverse_selection_ticks": "0.1",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "exit_profiles": {symbol: {
+            "stop_distance_ticks": 5, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "2", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    }
+    sessions = {symbol: {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+    }}
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=unit_map,
+        paper_config=paper_config,
+        session_calendars=sessions,
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+            "max_book_age_sec": 1.5,
+        },
+    )
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="MOEX_OFFICIAL",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+    runtime._on_market_event(_valid_book_event(__import__("time").monotonic()))
+    readiness = runtime._paper_readiness()
+    assert readiness["status"] == "READY_FOR_EXPLICIT_START"
+    assert readiness["market_data_ready"] is True
+
+    started = runtime.start_paper()
+    assert started["status"] == "RUNNING"
+    assert started["worker_started"] is True
+    assert started["execution_routed"] is False
+    assert runtime.paper_control.status()["armed"] is True
+
+    runtime._on_market_data_disconnect()
+    stopped = runtime.status()["paper"]
+    assert stopped["status"] == "DISARMED"
+    assert stopped["worker_started"] is False
+    assert stopped["operator_control"]["armed"] is False
+
+
 def test_paper_readiness_is_exposed_and_fails_closed_without_book_and_verified_profiles() -> None:
     runtime = FuturesRuntime(
         paper_config={
