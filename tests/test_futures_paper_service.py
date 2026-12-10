@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from dataclasses import replace
 import json
 import sqlite3
 from decimal import Decimal
@@ -602,3 +603,37 @@ def test_replay_rejects_changed_immutable_report_without_mutating_partial_ledger
     assert recovered.order.filled_quantity == 2
     assert restarted_store.get_position(make_spec().symbol).quantity == 2
     assert restarted_store.audit_ledger().consistent
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("requested_quantity", True),
+        ("requested_quantity", 2.0),
+        ("filled_quantity", True),
+        ("filled_quantity", 2.0),
+        ("remaining_quantity", False),
+        ("remaining_quantity", 0.0),
+        ("fills", []),
+        ("fills", None),
+        ("fills", (object(),)),
+    ],
+)
+def test_commit_rejects_invalid_report_quantity_and_fill_container_before_persistence(
+    tmp_path, field, value,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    before = store.export_state()
+    report = replace(make_report(), **{field: value})
+
+    with pytest.raises(FuturesPaperServiceError):
+        service.commit_report(
+            spec=make_spec(), order_id="invalid-report-shape", report=report,
+        )
+
+    assert store.export_state() == before
+    assert store.get_order("invalid-report-shape") is None
+    assert store.get_execution_report("invalid-report-shape") is None
+    assert store.audit_ledger().consistent
