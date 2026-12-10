@@ -41,6 +41,19 @@ class FinamInstrumentTradesTests(unittest.TestCase):
         self.assertEqual(trades[0]["size"], 8.0)
         self.assertEqual(trades[0]["side"], "SIDE_SELL")
 
+    def test_does_not_infer_mic_when_trade_symbol_is_unqualified(self):
+        envelope = {
+            "type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
+            "payload": {"symbol": "RIH7", "trades": [{
+                "trade_id": "unqualified-1", "price": "100", "size": "2",
+            }]},
+        }
+        trades = FinamBrokerClient._extract_instrument_trades(envelope)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["ticker"], "RIH7")
+        self.assertEqual(trades[0]["symbol"], "RIH7")
+
+
     def test_rejects_invalid_trade_rows_without_fabricating_values(self):
         envelope = {"type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
             "payload": {"symbol": "SBER@MISX", "trades": [
