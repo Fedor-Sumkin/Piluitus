@@ -471,9 +471,13 @@ class FuturesPaperStateStore:
                     (fill_id, contract_symbol, str(closed_trade_pnl), timestamp),
                 )
 
-            account = db.execute(
-                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
-            ).fetchone()
+            account_rows = db.execute(
+                "SELECT singleton, realized_pnl, fees_total FROM account ORDER BY singleton"
+            ).fetchall()
+            account_matches = [row for row in account_rows if row["singleton"] == 1]
+            account = account_matches[0] if len(account_matches) == 1 else None
+            if len(account_matches) != 1:
+                issues.append("INVALID_ACCOUNT_SINGLETON_ROW_COUNT")
             if account is None:
                 raise FuturesPaperStateError("PAPER account ledger row is missing")
             db.execute(
@@ -770,6 +774,22 @@ class FuturesPaperStateStore:
                 if result.lower() != "ok":
                     issues.append(f"SQLITE_INTEGRITY:{result[:256]}")
 
+            # Never issue ledger SELECTs against a partially deleted schema.
+            existing_tables = {
+                str(row["name"]) for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            required_tables = {
+                "positions", "fills", "orders", "paper_execution_reports",
+                "account", "trade_outcomes", "reconciliation_events",
+                "realized_events",
+            }
+            missing_tables = sorted(required_tables - existing_tables)
+            if missing_tables:
+                issues.extend(f"MISSING_LEDGER_TABLE:{name}" for name in missing_tables)
+                return FuturesPaperReconciliation(False, tuple(issues))
+
             # Durable protections are part of the ledger contract, not just
             # initialization conveniences. Detect out-of-band schema drift.
             required_triggers = {
@@ -804,9 +824,11 @@ class FuturesPaperStateStore:
                     issues.append(f"INVALID_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
 
             required_primary_keys = {
+                "positions": "symbol",
                 "fills": "fill_id",
                 "orders": "order_id",
                 "paper_execution_reports": "order_id",
+                "account": "singleton",
                 "realized_events": "fill_id",
                 "trade_outcomes": "close_fill_id",
             }
@@ -823,6 +845,27 @@ class FuturesPaperStateStore:
                     issues.append(
                         f"INVALID_LEDGER_PRIMARY_KEY:{table_name}:{expected_column}"
                     )
+
+            # Reports must retain their relational link to local PAPER orders.
+            report_foreign_keys = db.execute(
+                "PRAGMA foreign_key_list('paper_execution_reports')"
+            ).fetchall()
+            valid_report_fk = any(
+                str(row["table"]) == "orders"
+                and str(row["from"]) == "order_id"
+                and str(row["to"]) == "order_id"
+                and str(row["on_delete"]).upper() == "CASCADE"
+                for row in report_foreign_keys
+            )
+            if not valid_report_fk:
+                issues.append("INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id")
+            foreign_key_violations = db.execute("PRAGMA foreign_key_check").fetchall()
+            for violation in foreign_key_violations:
+                issues.append(
+                    "SQLITE_FOREIGN_KEY_VIOLATION:"
+                    f"{str(violation['table'])}:{str(violation['rowid'])}:"
+                    f"{str(violation['parent'])}:{str(violation['fkid'])}"
+                )
 
             sequence_index = None
             for index_row in db.execute("PRAGMA index_list('fills')").fetchall():
@@ -899,6 +942,7 @@ class FuturesPaperStateStore:
         audit_unique_keys(execution_reports, "order_id", "paper_execution_reports")
         audit_unique_keys(realized_events, "fill_id", "realized_events")
         audit_unique_keys(outcomes, "close_fill_id", "trade_outcomes")
+        audit_unique_keys(account_rows, "singleton", "account")
 
         sequence_ids: set[int] = set()
         for row in fills:

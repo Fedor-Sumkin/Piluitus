@@ -366,3 +366,12 @@ connected to order routing.
 - Added corruption tests that recreate realized-event and trade-outcome tables without primary keys and insert duplicate close records; the audit must fail closed with explicit schema and duplicate-key issues.
 - Existing account-level commission and realized-PnL aggregate checks remain in place and continue to compare persisted totals against immutable fills and realized events.
 - No automatic repair or LIVE/broker execution was introduced.
+
+### Stage 23 — core schema, singleton and foreign-key integrity
+
+- The read-only ledger audit now detects missing core tables before issuing table-specific queries, returning explicit blockers instead of leaking SQLite query errors during startup checks.
+- Added primary-key verification for the active-position key (positions.symbol) and account singleton (account.singleton).
+- The account audit requires exactly one row for singleton 1 and independently detects duplicate singleton keys when a damaged table has lost its primary-key constraint.
+- The audit verifies the declared paper_execution_reports.order_id to orders.order_id cascading foreign key and runs SQLite foreign_key_check to detect persisted violations.
+- Added corruption-focused tests for missing tables, removed account/position primary keys, duplicate account singleton rows, missing foreign-key declarations and orphan foreign-key records.
+- The audit remains read-only and fail-closed. It does not repair schemas, alter financial rows, enable broker routing or change PAPER/LIVE policy.

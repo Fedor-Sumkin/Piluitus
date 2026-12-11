@@ -626,6 +626,97 @@ def test_ledger_audit_rejects_non_integer_or_non_positive_fill_quantity(
         ),
     ],
 )
+@pytest.mark.parametrize(
+    ("table", "create_sql", "expected_issue"),
+    [
+        (
+            "account",
+            """CREATE TABLE account(
+                   singleton INTEGER NOT NULL, realized_pnl TEXT NOT NULL,
+                   fees_total TEXT NOT NULL
+               )""",
+            "INVALID_LEDGER_PRIMARY_KEY:account:singleton",
+        ),
+        (
+            "positions",
+            """CREATE TABLE positions(
+                   symbol TEXT NOT NULL, side TEXT NOT NULL, quantity INTEGER NOT NULL,
+                   average_entry_price TEXT NOT NULL, entry_fees_remaining TEXT NOT NULL,
+                   realized_pnl TEXT NOT NULL, margin_reserved TEXT NOT NULL,
+                   updated_at TEXT NOT NULL
+               )""",
+            "INVALID_LEDGER_PRIMARY_KEY:positions:symbol",
+        ),
+    ],
+)
+def test_ledger_audit_checks_account_and_position_primary_keys(
+    tmp_path, table, create_sql, expected_issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP TABLE {table}")
+        db.execute(create_sql)
+        if table == "account":
+            db.executemany(
+                "INSERT INTO account VALUES(?,?,?)",
+                [(1, "0", "0"), (1, "0", "0")],
+            )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert expected_issue in report.issues
+    if table == "account":
+        assert "DUPLICATE_LEDGER_KEY:account:1" in report.issues
+        assert "INVALID_ACCOUNT_SINGLETON_ROW_COUNT" in report.issues
+
+
+def test_ledger_audit_reports_missing_core_table_without_raising(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE reconciliation_events")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "MISSING_LEDGER_TABLE:reconciliation_events" in report.issues
+
+
+def test_ledger_audit_requires_execution_report_order_foreign_key(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE paper_execution_reports")
+        db.execute(
+            """CREATE TABLE paper_execution_reports(
+                   order_id TEXT PRIMARY KEY, report_json TEXT NOT NULL,
+                   created_at TEXT NOT NULL
+               )"""
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert (
+        "INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id"
+        in report.issues
+    )
+
+
+def test_ledger_audit_detects_foreign_key_violations(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute(
+            "INSERT INTO paper_execution_reports(order_id, report_json, created_at) "
+            "VALUES(?,?,?)",
+            ("orphan-fk-row", "{}", "2026-12-11T10:00:00+00:00"),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(
+        issue.startswith("SQLITE_FOREIGN_KEY_VIOLATION:paper_execution_reports:")
+        for issue in report.issues
+    )
+
+
 def test_ledger_audit_detects_missing_primary_key_and_duplicate_financial_events(
     tmp_path, table, create_sql, insert_sql, key, expected_issue,
 ):
