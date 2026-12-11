@@ -770,6 +770,30 @@ class FuturesPaperStateStore:
                 if result.lower() != "ok":
                     issues.append(f"SQLITE_INTEGRITY:{result[:256]}")
 
+            # Durable protections are part of the ledger contract, not just
+            # initialization conveniences. Detect out-of-band schema drift.
+            required_triggers = {
+                "trg_fills_no_update", "trg_fills_no_delete",
+                "trg_paper_execution_reports_no_update",
+                "trg_paper_execution_reports_no_delete",
+            }
+            present_triggers = {
+                str(row["name"])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()
+            }
+            for trigger_name in sorted(required_triggers - present_triggers):
+                issues.append(f"MISSING_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
+            indexes = {
+                str(row["name"])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                ).fetchall()
+            }
+            if "idx_fills_sequence_id" not in indexes:
+                issues.append("MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX")
+
             fills = db.execute("SELECT * FROM fills ORDER BY sequence_id").fetchall()
             orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
             execution_reports = db.execute(

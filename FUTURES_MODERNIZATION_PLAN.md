@@ -297,3 +297,12 @@ connected to order routing.
 
 - The new corruption regression correctly proved that a failed audit blocks before pending-order recovery, but the test then restored the audit method without refreshing the runtime's cached ledger status. The subsequent healthy-start assertion therefore still saw the deliberately injected inconsistent snapshot and failed readiness.
 - The test now explicitly refreshes the ledger audit after restoring the real audit method, matching the runtime's intended recovery from a transient test-only fault. Production fail-closed behavior is unchanged.
+
+
+### Stage 15 — durable ledger schema-protection audit
+
+- Extended the read-only ledger audit to verify all four SQLite immutability triggers protecting fills and persisted simulator reports.
+- The audit also verifies the unique fill-sequence index required for deterministic replay ordering.
+- Missing protections produce explicit issue codes and block the existing pre-recovery PAPER startup gate; the audit does not attempt automatic schema repair.
+- Added isolated corruption tests for each missing trigger and the missing unique index. Normal initialization continues to create/migrate these protections for existing databases.
+- No changes to accounting, market-data handling, PAPER execution economics, Finam routing or LIVE behavior.

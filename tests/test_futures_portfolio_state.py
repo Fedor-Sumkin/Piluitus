@@ -449,6 +449,36 @@ def test_full_fill_during_cancel_pending_wins_cancel_race(tmp_path):
         store.update_order_status("cancel-race-full", "CANCELLED")
 
 
+
+@pytest.mark.parametrize(
+    "trigger_name",
+    [
+        "trg_fills_no_update",
+        "trg_fills_no_delete",
+        "trg_paper_execution_reports_no_update",
+        "trg_paper_execution_reports_no_delete",
+    ],
+)
+def test_ledger_audit_detects_missing_immutability_trigger(tmp_path, trigger_name):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP TRIGGER {trigger_name}")
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert f"MISSING_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}" in audit.issues
+
+
+def test_ledger_audit_detects_missing_fill_sequence_unique_index(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP INDEX idx_fills_sequence_id")
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX" in audit.issues
+
+
 def test_ledger_audit_passes_after_partial_close_and_restart(tmp_path):
     path = tmp_path / "paper.sqlite"
     store = FuturesPaperStateStore(path)
