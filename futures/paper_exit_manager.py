@@ -176,11 +176,34 @@ class FuturesPaperExitStateStore:
             db.execute("DELETE FROM futures_paper_exit_state WHERE symbol=?", (str(symbol).strip().upper(),))
 
     def record_outcome(self, symbol: str, outcome: Mapping[str, Any]) -> None:
-        payload = json.dumps(dict(outcome), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        key = str(symbol or "").strip().upper()
+        if not key or not isinstance(outcome, Mapping):
+            raise FuturesPaperExitError("symbol and exit outcome are required")
+        normalized = dict(outcome)
+        order_id = normalized.get("paper_order_id")
+        if order_id is not None and (not isinstance(order_id, str) or not order_id.strip()):
+            raise FuturesPaperExitError("paper_order_id must be non-empty text")
+        payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"), allow_nan=False)
         with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if order_id is not None:
+                rows = db.execute(
+                    "SELECT payload_json FROM futures_paper_exit_outcomes WHERE symbol=?",
+                    (key,),
+                ).fetchall()
+                for row in rows:
+                    try:
+                        existing = json.loads(row["payload_json"])
+                    except (TypeError, ValueError):
+                        raise FuturesPaperExitError("persisted exit outcome is malformed") from None
+                    if isinstance(existing, dict) and existing.get("paper_order_id") == order_id:
+                        if existing != normalized:
+                            raise FuturesPaperExitError("paper_order_id already has a different exit outcome")
+                        db.commit()
+                        return
             db.execute(
                 "INSERT INTO futures_paper_exit_outcomes(symbol,payload_json,created_at) VALUES(?,?,?)",
-                (str(symbol).strip().upper(), payload, datetime.now(timezone.utc).isoformat()),
+                (key, payload, datetime.now(timezone.utc).isoformat()),
             )
 
     def list_outcomes(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -612,6 +635,7 @@ class FuturesPaperExitManager:
             realized_after = self.store.portfolio_totals()["realized_pnl"]
             cycle_realized_net = prior_position_realized_net + (realized_after - realized_before)
             self.states.record_outcome(spec.symbol, {
+                "paper_order_id": order_id,
                 "exit_reason": reason,
                 "realized_net_pnl": str(cycle_realized_net),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
