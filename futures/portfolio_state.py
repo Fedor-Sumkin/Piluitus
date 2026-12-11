@@ -229,6 +229,50 @@ class FuturesPaperStateStore:
             row = db.execute("SELECT * FROM positions WHERE symbol = ?", (symbol.strip().upper(),)).fetchone()
         return self._position(row)
 
+    def get_position_cycle_id(self, symbol: str) -> str | None:
+        """Return the opening fill ID for the currently persisted position cycle."""
+        contract_symbol = _exact_contract_symbol(symbol)
+        with self._connect() as db:
+            fills = db.execute(
+                "SELECT fill_id, side, quantity FROM fills WHERE symbol=? ORDER BY rowid",
+                (contract_symbol,),
+            ).fetchall()
+            position_row = db.execute(
+                "SELECT side, quantity FROM positions WHERE symbol=?",
+                (contract_symbol,),
+            ).fetchone()
+
+        side = None
+        quantity = 0
+        cycle_id = None
+        for fill in fills:
+            fill_side = str(fill["side"])
+            fill_quantity = int(fill["quantity"])
+            if fill_side not in {"BUY", "SELL"} or fill_quantity <= 0:
+                raise FuturesPaperStateError("fill ledger cannot establish position cycle")
+            if quantity == 0:
+                side, quantity, cycle_id = fill_side, fill_quantity, str(fill["fill_id"])
+            elif side == fill_side:
+                quantity += fill_quantity
+            else:
+                closed = min(quantity, fill_quantity)
+                old_remaining = quantity - closed
+                new_remaining = fill_quantity - closed
+                if old_remaining:
+                    quantity = old_remaining
+                elif new_remaining:
+                    side, quantity, cycle_id = fill_side, new_remaining, str(fill["fill_id"])
+                else:
+                    side, quantity, cycle_id = None, 0, None
+
+        if position_row is None:
+            if quantity:
+                raise FuturesPaperStateError("fill ledger has an open cycle but position is missing")
+            return None
+        if quantity != int(position_row["quantity"]) or side != position_row["side"] or not cycle_id:
+            raise FuturesPaperStateError("fill ledger position cycle does not match persisted position")
+        return cycle_id
+
     def get_order(self, order_id: str) -> FuturesPaperOrder | None:
         """Return one durable PAPER order by its local simulator ID."""
         with self._connect() as db:
