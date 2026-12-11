@@ -286,3 +286,33 @@ def test_registry_rejects_non_boolean_catalog_completeness():
         assert "catalog_complete" in str(exc)
     else:
         raise AssertionError("catalog completeness must be an explicit boolean")
+
+
+
+def test_registry_exposes_and_blocks_cross_source_metadata_conflicts():
+    spec = _spec(metadata_conflicts=(
+        "tick_value_source_conflict",
+        "PRICE_TICK_SOURCE_CONFLICT",
+        "tick_value_source_conflict",
+    ))
+    registry = FuturesContractRegistry()
+    registry.replace([spec])
+
+    result = registry.readiness(spec.symbol)
+    diagnostics = registry.diagnostics()
+    assert not result.ready
+    assert "TICK_VALUE_SOURCE_CONFLICT" in result.reasons
+    assert "PRICE_TICK_SOURCE_CONFLICT" in result.reasons
+    assert diagnostics["contracts"][0]["metadata_conflicts"] == [
+        "TICK_VALUE_SOURCE_CONFLICT",
+        "PRICE_TICK_SOURCE_CONFLICT",
+    ]
+
+
+def test_contract_spec_rejects_unstable_metadata_conflict_reason_codes():
+    try:
+        _spec(metadata_conflicts=("tick value conflict",))
+    except ValueError as exc:
+        assert "stable reason codes" in str(exc)
+    else:
+        raise AssertionError("metadata conflict reasons must be stable codes")

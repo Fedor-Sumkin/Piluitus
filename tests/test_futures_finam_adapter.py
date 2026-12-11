@@ -734,3 +734,30 @@ def test_tick_value_sources_do_not_compare_fixed_values_to_variable_tick_ladders
     assert not tick_value_sources_conflict(
         None, None, None, variable_tick=False
     )
+
+
+
+def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_reference():
+    from futures.contracts import FuturesContractSpec
+    from futures.contract_registry import FuturesContractRegistry
+
+    spec = FuturesContractSpec(
+        symbol="TEST@RTSX",
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("1"),
+        tick_value=Decimal("1"),
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
+        initial_margin_long=Decimal("100"),
+        initial_margin_short=Decimal("100"),
+        expiration_date=date(2027, 3, 18),
+        last_trade_date=date(2027, 3, 18),
+        is_tradable=False,
+        metadata_source="FINAM+MOEX_ISS_FORTS_RFUD",
+        metadata_conflicts=("TICK_VALUE_SOURCE_CONFLICT",),
+    )
+    registry = FuturesContractRegistry()
+    registry.replace([spec])
+    readiness = registry.readiness(spec.symbol)
+    assert not readiness.ready
+    assert "TICK_VALUE_SOURCE_CONFLICT" in readiness.reasons

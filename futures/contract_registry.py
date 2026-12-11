@@ -95,6 +95,7 @@ class FuturesContractRegistry:
             reasons.append("CONTRACT_CATALOG_INCOMPLETE")
         if not spec.is_tradable:
             reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
+        reasons.extend(spec.metadata_conflicts)
         if spec.price_tick_bands and not spec.has_verified_price_cost:
             reasons.append("VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED")
         elif not spec.has_complete_pnl_spec:
@@ -196,6 +197,7 @@ class FuturesContractRegistry:
                     "last_trade_date": spec.last_trade_date.isoformat() if spec.last_trade_date else None,
                     "is_perpetual": spec.is_perpetual,
                     "metadata_source": spec.metadata_source,
+                    "metadata_conflicts": list(spec.metadata_conflicts),
                     "tick_value_source": spec.tick_value_source,
                     "readiness": self.readiness(spec.symbol).ready,
                     "reasons": list(self.readiness(spec.symbol).reasons),

@@ -821,6 +821,13 @@ class FinamAssetMetadataMixin:
                     and spec.contract_size is not None
                     and spec.contract_size != reference["contract_size"]
                 )
+                metadata_conflicts = tuple(
+                    reason for condition, reason in (
+                        (tick_conflict, "PRICE_TICK_SOURCE_CONFLICT"),
+                        (tick_value_conflict, "TICK_VALUE_SOURCE_CONFLICT"),
+                        (size_conflict, "CONTRACT_SIZE_SOURCE_CONFLICT"),
+                    ) if condition
+                )
                 if tick_conflict or size_conflict or tick_value_conflict:
                     logger.error(
                         "Futures specification conflict %s: tick_conflict=%s "
@@ -864,6 +871,7 @@ class FinamAssetMetadataMixin:
                             spec.is_tradable and not variable_tick and not tick_conflict
                             and not size_conflict and not tick_value_conflict
                         ),
+                        metadata_conflicts=metadata_conflicts,
                         metadata_source=(
                             spec.metadata_source + "+" + reference["source"]
                             + ("+MOEX_ISS_FORTS_RFUD" if moex is not None else "")
@@ -879,7 +887,11 @@ class FinamAssetMetadataMixin:
                         tick_value_source="unconfirmed" if variable_tick else spec.tick_value_source,
                         expiration_date=moex_expiration,
                         last_trade_date=moex_last_trade,
-                        is_tradable=spec.is_tradable and not variable_tick and not tick_conflict,
+                        is_tradable=(
+                            spec.is_tradable and not variable_tick
+                            and not tick_conflict and not tick_value_conflict
+                        ),
+                        metadata_conflicts=metadata_conflicts,
                         metadata_source=spec.metadata_source + "+MOEX_ISS_FORTS_RFUD",
                     )
             except (KeyError, TypeError, ValueError):

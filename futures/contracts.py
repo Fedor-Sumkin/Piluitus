@@ -84,6 +84,7 @@ class FuturesContractSpec:
     price_tick_bands: tuple[PriceTickBand, ...] = ()
     price_cost: Decimal | None = None
     price_cost_source: str = "unknown"
+    metadata_conflicts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -120,6 +121,14 @@ class FuturesContractSpec:
         else:
             object.__setattr__(self, "price_cost_source", str(self.price_cost_source or "unknown").strip())
         object.__setattr__(self, "metadata_source", str(self.metadata_source or "unknown").strip())
+        conflicts = tuple(dict.fromkeys(
+            str(reason or "").strip().upper()
+            for reason in (self.metadata_conflicts or ())
+            if str(reason or "").strip()
+        ))
+        if any(any(character.isspace() for character in reason) for reason in conflicts):
+            raise ValueError("metadata_conflicts entries must be stable reason codes")
+        object.__setattr__(self, "metadata_conflicts", conflicts)
         if self.contract_size is not None:
             object.__setattr__(self, "contract_size", as_decimal(self.contract_size, field_name="contract_size"))
         for name in ("initial_margin_long", "initial_margin_short"):
