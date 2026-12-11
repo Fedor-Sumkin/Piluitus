@@ -28,13 +28,6 @@ def _positive_int(value: Any, *, field_name: str) -> int:
     return value
 
 
-def _verified_source(value: Any, *, field_name: str) -> str:
-    source = str(value or "").strip()
-    if source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
-        raise ValueError(f"{field_name} must identify a verified source")
-    return source
-
-
 @dataclass(frozen=True, slots=True)
 class PriceTickBand:
     """Verified price interval; min is inclusive and max is exclusive."""
@@ -118,16 +111,12 @@ class FuturesContractSpec:
         object.__setattr__(self, "price_tick", as_decimal(self.price_tick, field_name="price_tick"))
         if self.tick_value is not None:
             object.__setattr__(self, "tick_value", as_decimal(self.tick_value, field_name="tick_value"))
-            object.__setattr__(self, "tick_value_source", _verified_source(
-                self.tick_value_source, field_name="tick_value_source"
-            ))
+            object.__setattr__(self, "tick_value_source", str(self.tick_value_source or "unknown").strip())
         else:
             object.__setattr__(self, "tick_value_source", str(self.tick_value_source or "unknown").strip())
         if self.price_cost is not None:
             object.__setattr__(self, "price_cost", as_decimal(self.price_cost, field_name="price_cost"))
-            object.__setattr__(self, "price_cost_source", _verified_source(
-                self.price_cost_source, field_name="price_cost_source"
-            ))
+            object.__setattr__(self, "price_cost_source", str(self.price_cost_source or "unknown").strip())
         else:
             object.__setattr__(self, "price_cost_source", str(self.price_cost_source or "unknown").strip())
         object.__setattr__(self, "metadata_source", str(self.metadata_source or "unknown").strip())

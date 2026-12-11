@@ -155,11 +155,19 @@ def test_contract_rejects_non_date_expiry_metadata(field, value):
 
 
 @pytest.mark.parametrize("source", ["unknown", "unconfirmed", "none", "n/a", ""])
-def test_contract_rejects_unverified_source_for_supplied_tick_value(source):
-    with pytest.raises(ValueError, match="tick_value_source"):
-        make_spec(tick_value_source=source)
+def test_unverified_tick_value_source_is_preserved_but_not_usable(source):
+    spec = make_spec(tick_value_source=source)
+    assert spec.tick_value is not None
+    assert spec.has_complete_pnl_spec is False
+    assert spec.tick_value_for("92000") is None
+    with pytest.raises(FuturesEconomicsError, match="verified price_cost/tick_value"):
+        calculate_gross_pnl(spec, "92000", "92001", 1, "BUY")
 
 
-def test_contract_rejects_unverified_price_cost_source():
-    with pytest.raises(ValueError, match="price_cost_source"):
-        make_spec(price_cost=Decimal("10"), price_cost_source="n/a")
+def test_unverified_price_cost_source_is_preserved_but_not_usable():
+    spec = make_spec(
+        tick_value=None, price_cost=Decimal("10"), price_cost_source="n/a"
+    )
+    assert spec.has_verified_price_cost is False
+    assert spec.has_complete_pnl_spec is False
+    assert spec.tick_value_for("92000") is None
