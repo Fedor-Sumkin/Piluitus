@@ -339,6 +339,12 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertEqual(
             self.shadow.diagnostics()["rejected"]["out_of_order_or_duplicate_trade"], 2
         )
+        self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 0)
+        recovered = self.shadow.ingest_trade({
+            **first, "trade_id": "trade-3", "received_monotonic": 100.4,
+            "timestamp": self.stamp,
+        })
+        self.assertIsNotNone(recovered)
         self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 1)
 
     def test_trade_receive_clock_must_increase(self) -> None:
@@ -351,6 +357,38 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertIsNone(self.shadow.ingest_trade({**event, "received_monotonic": 100.1}))
         self.assertEqual(
             self.shadow.diagnostics()["rejected"]["out_of_order_or_duplicate_trade"], 1
+        )
+        self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 0)
+
+    def test_invalid_window_configuration_is_rejected(self) -> None:
+        invalid = (
+            {"trade_window": 0},
+            {"trade_window": 1.5},
+            {"trade_window": True},
+            {"max_book_age_sec": 0},
+            {"max_book_age_sec": float("nan")},
+            {"max_trade_age_sec": float("inf")},
+            {"max_trade_age_sec": True},
+        )
+        for options in invalid:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    FinamOrderFlowShadow({
+                        "SI-3.27@RTSX": {
+                            "quantity_unit": "CONTRACTS",
+                            "book_lot_size": 1,
+                        }
+                    }, **options)
+
+    def test_snapshot_rejects_invalid_monotonic_clock(self) -> None:
+        self.assertIsNotNone(self.shadow.ingest_order_book(self.book_event()))
+        for clock in (0, -1, float("nan"), float("inf"), "invalid"):
+            with self.subTest(clock=clock):
+                self.assertIsNone(self.shadow.snapshot(
+                    "SI-3.27@RTSX", now_monotonic=clock
+                ))
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["invalid_snapshot_clock"], 5
         )
 
 if __name__ == "__main__":
