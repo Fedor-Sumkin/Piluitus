@@ -170,6 +170,14 @@ def calculate_futures_paper_position_size(
     entry_tick_value = contract.tick_value_for(entry_price if entry_price is not None else "1")
     if entry_tick_value is None:
         raise FuturesPaperPolicyError("verified monetary tick value is unavailable at entry_price")
+    if contract.price_tick_bands:
+        # The stop may cross a price-band boundary. Without an exact stop price,
+        # use the largest verified band tick value for the whole stop/slippage
+        # estimate; using only the entry band's value could understate risk.
+        entry_tick_value = max(
+            band.tick * contract.price_cost
+            for band in contract.price_tick_bands
+        )
 
     slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
     margin = contract.initial_margin_long if direction == "BUY" else contract.initial_margin_short

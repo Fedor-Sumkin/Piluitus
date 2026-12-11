@@ -93,6 +93,26 @@ def test_variable_tick_sizing_uses_entry_price_cost_and_band_tick():
     assert result.estimated_risk_per_contract == Decimal("16")
 
 
+def test_variable_tick_sizing_uses_worst_band_value_for_stop_risk():
+    from futures.contracts import PriceTickBand
+
+    contract = _contract(
+        price_tick=Decimal("0.05"),
+        price_cost=Decimal("10"),
+        price_cost_source="OFFICIAL_TEST",
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("0.05")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.1")),
+        ),
+    )
+    result = calculate_futures_paper_position_size(
+        config=_config(), contract=contract, direction="BUY",
+        stop_distance_ticks=10, slippage_ticks_per_side="0.5",
+        available_margin="200000", entry_price="99.5",
+    )
+    assert result.estimated_risk_per_contract == Decimal("16")
+
+
 def test_variable_tick_sizing_requires_entry_price():
     from futures.contracts import PriceTickBand
     contract = _contract(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(None, None, Decimal("0.05")),))
