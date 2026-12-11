@@ -270,3 +270,10 @@ connected to order routing.
 - The storage boundary now verifies that an attached report's contract, side and requested quantity match the durable order identity before inserting either.
 - Corruption-focused audit tests explicitly remove the protection trigger to simulate out-of-band database damage; ordinary runtime paths retain the protection.
 - Added tests for direct report mutation/deletion and mismatched order/report identity. No execution or broker-routing behavior changed.
+
+
+### Stage 13 CI correction — canonical contract identity
+
+- Fixed PAPER order/report identity validation to normalize the report's exact `SYMBOL@MIC` before comparison. Ticker case is not identity-significant, while explicit MIC, symbol structure, side and strict integer requested quantity remain mandatory.
+- The ledger audit already applied the same canonicalization; this aligns the write boundary with recovery/audit behavior and preserves rejection of malformed or genuinely mismatched contract identities.
+- Corrected four regression failures caused by mixed-case legacy/test report symbols. No simulator, portfolio accounting or broker-routing behavior changed.

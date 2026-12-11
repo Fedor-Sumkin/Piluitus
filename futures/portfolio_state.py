@@ -540,8 +540,12 @@ class FuturesPaperStateStore:
                 raise FuturesPaperStateError("execution report payload is invalid JSON") from None
             if not isinstance(payload, dict):
                 raise FuturesPaperStateError("execution report payload must be a JSON object")
+            try:
+                report_symbol = _exact_contract_symbol(payload.get("symbol"))
+            except FuturesPaperStateError:
+                report_symbol = ""
             if (
-                payload.get("symbol") != symbol
+                report_symbol != symbol
                 or payload.get("side") != side
                 or type(payload.get("requested_quantity")) is not int
                 or payload.get("requested_quantity") != quantity
