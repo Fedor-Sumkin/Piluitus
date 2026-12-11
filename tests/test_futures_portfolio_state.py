@@ -73,8 +73,7 @@ def test_duplicate_fill_is_idempotent(tmp_path):
 def test_state_survives_store_recreation_and_exports(tmp_path):
     path = tmp_path / "persistent" / "paper.sqlite"
     first = FuturesPaperStateStore(path)
-    apply(first, fill_id="f1", side="BUY", quantity=2, price="100", fee="0")
-    first.record_order(order_id="o1", symbol="Si-3.27@RTSX", side="BUY", quantity=2)
+    apply(first, fill_id="f1", side="BUY", quantity=2, price="100", fee="0", order_id="o1")
     restarted = FuturesPaperStateStore(path)
     assert restarted.get_position("SI-3.27@RTSX").quantity == 2
     assert restarted.list_orders()[0].order_id == "o1"
