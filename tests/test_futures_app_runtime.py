@@ -754,3 +754,45 @@ def test_paper_readiness_requires_explicit_market_health_contract() -> None:
     readiness = runtime.status()["paper"]["readiness"]
     assert readiness["market_data_ready"] is False
     assert readiness["market_data_reasons"] == ["MARKET_DATA_HEALTH_UNAVAILABLE"]
+
+
+
+def test_failed_contract_refresh_invalidates_previous_metadata():
+    from futures.contract_registry import FuturesContractRegistry
+
+    broker = FakeBroker(token="test-token", is_demo=True)
+
+    async def fail_discovery():
+        raise RuntimeError("provider unavailable")
+
+    broker.get_futures_contract_specs = fail_discovery
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=lambda **_: broker,
+    )
+    spec = FuturesContractSpec(
+        symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )
+    runtime.registry.replace([spec], catalog_complete=True)
+
+    async def run():
+        await runtime.connect_finam()
+        try:
+            await runtime.refresh_contracts()
+        except RuntimeError as exc:
+            assert "provider unavailable" in str(exc)
+        else:
+            raise AssertionError("failed discovery must propagate its error")
+
+    asyncio.run(run())
+    diagnostics = runtime.registry.diagnostics()
+    assert diagnostics["count"] == 0
+    assert diagnostics["catalog_complete"] is False
+    assert diagnostics["discovery"]["status"] == "REFRESH_FAILED"
+    assert diagnostics["discovery"]["error_kind"] == "RuntimeError"
+    assert runtime.subscription_symbols() == ()

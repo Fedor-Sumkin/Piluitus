@@ -350,7 +350,36 @@ class FuturesRuntime:
             raise RuntimeError("Stop Futures market data before refreshing contract metadata")
         if self.research is not None:
             self.research.reset_market_state()
-        specs = await self.broker.get_futures_contract_specs()
+        # A refresh invalidates the previous snapshot immediately. If Finam
+        # fails midway, stale contract metadata must never remain PAPER-eligible.
+        self.registry.replace(
+            [],
+            catalog_complete=False,
+            discovery_diagnostics={
+                "status": "REFRESH_IN_PROGRESS",
+                "catalog_complete": False,
+                "reasons": ["FINAM_CONTRACT_DISCOVERY_IN_PROGRESS"],
+            },
+        )
+        try:
+            specs = await self.broker.get_futures_contract_specs()
+        except Exception as exc:
+            failure = {
+                "status": "REFRESH_FAILED",
+                "catalog_complete": False,
+                "error_kind": type(exc).__name__,
+                "reasons": ["FINAM_CONTRACT_DISCOVERY_FAILED"],
+            }
+            self.registry.replace(
+                [],
+                catalog_complete=False,
+                discovery_diagnostics=failure,
+            )
+            logger.warning(
+                "Finam futures contract discovery failed; previous metadata invalidated (%s).",
+                type(exc).__name__,
+            )
+            raise
         discovery = getattr(self.broker, "_futures_contract_discovery_diagnostics", None)
         discovery = dict(discovery) if isinstance(discovery, Mapping) else {}
         # A real Finam adapter always publishes diagnostics. Missing diagnostics
