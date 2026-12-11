@@ -658,3 +658,39 @@ def test_exit_manager_handles_contract_without_verified_monetary_tick_value(tmp_
     assert "mae_ticks" in state
     assert "mfe_net_per_contract" not in state
     assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_same_side_average_cannot_invert_persisted_exit_bracket(tmp_path):
+    import pytest
+
+    for added_price in ("70", "150"):
+        case_dir = tmp_path / added_price
+        manager, store, spec = _manager(case_dir, _book(101, 102))
+        now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+        assert manager.process_symbol(
+            spec.symbol, now=now, now_monotonic=100.1,
+        )["status"] == "MANAGED"
+
+        store.record_order(
+            order_id=f"average-{added_price}", symbol=spec.symbol,
+            side="BUY", quantity=4,
+        )
+        store.apply_fill(
+            spec=spec, fill_id=f"average-fill-{added_price}",
+            order_id=f"average-{added_price}", side="BUY",
+            quantity=4, price=added_price, fee="0",
+        )
+        prior_state = manager.states.get(spec.symbol)
+
+        result = manager.process_symbol(
+            spec.symbol, now=now.replace(second=2), now_monotonic=102.1,
+        )
+
+        assert result["status"] == "BLOCKED"
+        assert result["reason"] == "EXIT_STATE_REBASE_LEVEL_INVALID"
+        assert manager.states.get(spec.symbol) == prior_state
+        assert store.get_position(spec.symbol).quantity == 8
+        assert not [
+            order for order in store.list_orders()
+            if order.order_id.startswith("paper-exit-")
+        ]
