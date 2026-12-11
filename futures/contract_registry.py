@@ -171,16 +171,23 @@ class FuturesContractRegistry:
             return tuple(self._specs.values())
 
     def diagnostics(self) -> dict:
+        # Keep the registry lock for the entire snapshot: contract entries,
+        # catalog completeness and readiness must describe the same refresh.
         with self._lock:
             specs = tuple(self._specs.values())
             updated_at = self._updated_at
-        return {
-            "count": len(specs),
-            "updated_at": updated_at.isoformat() if updated_at else None,
-            "catalog_complete": self._catalog_complete,
-            "discovery": dict(self._discovery_diagnostics),
-            "contracts": [
-                {
+            catalog_complete = self._catalog_complete
+            contracts = []
+            ready_count = 0
+            reason_counts: dict[str, int] = {}
+            conflicted_count = 0
+            for spec in specs:
+                readiness = self.readiness(spec.symbol)
+                ready_count += int(readiness.ready)
+                conflicted_count += int(bool(spec.metadata_conflicts))
+                for reason in readiness.reasons:
+                    reason_counts[reason] = reason_counts.get(reason, 0) + 1
+                contracts.append({
                     "symbol": spec.symbol,
                     "exchange": spec.exchange,
                     "currency": spec.currency,
@@ -199,9 +206,17 @@ class FuturesContractRegistry:
                     "metadata_source": spec.metadata_source,
                     "metadata_conflicts": list(spec.metadata_conflicts),
                     "tick_value_source": spec.tick_value_source,
-                    "readiness": self.readiness(spec.symbol).ready,
-                    "reasons": list(self.readiness(spec.symbol).reasons),
-                }
-                for spec in specs
-            ],
-        }
+                    "readiness": readiness.ready,
+                    "reasons": list(readiness.reasons),
+                })
+            return {
+                "count": len(specs),
+                "ready_count": ready_count,
+                "blocked_count": len(specs) - ready_count,
+                "metadata_conflicted_count": conflicted_count,
+                "readiness_reason_counts": dict(sorted(reason_counts.items())),
+                "updated_at": updated_at.isoformat() if updated_at else None,
+                "catalog_complete": catalog_complete,
+                "discovery": dict(self._discovery_diagnostics),
+                "contracts": contracts,
+            }

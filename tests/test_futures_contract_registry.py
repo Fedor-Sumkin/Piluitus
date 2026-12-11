@@ -316,3 +316,36 @@ def test_contract_spec_rejects_unstable_metadata_conflict_reason_codes():
         assert "stable reason codes" in str(exc)
     else:
         raise AssertionError("metadata conflict reasons must be stable codes")
+
+
+
+def test_registry_diagnostics_include_consistent_readiness_aggregates():
+    registry = FuturesContractRegistry()
+    ready = _spec()
+    conflicted = _spec(
+        symbol="RI-3.27@RTSX",
+        metadata_conflicts=("PRICE_TICK_SOURCE_CONFLICT",),
+    )
+    registry.replace([ready, conflicted], catalog_complete=True)
+
+    diagnostics = registry.diagnostics()
+    assert diagnostics["count"] == 2
+    assert diagnostics["ready_count"] == 1
+    assert diagnostics["blocked_count"] == 1
+    assert diagnostics["metadata_conflicted_count"] == 1
+    assert diagnostics["readiness_reason_counts"] == {
+        "PRICE_TICK_SOURCE_CONFLICT": 1,
+    }
+    assert [item["readiness"] for item in diagnostics["contracts"]] == [True, False]
+
+
+def test_registry_diagnostics_report_catalog_blocker_for_every_contract():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()], catalog_complete=False)
+
+    diagnostics = registry.diagnostics()
+    assert diagnostics["ready_count"] == 0
+    assert diagnostics["blocked_count"] == 1
+    assert diagnostics["readiness_reason_counts"] == {
+        "CONTRACT_CATALOG_INCOMPLETE": 1,
+    }
