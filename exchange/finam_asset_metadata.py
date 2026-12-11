@@ -793,15 +793,22 @@ class FinamAssetMetadataMixin:
                     False if variable_tick else exchange_tick != spec.price_tick
                 )
                 iss_tick_value = moex.get("tick_value") if moex is not None else None
-                tick_value_conflict = bool(
-                    iss_tick_value is not None
-                    and reference is not None
-                    and iss_tick_value != reference["tick_value"]
+                from futures.finam_adapter import tick_value_sources_conflict
+
+                finam_tick_value = spec.tick_value if spec.has_verified_price_cost else None
+                reference_tick_value = (
+                    reference.get("tick_value") if reference is not None else None
+                )
+                tick_value_conflict = tick_value_sources_conflict(
+                    finam_tick_value,
+                    iss_tick_value,
+                    reference_tick_value,
+                    variable_tick=variable_tick,
                 )
                 if tick_value_conflict:
                     logger.error(
-                        "MOEX ISS/reference tick-value conflict %s: ISS=%s reference=%s.",
-                        symbol, iss_tick_value, reference["tick_value"],
+                        "Futures tick-value source conflict %s: Finam=%s ISS=%s reference=%s.",
+                        symbol, finam_tick_value, iss_tick_value, reference_tick_value,
                     )
                 if reference is not None and not variable_tick and exchange_tick != reference["price_tick"]:
                     tick_conflict = True

@@ -122,6 +122,29 @@ def _price_tick_and_bands(
     return low_step, bands
 
 
+
+def tick_value_sources_conflict(
+    finam_tick_value: Decimal | None,
+    iss_tick_value: Decimal | None,
+    reference_tick_value: Decimal | None,
+    *,
+    variable_tick: bool = False,
+) -> bool:
+    """Detect disagreement between independently published monetary tick values."""
+    if variable_tick:
+        return False
+    authoritative = [
+        value for value in (iss_tick_value, reference_tick_value)
+        if value is not None
+    ]
+    if len(authoritative) == 2 and authoritative[0] != authoritative[1]:
+        return True
+    return bool(
+        finam_tick_value is not None
+        and authoritative
+        and finam_tick_value != authoritative[0]
+    )
+
 def parse_finam_futures_contract(
     asset: dict[str, Any], params: dict[str, Any]
 ) -> FuturesContractSpec | None:

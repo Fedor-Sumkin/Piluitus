@@ -705,3 +705,32 @@ def test_finam_adapter_builds_symbol_only_from_explicit_ticker_and_mic():
     assert spec is not None
     assert spec.symbol == "SI-3.27@RTSX"
     assert spec.exchange == "RTSX"
+
+
+
+def test_tick_value_sources_reject_finam_exchange_and_reference_disagreement():
+    from futures.finam_adapter import tick_value_sources_conflict
+
+    assert not tick_value_sources_conflict(
+        Decimal("1"), Decimal("1"), Decimal("1")
+    )
+    assert tick_value_sources_conflict(
+        Decimal("2"), Decimal("1"), Decimal("1")
+    )
+    assert tick_value_sources_conflict(
+        Decimal("1"), Decimal("2"), Decimal("1")
+    )
+    assert tick_value_sources_conflict(
+        None, Decimal("2"), Decimal("1")
+    )
+
+
+def test_tick_value_sources_do_not_compare_fixed_values_to_variable_tick_ladders():
+    from futures.finam_adapter import tick_value_sources_conflict
+
+    assert not tick_value_sources_conflict(
+        Decimal("1"), Decimal("2"), Decimal("3"), variable_tick=True
+    )
+    assert not tick_value_sources_conflict(
+        None, None, None, variable_tick=False
+    )
