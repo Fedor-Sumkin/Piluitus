@@ -579,29 +579,50 @@ class FuturesPaperExitManager:
         if not isinstance(pending, dict):
             return None
         order_id = pending.get("order_id")
-        if not isinstance(order_id, str) or not order_id.strip():
+        created_at = pending.get("created_at")
+        reason = pending.get("reason")
+        revision = pending.get("revision")
+        if (
+            not isinstance(order_id, str) or not order_id.strip()
+            or not isinstance(reason, str) or not reason.strip()
+            or isinstance(revision, bool) or not isinstance(revision, int) or revision < 0
+            or not isinstance(created_at, str) or not created_at.strip()
+        ):
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
-        payload = self.store.get_execution_report(order_id)
+        try:
+            intent_time = datetime.fromisoformat(created_at)
+            realized_before = Decimal(str(pending["realized_before"]))
+            position_realized_before = Decimal(str(pending["position_realized_before"]))
+        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
+            return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+        if (
+            intent_time.tzinfo is None or intent_time.utcoffset() is None
+            or not realized_before.is_finite()
+            or not position_realized_before.is_finite()
+        ):
+            return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+        payload = self.store.get_execution_report(order_id.strip())
         if payload is None:
-            # The intent is durable but simulation never persisted its immutable
-            # report. No fills can be inferred or recreated from the old book.
-            state.pop("pending_exit", None)
-            self.states.save(symbol, state)
+            # Without an immutable report, never infer fills from an old book.
+            # If the position is already gone, retain the intent for operator
+            # reconciliation instead of deleting the only recovery evidence.
             if self.store.get_position(symbol) is None:
                 return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
+            state.pop("pending_exit", None)
+            self.states.save(symbol, state)
             return None
         try:
-            committed = self.execution.recover_report(spec=spec, order_id=order_id)
+            committed = self.execution.recover_report(spec=spec, order_id=order_id.strip())
         except Exception as exc:
             with self._lock:
                 self._counts["errors"] += 1
             return self._blocked(symbol, f"EXIT_RECOVERY_ERROR:{type(exc).__name__}")
         report = committed.report
         remaining = self.store.get_position(symbol)
-        state["revision"] = int(pending["revision"]) + 1
+        state["revision"] = revision + 1
         state["attempts"] = int(state.get("attempts", 0)) + 1
-        state["last_attempt_at"] = pending["created_at"]
-        state["last_reason"] = pending["reason"]
+        state["last_attempt_at"] = intent_time.isoformat()
+        state["last_reason"] = reason
         state["last_status"] = report.status
         state["last_unfilled_quantity"] = max(0, report.requested_quantity - report.filled_quantity)
         state["liquidity_limited"] = report.filled_quantity < report.requested_quantity
@@ -610,18 +631,17 @@ class FuturesPaperExitManager:
                 int(state.get("consecutive_unfilled_attempts", 0)) + 1
                 if report.filled_quantity == 0 else 0
             )
-            state.setdefault("exit_pending_since", pending["created_at"])
+            state.setdefault("exit_pending_since", intent_time.isoformat())
         else:
             state["consecutive_unfilled_attempts"] = 0
             state.pop("exit_pending_since", None)
         state.pop("pending_exit", None)
         if remaining is None:
-            realized_before = Decimal(str(pending["realized_before"]))
-            prior_position_realized = Decimal(str(pending["position_realized_before"]))
+            prior_position_realized = position_realized_before
             realized_after = self.store.portfolio_totals()["realized_pnl"]
             self.states.record_outcome(symbol, {
                 "paper_order_id": order_id,
-                "exit_reason": pending["reason"],
+                "exit_reason": reason,
                 "realized_net_pnl": str(prior_position_realized + (realized_after - realized_before)),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
@@ -632,13 +652,13 @@ class FuturesPaperExitManager:
             })
             self.states.delete(symbol)
         else:
-            if pending["reason"] == "PARTIAL_PROFIT" and report.filled_quantity > 0:
+            if reason == "PARTIAL_PROFIT" and report.filled_quantity > 0:
                 state["partial_taken"] = True
             self.states.save(symbol, state)
         result = {
             "symbol": symbol,
             "status": "EXIT_RECOVERED" if remaining is None else "EXIT_RECOVERED_PARTIAL",
-            "reason": pending["reason"],
+            "reason": reason,
             "filled_quantity": report.filled_quantity,
             "requested_quantity": report.requested_quantity,
             "remaining_position_quantity": remaining.quantity if remaining else 0,
