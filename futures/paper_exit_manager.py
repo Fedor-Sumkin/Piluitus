@@ -694,18 +694,49 @@ class FuturesPaperExitManager:
             or not position_realized_before.is_finite()
         ):
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
-        payload = self.store.get_execution_report(order_id.strip())
+        order = self.store.get_order(order_id)
+        payload = self.store.get_execution_report(order_id)
         if payload is None:
-            # Without an immutable report, never infer fills from an old book.
-            # If the position is already gone, retain the intent for operator
-            # reconciliation instead of deleting the only recovery evidence.
+            # A report and its NEW order are inserted atomically. An order
+            # without its immutable report is therefore inconsistent state;
+            # never clear the intent or attempt a fresh simulation over it.
+            if order is not None:
+                return self._blocked(symbol, "EXIT_RECOVERY_ORDER_WITHOUT_REPORT")
+            # No order/report means the crash happened before simulator commit.
+            # If the position is already gone, preserve evidence for review.
             if self.store.get_position(symbol) is None:
                 return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
             state.pop("pending_exit", None)
             self.states.save(symbol, state)
             return None
         try:
-            committed = self.execution.recover_report(spec=spec, order_id=order_id.strip())
+            report_data = json.loads(payload)
+            if not isinstance(report_data, dict):
+                raise ValueError("execution report must be an object")
+            if order is None:
+                raise ValueError("execution report has no corresponding order")
+            if (
+                order.symbol != symbol
+                or report_data.get("symbol") != symbol
+                or order.side != report_data.get("side")
+                or order.quantity != report_data.get("requested_quantity")
+                or order.quantity <= 0
+            ):
+                return self._blocked(symbol, "EXIT_RECOVERY_ORDER_REPORT_MISMATCH")
+            expected_side = pending.get("exit_side")
+            expected_quantity = pending.get("requested_quantity")
+            expected_cycle = pending.get("position_cycle_id")
+            if expected_side is not None and order.side != expected_side:
+                return self._blocked(symbol, "EXIT_RECOVERY_INTENT_ORDER_MISMATCH")
+            if expected_quantity is not None and order.quantity != expected_quantity:
+                return self._blocked(symbol, "EXIT_RECOVERY_INTENT_ORDER_MISMATCH")
+            if expected_cycle is not None:
+                current_cycle = self.store.get_position_cycle_id(symbol)
+                if current_cycle is not None and current_cycle != expected_cycle:
+                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
+                if current_cycle is None and self.store.get_position(symbol) is not None:
+                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_UNVERIFIED")
+            committed = self.execution.recover_report(spec=spec, order_id=order_id)
         except Exception as exc:
             with self._lock:
                 self._counts["errors"] += 1
@@ -804,10 +835,16 @@ class FuturesPaperExitManager:
         realized_before = self.store.portfolio_totals()["realized_pnl"]
         prior_position_realized_net = position.realized_pnl
         state["pending_exit"] = {
+            "schema_version": 1,
             "order_id": order_id,
             "reason": reason,
             "revision": revision,
             "created_at": now.isoformat(),
+            "position_cycle_id": state.get("position_cycle_id"),
+            "position_side": position.side,
+            "position_quantity": position.quantity,
+            "exit_side": close_side,
+            "requested_quantity": quantity,
             "realized_before": str(realized_before),
             "position_realized_before": str(prior_position_realized_net),
         }

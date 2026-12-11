@@ -254,3 +254,11 @@ connected to order routing.
 - Fixed new position-cycle initialization to carry forward the sidecar row version before saving a reset stop/trailing state.
 - Sidecar deletion now supports compare-and-swap and is used with the observed version when clearing a closed cycle or completing a recovered exit, preventing a stale process from deleting a newer sidecar revision.
 - Corrected the CAS regression test to capture the pre-write version; the store intentionally updates the supplied mutable state with the committed version for subsequent writes in the same lifecycle.
+
+
+### Stage 12 — pending-exit recovery integrity
+
+- Pending exit intents now persist the position cycle, original position side/quantity, intended closing side and requested exit quantity.
+- Recovery cross-checks the immutable simulator report against the exact PAPER order row and pending intent before replaying any fills. A different contract, side, quantity or position cycle is blocked without changing the ledger.
+- An order row without its immutable execution report is treated as inconsistent durable state and retained for operator review; recovery no longer clears that intent as though no order had been created.
+- Added regression tests for orphan PAPER orders and report/intent mismatches. The simulator remains local-only; no broker routing or LIVE execution is introduced.
