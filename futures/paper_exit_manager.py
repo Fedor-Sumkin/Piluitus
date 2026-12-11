@@ -589,6 +589,7 @@ class FuturesPaperExitManager:
             or not isinstance(created_at, str) or not created_at.strip()
         ):
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+        order_id = order_id.strip()
         try:
             intent_time = datetime.fromisoformat(created_at)
             realized_before = Decimal(str(pending["realized_before"]))
