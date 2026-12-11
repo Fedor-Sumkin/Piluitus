@@ -1016,20 +1016,29 @@ class FuturesPaperStateStore:
         realized_by_fill: dict[str, sqlite3.Row] = {}
         for event in realized_events:
             fill_id = str(event["fill_id"])
-            timestamp_value(event["occurred_at"], f"REALIZED_EVENT_AT:{fill_id}")
+            event_at = timestamp_value(event["occurred_at"], f"REALIZED_EVENT_AT:{fill_id}")
             realized_by_fill[fill_id] = event
             fill = fill_by_id.get(fill_id)
             if fill is None:
                 issues.append(f"ORPHAN_REALIZED_EVENT:{fill_id}")
-            elif event["symbol"] != fill["symbol"]:
-                issues.append(f"REALIZED_EVENT_SYMBOL_MISMATCH:{fill_id}")
+            else:
+                if event["symbol"] != fill["symbol"]:
+                    issues.append(f"REALIZED_EVENT_SYMBOL_MISMATCH:{fill_id}")
+                fill_at = timestamp_value(fill["applied_at"], f"FILL_APPLIED_AT:{fill_id}")
+                if event_at is not None and fill_at is not None and event_at != fill_at:
+                    issues.append(f"REALIZED_EVENT_TIMESTAMP_MISMATCH:{fill_id}")
             value = decimal_value(event["realized_pnl_delta"], f"REALIZED_EVENT:{fill_id}")
             if value is not None:
                 realized_total += value
 
         for outcome in outcomes:
             fill_id = str(outcome["close_fill_id"])
-            timestamp_value(outcome["closed_at"], f"TRADE_OUTCOME_AT:{fill_id}")
+            outcome_at = timestamp_value(outcome["closed_at"], f"TRADE_OUTCOME_AT:{fill_id}")
+            fill = fill_by_id.get(fill_id)
+            if fill is not None:
+                fill_at = timestamp_value(fill["applied_at"], f"FILL_APPLIED_AT:{fill_id}")
+                if outcome_at is not None and fill_at is not None and outcome_at != fill_at:
+                    issues.append(f"TRADE_OUTCOME_TIMESTAMP_MISMATCH:{fill_id}")
         outcome_by_fill = {str(row["close_fill_id"]): row for row in outcomes}
         # Reconstruct only side/quantity transitions from the immutable fill
         # sequence. This does not need historical contract specs and lets the

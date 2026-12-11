@@ -1042,3 +1042,26 @@ def test_ledger_audit_is_read_only_with_reconciliation_history(tmp_path):
     second = store.audit_ledger()
     assert first.consistent and second.consistent
     assert store.export_state() == before
+
+@pytest.mark.parametrize(
+    ("table", "column", "issue"),
+    [
+        ("realized_events", "occurred_at", "REALIZED_EVENT_TIMESTAMP_MISMATCH:timestamp-close"),
+        ("trade_outcomes", "closed_at", "TRADE_OUTCOME_TIMESTAMP_MISMATCH:timestamp-close"),
+    ],
+)
+def test_ledger_audit_detects_ledger_event_timestamp_detached_from_closing_fill(
+    tmp_path, table, column, issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="timestamp-open", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="timestamp-close", side="SELL", quantity=1, price="101", fee="0")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            f"UPDATE {table} SET {column}=? WHERE " +
+            ("fill_id=?" if table == "realized_events" else "close_fill_id=?"),
+            ("2026-12-11T12:00:00+00:00", "timestamp-close"),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue in report.issues
