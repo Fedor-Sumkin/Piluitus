@@ -638,3 +638,23 @@ def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED"
     assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == "paper-exit-missing-report"
+
+
+def test_exit_manager_handles_contract_without_verified_monetary_tick_value(tmp_path):
+    from dataclasses import replace
+
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    unpriced_spec = replace(spec, tick_value=None, tick_value_source="UNKNOWN")
+    manager.contracts[spec.symbol] = unpriced_spec
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "MANAGED"
+    state = manager.states.get(spec.symbol)
+    assert "mfe_ticks" in state
+    assert "mae_ticks" in state
+    assert "mfe_net_per_contract" not in state
+    assert store.get_position(spec.symbol).quantity == 4
