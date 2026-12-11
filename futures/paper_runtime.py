@@ -227,7 +227,10 @@ class FuturesPaperRuntime:
             reason = "FUTURES_PAPER_SIZING_BLOCKED"
             if "fee" in str(exc).lower():
                 reason = "FUTURES_PAPER_FEES_UNVERIFIED"
-            elif "tick value" in str(exc).lower() or "margin" in str(exc).lower():
+            elif (
+                "tick value" in str(exc).lower()
+                or "verified side-specific initial margin" in str(exc).lower()
+            ):
                 reason = "FUTURES_PAPER_CONTRACT_ECONOMICS_UNVERIFIED"
             return FuturesPaperPipelineResult(
                 "BLOCKED", (reason,), None, None, None, None
