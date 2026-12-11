@@ -777,9 +777,14 @@ class FuturesPaperStateStore:
                         report_invalid = True
                 elif average_raw is not None:
                     report_invalid = True
-                for field in ("latency_ms", "adverse_selection_ticks"):
-                    value = decimal_value(report_data.get(field), f"REPORT_{field.upper()}:{order_id}")
+                for field in ("latency_ms", "adverse_selection_ticks", "slippage_ticks"):
+                    # Older persisted reports predate slippage_ticks; interpret only
+                    # that absent legacy field as zero, never accept malformed values.
+                    raw_value = report_data.get(field, "0") if field == "slippage_ticks" else report_data.get(field)
+                    value = decimal_value(raw_value, f"REPORT_{field.upper()}:{order_id}")
                     if value is None or value < 0:
+                        report_invalid = True
+                    elif field in {"adverse_selection_ticks", "slippage_ticks"} and value != value.to_integral_value():
                         report_invalid = True
                 if not isinstance(report_data.get("reason"), str):
                     report_invalid = True
