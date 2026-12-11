@@ -214,7 +214,12 @@ class FuturesPaperRuntime:
                 contract=spec,
                 direction=observation.scenario.direction,
                 stop_distance_ticks=stop_distance_ticks,
-                slippage_ticks_per_side=slippage_ticks_per_side,
+                # Adverse selection is an additional per-side execution
+                # cost and must constrain size before the PAPER gate.
+                slippage_ticks_per_side=(
+                    Decimal(str(slippage_ticks_per_side))
+                    + Decimal(str(adverse_selection_ticks))
+                ),
                 available_margin=max(Decimal("0"), portfolio.available_equity),
                 entry_price=entry_price,
             )

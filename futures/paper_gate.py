@@ -166,6 +166,13 @@ def evaluate_futures_paper_candidate(
         reasons.append("ENTRY_PRICE_NOT_TICK_ALIGNED")
 
     monetary_tick_value = contract.tick_value_for(price)
+    if monetary_tick_value is not None and contract.price_tick_bands:
+        # A stop can cross into a wider tick band. Use the maximum verified
+        # monetary tick value so candidate gating cannot understate stop risk.
+        monetary_tick_value = max(
+            band.tick * contract.price_cost
+            for band in contract.price_tick_bands
+        )
     if monetary_tick_value is not None and quantity_valid:
         estimated_risk = (
             Decimal(stop_distance_ticks) * monetary_tick_value * quantity

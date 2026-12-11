@@ -108,6 +108,7 @@ def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None)
 def _run(
     runtime, *, today=date(2026, 12, 8), session_open=True,
     calendar_now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+    adverse_selection_ticks=Decimal("0"),
 ):
     return runtime.process_observation(
         _observation(),
@@ -122,6 +123,7 @@ def _run(
         session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
         session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
         today=today, session_open=session_open, now_monotonic=100.5,
+        adverse_selection_ticks=adverse_selection_ticks,
     )
 
 
@@ -351,3 +353,21 @@ def test_runtime_blocks_inconsistent_paper_ledger_at_startup(tmp_path):
     assert store.list_orders() == ()
     assert store.get_position("SI-3.27@RTSX").quantity == 1
 
+
+
+
+def test_runtime_includes_adverse_selection_in_pre_trade_position_sizing(tmp_path):
+    from dataclasses import replace
+
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    runtime.paper_policy = replace(
+        runtime.paper_policy, risk_per_trade_pct=Decimal("0.00009")
+    )
+    result = _run(runtime, adverse_selection_ticks=Decimal("1"))
+
+    # Stop risk 2 ticks + 4 RUB round-trip fees + 2 ticks of
+    # slippage/adverse selection = 10 RUB per contract, above the 9 RUB budget.
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("FUTURES_PAPER_SIZING_BLOCKED",)
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()

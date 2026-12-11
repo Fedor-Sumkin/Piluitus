@@ -168,6 +168,29 @@ def test_variable_tick_band_uses_price_cost_for_stop_risk_and_alignment():
     assert result.estimated_stop_risk == Decimal("16")
 
 
+def test_variable_tick_stop_risk_uses_worst_band_even_when_entry_is_in_cheaper_band():
+    from futures.contracts import PriceTickBand
+
+    contract = make_contract(
+        symbol="Si-3.27@RTSX",
+        price_tick=Decimal("0.05"),
+        tick_value=Decimal("0.5"),
+        price_cost=Decimal("10"),
+        price_cost_source="OFFICIAL_TEST",
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("0.05")),
+            PriceTickBand(Decimal("100"), None, Decimal("0.1")),
+        ),
+    )
+    scenario = make_scenario(symbol=contract.symbol)
+    result = evaluate(
+        contract=contract, scenario=scenario, entry_price="99.5",
+        stop_distance_ticks=10,
+    )
+    assert result.eligible
+    assert result.estimated_stop_risk == Decimal("16")
+
+
 def test_variable_tick_band_rejects_unaligned_entry_price():
     from futures.contracts import PriceTickBand
     contract = make_contract(price_tick=Decimal("0.05"), tick_value=Decimal("0.5"), price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(Decimal("100"), None, Decimal("0.1")),))
