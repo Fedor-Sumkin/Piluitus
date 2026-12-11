@@ -1126,7 +1126,21 @@ class FuturesPaperStateStore:
         for symbol, position in active_positions.items():
             replayed = entry_state.get(symbol)
             if replayed is None:
+                issues.append(f"POSITION_ENTRY_ECONOMICS_UNRECONSTRUCTABLE:{symbol}")
                 continue
+            try:
+                stored_quantity = int(position["quantity"])
+            except (TypeError, ValueError):
+                stored_quantity = 0
+            if (
+                replayed["side"] != str(position["side"])
+                or replayed["quantity"] != stored_quantity
+            ):
+                issues.append(
+                    f"POSITION_ENTRY_REPLAY_STATE_MISMATCH:{symbol}:"
+                    f"ledger={(replayed['side'], replayed['quantity'])}:"
+                    f"stored={(position['side'], stored_quantity)}"
+                )
             stored_average = decimal_value(
                 position["average_entry_price"], f"POSITION_AVERAGE_ENTRY:{symbol}"
             )

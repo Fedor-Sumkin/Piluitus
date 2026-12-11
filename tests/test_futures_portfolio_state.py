@@ -924,3 +924,22 @@ def test_ledger_audit_detects_active_position_entry_economics_drift(
     report = store.audit_ledger()
     assert not report.consistent
     assert any(issue.startswith(issue_prefix + ":SI-3.27@RTSX") for issue in report.issues)
+
+
+
+def test_ledger_audit_flags_active_position_when_entry_economics_cannot_be_replayed(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="unreplayable-entry", side="BUY", quantity=1,
+          price="100", fee="0")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TRIGGER trg_fills_no_update")
+        db.execute(
+            "UPDATE fills SET price='NaN' WHERE fill_id=?",
+            ("unreplayable-entry",),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_DECIMAL:FILL_PRICE:unreplayable-entry" in report.issues
+    assert "INVALID_DECIMAL:ENTRY_PRICE:unreplayable-entry" in report.issues
+    assert "POSITION_ENTRY_ECONOMICS_UNRECONSTRUCTABLE:SI-3.27@RTSX" in report.issues
