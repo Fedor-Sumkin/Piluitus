@@ -349,3 +349,11 @@ connected to order routing.
 - Validates required realized-PnL and excursion metrics as finite decimals; negative excursion magnitudes are rejected.
 - Added a regression test with a fully recovered two-fill order and a deliberately incorrect average exit price.
 - The audit remains read-only. No position, fee, PnL or fill is changed, and no broker/LIVE execution is introduced.
+
+
+### Stage 21 — strict immutable fill quantity validation
+
+- The read-only ledger audit now accepts fill quantities only when SQLite returns a true positive integer. Fractional REAL values, non-numeric text and zero are rejected rather than being silently truncated by `int(...)` during order aggregation or position replay.
+- The same validated quantity is used consistently for order-fill reconciliation, position-cycle reconstruction, entry-fee replay and exit-outcome fill economics.
+- Added corruption-focused regression coverage for fractional, malformed and non-positive persisted quantities. The tests remove the append-only trigger only inside their isolated database to simulate out-of-band damage.
+- The audit remains read-only and fail-closed. No auto-repair, broker routing or LIVE execution was introduced.

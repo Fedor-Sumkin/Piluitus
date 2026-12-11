@@ -579,6 +579,28 @@ def test_ledger_audit_detects_order_and_account_aggregate_drift(tmp_path):
     assert any(issue.startswith("ACCOUNT_FEES_MISMATCH") for issue in report.issues)
 
 
+@pytest.mark.parametrize("corrupt_quantity", [1.5, "not-an-integer", 0])
+def test_ledger_audit_rejects_non_integer_or_non_positive_fill_quantity(
+    tmp_path, corrupt_quantity
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(
+        store, fill_id="corrupt-quantity", side="BUY", quantity=1,
+        price="100", fee="0",
+    )
+    with sqlite3.connect(store.database_path) as db:
+        # Simulate out-of-band corruption; normal fills are append-only.
+        db.execute("DROP TRIGGER trg_fills_no_update")
+        db.execute(
+            "UPDATE fills SET quantity=? WHERE fill_id='corrupt-quantity'",
+            (corrupt_quantity,),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_FILL_QUANTITY:corrupt-quantity" in report.issues
+
+
 def test_ledger_audit_detects_fill_without_parent_order(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:

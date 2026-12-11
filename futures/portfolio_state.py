@@ -1010,12 +1010,10 @@ class FuturesPaperStateStore:
                     expected_fill_ids_ordered.append(fill_id)
                     persisted_fill = fills_by_id.get(fill_id)
                     if persisted_fill is not None:
-                        try:
-                            persisted_quantity = int(persisted_fill["quantity"])
-                        except (TypeError, ValueError):
-                            persisted_quantity = -1
+                        persisted_quantity = persisted_fill["quantity"]
                         if (
-                            persisted_fill["order_id"] != order_id
+                            type(persisted_quantity) is not int
+                            or persisted_fill["order_id"] != order_id
                             or persisted_fill["symbol"] != report_symbol
                             or persisted_fill["side"] != report_data["side"]
                             or persisted_quantity != item["quantity"]
@@ -1094,6 +1092,16 @@ class FuturesPaperStateStore:
                 issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
 
         fill_by_id = {str(row["fill_id"]): row for row in fills}
+        fill_quantities: dict[str, int | None] = {}
+        for row in fills:
+            fill_id = str(row["fill_id"])
+            raw_quantity = row["quantity"]
+            if type(raw_quantity) is not int or raw_quantity <= 0:
+                issues.append(f"INVALID_FILL_QUANTITY:{fill_id}")
+                fill_quantities[fill_id] = None
+            else:
+                fill_quantities[fill_id] = raw_quantity
+
         fills_by_order: dict[str, list[sqlite3.Row]] = {}
         fees_total = Decimal(0)
         for row in fills:
@@ -1102,13 +1110,7 @@ class FuturesPaperStateStore:
             fills_by_order.setdefault(order_id, []).append(row)
             if order_id not in orders_by_id:
                 issues.append(f"ORPHAN_FILL_ORDER:{fill_id}:{order_id}")
-            try:
-                quantity = int(row["quantity"])
-            except (TypeError, ValueError):
-                quantity = 0
-                issues.append(f"INVALID_FILL_QUANTITY:{fill_id}")
-            if quantity <= 0:
-                issues.append(f"INVALID_FILL_QUANTITY:{fill_id}")
+            quantity = fill_quantities[fill_id]
             if row["side"] not in {"BUY", "SELL"} or not str(row["symbol"]).strip():
                 issues.append(f"INVALID_FILL_IDENTITY:{fill_id}")
             price = decimal_value(row["price"], f"FILL_PRICE:{fill_id}")
@@ -1132,10 +1134,9 @@ class FuturesPaperStateStore:
             linked_fills = fills_by_order.get(order_id, [])
             ledger_filled = 0
             for fill in linked_fills:
-                try:
-                    ledger_filled += int(fill["quantity"])
-                except (TypeError, ValueError):
-                    pass
+                fill_quantity = fill_quantities.get(str(fill["fill_id"]))
+                if fill_quantity is not None:
+                    ledger_filled += fill_quantity
                 if fill["symbol"] != order["symbol"] or fill["side"] != order["side"]:
                     issues.append(f"ORDER_FILL_IDENTITY_MISMATCH:{order_id}:{fill['fill_id']}")
             if ledger_filled != filled_quantity:
@@ -1194,11 +1195,8 @@ class FuturesPaperStateStore:
             fill_id = str(fill["fill_id"])
             symbol = str(fill["symbol"])
             side = str(fill["side"])
-            try:
-                quantity = int(fill["quantity"])
-            except (TypeError, ValueError):
-                continue
-            if quantity <= 0 or side not in {"BUY", "SELL"}:
+            quantity = fill_quantities.get(fill_id)
+            if quantity is None or side not in {"BUY", "SELL"}:
                 continue
             current = position_state.get(symbol)
             closes_position = current is not None and current[0] != side
@@ -1283,9 +1281,8 @@ class FuturesPaperStateStore:
         for fill in fills:
             symbol = str(fill["symbol"])
             side = str(fill["side"])
-            try:
-                quantity = int(fill["quantity"])
-            except (TypeError, ValueError):
+            quantity = fill_quantities.get(str(fill["fill_id"]))
+            if quantity is None:
                 continue
             price = decimal_value(fill["price"], f"ENTRY_PRICE:{fill['fill_id']}")
             fee = decimal_value(fill["fee"], f"ENTRY_FEE:{fill['fill_id']}")
@@ -1493,7 +1490,9 @@ class FuturesPaperStateStore:
             weighted_exit_notional = Decimal(0)
             for fill in linked_order_fills:
                 try:
-                    fill_quantity = int(fill["quantity"])
+                    fill_quantity = fill_quantities.get(str(fill["fill_id"]))
+                    if fill_quantity is None:
+                        raise ValueError
                     fill_price = decimal_value(
                         fill["price"], f"EXIT_OUTCOME_FILL_PRICE:{order_id}"
                     )
