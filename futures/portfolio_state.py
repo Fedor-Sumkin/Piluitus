@@ -838,6 +838,29 @@ class FuturesPaperStateStore:
                 "SELECT * FROM reconciliation_events ORDER BY id"
             ).fetchall()
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
+            sidecar_tables = {
+                str(row["name"]) for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            exit_state_rows = (
+                db.execute(
+                    "SELECT symbol,payload_json,updated_at,state_version "
+                    "FROM futures_paper_exit_state ORDER BY symbol"
+                ).fetchall()
+                if "futures_paper_exit_state" in sidecar_tables else []
+            )
+            exit_outcome_rows = (
+                db.execute(
+                    "SELECT id,symbol,payload_json,created_at "
+                    "FROM futures_paper_exit_outcomes ORDER BY id"
+                ).fetchall()
+                if "futures_paper_exit_outcomes" in sidecar_tables else []
+            )
+            if bool({"futures_paper_exit_state", "futures_paper_exit_outcomes"} & sidecar_tables) and not {
+                "futures_paper_exit_state", "futures_paper_exit_outcomes"
+            }.issubset(sidecar_tables):
+                issues.append("PAPER_EXIT_SIDECAR_SCHEMA_INCOMPLETE")
 
         sequence_ids: set[int] = set()
         for row in fills:
@@ -1338,6 +1361,137 @@ class FuturesPaperStateStore:
             fill_id = str(outcome["close_fill_id"])
             if fill_id not in fill_by_id:
                 issues.append(f"ORPHAN_TRADE_OUTCOME:{fill_id}")
+
+        # Exit sidecar state and outcomes share this database but have a
+        # separate write lifecycle. Audit their references against the same
+        # read snapshot as the immutable order/report/fill ledger.
+        positions_by_symbol = {str(row["symbol"]): row for row in positions}
+        reports_by_id = {str(row["order_id"]): row for row in execution_reports}
+        seen_exit_outcome_orders: set[str] = set()
+        for row in exit_state_rows:
+            symbol = str(row["symbol"])
+            try:
+                _exact_contract_symbol(symbol)
+            except FuturesPaperStateError:
+                issues.append(f"INVALID_EXIT_STATE_CONTRACT_IDENTITY:{symbol}")
+            timestamp_value(row["updated_at"], f"EXIT_STATE_UPDATED_AT:{symbol}")
+            if type(row["state_version"]) is not int or row["state_version"] <= 0:
+                issues.append(f"INVALID_EXIT_STATE_VERSION:{symbol}")
+            try:
+                state = json.loads(row["payload_json"])
+            except (TypeError, ValueError):
+                state = None
+            if not isinstance(state, dict):
+                issues.append(f"INVALID_EXIT_STATE_PAYLOAD:{symbol}")
+                continue
+            pending = state.get("pending_exit")
+            if pending is None:
+                continue
+            if not isinstance(pending, dict):
+                issues.append(f"INVALID_PENDING_EXIT_INTENT:{symbol}")
+                continue
+            order_id = pending.get("order_id")
+            reason = pending.get("reason")
+            revision = pending.get("revision")
+            created_at = timestamp_value(
+                pending.get("created_at"), f"PENDING_EXIT_CREATED_AT:{symbol}"
+            )
+            if (
+                not isinstance(order_id, str) or not order_id.strip()
+                or not isinstance(reason, str) or not reason.strip()
+                or type(revision) is not int or revision < 0
+                or pending.get("schema_version", 1) != 1
+            ):
+                issues.append(f"INVALID_PENDING_EXIT_INTENT:{symbol}")
+                continue
+            order_id = order_id.strip()
+            order_row = orders_by_id.get(order_id)
+            report_row = reports_by_id.get(order_id)
+            # Intent-only is a legitimate crash window before the simulator's
+            # atomic order/report commit, provided its position still exists.
+            if order_row is None and report_row is None:
+                if symbol not in positions_by_symbol:
+                    issues.append(f"PENDING_EXIT_WITHOUT_ORDER_POSITION_CLOSED:{symbol}:{order_id}")
+                continue
+            if order_row is None or report_row is None:
+                issues.append(f"PENDING_EXIT_ORDER_REPORT_PAIR_INCOMPLETE:{symbol}:{order_id}")
+                continue
+            if str(order_row["symbol"]).upper() != symbol:
+                issues.append(f"PENDING_EXIT_ORDER_SYMBOL_MISMATCH:{symbol}:{order_id}")
+            expected_side = pending.get("exit_side")
+            expected_quantity = pending.get("requested_quantity")
+            if expected_side is not None and expected_side != order_row["side"]:
+                issues.append(f"PENDING_EXIT_ORDER_SIDE_MISMATCH:{symbol}:{order_id}")
+            if expected_quantity is not None and (
+                type(expected_quantity) is not int
+                or expected_quantity != int(order_row["quantity"])
+            ):
+                issues.append(f"PENDING_EXIT_ORDER_QUANTITY_MISMATCH:{symbol}:{order_id}")
+            try:
+                report_data = json.loads(report_row["report_json"])
+            except (TypeError, ValueError):
+                report_data = None
+            if (
+                not isinstance(report_data, dict)
+                or str(report_data.get("symbol", "")).upper() != symbol
+                or report_data.get("side") != order_row["side"]
+                or type(report_data.get("requested_quantity")) is not int
+                or report_data.get("requested_quantity") != int(order_row["quantity"])
+            ):
+                issues.append(f"PENDING_EXIT_REPORT_IDENTITY_MISMATCH:{symbol}:{order_id}")
+            if created_at is None:
+                issues.append(f"INVALID_PENDING_EXIT_CREATED_AT:{symbol}:{order_id}")
+
+        for row in exit_outcome_rows:
+            outcome_id = row["id"]
+            symbol = str(row["symbol"])
+            timestamp_value(row["created_at"], f"EXIT_OUTCOME_CREATED_AT:{outcome_id}")
+            try:
+                _exact_contract_symbol(symbol)
+            except FuturesPaperStateError:
+                issues.append(f"INVALID_EXIT_OUTCOME_CONTRACT_IDENTITY:{outcome_id}")
+            try:
+                outcome = json.loads(row["payload_json"])
+            except (TypeError, ValueError):
+                outcome = None
+            if not isinstance(outcome, dict):
+                issues.append(f"INVALID_EXIT_OUTCOME_PAYLOAD:{outcome_id}")
+                continue
+            order_id = outcome.get("paper_order_id")
+            # Preserve readability of legacy diagnostic rows that predate
+            # order-linked outcomes; new manager writes always include an ID.
+            if order_id is None:
+                continue
+            if not isinstance(order_id, str) or not order_id.strip():
+                issues.append(f"INVALID_EXIT_OUTCOME_ORDER_ID:{outcome_id}")
+                continue
+            order_id = order_id.strip()
+            if order_id in seen_exit_outcome_orders:
+                issues.append(f"DUPLICATE_EXIT_OUTCOME_ORDER_ID:{order_id}")
+            seen_exit_outcome_orders.add(order_id)
+            order_row = orders_by_id.get(order_id)
+            report_row = reports_by_id.get(order_id)
+            if order_row is None or report_row is None:
+                issues.append(f"ORPHAN_EXIT_OUTCOME:{order_id}")
+                continue
+            if str(order_row["symbol"]).upper() != symbol:
+                issues.append(f"EXIT_OUTCOME_ORDER_SYMBOL_MISMATCH:{order_id}")
+            if str(order_row["status"]) not in self.TERMINAL_ORDER_STATUSES:
+                issues.append(f"EXIT_OUTCOME_ORDER_NOT_TERMINAL:{order_id}")
+            try:
+                report_data = json.loads(report_row["report_json"])
+            except (TypeError, ValueError):
+                report_data = None
+            if not isinstance(report_data, dict):
+                issues.append(f"EXIT_OUTCOME_REPORT_INVALID:{order_id}")
+                continue
+            outcome_filled = outcome.get("filled_quantity")
+            if (
+                str(report_data.get("symbol", "")).upper() != symbol
+                or type(outcome_filled) is not int
+                or outcome_filled != report_data.get("filled_quantity")
+            ):
+                issues.append(f"EXIT_OUTCOME_REPORT_MISMATCH:{order_id}")
 
         for event in reconciliation_events:
             event_id = event["id"]

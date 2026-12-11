@@ -932,6 +932,57 @@ def test_exit_outcome_global_idempotency_survives_store_restart(tmp_path):
     assert len(restarted.list_outcomes()) == 1
 
 
+def test_ledger_audit_accepts_precommit_exit_intent_and_blocks_orphan_order(tmp_path):
+    import json
+    import sqlite3
+
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    position = store.get_position(spec.symbol)
+    state = manager._initial_state(
+        position, manager.profiles[spec.symbol], spec,
+        store.get_position_cycle_id(spec.symbol),
+    )
+    state["pending_exit"] = {
+        "schema_version": 1,
+        "order_id": "paper-exit-audit-precommit",
+        "reason": "TAKE_PROFIT",
+        "revision": 0,
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": state["position_cycle_id"],
+        "position_side": position.side,
+        "position_quantity": position.quantity,
+        "exit_side": "SELL",
+        "requested_quantity": position.quantity,
+        "realized_before": "0",
+        "position_realized_before": "0",
+    }
+    manager.states.save(spec.symbol, state)
+
+    assert store.audit_ledger().consistent
+
+    store.record_order(
+        order_id="paper-exit-audit-precommit", symbol=spec.symbol,
+        side="SELL", quantity=position.quantity,
+    )
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any("PENDING_EXIT_ORDER_REPORT_PAIR_INCOMPLETE" in issue for issue in audit.reasons)
+
+
+def test_ledger_audit_rejects_exit_outcome_without_terminal_paper_order(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    manager.states.record_outcome(spec.symbol, {
+        "paper_order_id": "paper-exit-outcome-orphan",
+        "exit_reason": "TAKE_PROFIT",
+        "filled_quantity": 1,
+        "realized_net_pnl": "1",
+    })
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any("ORPHAN_EXIT_OUTCOME" in issue for issue in audit.reasons)
+
+
 def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
     import pytest
     from futures.paper_exit_manager import FuturesPaperExitError, FuturesPaperExitStateStore

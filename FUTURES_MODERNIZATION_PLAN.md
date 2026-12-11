@@ -331,3 +331,12 @@ connected to order routing.
 - Outcome lookup and insert now execute under the existing BEGIN IMMEDIATE transaction and scan the complete journal. Replays with the same symbol and payload are acknowledged; reuse under another symbol or with changed data fails closed.
 - Added regression coverage for same-process replay, cross-symbol collisions, conflicting payloads and store restart.
 - This remains a local PAPER journal change; broker routing and LIVE execution are untouched.
+
+
+### Stage 19 — exit sidecar and main-ledger consistency audit
+
+- Extended the read-only PAPER ledger audit to include exit-state and exit-outcome sidecar rows in the same SQLite snapshot as positions, orders, immutable reports and fills.
+- Pending exit intents may legitimately exist before the simulator's atomic order/report commit, but an intent with a missing position, orphan order, missing report, or mismatched order/report identity now blocks the ledger audit.
+- Order-linked exit outcomes must resolve to the matching contract's terminal PAPER order and immutable execution report, with matching filled quantity; duplicate outcome order IDs are rejected.
+- The audit remains read-only and does not clear intents, replay reports, alter PnL or repair damaged state. Legacy diagnostic outcome rows without order IDs remain readable.
+- Added regression coverage for the valid pre-commit crash window, orphan pending orders, and orphan exit outcomes. No broker routing, automatic worker start or LIVE execution was introduced.
