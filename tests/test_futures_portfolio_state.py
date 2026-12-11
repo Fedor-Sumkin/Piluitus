@@ -971,8 +971,8 @@ def test_ledger_audit_flags_active_position_when_entry_economics_cannot_be_repla
 @pytest.mark.parametrize(
     ("table", "column", "value", "issue"),
     [
-        ("fills", "applied_at", "not-a-timestamp", "INVALID_TIMESTAMP:FILL_APPLIED_AT:timestamp-fill"),
-        ("fills", "applied_at", "2026-12-11T12:00:00", "NAIVE_TIMESTAMP:FILL_APPLIED_AT:timestamp-fill"),
+        ("fills", "applied_at", "not-a-timestamp", "INVALID_TIMESTAMP:FILL_APPLIED_AT:timestamp-open"),
+        ("fills", "applied_at", "2026-12-11T12:00:00", "NAIVE_TIMESTAMP:FILL_APPLIED_AT:timestamp-open"),
         ("realized_events", "occurred_at", "bad", "INVALID_TIMESTAMP:REALIZED_EVENT_AT:timestamp-close"),
         ("trade_outcomes", "closed_at", "2026-12-11T12:00:00", "NAIVE_TIMESTAMP:TRADE_OUTCOME_AT:timestamp-close"),
     ],
@@ -1002,6 +1002,7 @@ def test_ledger_audit_detects_order_timestamp_regression_and_invalid_side(tmp_pa
         side="BUY", quantity=1,
     )
     with sqlite3.connect(store.database_path) as db:
+        db.execute("PRAGMA ignore_check_constraints=ON")
         db.execute(
             "UPDATE orders SET side='HOLD', created_at=?, updated_at=? WHERE order_id=?",
             ("2026-12-11T12:00:00+00:00", "2026-12-11T11:00:00+00:00", "order-time-audit"),
@@ -1019,6 +1020,7 @@ def test_ledger_audit_detects_corrupt_reconciliation_metadata(tmp_path):
         reasons=(), observed_at=None,
     )
     with sqlite3.connect(store.database_path) as db:
+        db.execute("PRAGMA ignore_check_constraints=ON")
         db.execute(
             "UPDATE reconciliation_events SET trusted=2, reasons_json='{}' WHERE id=?",
             (event_id,),
