@@ -938,7 +938,7 @@ class FinamAssetMetadataMixin:
                     ),
                     *(
                         ["FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED"]
-                        if pagination_diagnostics.get("stop_reason") == "PAGE_LIMIT_REACHED"
+                        if pagination_diagnostics.get("stop_reason") in (None, "PAGE_LIMIT_REACHED")
                         else []
                     ),
                 ] if pagination_truncated
