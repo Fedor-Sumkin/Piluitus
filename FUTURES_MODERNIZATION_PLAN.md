@@ -210,3 +210,13 @@ connected to order routing.
 - Therefore neither book nor trade conversion may be enabled from an assumed multiplier. Runtime unit maps now require `CONTROLLED_RECONCILIATION` evidence for `book_lot_size`; a configured `trade_size_multiplier` independently requires the same evidence. Missing evidence rejects the mapping. Trade conversion remains unconfigured by default.
 - Next validation procedure: for each exact `SYMBOL@MIC`, capture raw WebSocket depth/trade sizes alongside authoritative Finam contract/trading parameters and a controlled paper/demo reconciliation. Verify integer quantities, lot relationships and repeated observations before adding the evidence flag. Do not infer units from ticker family or from account-trade schema comments.
 - No PAPER or LIVE behavior is enabled by this checkpoint. The result is a stricter fail-closed configuration contract, not a claim that any futures volume unit has already been empirically verified.
+
+
+### Stage 8 — strict PAPER readiness input contract
+
+- PAPER readiness now accepts only actual boolean contract/book readiness flags. Truthy strings, integers and other coercible values cannot qualify a contract.
+- Duplicate normalized contract symbols invalidate every duplicate row instead of allowing ambiguous readiness counts.
+- Malformed contract rows, readiness-reason collections and non-sequence contract inputs are reported as blockers rather than raising or being silently interpreted.
+- A contract is counted as ready only when its input flag is exactly `True`, its row has no blockers, and verified fees, session calendar, execution profile and exit profile all pass.
+- Added regression coverage for string/integer/null readiness flags, duplicate symbols, malformed rows/reason collections and invalid top-level inputs.
+- This is a fail-closed validation hardening only. It does not enable PAPER by default, start the worker, or introduce broker order routing.
