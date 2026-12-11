@@ -885,6 +885,53 @@ def test_exit_processing_is_serialized_per_contract(tmp_path, monkeypatch):
     assert calls == ["first-exit", "second-exit"]
 
 
+def test_exit_outcome_order_id_is_globally_idempotent_across_symbols(tmp_path):
+    import pytest
+    from futures.paper_exit_manager import FuturesPaperExitError, FuturesPaperExitStateStore
+
+    database = tmp_path / "global-exit-outcome.sqlite"
+    first = FuturesPaperExitStateStore(database)
+    second = FuturesPaperExitStateStore(database)
+    outcome = {
+        "paper_order_id": "paper-exit-global-id",
+        "exit_reason": "TAKE_PROFIT",
+        "realized_net_pnl": "12.5",
+    }
+
+    first.record_outcome("SI-3.27@RTSX", outcome)
+    second.record_outcome("SI-3.27@RTSX", outcome)
+    assert len(second.list_outcomes()) == 1
+
+    with pytest.raises(FuturesPaperExitError, match="different exit outcome"):
+        second.record_outcome("BR-3.27@RTSX", outcome)
+
+    with pytest.raises(FuturesPaperExitError, match="different exit outcome"):
+        second.record_outcome(
+            "SI-3.27@RTSX",
+            {**outcome, "realized_net_pnl": "999"},
+        )
+
+    rows = second.list_outcomes()
+    assert len(rows) == 1
+    assert rows[0]["symbol"] == "SI-3.27@RTSX"
+
+
+def test_exit_outcome_global_idempotency_survives_store_restart(tmp_path):
+    from futures.paper_exit_manager import FuturesPaperExitStateStore
+
+    database = tmp_path / "restart-exit-outcome.sqlite"
+    outcome = {
+        "paper_order_id": "paper-exit-restart-global",
+        "exit_reason": "STOP_LOSS",
+        "realized_net_pnl": "-3.25",
+    }
+    FuturesPaperExitStateStore(database).record_outcome("SI-3.27@RTSX", outcome)
+
+    restarted = FuturesPaperExitStateStore(database)
+    restarted.record_outcome("SI-3.27@RTSX", outcome)
+    assert len(restarted.list_outcomes()) == 1
+
+
 def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
     import pytest
     from futures.paper_exit_manager import FuturesPaperExitError, FuturesPaperExitStateStore

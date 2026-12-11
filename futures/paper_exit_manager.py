@@ -235,18 +235,25 @@ class FuturesPaperExitStateStore:
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if order_id is not None:
+                # The order ID is the global idempotency key. Scan the full
+                # outcome journal while holding the write transaction so two
+                # independent processes cannot persist it under different
+                # symbols concurrently.
                 rows = db.execute(
-                    "SELECT payload_json FROM futures_paper_exit_outcomes WHERE symbol=?",
-                    (key,),
+                    "SELECT symbol,payload_json FROM futures_paper_exit_outcomes"
                 ).fetchall()
                 for row in rows:
                     try:
                         existing = json.loads(row["payload_json"])
                     except (TypeError, ValueError):
                         raise FuturesPaperExitError("persisted exit outcome is malformed") from None
-                    if isinstance(existing, dict) and existing.get("paper_order_id") == order_id:
-                        if existing != normalized:
-                            raise FuturesPaperExitError("paper_order_id already has a different exit outcome")
+                    if not isinstance(existing, dict):
+                        raise FuturesPaperExitError("persisted exit outcome is malformed")
+                    if existing.get("paper_order_id") == order_id:
+                        if row["symbol"] != key or existing != normalized:
+                            raise FuturesPaperExitError(
+                                "paper_order_id already has a different exit outcome"
+                            )
                         db.commit()
                         return
             db.execute(

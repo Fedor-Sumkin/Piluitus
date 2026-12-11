@@ -323,3 +323,11 @@ connected to order routing.
 - This closes a recovery gap: startup intentionally skips terminal orders, so a partially applied report must never be allowed to appear terminal and bypass replay.
 - Added a fault-injection regression that interrupts a multi-fill report after its first fill, confirms the valid non-terminal prefix remains recoverable, then proves premature terminalization is rejected by the audit.
 - No automatic ledger repair, re-simulation, Finam order routing or LIVE execution was introduced.
+
+
+### Stage 18 — global exit-outcome idempotency
+
+- Made paper_order_id the global idempotency key for the durable exit-outcome journal, not a per-symbol key.
+- Outcome lookup and insert now execute under the existing BEGIN IMMEDIATE transaction and scan the complete journal. Replays with the same symbol and payload are acknowledged; reuse under another symbol or with changed data fails closed.
+- Added regression coverage for same-process replay, cross-symbol collisions, conflicting payloads and store restart.
+- This remains a local PAPER journal change; broker routing and LIVE execution are untouched.
