@@ -128,6 +128,7 @@ def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
             "max_open_positions": 2,
             "fees": {
                 "SI-3.27@RTSX": {
+                    "currency": "RUB",
                     "round_trip_per_contract": "0.90",
                     "execution_per_contract": "0.45",
                     "exit_per_contract": "0.45",

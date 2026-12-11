@@ -154,6 +154,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
         "max_open_positions": 1,
         "fees": {symbol: {
+            "currency": "RUB",
             "round_trip_per_contract": "2", "execution_per_contract": "1",
             "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
         }},

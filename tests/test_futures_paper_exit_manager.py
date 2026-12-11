@@ -29,6 +29,7 @@ def _policy():
         "max_daily_loss_pct": "0.05", "max_margin_utilization_pct": "0.5",
         "max_consecutive_losses": 5, "max_open_positions": 2,
         "fees": {"SI-3.27@RTSX": {
+            "currency": "RUB",
             "round_trip_per_contract": "2", "execution_per_contract": "1",
             "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
         }},
