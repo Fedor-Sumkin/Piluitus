@@ -451,6 +451,11 @@ class FuturesPaperExitManager:
                     if candidate_target is None:
                         return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
                     new_target = max(old_target, candidate_target)
+                # A weighted-average entry can cross an existing protective
+                # level. Never persist an inverted/degenerate SL-TP bracket.
+                if (position.side == "BUY" and not new_stop < new_entry < new_target
+                        or position.side == "SELL" and not new_target < new_entry < new_stop):
+                    return self._blocked(key, "EXIT_STATE_REBASE_LEVEL_INVALID")
                 stop_tick = spec.price_tick_for(new_stop)
                 target_tick = spec.price_tick_for(new_target)
                 if (new_stop <= 0 or new_target <= 0 or stop_tick is None or target_tick is None
