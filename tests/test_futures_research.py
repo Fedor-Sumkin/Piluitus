@@ -249,3 +249,29 @@ class FuturesResearchShadowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+def test_research_trade_timestamp_rejects_invalid_protobuf_nanos():
+    from futures.research import _event_datetime
+
+    for value in (
+        {"seconds": 1, "nanos": -1},
+        {"seconds": 1, "nanos": 1_000_000_000},
+        {"seconds": 1, "nanos": 1.5},
+        {"seconds": "nan", "nanos": 0},
+        {"nanos": 1},
+    ):
+        try:
+            _event_datetime(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid protobuf timestamp accepted: {value!r}")
+
+
+def test_research_trade_timestamp_preserves_valid_protobuf_fraction():
+    from futures.research import _event_datetime
+
+    parsed = _event_datetime({"seconds": 1_800_000_000, "nanos": 500_000_000})
+    assert parsed == datetime.fromtimestamp(1_800_000_000.5, tz=timezone.utc)
