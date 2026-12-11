@@ -81,11 +81,36 @@ class FinamOrderFlowShadow:
             }
         self._books: dict[str, OrderBookState] = {}
         self._previous_books: dict[str, OrderBookState] = {}
+        try:
+            window_value = Decimal(str(trade_window))
+            book_age = Decimal(str(max_book_age_sec))
+            trade_age = Decimal(str(max_trade_age_sec))
+        except (ArithmeticError, TypeError, ValueError):
+            raise ValueError("order-flow windows must be finite positive values") from None
+        if (
+            isinstance(trade_window, bool)
+            or not window_value.is_finite()
+            or window_value <= 0
+            or window_value != window_value.to_integral_value()
+        ):
+            raise ValueError("trade_window must be a positive integer")
+        if (
+            isinstance(max_book_age_sec, bool)
+            or not book_age.is_finite()
+            or book_age <= 0
+        ):
+            raise ValueError("max_book_age_sec must be finite and positive")
+        if (
+            isinstance(max_trade_age_sec, bool)
+            or not trade_age.is_finite()
+            or trade_age <= 0
+        ):
+            raise ValueError("max_trade_age_sec must be finite and positive")
         self._trades: dict[str, deque[TradePrint]] = defaultdict(
-            lambda: deque(maxlen=max(10, int(trade_window)))
+            lambda: deque(maxlen=max(10, int(window_value)))
         )
-        self._max_book_age = max(0.1, float(max_book_age_sec))
-        self._max_trade_age = max(0.1, float(max_trade_age_sec))
+        self._max_book_age = float(book_age)
+        self._max_trade_age = float(trade_age)
 
     @staticmethod
     def _positive_int(value: Any) -> int | None:
@@ -281,6 +306,9 @@ class FinamOrderFlowShadow:
                     and any(item.trade_id == trade.trade_id for item in recent_trades)
                 )
             ):
+                # A sequence break makes the buffered tape incomplete. Clear
+                # its derived context rather than exposing a misleading delta.
+                recent_trades.clear()
                 self._rejected["out_of_order_or_duplicate_trade"] += 1
                 return None
         recent_trades.append(trade)
@@ -297,7 +325,15 @@ class FinamOrderFlowShadow:
         spec = self._units.get(key)
         if book is None or spec is None:
             return None
-        now = time.monotonic() if now_monotonic is None else float(now_monotonic)
+        now = time.monotonic() if now_monotonic is None else now_monotonic
+        try:
+            now = float(now)
+        except (TypeError, ValueError, OverflowError):
+            self._rejected["invalid_snapshot_clock"] += 1
+            return None
+        if not isfinite(now) or now <= 0:
+            self._rejected["invalid_snapshot_clock"] += 1
+            return None
         return build_order_flow_snapshot(
             book,
             tuple(self._trades[key]),
