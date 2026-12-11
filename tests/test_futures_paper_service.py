@@ -446,6 +446,8 @@ def test_ledger_audit_detects_persisted_fill_diverging_from_execution_report(tmp
     assert store.audit_ledger().consistent
 
     with sqlite3.connect(store.database_path) as db:
+        # Simulate out-of-band database corruption; production triggers stay enabled.
+        db.execute("DROP TRIGGER trg_fills_no_update")
         db.execute(
             "UPDATE fills SET price=? WHERE fill_id=?",
             ("102", "tampered-fill-order:fill:0"),
@@ -636,6 +638,8 @@ def test_ledger_audit_rejects_non_prefix_report_fill_replay(tmp_path):
 
     # A real interrupted commit can only leave fill IDs [0..N), never a later fill alone.
     with sqlite3.connect(store.database_path) as db:
+        # Simulate out-of-band database corruption; production triggers stay enabled.
+        db.execute("DROP TRIGGER trg_fills_no_delete")
         db.execute(
             "DELETE FROM fills WHERE fill_id=?",
             ("non-prefix-fill-order:fill:0",),
