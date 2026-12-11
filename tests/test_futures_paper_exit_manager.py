@@ -682,6 +682,9 @@ def test_same_side_average_cannot_invert_persisted_exit_bracket(tmp_path):
         )
         prior_state = manager.states.get(spec.symbol)
 
+        # Refresh the book so this test reaches bracket rebasing rather than
+        # failing earlier on the manager's stale-book safety gate.
+        manager.research.book = _book(101, 102, received=102.0)
         result = manager.process_symbol(
             spec.symbol, now=now.replace(second=2), now_monotonic=102.1,
         )
