@@ -449,3 +449,30 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
         await manager.stop()
 
     asyncio.run(scenario())
+
+
+
+def test_market_manager_rejects_invalid_freshness_and_queue_configuration():
+    invalid = (
+        {"max_book_age_sec": 0},
+        {"max_book_age_sec": -1},
+        {"max_book_age_sec": float("nan")},
+        {"max_book_age_sec": float("inf")},
+        {"max_book_age_sec": True},
+        {"max_trade_age_sec": 0},
+        {"max_trade_age_sec": float("nan")},
+        {"max_trade_age_sec": True},
+        {"queue_capacity": 0},
+        {"queue_capacity": 1.5},
+        {"queue_capacity": True},
+        {"max_queue_depth_for_ready": 0},
+        {"max_queue_depth_for_ready": 1.5},
+        {"max_queue_depth_for_ready": True},
+    )
+    for options in invalid:
+        try:
+            FuturesMarketDataManager(FakeBroker(), lambda event: None, **options)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid market manager config accepted: {options!r}")
