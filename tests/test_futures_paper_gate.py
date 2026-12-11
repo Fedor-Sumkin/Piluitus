@@ -86,8 +86,8 @@ def test_candidate_is_eligible_only_after_all_explicit_gates_pass():
     assert result.status == "PAPER_ELIGIBLE"
     assert result.reasons == ()
     assert result.required_margin == Decimal("12000")
-    # 10 ticks * 10 RUB + 5 RUB fee + 1 tick two-sided slippage * 10 RUB
-    assert result.estimated_stop_risk == Decimal("115")
+    # 10 stop ticks + 2 executable slippage ticks + 5 RUB round-trip fee.
+    assert result.estimated_stop_risk == Decimal("125")
 
 
 @pytest.mark.parametrize(
@@ -185,7 +185,7 @@ def test_variable_tick_band_uses_price_cost_for_stop_risk_and_alignment():
     contract = make_contract(price_tick=Decimal("0.05"), tick_value=Decimal("0.5"), price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("0.05")), PriceTickBand(Decimal("100"), None, Decimal("0.1"))))
     result = evaluate(contract=contract, entry_price="100.2", stop_distance_ticks=10)
     assert result.eligible
-    assert result.estimated_stop_risk == Decimal("16")
+    assert result.estimated_stop_risk == Decimal("17")
 
 
 def test_variable_tick_stop_risk_uses_worst_band_even_when_entry_is_in_cheaper_band():

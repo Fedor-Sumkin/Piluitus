@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from typing import Any
 
 from futures.contracts import FuturesContractSpec
@@ -80,7 +80,7 @@ def evaluate_futures_paper_candidate(
     """Return PAPER eligibility only; never creates or submits an order.
 
     Estimated stop risk includes stop-distance loss, explicit round-trip fees,
-    and explicit two-sided slippage. All monetary values use verified tick value.
+    and two-sided slippage rounded up to executable whole ticks.
     """
     if not isinstance(risk.session_open, bool):
         raise FuturesPaperGateError("session_open must be boolean")
@@ -163,6 +163,7 @@ def evaluate_futures_paper_candidate(
 
     fee = _decimal(fee_round_trip_per_contract, "fee_round_trip_per_contract")
     slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
+    slippage = slippage.to_integral_value(rounding=ROUND_CEILING)
     price = _decimal(entry_price, "entry_price", positive=True)
 
     quantity_valid = isinstance(quantity, int) and not isinstance(quantity, bool) and quantity > 0

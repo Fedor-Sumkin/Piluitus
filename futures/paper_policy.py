@@ -6,7 +6,7 @@ commission data blocks sizing; it never invents fee or capital defaults.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING
 from typing import Mapping
 
 from futures.contracts import FuturesContractSpec
@@ -162,7 +162,7 @@ def calculate_futures_paper_position_size(
     available_margin: Decimal | str | int | float,
     entry_price: Decimal | str | int | float | None = None,
 ) -> FuturesPaperSizingResult:
-    """Size down to contract step under both stop-risk and margin constraints."""
+    """Size down using whole-tick conservative slippage and margin constraints."""
     if not config.enabled:
         raise FuturesPaperPolicyError("futures PAPER is disabled")
     if config.starting_equity is None or config.risk_per_trade_pct is None or config.max_margin_utilization_pct is None:
@@ -189,6 +189,7 @@ def calculate_futures_paper_position_size(
         )
 
     slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
+    slippage = slippage.to_integral_value(rounding=ROUND_CEILING)
     margin = contract.initial_margin_long if direction == "BUY" else contract.initial_margin_short
     if margin is None:
         raise FuturesPaperPolicyError("verified side-specific initial margin is required")

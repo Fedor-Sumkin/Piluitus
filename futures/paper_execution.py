@@ -7,7 +7,7 @@ volume and queue-ahead evidence; elapsed time alone never creates a fill.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from math import isfinite
 from typing import Literal
 
@@ -131,8 +131,9 @@ def _validate_request(
     slippage = _decimal(slippage_ticks, "slippage_ticks", non_negative=True)
     if adverse != adverse.to_integral_value():
         raise FuturesPaperExecutionError("adverse_selection_ticks must be a whole number of ticks")
-    if slippage != slippage.to_integral_value():
-        raise FuturesPaperExecutionError("slippage_ticks must be a whole number of ticks")
+    # A fractional forecast cannot produce an off-grid exchange fill. Round
+    # it up so the simulated fill is at least as adverse as the risk estimate.
+    slippage = slippage.to_integral_value(rounding=ROUND_CEILING)
     return latency, adverse, slippage
 
 
@@ -174,7 +175,7 @@ def simulate_futures_market_order(
     slippage_ticks: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
 ) -> FuturesPaperExecutionReport:
-    """Sweep available depth; apply explicit adverse selection, never invent size."""
+    """Sweep depth; round fractional slippage up to a tradable whole tick."""
     latency, adverse, slippage = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, slippage_ticks, now_monotonic, max_book_age_sec)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
     levels = book.asks if side == "BUY" else book.bids

@@ -77,8 +77,8 @@ def test_position_size_obeys_stop_risk_margin_and_quantity_step():
         available_margin="200000",
     )
     assert result.quantity == 16
-    assert result.estimated_risk_per_contract == Decimal("115")
-    assert result.estimated_total_risk == Decimal("1840")
+    assert result.estimated_risk_per_contract == Decimal("125")
+    assert result.estimated_total_risk == Decimal("2000")
     assert result.estimated_total_margin == Decimal("192000")
 
 
@@ -95,7 +95,7 @@ def test_variable_tick_sizing_uses_entry_price_cost_and_band_tick():
     from futures.contracts import PriceTickBand
     contract = _contract(tick_value=Decimal("0.5"), price_tick=Decimal("0.05"), price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("0.05")), PriceTickBand(Decimal("100"), None, Decimal("0.1"))))
     result = calculate_futures_paper_position_size(config=_config(), contract=contract, direction="BUY", stop_distance_ticks=10, slippage_ticks_per_side="0.5", available_margin="200000", entry_price="100.2")
-    assert result.estimated_risk_per_contract == Decimal("16")
+    assert result.estimated_risk_per_contract == Decimal("17")
 
 
 def test_variable_tick_sizing_uses_worst_band_value_for_stop_risk():

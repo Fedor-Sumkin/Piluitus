@@ -281,9 +281,10 @@ def test_execution_adjustment_walks_variable_tick_bands():
     assert result.average_price == Decimal("100.5")
 
 
-def test_market_execution_rejects_fractional_slippage_ticks():
-    with pytest.raises(FuturesPaperExecutionError, match="whole number of ticks"):
-        simulate_futures_market_order(
-            spec=make_spec(), book=make_book(), side="BUY", quantity=1,
-            fee_per_contract="0", now_monotonic=10.1, slippage_ticks="0.5",
-        )
+def test_market_execution_rounds_fractional_slippage_up_to_a_whole_tick():
+    result = simulate_futures_market_order(
+        spec=make_spec(), book=make_book(), side="BUY", quantity=1,
+        fee_per_contract="0", now_monotonic=10.1, slippage_ticks="0.5",
+    )
+    assert result.average_price == Decimal("101")
+    assert result.slippage_ticks == Decimal("1")
