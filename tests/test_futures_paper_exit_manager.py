@@ -262,7 +262,7 @@ def test_exit_manager_rejects_unqualified_symbol(tmp_path):
     assert store.get_position(spec.symbol).quantity == 4
 
 
-def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_path, monkeypatch):
+def test_exit_recovers_unfilled_commit_then_retries_with_new_order_id(tmp_path, monkeypatch):
     import pytest
     import futures.paper_exit_manager as exit_module
 
@@ -276,31 +276,37 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
         reason="SIMULATED_NO_EXECUTABLE_DEPTH",
     )
     original_simulator = exit_module.simulate_futures_market_order
-    monkeypatch.setattr(
-        exit_module, "simulate_futures_market_order",
-        lambda **_kwargs: unfilled_report,
-    )
+    monkeypatch.setattr(exit_module, "simulate_futures_market_order", lambda **_kwargs: unfilled_report)
     original_save = manager.states.save
+    calls = {"count": 0}
 
-    def crash_before_sidecar_commit(symbol, state):
-        manager.states.save = original_save
-        raise RuntimeError("simulated process crash after ledger commit")
+    def crash_after_commit(symbol, state):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("simulated process crash after ledger commit")
+        return original_save(symbol, state)
 
-    manager.states.save = crash_before_sidecar_commit
-    with pytest.raises(RuntimeError, match="simulated process crash"):
+    manager.states.save = crash_after_commit
+    with pytest.raises(RuntimeError, match="after ledger commit"):
         manager.process_symbol("SI-3.27@RTSX", now=now, now_monotonic=100.1)
 
     prior = tuple(order for order in store.list_orders() if order.order_id.startswith("paper-exit-"))
     assert len(prior) == 1
     assert prior[0].status == "CANCELLED"
-    assert prior[0].filled_quantity == 0
     assert store.get_position(spec.symbol).quantity == 4
 
+    restarted = _restart_exit_manager(tmp_path, spec, _book(89, 90, received=102.0))
+    recovered = restarted.process_symbol(
+        spec.symbol, now=now.replace(second=2), now_monotonic=102.1,
+    )
+    assert recovered["status"] == "EXIT_RECOVERED_PARTIAL"
+    assert store.get_position(spec.symbol).quantity == 4
+    assert len([o for o in store.list_orders() if o.order_id.startswith("paper-exit-")]) == 1
+
     monkeypatch.setattr(exit_module, "simulate_futures_market_order", original_simulator)
-    # The retry must use a fresh market snapshot, not the pre-crash book.
-    manager.research.book = _book(89, 90, received=102.0)
-    retried = manager.process_symbol(
-        "SI-3.27@RTSX", now=now.replace(second=2), now_monotonic=102.1,
+    restarted.research.book = _book(89, 90, received=104.0)
+    retried = restarted.process_symbol(
+        spec.symbol, now=now.replace(second=4), now_monotonic=104.1,
     )
     assert retried["status"] == "EXIT_FILLED"
     assert store.get_position(spec.symbol) is None
@@ -308,7 +314,6 @@ def test_exit_retries_with_new_order_id_if_crash_follows_unfilled_commit(tmp_pat
     assert len(orders) == 2
     assert orders[0].order_id != orders[1].order_id
     assert orders[1].status == "FILLED"
-
 
 def test_exit_manager_blocks_book_prices_outside_verified_tick_bands(tmp_path):
     from futures.contracts import PriceTickBand
