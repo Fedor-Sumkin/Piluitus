@@ -561,9 +561,11 @@ def test_get_all_assets_marks_repeated_cursor_as_incomplete(monkeypatch):
         def json(self):
             return self.payload
 
+    calls = {"count": 0}
+
     class AsyncClient:
         def __init__(self, *args, **kwargs):
-            self.calls = 0
+            pass
 
         async def __aenter__(self):
             return self
@@ -572,8 +574,8 @@ def test_get_all_assets_marks_repeated_cursor_as_incomplete(monkeypatch):
             return False
 
         async def get(self, url, *, headers, params=None):
-            self.calls += 1
-            if self.calls == 1:
+            calls["count"] += 1
+            if calls["count"] == 1:
                 return Response({"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": "loop"})
             return Response({"assets": [{"ticker": "EUZ7", "mic": "RTSX"}], "next_cursor": "loop"})
 
@@ -605,9 +607,11 @@ def test_get_all_assets_marks_http_failure_after_partial_page_as_incomplete(monk
         def json(self):
             return self.payload
 
+    calls = {"count": 0}
+
     class AsyncClient:
         def __init__(self, *args, **kwargs):
-            self.calls = 0
+            pass
 
         async def __aenter__(self):
             return self
@@ -616,8 +620,8 @@ def test_get_all_assets_marks_http_failure_after_partial_page_as_incomplete(monk
             return False
 
         async def get(self, url, *, headers, params=None):
-            self.calls += 1
-            if self.calls == 1:
+            calls["count"] += 1
+            if calls["count"] == 1:
                 return Response({"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": "page-2"})
             request = httpx.Request("GET", url)
             response = httpx.Response(503, request=request)
