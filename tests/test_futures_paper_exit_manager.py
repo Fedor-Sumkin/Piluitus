@@ -966,7 +966,7 @@ def test_ledger_audit_accepts_precommit_exit_intent_and_blocks_orphan_order(tmp_
     )
     audit = store.audit_ledger()
     assert not audit.consistent
-    assert any("PENDING_EXIT_ORDER_REPORT_PAIR_INCOMPLETE" in issue for issue in audit.reasons)
+    assert any("PENDING_EXIT_ORDER_REPORT_PAIR_INCOMPLETE" in issue for issue in audit.issues)
 
 
 def test_ledger_audit_rejects_exit_outcome_without_terminal_paper_order(tmp_path):
@@ -980,7 +980,7 @@ def test_ledger_audit_rejects_exit_outcome_without_terminal_paper_order(tmp_path
 
     audit = store.audit_ledger()
     assert not audit.consistent
-    assert any("ORPHAN_EXIT_OUTCOME" in issue for issue in audit.reasons)
+    assert any("ORPHAN_EXIT_OUTCOME" in issue for issue in audit.issues)
 
 
 def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
