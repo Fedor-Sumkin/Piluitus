@@ -940,6 +940,6 @@ def test_ledger_audit_flags_active_position_when_entry_economics_cannot_be_repla
 
     report = store.audit_ledger()
     assert not report.consistent
-    assert "INVALID_DECIMAL:FILL_PRICE:unreplayable-entry" in report.issues
-    assert "INVALID_DECIMAL:ENTRY_PRICE:unreplayable-entry" in report.issues
+    assert "NON_FINITE_DECIMAL:FILL_PRICE:unreplayable-entry" in report.issues
+    assert "NON_FINITE_DECIMAL:ENTRY_PRICE:unreplayable-entry" in report.issues
     assert "POSITION_ENTRY_ECONOMICS_UNRECONSTRUCTABLE:SI-3.27@RTSX" in report.issues
