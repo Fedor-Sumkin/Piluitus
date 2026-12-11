@@ -32,8 +32,23 @@ def _event_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         result = value
     elif isinstance(value, Mapping) and value.get("seconds") is not None:
-        seconds = float(value["seconds"]) + float(value.get("nanos", 0) or 0) / 1e9
-        result = datetime.fromtimestamp(seconds, tz=timezone.utc)
+        try:
+            seconds = Decimal(str(value["seconds"]))
+            nanos = Decimal(str(value.get("nanos", 0) or 0))
+            if (
+                not seconds.is_finite()
+                or not nanos.is_finite()
+                or nanos != nanos.to_integral_value()
+                or nanos < 0
+                or nanos >= Decimal("1000000000")
+            ):
+                raise ValueError("trade timestamp protobuf fields are invalid")
+            epoch = float(seconds + nanos / Decimal("1000000000"))
+            if not isfinite(epoch):
+                raise ValueError("trade timestamp is not finite")
+            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        except (ArithmeticError, TypeError, ValueError, OverflowError, OSError):
+            raise ValueError("trade timestamp protobuf fields are invalid") from None
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         epoch = float(value)
         if not isfinite(epoch):
