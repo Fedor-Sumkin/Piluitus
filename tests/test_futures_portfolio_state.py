@@ -20,7 +20,13 @@ def make_spec(**overrides):
     return FuturesContractSpec(**values)
 
 
-def apply(store, *, fill_id, side, quantity, price, fee="1", order_id="order-1"):
+def apply(store, *, fill_id, side, quantity, price, fee="1", order_id=None):
+    order_id = order_id or f"test-order:{fill_id}"
+    if store.get_order(order_id) is None:
+        store.record_order(
+            order_id=order_id, symbol=make_spec().symbol,
+            side=side, quantity=quantity,
+        )
     return store.apply_fill(
         spec=make_spec(), fill_id=fill_id, order_id=order_id, side=side,
         quantity=quantity, price=price, fee=fee,
