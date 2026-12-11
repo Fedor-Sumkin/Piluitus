@@ -1064,6 +1064,19 @@ class FuturesPaperStateStore:
                         )
                     cycle_realized[symbol] = Decimal(0)
 
+        active_positions = {str(row["symbol"]): row for row in positions}
+        for symbol, position in active_positions.items():
+            stored_position_realized = decimal_value(
+                position["realized_pnl"], f"POSITION_REALIZED_PNL:{symbol}"
+            )
+            if stored_position_realized is not None:
+                ledger_position_realized = cycle_realized.get(symbol, Decimal(0))
+                if stored_position_realized != ledger_position_realized:
+                    issues.append(
+                        f"POSITION_REALIZED_PNL_MISMATCH:{symbol}:"
+                        f"stored={stored_position_realized}:ledger={ledger_position_realized}"
+                    )
+
         for outcome in outcomes:
             fill_id = str(outcome["close_fill_id"])
             if fill_id not in fill_by_id:

@@ -868,3 +868,31 @@ def test_reconciliation_audit_rejects_invalid_reason_payload(tmp_path):
             reasons=["", 42], observed_at=None,
         )
 
+def test_ledger_audit_detects_active_position_realized_pnl_drift(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(
+        store, fill_id="active-pnl-open", side="BUY",
+        quantity=2, price="100", fee="2",
+    )
+    apply(
+        store, fill_id="active-pnl-partial-close", side="SELL",
+        quantity=1, price="105", fee="1",
+    )
+    position = store.get_position("Si-3.27@RTSX")
+    assert position is not None
+    assert position.realized_pnl == Decimal("3")
+    assert store.audit_ledger().consistent
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE positions SET realized_pnl='99' WHERE symbol=?",
+            ("SI-3.27@RTSX",),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any(
+        issue.startswith("POSITION_REALIZED_PNL_MISMATCH:SI-3.27@RTSX")
+        for issue in audit.issues
+    )
+
