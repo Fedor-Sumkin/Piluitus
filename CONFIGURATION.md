@@ -142,3 +142,6 @@ The PAPER exit journal stores maximum favorable/adverse excursion (MFE/MAE),
 MFE in R and estimated net-per-contract terms, plus realized net PnL at final
 close. Repeated unfilled exit attempts and elapsed pending time are surfaced as
 diagnostics; these warnings do not fabricate fills or send broker orders.
+
+
+Каждая запись в `FUTURES_PAPER.fees` обязана явно содержать `currency: "RUB"`. Комиссии без валюты или в иной валюте блокируют конфигурацию: суммы комиссий участвуют в рублёвом риск-бюджете и не конвертируются автоматически.

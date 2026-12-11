@@ -87,6 +87,8 @@ def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None)
         "max_open_positions": 2,
         "fees": {
             "SI-3.27@RTSX": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "4",
                 "execution_per_contract": "2",
                 "exit_per_contract": "2",
@@ -320,6 +322,8 @@ def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
         "max_open_positions": 2,
         "fees": {
             "OTHER@RTSX": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "4",
                 "execution_per_contract": "2",
                 "exit_per_contract": "2",

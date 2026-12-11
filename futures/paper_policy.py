@@ -12,6 +12,9 @@ from typing import Mapping
 from futures.contracts import FuturesContractSpec
 
 
+PAPER_FEE_CURRENCY = "RUB"
+
+
 class FuturesPaperPolicyError(ValueError):
     """Raised when futures PAPER policy is missing, unsafe or malformed."""
 
@@ -46,6 +49,7 @@ class FuturesPaperFeeSchedule:
     round_trip_per_contract: Decimal
     execution_per_contract: Decimal
     exit_per_contract: Decimal
+    currency: str
     source: str
     verified: bool
 
@@ -57,11 +61,16 @@ class FuturesPaperFeeSchedule:
         if not normalized_symbol or normalized_symbol.count("@") != 1:
             raise FuturesPaperPolicyError("fee schedule symbol must include an explicit MIC")
         source = str(raw.get("source", "")).strip()
+        currency = str(raw.get("currency", "")).strip().upper()
         verified = raw.get("verified")
         if source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             raise FuturesPaperPolicyError(f"{symbol}: fee source is not confirmed")
         if verified is not True:
             raise FuturesPaperPolicyError(f"{symbol}: fees are not explicitly verified")
+        if currency != PAPER_FEE_CURRENCY:
+            raise FuturesPaperPolicyError(
+                f"{symbol}: fee currency must be explicitly {PAPER_FEE_CURRENCY} for the PAPER account"
+            )
         round_trip = _decimal(raw.get("round_trip_per_contract"), f"{symbol}.round_trip_per_contract")
         execution = _decimal(raw.get("execution_per_contract"), f"{symbol}.execution_per_contract")
         exit_fee = _decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract")
@@ -69,7 +78,7 @@ class FuturesPaperFeeSchedule:
             raise FuturesPaperPolicyError(f"{symbol}: round_trip_per_contract must equal execution_per_contract + exit_per_contract")
         return cls(symbol=normalized_symbol, round_trip_per_contract=round_trip,
                    execution_per_contract=execution, exit_per_contract=exit_fee,
-                   source=source, verified=True)
+                   currency=currency, source=source, verified=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,8 +137,8 @@ class FuturesPaperRiskConfig:
         if not self.enabled:
             raise FuturesPaperPolicyError("futures PAPER is disabled")
         fee = self.fees.get(str(symbol).strip().upper())
-        if fee is None or not fee.verified:
-            raise FuturesPaperPolicyError(f"{symbol}: verified fee schedule is missing")
+        if fee is None or not fee.verified or fee.currency != PAPER_FEE_CURRENCY:
+            raise FuturesPaperPolicyError(f"{symbol}: verified RUB fee schedule is missing")
         return fee
 
 

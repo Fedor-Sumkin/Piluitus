@@ -30,6 +30,8 @@ def _config(enabled=True):
         },
         "fees": {
             "SI-3.27@RTSX": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "5",
                 "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5",

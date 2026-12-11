@@ -35,6 +35,8 @@ def _config(**changes):
         "max_open_positions": 2,
         "fees": {
             "SI-3.27@RTSX": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "5",
                 "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5",
@@ -58,11 +60,14 @@ def test_enabled_config_requires_all_values_and_verified_fees():
         FuturesPaperRiskConfig.from_mapping({"enabled": True})
     with pytest.raises(FuturesPaperPolicyError, match="not explicitly verified"):
         _config(fees={"SI-3.27@RTSX": {
+            "currency": "RUB",
+
             "round_trip_per_contract": "5", "execution_per_contract": "2.5",
             "exit_per_contract": "2.5", "source": "FINAM", "verified": False,
         }})
     with pytest.raises(FuturesPaperPolicyError, match="must equal"):
-        _config(fees={"SI-3.27@RTSX": {"round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
+        _config(fees={"SI-3.27@RTSX": {"currency": "RUB",
+"round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
 
 
 def test_position_size_obeys_stop_risk_margin_and_quantity_step():
@@ -140,6 +145,8 @@ def test_rejects_unverified_tick_value_and_too_small_budget():
 def test_fee_schedule_rejects_unverified_source_markers(source):
     with pytest.raises(FuturesPaperPolicyError, match="source is not confirmed"):
         _config(fees={"SI-3.27@RTSX": {
+            "currency": "RUB",
+
             "round_trip_per_contract": "5",
             "execution_per_contract": "2.5",
             "exit_per_contract": "2.5",
@@ -151,6 +158,8 @@ def test_fee_schedule_rejects_unverified_source_markers(source):
 def test_fee_schedule_requires_explicit_mic():
     with pytest.raises(FuturesPaperPolicyError, match="explicit MIC"):
         _config(fees={"SI-3.27": {
+            "currency": "RUB",
+
             "round_trip_per_contract": "5",
             "execution_per_contract": "2.5",
             "exit_per_contract": "2.5",
@@ -163,11 +172,29 @@ def test_fee_schedule_rejects_duplicate_symbols_after_normalization():
     with pytest.raises(FuturesPaperPolicyError, match="duplicate fee schedule"):
         _config(fees={
             "SI-3.27@RTSX": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "5", "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
             },
             "si-3.27@rtsx": {
+                "currency": "RUB",
+
                 "round_trip_per_contract": "5", "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
             },
         })
+
+
+def test_fee_schedule_requires_explicit_rub_currency():
+    fees = {"SI-3.27@RTSX": {
+        "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+        "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
+    }}
+    with pytest.raises(FuturesPaperPolicyError, match="fee currency must be explicitly RUB"):
+        _config(fees=fees)
+    fees["SI-3.27@RTSX"]["currency"] = "USD"
+    with pytest.raises(FuturesPaperPolicyError, match="fee currency must be explicitly RUB"):
+        _config(fees=fees)
+    fees["SI-3.27@RTSX"]["currency"] = "RUB"
+    assert _config(fees=fees).fee_for("SI-3.27@RTSX").currency == "RUB"
