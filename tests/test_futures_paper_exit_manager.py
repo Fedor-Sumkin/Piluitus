@@ -116,6 +116,40 @@ def test_partial_profit_closes_only_configured_fraction(tmp_path):
     assert manager.states.get(spec.symbol)["partial_taken"] is True
 
 
+def test_external_partial_close_preserves_existing_exit_protection(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(108, 109))
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    assert manager.process_symbol(
+        spec.symbol, now=now, now_monotonic=100.1,
+    )["status"] == "MANAGED"
+
+    state = manager.states.get(spec.symbol)
+    state["stop_price"] = "100"
+    state["partial_taken"] = True
+    manager.states.save(spec.symbol, state)
+
+    store.record_order(
+        order_id="external-partial-close", symbol=spec.symbol,
+        side="SELL", quantity=2,
+    )
+    store.apply_fill(
+        spec=spec, fill_id="external-partial-close-fill",
+        order_id="external-partial-close", side="SELL",
+        quantity=2, price="105", fee="0",
+    )
+    manager.research.book = _book(102, 103, received=102.0)
+
+    result = manager.process_symbol(
+        spec.symbol, now=now.replace(second=2), now_monotonic=102.1,
+    )
+
+    assert result["status"] == "MANAGED"
+    updated = manager.states.get(spec.symbol)
+    assert updated["stop_price"] == "100"
+    assert updated["partial_taken"] is True
+    assert store.get_position(spec.symbol).quantity == 2
+
+
 def test_stop_loss_closes_position_using_bid_depth(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89,90))
     result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
