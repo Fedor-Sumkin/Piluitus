@@ -674,3 +674,34 @@ def test_get_all_assets_marks_successful_terminal_page_complete(monkeypatch):
     assert diagnostics["complete"] is True
     assert diagnostics["pagination_truncated"] is False
     assert diagnostics["stop_reason"] == "END_OF_CATALOG"
+
+
+
+def test_finam_adapter_rejects_symbol_mic_mismatch():
+    assert parse_finam_futures_contract(
+        valid_asset(symbol="SI-3.27@XNYM"), valid_params()
+    ) is None
+
+
+def test_finam_adapter_rejects_symbol_ticker_mismatch():
+    assert parse_finam_futures_contract(
+        valid_asset(ticker="NG-3.27"), valid_params()
+    ) is None
+
+
+def test_finam_adapter_rejects_ambiguous_symbol_and_missing_mic():
+    assert parse_finam_futures_contract(
+        valid_asset(symbol="SI-3.27@RTSX@XNYM"), valid_params()
+    ) is None
+    assert parse_finam_futures_contract(
+        valid_asset(mic=""), valid_params()
+    ) is None
+
+
+def test_finam_adapter_builds_symbol_only_from_explicit_ticker_and_mic():
+    asset = valid_asset()
+    asset.pop("symbol")
+    spec = parse_finam_futures_contract(asset, valid_params())
+    assert spec is not None
+    assert spec.symbol == "SI-3.27@RTSX"
+    assert spec.exchange == "RTSX"

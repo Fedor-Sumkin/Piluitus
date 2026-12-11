@@ -133,11 +133,24 @@ def parse_finam_futures_contract(
     ticker = str(asset.get("ticker") or "").strip().upper()
     mic = str(asset.get("mic") or "").strip().upper()
     raw_symbol = str(asset.get("symbol") or "").strip().upper()
-    symbol = raw_symbol if "@" in raw_symbol else (
-        f"{ticker}@{mic}" if ticker and mic else ""
-    )
-    if not symbol:
+    if not mic or any(character.isspace() for character in mic):
         return None
+    if raw_symbol:
+        if raw_symbol.count("@") > 1 or any(character.isspace() for character in raw_symbol):
+            return None
+        if "@" in raw_symbol:
+            symbol_root, symbol_mic = raw_symbol.split("@", 1)
+            if not symbol_root or not symbol_mic or symbol_mic != mic:
+                return None
+        else:
+            symbol_root = raw_symbol
+        if ticker and symbol_root != ticker:
+            return None
+        symbol = f"{symbol_root}@{mic}"
+    else:
+        if not ticker or "@" in ticker or any(character.isspace() for character in ticker):
+            return None
+        symbol = f"{ticker}@{mic}"
 
     details = _mapping(asset.get("future_details"))
     price_tick, price_tick_bands = _price_tick_and_bands(asset)
