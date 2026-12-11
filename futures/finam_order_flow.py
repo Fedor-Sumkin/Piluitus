@@ -106,9 +106,16 @@ class FinamOrderFlowShadow:
             or trade_age <= 0
         ):
             raise ValueError("max_trade_age_sec must be finite and positive")
+        self._trade_window = max(10, int(window_value))
         self._trades: dict[str, deque[TradePrint]] = defaultdict(
-            lambda: deque(maxlen=max(10, int(window_value)))
+            lambda: deque(maxlen=self._trade_window)
         )
+        self._trade_ids: dict[str, deque[str]] = defaultdict(
+            lambda: deque(maxlen=self._trade_window)
+        )
+        self._trade_id_sets: dict[str, set[str]] = defaultdict(set)
+        self._last_trade_received: dict[str, float] = {}
+        self._last_trade_event_time: dict[str, datetime] = {}
         self._max_book_age = float(book_age)
         self._max_trade_age = float(trade_age)
 
@@ -155,12 +162,20 @@ class FinamOrderFlowShadow:
             self._previous_books.pop(key, None)
             # A broken book invalidates the combined order-flow context too.
             self._trades.pop(key, None)
+            self._trade_ids.pop(key, None)
+            self._trade_id_sets.pop(key, None)
+            self._last_trade_received.pop(key, None)
+            self._last_trade_event_time.pop(key, None)
 
     def reset_books(self) -> None:
-        """Invalidate all book snapshots; old feed state cannot survive reconnect."""
+        """Invalidate all book and trade state after a feed interruption."""
         self._books.clear()
         self._previous_books.clear()
         self._trades.clear()
+        self._trade_ids.clear()
+        self._trade_id_sets.clear()
+        self._last_trade_received.clear()
+        self._last_trade_event_time.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
         if not isinstance(event, Mapping):
@@ -294,24 +309,31 @@ class FinamOrderFlowShadow:
             self._rejected["malformed_trade"] += 1
             return None
         recent_trades = self._trades[symbol]
-        if recent_trades:
-            latest = recent_trades[-1]
-            # Trade prints are consumed in stream order; delayed/replayed prints
-            # must not contaminate tick-rule classification or trade delta.
-            if (
-                trade.received_monotonic <= latest.received_monotonic
-                or trade.event_time < latest.event_time
-                or (
-                    trade.trade_id is not None
-                    and any(item.trade_id == trade.trade_id for item in recent_trades)
-                )
-            ):
-                # A sequence break makes the buffered tape incomplete. Clear
-                # its derived context rather than exposing a misleading delta.
-                recent_trades.clear()
-                self._rejected["out_of_order_or_duplicate_trade"] += 1
-                return None
+        last_received = self._last_trade_received.get(symbol)
+        last_event_time = self._last_trade_event_time.get(symbol)
+        seen_ids = self._trade_id_sets[symbol]
+        # Compare against a durable in-memory watermark, not only the current
+        # rolling buffer: clearing a broken tape must not erase sequence history.
+        if (
+            (last_received is not None and trade.received_monotonic <= last_received)
+            or (last_event_time is not None and trade.event_time < last_event_time)
+            or (trade.trade_id is not None and trade.trade_id in seen_ids)
+        ):
+            recent_trades.clear()
+            self._rejected["out_of_order_or_duplicate_trade"] += 1
+            return None
         recent_trades.append(trade)
+        self._last_trade_received[symbol] = trade.received_monotonic
+        self._last_trade_event_time[symbol] = trade.event_time
+        if trade.trade_id is not None:
+            id_buffer = self._trade_ids[symbol]
+            id_set = self._trade_id_sets[symbol]
+            if len(id_buffer) == id_buffer.maxlen:
+                expired_id = id_buffer[0]
+                id_buffer.popleft()
+                id_set.discard(expired_id)
+            id_buffer.append(trade.trade_id)
+            id_set.add(trade.trade_id)
         return self.snapshot(symbol, now_monotonic=received)
 
     def latest_book(self, symbol: str) -> OrderBookState | None:
