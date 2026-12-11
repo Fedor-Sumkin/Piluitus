@@ -247,3 +247,10 @@ connected to order routing.
 - The manager converts a stale-write conflict into the explicit EXIT_STATE_CONCURRENT_UPDATE blocker and does not continue with a potentially stale exit decision.
 - Added regression coverage for two independent store instances racing from the same snapshot and migration of a pre-versioned database.
 - This hardens sidecar state writes and the pending-exit intent boundary. It does not replace unique order/fill IDs and immutable simulator reports in the main ledger, and does not introduce broker routing.
+
+
+### Stage 11 CI correction — versioned cycle replacement and guarded deletion
+
+- Fixed new position-cycle initialization to carry forward the sidecar row version before saving a reset stop/trailing state.
+- Sidecar deletion now supports compare-and-swap and is used with the observed version when clearing a closed cycle or completing a recovered exit, preventing a stale process from deleting a newer sidecar revision.
+- Corrected the CAS regression test to capture the pre-write version; the store intentionally updates the supplied mutable state with the committed version for subsequent writes in the same lifecycle.

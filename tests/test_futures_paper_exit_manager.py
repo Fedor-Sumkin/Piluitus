@@ -829,6 +829,7 @@ def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
     current_snapshot = first.get("SI-3.27@RTSX")
     assert stale_snapshot["_store_version"] == current_snapshot["_store_version"]
 
+    current_version = current_snapshot["_store_version"]
     current_snapshot["stop_price"] = "95"
     first.save("SI-3.27@RTSX", current_snapshot)
     stale_snapshot["stop_price"] = "92"
@@ -837,7 +838,7 @@ def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
 
     persisted = second.get("SI-3.27@RTSX")
     assert persisted["stop_price"] == "95"
-    assert persisted["_store_version"] == current_snapshot["_store_version"] + 1
+    assert persisted["_store_version"] == current_version + 1
 
 
 def test_exit_state_store_migrates_legacy_rows(tmp_path):

@@ -205,9 +205,23 @@ class FuturesPaperExitStateStore:
         if isinstance(state, dict):
             state["_store_version"] = next_version
 
-    def delete(self, symbol: str) -> None:
+    def delete(self, symbol: str, *, expected_version: int | None = None) -> None:
+        key = str(symbol).strip().upper()
         with self._lock, self._connect() as db:
-            db.execute("DELETE FROM futures_paper_exit_state WHERE symbol=?", (str(symbol).strip().upper(),))
+            db.execute("BEGIN IMMEDIATE")
+            if expected_version is None:
+                db.execute("DELETE FROM futures_paper_exit_state WHERE symbol=?", (key,))
+            else:
+                row = db.execute(
+                    "SELECT state_version FROM futures_paper_exit_state WHERE symbol=?", (key,)
+                ).fetchone()
+                if row is not None and int(row["state_version"]) != expected_version:
+                    raise FuturesPaperExitError("EXIT_STATE_CONCURRENT_UPDATE")
+                db.execute(
+                    "DELETE FROM futures_paper_exit_state WHERE symbol=? AND state_version=?",
+                    (key, expected_version),
+                )
+            db.commit()
 
     def record_outcome(self, symbol: str, outcome: Mapping[str, Any]) -> None:
         key = str(symbol or "").strip().upper()
@@ -423,7 +437,10 @@ class FuturesPaperExitManager:
         if position is None:
             # Exit sidecar state is keyed by the exact contract, not its ticker
             # root. Never delete another venue/expiry's state as a side effect.
-            self.states.delete(key)
+            self.states.delete(
+                key, expected_version=persisted_state.get("_store_version")
+                if isinstance(persisted_state, dict) else None,
+            )
             return {"symbol": key, "status": "NO_OPEN_POSITION"}
         with self._lock:
             self._counts["positions_checked"] += 1
@@ -474,6 +491,11 @@ class FuturesPaperExitManager:
                 or state.get("position_cycle_id") != cycle_id):
             try:
                 state = self._initial_state(position, profile, spec, cycle_id)
+                # Rebase a new position cycle against the existing sidecar row.
+                # Without carrying its store version, CAS correctly rejects the
+                # first save as an unversioned overwrite of a stale cycle.
+                if isinstance(persisted_state, dict) and persisted_state.get("_store_version") is not None:
+                    state["_store_version"] = persisted_state["_store_version"]
             except FuturesPaperExitError as exc:
                 return self._blocked(key, str(exc))
         else:
@@ -721,7 +743,7 @@ class FuturesPaperExitManager:
                 "filled_quantity": report.filled_quantity,
                 "average_exit_price": str(report.average_price) if report.average_price is not None else None,
             })
-            self.states.delete(symbol)
+            self.states.delete(symbol, expected_version=state.get("_store_version"))
         else:
             if reason == "PARTIAL_PROFIT" and report.filled_quantity > 0:
                 state["partial_taken"] = True
@@ -836,7 +858,7 @@ class FuturesPaperExitManager:
                 "filled_quantity": report.filled_quantity,
                 "average_exit_price": str(report.average_price) if report.average_price is not None else None,
             })
-            self.states.delete(spec.symbol)
+            self.states.delete(spec.symbol, expected_version=state.get("_store_version"))
         else:
             if reason == "PARTIAL_PROFIT" and report.filled_quantity > 0:
                 state["partial_taken"] = True
