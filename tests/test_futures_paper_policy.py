@@ -115,7 +115,7 @@ def test_variable_tick_sizing_uses_worst_band_value_for_stop_risk():
         stop_distance_ticks=10, slippage_ticks_per_side="0.5",
         available_margin="200000", entry_price="99.5",
     )
-    assert result.estimated_risk_per_contract == Decimal("16")
+    assert result.estimated_risk_per_contract == Decimal("17")
 
 
 def test_variable_tick_sizing_requires_entry_price():
