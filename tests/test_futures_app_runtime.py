@@ -260,6 +260,8 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert runtime.paper_control.status()["armed"] is False
     runtime.paper_state.audit_ledger = original_audit
     runtime.paper_state.list_orders = original_list_orders
+    # Refresh the cached readiness snapshot after restoring the healthy ledger.
+    runtime._refresh_paper_ledger_audit()
 
     started = runtime.start_paper()
     assert started["status"] == "RUNNING"

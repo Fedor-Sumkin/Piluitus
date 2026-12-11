@@ -291,3 +291,9 @@ connected to order routing.
 - The existing post-recovery audit remains in place, so both the precondition and recovery result are independently checked before the worker is armed.
 - Added an application-runtime regression test that injects a ledger mismatch and proves pending-order enumeration/recovery is never reached, the worker stays stopped, and operator arming stays disabled.
 - This remains local PAPER-only. It does not enable Finam order routing or LIVE execution.
+
+
+### Stage 14 CI correction — restore the cached ledger readiness snapshot
+
+- The new corruption regression correctly proved that a failed audit blocks before pending-order recovery, but the test then restored the audit method without refreshing the runtime's cached ledger status. The subsequent healthy-start assertion therefore still saw the deliberately injected inconsistent snapshot and failed readiness.
+- The test now explicitly refreshes the ledger audit after restoring the real audit method, matching the runtime's intended recovery from a transient test-only fault. Production fail-closed behavior is unchanged.
