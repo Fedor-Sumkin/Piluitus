@@ -733,3 +733,34 @@ def test_fill_sequence_is_explicit_and_monotonic(tmp_path):
     assert rows == [
         ("sequence-1", 1), ("sequence-2", 2), ("sequence-3", 3),
     ]
+
+
+
+def test_legacy_fill_ledger_migrates_to_explicit_sequence(tmp_path):
+    path = tmp_path / "legacy-paper.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """CREATE TABLE fills (
+                fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, symbol TEXT NOT NULL,
+                side TEXT NOT NULL, quantity INTEGER NOT NULL, price TEXT NOT NULL,
+                fee TEXT NOT NULL, applied_at TEXT NOT NULL
+            )"""
+        )
+        for fill_id in ("legacy-fill-1", "legacy-fill-2"):
+            db.execute(
+                "INSERT INTO fills VALUES(?,?,?,?,?,?,?,?)",
+                (fill_id, fill_id, "SI-3.27@RTSX", "BUY", 1, "100", "0",
+                 "2026-12-11T00:00:00+00:00"),
+            )
+
+    store = FuturesPaperStateStore(path)
+    with sqlite3.connect(path) as db:
+        rows = db.execute(
+            "SELECT fill_id, sequence_id FROM fills ORDER BY sequence_id"
+        ).fetchall()
+        indexes = {
+            row[1] for row in db.execute("PRAGMA index_list(fills)").fetchall()
+        }
+    assert rows == [("legacy-fill-1", 1), ("legacy-fill-2", 2)]
+    assert "idx_fills_sequence_id" in indexes
+    assert store.list_positions() == ()
