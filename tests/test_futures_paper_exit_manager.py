@@ -587,3 +587,54 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
     assert len(outcomes) == 1
     assert outcomes[0]["paper_order_id"] == recovered["paper_order_id"]
     assert restarted.states.get(spec.symbol) is None
+
+
+def test_invalid_exit_recovery_intent_fails_closed_and_preserves_state(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    state = manager._initial_state(store.get_position(spec.symbol), manager.profiles[spec.symbol], spec)
+    state["pending_exit"] = {
+        "order_id": "paper-exit-invalid",
+        "reason": "TAKE_PROFIT",
+        "revision": "not-an-integer",
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "realized_before": "0",
+        "position_realized_before": "0",
+    }
+    manager.states.save(spec.symbol, state)
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_RECOVERY_INTENT_INVALID"
+    assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == "paper-exit-invalid"
+    assert store.get_position(spec.symbol).quantity == 4
+
+
+def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    state = manager._initial_state(store.get_position(spec.symbol), manager.profiles[spec.symbol], spec)
+    state["pending_exit"] = {
+        "order_id": "paper-exit-missing-report",
+        "reason": "TAKE_PROFIT",
+        "revision": 0,
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "realized_before": "0",
+        "position_realized_before": "0",
+    }
+    manager.states.save(spec.symbol, state)
+    store.apply_fill(
+        spec=spec, fill_id="external-close", order_id="external-close",
+        side="SELL", quantity=4, price="100", fee="0",
+    )
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED"
+    assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == "paper-exit-missing-report"
