@@ -479,6 +479,49 @@ def test_ledger_audit_detects_missing_fill_sequence_unique_index(tmp_path):
     assert "MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX" in audit.issues
 
 
+
+@pytest.mark.parametrize(
+    "trigger_name,definition",
+    [
+        ("trg_fills_no_update", "CREATE TRIGGER trg_fills_no_update BEFORE UPDATE ON fills BEGIN SELECT 1; END"),
+        ("trg_fills_no_delete", "CREATE TRIGGER trg_fills_no_delete BEFORE DELETE ON fills BEGIN SELECT 1; END"),
+        ("trg_paper_execution_reports_no_update", "CREATE TRIGGER trg_paper_execution_reports_no_update BEFORE UPDATE ON paper_execution_reports BEGIN SELECT 1; END"),
+        ("trg_paper_execution_reports_no_delete", "CREATE TRIGGER trg_paper_execution_reports_no_delete BEFORE DELETE ON paper_execution_reports BEGIN SELECT 1; END"),
+    ],
+)
+def test_ledger_audit_rejects_noop_immutability_trigger_replacement(tmp_path, trigger_name, definition):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP TRIGGER {trigger_name}")
+        db.execute(definition)
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert f"INVALID_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}" in audit.issues
+
+
+def test_ledger_audit_rejects_non_unique_fill_sequence_index(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP INDEX idx_fills_sequence_id")
+        db.execute("CREATE INDEX idx_fills_sequence_id ON fills(sequence_id)")
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX" in audit.issues
+
+
+def test_ledger_audit_rejects_unique_index_on_wrong_fill_column(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP INDEX idx_fills_sequence_id")
+        db.execute("CREATE UNIQUE INDEX idx_fills_sequence_id ON fills(fill_id)")
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX" in audit.issues
+
+
 def test_ledger_audit_passes_after_partial_close_and_restart(tmp_path):
     path = tmp_path / "paper.sqlite"
     store = FuturesPaperStateStore(path)

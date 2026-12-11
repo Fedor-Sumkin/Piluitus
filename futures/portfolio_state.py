@@ -777,22 +777,48 @@ class FuturesPaperStateStore:
                 "trg_paper_execution_reports_no_update",
                 "trg_paper_execution_reports_no_delete",
             }
-            present_triggers = {
-                str(row["name"])
+            trigger_rows = {
+                str(row["name"]): str(row["sql"] or "")
                 for row in db.execute(
-                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                    "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
                 ).fetchall()
             }
-            for trigger_name in sorted(required_triggers - present_triggers):
-                issues.append(f"MISSING_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
-            indexes = {
-                str(row["name"])
-                for row in db.execute(
-                    "SELECT name FROM sqlite_master WHERE type='index'"
-                ).fetchall()
+            trigger_contracts = {
+                "trg_fills_no_update": ("before update on fills", "raise(abort", "append-only"),
+                "trg_fills_no_delete": ("before delete on fills", "raise(abort", "append-only"),
+                "trg_paper_execution_reports_no_update": (
+                    "before update on paper_execution_reports", "raise(abort", "immutable"
+                ),
+                "trg_paper_execution_reports_no_delete": (
+                    "before delete on paper_execution_reports", "raise(abort", "immutable"
+                ),
             }
-            if "idx_fills_sequence_id" not in indexes:
+            for trigger_name in sorted(required_triggers):
+                definition = trigger_rows.get(trigger_name)
+                if definition is None:
+                    issues.append(f"MISSING_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
+                    continue
+                normalized = " ".join(definition.lower().replace('"', "").split())
+                required_fragments = trigger_contracts[trigger_name]
+                if not all(fragment in normalized for fragment in required_fragments):
+                    issues.append(f"INVALID_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
+
+            sequence_index = None
+            for index_row in db.execute("PRAGMA index_list('fills')").fetchall():
+                if str(index_row["name"]) == "idx_fills_sequence_id":
+                    sequence_index = index_row
+                    break
+            if sequence_index is None:
                 issues.append("MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX")
+            else:
+                index_columns = [
+                    str(row["name"])
+                    for row in db.execute(
+                        "PRAGMA index_info('idx_fills_sequence_id')"
+                    ).fetchall()
+                ]
+                if int(sequence_index["unique"]) != 1 or index_columns != ["sequence_id"]:
+                    issues.append("INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX")
 
             fills = db.execute("SELECT * FROM fills ORDER BY sequence_id").fetchall()
             orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()

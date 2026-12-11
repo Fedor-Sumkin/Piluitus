@@ -306,3 +306,11 @@ connected to order routing.
 - Missing protections produce explicit issue codes and block the existing pre-recovery PAPER startup gate; the audit does not attempt automatic schema repair.
 - Added isolated corruption tests for each missing trigger and the missing unique index. Normal initialization continues to create/migrate these protections for existing databases.
 - No changes to accounting, market-data handling, PAPER execution economics, Finam routing or LIVE behavior.
+
+
+### Stage 16 — verify ledger protection semantics, not object names
+
+- Hardened schema auditing to inspect each immutable-ledger trigger definition and reject same-name no-op replacements.
+- Verify the fill-sequence index is actually UNIQUE and covers exactly the sequence_id column; same-name non-unique or wrong-column indexes now fail closed.
+- Added regression cases for all four no-op trigger replacements and both invalid-index variants.
+- These checks remain read-only and feed the pre-recovery PAPER gate. No automatic repair or LIVE/broker-routing changes.
