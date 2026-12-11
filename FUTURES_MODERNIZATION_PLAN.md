@@ -357,3 +357,12 @@ connected to order routing.
 - The same validated quantity is used consistently for order-fill reconciliation, position-cycle reconstruction, entry-fee replay and exit-outcome fill economics.
 - Added corruption-focused regression coverage for fractional, malformed and non-positive persisted quantities. The tests remove the append-only trigger only inside their isolated database to simulate out-of-band damage.
 - The audit remains read-only and fail-closed. No auto-repair, broker routing or LIVE execution was introduced.
+
+
+### Stage 22 — immutable financial-ledger key constraints
+
+- The read-only audit now verifies that fills, orders, execution reports, realized events and completed trade outcomes retain their expected single-column primary keys.
+- It independently scans persisted rows for duplicate logical keys, so a table recreated without its original constraints cannot silently collapse records in in-memory maps or distort ledger reconciliation.
+- Added corruption tests that recreate realized-event and trade-outcome tables without primary keys and insert duplicate close records; the audit must fail closed with explicit schema and duplicate-key issues.
+- Existing account-level commission and realized-PnL aggregate checks remain in place and continue to compare persisted totals against immutable fills and realized events.
+- No automatic repair or LIVE/broker execution was introduced.

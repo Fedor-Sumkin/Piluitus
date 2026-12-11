@@ -803,6 +803,27 @@ class FuturesPaperStateStore:
                 if not all(fragment in normalized for fragment in required_fragments):
                     issues.append(f"INVALID_LEDGER_IMMUTABILITY_TRIGGER:{trigger_name}")
 
+            required_primary_keys = {
+                "fills": "fill_id",
+                "orders": "order_id",
+                "paper_execution_reports": "order_id",
+                "realized_events": "fill_id",
+                "trade_outcomes": "close_fill_id",
+            }
+            for table_name, expected_column in required_primary_keys.items():
+                primary_key_columns = [
+                    str(column["name"])
+                    for column in sorted(
+                        db.execute(f"PRAGMA table_info('{table_name}')").fetchall(),
+                        key=lambda column: int(column["pk"]),
+                    )
+                    if int(column["pk"]) > 0
+                ]
+                if primary_key_columns != [expected_column]:
+                    issues.append(
+                        f"INVALID_LEDGER_PRIMARY_KEY:{table_name}:{expected_column}"
+                    )
+
             sequence_index = None
             for index_row in db.execute("PRAGMA index_list('fills')").fetchall():
                 if str(index_row["name"]) == "idx_fills_sequence_id":
@@ -861,6 +882,23 @@ class FuturesPaperStateStore:
                 "futures_paper_exit_state", "futures_paper_exit_outcomes"
             }.issubset(sidecar_tables):
                 issues.append("PAPER_EXIT_SIDECAR_SCHEMA_INCOMPLETE")
+
+        def audit_unique_keys(rows: Sequence[sqlite3.Row], field: str, table: str) -> None:
+            seen: set[str] = set()
+            duplicates: set[str] = set()
+            for row in rows:
+                value = str(row[field])
+                if value in seen:
+                    duplicates.add(value)
+                seen.add(value)
+            for value in sorted(duplicates):
+                issues.append(f"DUPLICATE_LEDGER_KEY:{table}:{value}")
+
+        audit_unique_keys(fills, "fill_id", "fills")
+        audit_unique_keys(orders, "order_id", "orders")
+        audit_unique_keys(execution_reports, "order_id", "paper_execution_reports")
+        audit_unique_keys(realized_events, "fill_id", "realized_events")
+        audit_unique_keys(outcomes, "close_fill_id", "trade_outcomes")
 
         sequence_ids: set[int] = set()
         for row in fills:
