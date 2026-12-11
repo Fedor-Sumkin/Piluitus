@@ -113,3 +113,41 @@ def test_rejects_unverified_tick_value_and_too_small_budget():
             stop_distance_ticks=10000, slippage_ticks_per_side="0",
             available_margin="1000",
         )
+
+
+
+@pytest.mark.parametrize("source", ["unknown", "unconfirmed", "none", "null", "n/a", ""])
+def test_fee_schedule_rejects_unverified_source_markers(source):
+    with pytest.raises(FuturesPaperPolicyError, match="source is not confirmed"):
+        _config(fees={"SI-3.27@RTSX": {
+            "round_trip_per_contract": "5",
+            "execution_per_contract": "2.5",
+            "exit_per_contract": "2.5",
+            "source": source,
+            "verified": True,
+        }})
+
+
+def test_fee_schedule_requires_explicit_mic():
+    with pytest.raises(FuturesPaperPolicyError, match="explicit MIC"):
+        _config(fees={"SI-3.27": {
+            "round_trip_per_contract": "5",
+            "execution_per_contract": "2.5",
+            "exit_per_contract": "2.5",
+            "source": "FINAM_OFFICIAL_TARIFF",
+            "verified": True,
+        }})
+
+
+def test_fee_schedule_rejects_duplicate_symbols_after_normalization():
+    with pytest.raises(FuturesPaperPolicyError, match="duplicate fee schedule"):
+        _config(fees={
+            "SI-3.27@RTSX": {
+                "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+                "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
+            },
+            "si-3.27@rtsx": {
+                "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+                "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
+            },
+        })

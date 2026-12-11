@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -130,3 +130,36 @@ def test_pnl_rejects_price_not_aligned_to_its_dynamic_tick_band():
     )
     with pytest.raises(FuturesEconomicsError, match="exit price"):
         calculate_gross_pnl(spec, "99.99", "100.01", 1, "BUY")
+
+
+
+@pytest.mark.parametrize("field,value", [
+    ("is_tradable", "true"),
+    ("is_tradable", 1),
+    ("is_perpetual", "false"),
+    ("is_perpetual", 0),
+])
+def test_contract_rejects_non_boolean_trading_flags(field, value):
+    with pytest.raises(ValueError, match=f"{field} must be boolean"):
+        make_spec(**{field: value})
+
+
+@pytest.mark.parametrize("field,value", [
+    ("expiration_date", "2027-03-18"),
+    ("last_trade_date", datetime(2027, 3, 18)),
+])
+def test_contract_rejects_non_date_expiry_metadata(field, value):
+    from datetime import datetime
+    with pytest.raises(ValueError, match=f"{field} must be a date"):
+        make_spec(**{field: value})
+
+
+@pytest.mark.parametrize("source", ["unknown", "unconfirmed", "none", "n/a", ""])
+def test_contract_rejects_unverified_source_for_supplied_tick_value(source):
+    with pytest.raises(ValueError, match="tick_value_source"):
+        make_spec(tick_value_source=source)
+
+
+def test_contract_rejects_unverified_price_cost_source():
+    with pytest.raises(ValueError, match="price_cost_source"):
+        make_spec(price_cost=Decimal("10"), price_cost_source="n/a")

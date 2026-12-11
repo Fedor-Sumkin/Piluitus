@@ -229,3 +229,13 @@ def test_contract_without_tick_bands_keeps_fixed_tick_behavior():
     spec = _spec()
     assert spec.price_tick_for("123.45") == Decimal("1")
     assert spec.price_tick_for("not-a-price") is None
+
+
+
+def test_registry_blocks_unconfirmed_metadata_source_markers():
+    registry = FuturesContractRegistry()
+    for source in ("unconfirmed", "none", "null", "n/a"):
+        registry.replace([_spec(metadata_source=source)])
+        result = registry.readiness("SI-3.27@RTSX")
+        assert not result.ready
+        assert "CONTRACT_METADATA_SOURCE_UNCONFIRMED" in result.reasons

@@ -53,9 +53,12 @@ class FuturesPaperFeeSchedule:
     def from_mapping(cls, symbol: str, raw: Mapping[str, object]) -> "FuturesPaperFeeSchedule":
         if not isinstance(raw, Mapping):
             raise FuturesPaperPolicyError(f"{symbol}: fee schedule must be an object")
+        normalized_symbol = str(symbol or "").strip().upper()
+        if not normalized_symbol or normalized_symbol.count("@") != 1:
+            raise FuturesPaperPolicyError("fee schedule symbol must include an explicit MIC")
         source = str(raw.get("source", "")).strip()
         verified = raw.get("verified")
-        if not source or source.lower() in {"unknown", "unconfirmed"}:
+        if source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             raise FuturesPaperPolicyError(f"{symbol}: fee source is not confirmed")
         if verified is not True:
             raise FuturesPaperPolicyError(f"{symbol}: fees are not explicitly verified")
@@ -64,7 +67,7 @@ class FuturesPaperFeeSchedule:
         exit_fee = _decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract")
         if round_trip != execution + exit_fee:
             raise FuturesPaperPolicyError(f"{symbol}: round_trip_per_contract must equal execution_per_contract + exit_per_contract")
-        return cls(symbol=str(symbol).strip().upper(), round_trip_per_contract=round_trip,
+        return cls(symbol=normalized_symbol, round_trip_per_contract=round_trip,
                    execution_per_contract=execution, exit_per_contract=exit_fee,
                    source=source, verified=True)
 
@@ -104,10 +107,12 @@ class FuturesPaperRiskConfig:
         fee_raw = raw.get("fees")
         if not isinstance(fee_raw, Mapping) or not fee_raw:
             raise FuturesPaperPolicyError("verified per-contract fee schedules are required")
-        fees = {
-            str(symbol).strip().upper(): FuturesPaperFeeSchedule.from_mapping(str(symbol), schedule)
-            for symbol, schedule in fee_raw.items()
-        }
+        fees = {}
+        for raw_symbol, schedule in fee_raw.items():
+            normalized_symbol = str(raw_symbol or "").strip().upper()
+            if normalized_symbol in fees:
+                raise FuturesPaperPolicyError(f"duplicate fee schedule symbol: {normalized_symbol}")
+            fees[normalized_symbol] = FuturesPaperFeeSchedule.from_mapping(normalized_symbol, schedule)
         return cls(
             enabled=True,
             starting_equity=_decimal(raw["starting_equity"], "starting_equity", positive=True),
@@ -157,6 +162,8 @@ def calculate_futures_paper_position_size(
         raise FuturesPaperPolicyError("stop_distance_ticks must be a positive integer")
     if direction not in {"BUY", "SELL"}:
         raise FuturesPaperPolicyError("direction must be BUY or SELL")
+    if not isinstance(contract, FuturesContractSpec):
+        raise FuturesPaperPolicyError("contract must be a validated FuturesContractSpec")
     fees = config.fee_for(contract.symbol)
     if entry_price is None and contract.price_tick_bands:
         raise FuturesPaperPolicyError("entry_price is required for variable tick bands")

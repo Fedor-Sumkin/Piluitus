@@ -6,7 +6,7 @@ must remain missing and block the dependent trading operation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -26,6 +26,13 @@ def _positive_int(value: Any, *, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{field_name} must be a positive integer")
     return value
+
+
+def _verified_source(value: Any, *, field_name: str) -> str:
+    source = str(value or "").strip()
+    if source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
+        raise ValueError(f"{field_name} must identify a verified source")
+    return source
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,19 +106,31 @@ class FuturesContractSpec:
         object.__setattr__(self, "exchange", exchange)
         object.__setattr__(self, "currency", currency)
 
+        if not isinstance(self.is_perpetual, bool):
+            raise ValueError("is_perpetual must be boolean")
+        if not isinstance(self.is_tradable, bool):
+            raise ValueError("is_tradable must be boolean")
+        for name in ("expiration_date", "last_trade_date"):
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, date) or isinstance(value, datetime)):
+                raise ValueError(f"{name} must be a date or None")
+
         object.__setattr__(self, "price_tick", as_decimal(self.price_tick, field_name="price_tick"))
         if self.tick_value is not None:
             object.__setattr__(self, "tick_value", as_decimal(self.tick_value, field_name="tick_value"))
-            if not str(self.tick_value_source or "").strip():
-                raise ValueError("tick_value_source is required when tick_value is supplied")
+            object.__setattr__(self, "tick_value_source", _verified_source(
+                self.tick_value_source, field_name="tick_value_source"
+            ))
+        else:
+            object.__setattr__(self, "tick_value_source", str(self.tick_value_source or "unknown").strip())
         if self.price_cost is not None:
             object.__setattr__(self, "price_cost", as_decimal(self.price_cost, field_name="price_cost"))
-            if not str(self.price_cost_source or "").strip():
-                raise ValueError("price_cost_source is required when price_cost is supplied")
-        object.__setattr__(
-            self, "price_cost_source",
-            str(self.price_cost_source or "unknown").strip(),
-        )
+            object.__setattr__(self, "price_cost_source", _verified_source(
+                self.price_cost_source, field_name="price_cost_source"
+            ))
+        else:
+            object.__setattr__(self, "price_cost_source", str(self.price_cost_source or "unknown").strip())
+        object.__setattr__(self, "metadata_source", str(self.metadata_source or "unknown").strip())
         if self.contract_size is not None:
             object.__setattr__(self, "contract_size", as_decimal(self.contract_size, field_name="contract_size"))
         for name in ("initial_margin_long", "initial_margin_short"):
@@ -144,7 +163,7 @@ class FuturesContractSpec:
     def has_verified_price_cost(self) -> bool:
         return (
             self.price_cost is not None
-            and self.price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+            and self.price_cost_source.lower() not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
         )
 
     @property
@@ -156,7 +175,7 @@ class FuturesContractSpec:
             return False
         return (
             self.tick_value is not None
-            and self.tick_value_source.lower() not in {"", "unknown", "unconfirmed"}
+            and self.tick_value_source.lower() not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
         )
 
     def tick_value_for(self, price: Decimal | int | str) -> Decimal | None:
@@ -168,7 +187,7 @@ class FuturesContractSpec:
             return tick * self.price_cost
         if self.price_tick_bands:
             return None
-        if self.tick_value is None or self.tick_value_source.lower() in {"", "unknown", "unconfirmed"}:
+        if self.tick_value is None or self.tick_value_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             return None
         return self.tick_value
 

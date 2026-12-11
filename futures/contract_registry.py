@@ -89,7 +89,7 @@ class FuturesContractRegistry:
             reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
         elif today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
             reasons.append("CONTRACT_EXPIRED")
-        if not spec.metadata_source or spec.metadata_source == "unknown":
+        if spec.metadata_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
         return FuturesContractReadiness(key, not reasons, tuple(reasons))
 
