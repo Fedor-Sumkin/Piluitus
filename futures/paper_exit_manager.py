@@ -713,6 +713,7 @@ class FuturesPaperExitManager:
             with self._lock:
                 self._counts["errors"] += 1
             return self._blocked(position.symbol, f"EXIT_EXECUTION_ERROR:{type(exc).__name__}")
+        state.pop("pending_exit", None)
         state["revision"] = revision + 1
         state["attempts"] = int(state.get("attempts", 0)) + 1
         state["last_attempt_at"] = now.isoformat()
