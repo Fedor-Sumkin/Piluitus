@@ -658,7 +658,10 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
 
 def test_invalid_exit_recovery_intent_fails_closed_and_preserves_state(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(101, 102))
-    state = manager._initial_state(store.get_position(spec.symbol), manager.profiles[spec.symbol], spec)
+    state = manager._initial_state(
+        store.get_position(spec.symbol), manager.profiles[spec.symbol], spec,
+        store.get_position_cycle_id(spec.symbol),
+    )
     state["pending_exit"] = {
         "order_id": "paper-exit-invalid",
         "reason": "TAKE_PROFIT",
@@ -682,7 +685,10 @@ def test_invalid_exit_recovery_intent_fails_closed_and_preserves_state(tmp_path)
 
 def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(101, 102))
-    state = manager._initial_state(store.get_position(spec.symbol), manager.profiles[spec.symbol], spec)
+    state = manager._initial_state(
+        store.get_position(spec.symbol), manager.profiles[spec.symbol], spec,
+        store.get_position_cycle_id(spec.symbol),
+    )
     state["pending_exit"] = {
         "order_id": "paper-exit-missing-report",
         "reason": "TAKE_PROFIT",
