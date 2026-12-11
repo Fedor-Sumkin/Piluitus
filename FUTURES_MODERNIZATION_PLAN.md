@@ -277,3 +277,9 @@ connected to order routing.
 - Fixed PAPER order/report identity validation to normalize the report's exact `SYMBOL@MIC` before comparison. Ticker case is not identity-significant, while explicit MIC, symbol structure, side and strict integer requested quantity remain mandatory.
 - The ledger audit already applied the same canonicalization; this aligns the write boundary with recovery/audit behavior and preserves rejection of malformed or genuinely mismatched contract identities.
 - Corrected four regression failures caused by mixed-case legacy/test report symbols. No simulator, portfolio accounting or broker-routing behavior changed.
+
+
+### Stage 13 CI follow-up — corruption-test isolation
+
+- Updated the invalid persisted slippage audit test to explicitly drop the immutable-report UPDATE trigger only in its isolated test database before simulating out-of-band corruption.
+- Production immutability remains enforced; the test now reaches the intended ledger-audit validation instead of failing prematurely at the database guard.

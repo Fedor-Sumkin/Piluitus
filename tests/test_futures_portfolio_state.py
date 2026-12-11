@@ -585,6 +585,8 @@ def test_ledger_audit_rejects_invalid_persisted_slippage_ticks(tmp_path, slippag
     )
     payload["slippage_ticks"] = slippage_ticks
     with sqlite3.connect(store.database_path) as db:
+        # Simulate out-of-band database corruption; production evidence stays immutable.
+        db.execute("DROP TRIGGER IF EXISTS trg_paper_execution_reports_no_update")
         db.execute(
             "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
             (json.dumps(payload), "slippage-audit"),
