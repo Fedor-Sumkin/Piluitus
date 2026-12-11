@@ -771,3 +771,46 @@ def test_same_side_average_cannot_invert_persisted_exit_bracket(tmp_path):
             order for order in store.list_orders()
             if order.order_id.startswith("paper-exit-")
         ]
+
+
+def test_exit_processing_is_serialized_per_contract(tmp_path, monkeypatch):
+    import threading
+
+    manager, _, spec = _manager(tmp_path, _book("100", "101"))
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    second_entered = threading.Event()
+    calls = []
+
+    def controlled(symbol, *, now, now_monotonic, observation=None):
+        calls.append(threading.current_thread().name)
+        if len(calls) == 1:
+            first_entered.set()
+            assert release_first.wait(2)
+        else:
+            second_entered.set()
+        return {"symbol": symbol, "status": "MANAGED"}
+
+    monkeypatch.setattr(manager, "_process_symbol_unlocked", controlled)
+    moment = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    first = threading.Thread(
+        target=manager.process_symbol,
+        kwargs={"symbol": spec.symbol, "now": moment, "now_monotonic": 100.1},
+        name="first-exit",
+    )
+    second = threading.Thread(
+        target=manager.process_symbol,
+        kwargs={"symbol": spec.symbol, "now": moment, "now_monotonic": 100.2},
+        name="second-exit",
+    )
+    first.start()
+    assert first_entered.wait(2)
+    second.start()
+    assert not second_entered.wait(0.05)
+    release_first.set()
+    first.join(2)
+    second.join(2)
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert second_entered.is_set()
+    assert calls == ["first-exit", "second-exit"]
