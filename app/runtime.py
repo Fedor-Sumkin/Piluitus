@@ -324,20 +324,15 @@ class FuturesRuntime:
     def _contract_summary(self) -> dict[str, Any]:
         diagnostics = self.registry.diagnostics()
         contracts = diagnostics.get("contracts", [])
-        blocked: dict[str, int] = {}
-        ready = 0
-        for contract in contracts:
-            if contract.get("readiness"):
-                ready += 1
-            for reason in contract.get("reasons", []):
-                blocked[reason] = blocked.get(reason, 0) + 1
         return {
             "count": diagnostics.get("count", 0),
             "updated_at": diagnostics.get("updated_at"),
             "catalog_complete": diagnostics.get("catalog_complete", False),
             "discovery": diagnostics.get("discovery", {}),
-            "ready_count": ready,
-            "blocked_reasons": blocked,
+            "ready_count": diagnostics.get("ready_count", 0),
+            "blocked_count": diagnostics.get("blocked_count", 0),
+            "metadata_conflicted_count": diagnostics.get("metadata_conflicted_count", 0),
+            "blocked_reasons": diagnostics.get("readiness_reason_counts", {}),
             "sample": contracts[:20],
         }
 

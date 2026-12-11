@@ -97,6 +97,34 @@ def test_contract_refresh_filters_mic_and_requires_exact_unit_binding() -> None:
     asyncio.run(run())
 
 
+def test_contract_summary_uses_registry_aggregates_without_recounting():
+    runtime = FuturesRuntime()
+    runtime.registry.replace(
+        [
+            FuturesContractSpec(
+                symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+                price_tick=Decimal("10"), tick_value=None,
+                metadata_conflicts=("PRICE_TICK_SOURCE_CONFLICT",),
+            ),
+            FuturesContractSpec(
+                symbol="SiH7@RTSX", exchange="RTSX", currency="RUB",
+                price_tick=Decimal("1"), tick_value=None,
+            ),
+        ],
+        catalog_complete=False,
+        discovery_diagnostics={"status": "PARTIAL_METADATA"},
+    )
+
+    summary = runtime._contract_summary()
+    assert summary["count"] == 2
+    assert summary["ready_count"] == 0
+    assert summary["blocked_count"] == 2
+    assert summary["metadata_conflicted_count"] == 1
+    assert summary["blocked_reasons"]["CONTRACT_CATALOG_INCOMPLETE"] == 2
+    assert summary["blocked_reasons"]["PRICE_TICK_SOURCE_CONFLICT"] == 1
+    assert summary["discovery"]["status"] == "PARTIAL_METADATA"
+
+
 def test_registry_symbol_without_exact_unit_evidence_is_not_subscribed() -> None:
     runtime = FuturesRuntime(order_flow_units={
         "RIH7": {"quantity_unit": "CONTRACTS", "book_lot_size": 1}
