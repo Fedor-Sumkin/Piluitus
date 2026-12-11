@@ -44,19 +44,38 @@ class FuturesMarketDataManager:
         max_book_age_sec: float = 1.5, max_trade_age_sec: float = 3.0,
         max_queue_depth_for_ready: int = 100,
     ):
+        def positive_integer(value: Any, name: str) -> int:
+            if isinstance(value, bool):
+                raise ValueError(f"{name} must be a positive integer")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"{name} must be a positive integer") from None
+            if not isfinite(parsed) or parsed <= 0 or not parsed.is_integer():
+                raise ValueError(f"{name} must be a positive integer")
+            return int(parsed)
+
+        def positive_seconds(value: Any, name: str) -> float:
+            if isinstance(value, bool):
+                raise ValueError(f"{name} must be finite and positive")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"{name} must be finite and positive") from None
+            if not isfinite(parsed) or parsed <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+            return parsed
+
+        capacity = positive_integer(queue_capacity, "queue_capacity")
         self.broker = broker
         self.on_event = on_event
         self.on_disconnect = on_disconnect
-        self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, int(queue_capacity)))
-        raw_book_age = float(max_book_age_sec)
-        raw_trade_age = float(max_trade_age_sec)
-        self.max_book_age_sec = (
-            raw_book_age if isfinite(raw_book_age) and raw_book_age > 0 else 0.0
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, capacity))
+        self.max_book_age_sec = positive_seconds(max_book_age_sec, "max_book_age_sec")
+        self.max_trade_age_sec = positive_seconds(max_trade_age_sec, "max_trade_age_sec")
+        self.max_queue_depth_for_ready = max(
+            1, positive_integer(max_queue_depth_for_ready, "max_queue_depth_for_ready")
         )
-        self.max_trade_age_sec = (
-            raw_trade_age if isfinite(raw_trade_age) and raw_trade_age > 0 else 0.0
-        )
-        self.max_queue_depth_for_ready = max(1, int(max_queue_depth_for_ready))
         self._last_event_monotonic: dict[str, float | None] = {
             "order_book": None, "trades": None,
         }
