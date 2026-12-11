@@ -70,12 +70,13 @@ class FuturesMarketDataManager:
         self.broker = broker
         self.on_event = on_event
         self.on_disconnect = on_disconnect
-        self.queue: asyncio.Queue = asyncio.Queue(maxsize=max(100, capacity))
+        ready_depth = positive_integer(max_queue_depth_for_ready, "max_queue_depth_for_ready")
+        if ready_depth > capacity:
+            raise ValueError("max_queue_depth_for_ready cannot exceed queue_capacity")
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=capacity)
         self.max_book_age_sec = positive_seconds(max_book_age_sec, "max_book_age_sec")
         self.max_trade_age_sec = positive_seconds(max_trade_age_sec, "max_trade_age_sec")
-        self.max_queue_depth_for_ready = max(
-            1, positive_integer(max_queue_depth_for_ready, "max_queue_depth_for_ready")
-        )
+        self.max_queue_depth_for_ready = ready_depth
         self._last_event_monotonic: dict[str, float | None] = {
             "order_book": None, "trades": None,
         }
@@ -87,7 +88,7 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0}
         self._connected = False
         self._stream_generation = 0
 
@@ -101,7 +102,7 @@ class FuturesMarketDataManager:
         self._stream_generation += 1
         self._drain_queue()
         self._error = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0}
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
@@ -255,7 +256,18 @@ class FuturesMarketDataManager:
             await self._notify_disconnect()
             self._status = "STOPPED" if self._stop.is_set() else "FAILED"
 
+    @staticmethod
+    def _event_symbol(event: dict[str, Any]) -> str:
+        return str(
+            event.get("symbol") or event.get("ticker") or event.get("security_code") or ""
+        ).strip().upper()
+
     async def _enqueue(self, event: dict[str, Any], *, replaceable: bool) -> None:
+        symbol = self._event_symbol(event)
+        if self.symbols and symbol not in self.symbols:
+            self._counts["rejected"] += 1
+            self._counts["unconfigured_symbol"] += 1
+            return
         event["_stream_generation"] = self._stream_generation
         kind = str(event.get("event_type") or "").upper()
         if kind == "ORDER_BOOK":
@@ -293,6 +305,11 @@ class FuturesMarketDataManager:
                     if generation != self._stream_generation:
                         self._counts["session_dropped"] += 1
                         continue
+                    symbol = self._event_symbol(event)
+                    if self.symbols and symbol not in self.symbols:
+                        self._counts["rejected"] += 1
+                        self._counts["unconfigured_symbol"] += 1
+                        continue
                     now = time.monotonic()
                     age = now - received
                     if (
@@ -312,10 +329,6 @@ class FuturesMarketDataManager:
                     )
                     if feed_key:
                         self._last_event_monotonic[feed_key] = now
-                        raw_symbol = str(
-                            event.get("symbol") or event.get("ticker") or event.get("security_code") or ""
-                        ).strip().upper()
-                        symbol = raw_symbol
                         symbol_health = self._symbol_event_monotonic.get(symbol)
                         if symbol_health is not None:
                             symbol_health[feed_key] = now
@@ -405,6 +418,11 @@ class FuturesMarketDataManager:
                     ),
                 },
             }
+        all_symbols_ready = bool(self.symbols) and all(
+            item["ready_for_paper"] for item in symbol_health.values()
+        )
+        if not all_symbols_ready:
+            ready_reasons.append("CONTRACT_MARKET_DATA_NOT_READY")
         return {
             "status": self._status, "connected": self._connected,
             "symbols": list(self.symbols),
@@ -412,7 +430,7 @@ class FuturesMarketDataManager:
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "counts": dict(self._counts), "queue_depth": queue_depth,
             "stream_generation": self._stream_generation,
-            "ready_for_paper": not ready_reasons,
+            "ready_for_paper": not ready_reasons and all_symbols_ready,
             "readiness_reasons": ready_reasons,
             "feed_health": {
                 "order_book": book_health,

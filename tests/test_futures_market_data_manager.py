@@ -476,3 +476,61 @@ def test_market_manager_rejects_invalid_freshness_and_queue_configuration():
             pass
         else:
             raise AssertionError(f"invalid market manager config accepted: {options!r}")
+
+
+
+def test_market_queue_uses_configured_capacity_and_bounds_ready_threshold():
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None,
+        queue_capacity=7, max_queue_depth_for_ready=5,
+    )
+    assert manager.queue.maxsize == 7
+    try:
+        FuturesMarketDataManager(
+            FakeBroker(), lambda event: None,
+            queue_capacity=7, max_queue_depth_for_ready=8,
+        )
+    except ValueError as exc:
+        assert "cannot exceed queue_capacity" in str(exc)
+    else:
+        raise AssertionError("ready threshold above queue capacity was accepted")
+
+
+def test_unconfigured_symbol_is_rejected_before_it_can_refresh_feed_health():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._symbol_event_monotonic = {
+        "RIH7@RTSX": {"order_book": None, "trades": None},
+    }
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK",
+            "symbol": "RIH7@OTHER",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=True)
+        assert manager.queue.empty()
+        status = manager.status()
+        assert status["counts"]["unconfigured_symbol"] == 1
+        assert status["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        assert status["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is False
+
+    asyncio.run(scenario())
+
+
+def test_global_paper_readiness_requires_every_subscribed_contract():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._connected = True
+    now = time.monotonic()
+    manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
+    manager._last_event_monotonic = {"order_book": now, "trades": now}
+    manager._symbol_event_monotonic = {
+        "RIH7@RTSX": {"order_book": now, "trades": now},
+        "SIH7@RTSX": {"order_book": now, "trades": None},
+    }
+
+    status = manager.status()
+    assert status["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is True
+    assert status["symbol_health"]["SIH7@RTSX"]["ready_for_paper"] is False
+    assert status["ready_for_paper"] is False
+    assert "CONTRACT_MARKET_DATA_NOT_READY" in status["readiness_reasons"]
