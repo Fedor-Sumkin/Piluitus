@@ -965,3 +965,76 @@ def test_ledger_audit_flags_active_position_when_entry_economics_cannot_be_repla
     assert "NON_FINITE_DECIMAL:FILL_PRICE:unreplayable-entry" in report.issues
     assert "NON_FINITE_DECIMAL:ENTRY_PRICE:unreplayable-entry" in report.issues
     assert "POSITION_ENTRY_ECONOMICS_UNRECONSTRUCTABLE:SI-3.27@RTSX" in report.issues
+
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "value", "issue"),
+    [
+        ("fills", "applied_at", "not-a-timestamp", "INVALID_TIMESTAMP:FILL_APPLIED_AT:timestamp-fill"),
+        ("fills", "applied_at", "2026-12-11T12:00:00", "NAIVE_TIMESTAMP:FILL_APPLIED_AT:timestamp-fill"),
+        ("realized_events", "occurred_at", "bad", "INVALID_TIMESTAMP:REALIZED_EVENT_AT:timestamp-close"),
+        ("trade_outcomes", "closed_at", "2026-12-11T12:00:00", "NAIVE_TIMESTAMP:TRADE_OUTCOME_AT:timestamp-close"),
+    ],
+)
+def test_ledger_audit_detects_invalid_ledger_timestamps(
+    tmp_path, table, column, value, issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="timestamp-open", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="timestamp-close", side="SELL", quantity=1, price="101", fee="0")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"UPDATE {table} SET {column}=? WHERE " +
+                   ("fill_id='timestamp-open'" if table == "fills" else
+                    "fill_id='timestamp-close'" if table == "realized_events" else
+                    "close_fill_id='timestamp-close'"), (value,))
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue in report.issues
+
+
+def test_ledger_audit_detects_order_timestamp_regression_and_invalid_side(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="order-time-audit", symbol="Si-3.27@RTSX",
+        side="BUY", quantity=1,
+    )
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE orders SET side='HOLD', created_at=?, updated_at=? WHERE order_id=?",
+            ("2026-12-11T12:00:00+00:00", "2026-12-11T11:00:00+00:00", "order-time-audit"),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_ORDER_SIDE:order-time-audit" in report.issues
+    assert "ORDER_TIMESTAMP_REGRESSION:order-time-audit" in report.issues
+
+
+def test_ledger_audit_detects_corrupt_reconciliation_metadata(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    event_id = store.record_reconciliation(
+        source="FINAM_PAPER", trusted=True, consistent=True,
+        reasons=(), observed_at=None,
+    )
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE reconciliation_events SET trusted=2, reasons_json='{}' WHERE id=?",
+            (event_id,),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert f"INVALID_RECONCILIATION_TRUST_FLAG:{event_id}" in report.issues
+    assert f"INVALID_RECONCILIATION_REASONS:{event_id}" in report.issues
+
+
+def test_ledger_audit_is_read_only_with_reconciliation_history(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_reconciliation(
+        source="FINAM_PAPER", trusted=True, consistent=True,
+        reasons=("OK",), observed_at=datetime.now(timezone.utc),
+    )
+    before = store.export_state()
+    first = store.audit_ledger()
+    second = store.audit_ledger()
+    assert first.consistent and second.consistent
+    assert store.export_state() == before

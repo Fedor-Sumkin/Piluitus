@@ -725,6 +725,20 @@ class FuturesPaperStateStore:
                 return None
             return parsed
 
+        def timestamp_value(value: Any, label: str) -> datetime | None:
+            if not isinstance(value, str) or not value.strip():
+                issues.append(f"INVALID_TIMESTAMP:{label}")
+                return None
+            try:
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            except (TypeError, ValueError, OverflowError):
+                issues.append(f"INVALID_TIMESTAMP:{label}")
+                return None
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                issues.append(f"NAIVE_TIMESTAMP:{label}")
+                return None
+            return parsed.astimezone(timezone.utc)
+
         with self._connect() as db:
             db.execute("BEGIN")
             integrity_rows = db.execute("PRAGMA quick_check").fetchall()
@@ -747,6 +761,9 @@ class FuturesPaperStateStore:
             outcomes = db.execute(
                 "SELECT * FROM trade_outcomes ORDER BY close_fill_id"
             ).fetchall()
+            reconciliation_events = db.execute(
+                "SELECT * FROM reconciliation_events ORDER BY id"
+            ).fetchall()
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
 
         sequence_ids: set[int] = set()
@@ -763,15 +780,35 @@ class FuturesPaperStateStore:
         orders_by_id = {str(row["order_id"]): row for row in orders}
         fills_by_id = {str(row["fill_id"]): row for row in fills}
         for row in orders:
+            order_id = str(row["order_id"])
             try:
                 _exact_contract_symbol(row["symbol"])
             except FuturesPaperStateError:
-                issues.append(f"INVALID_ORDER_CONTRACT_IDENTITY:{row['order_id']}")
+                issues.append(f"INVALID_ORDER_CONTRACT_IDENTITY:{order_id}")
+            if row["side"] not in {"BUY", "SELL"}:
+                issues.append(f"INVALID_ORDER_SIDE:{order_id}")
+            try:
+                order_quantity = int(row["quantity"])
+                order_filled = int(row["filled_quantity"])
+            except (TypeError, ValueError, OverflowError):
+                order_quantity, order_filled = 0, -1
+            if (
+                order_quantity <= 0 or order_filled < 0
+                or order_filled > order_quantity
+                or isinstance(row["quantity"], float) and not float(row["quantity"]).is_integer()
+                or isinstance(row["filled_quantity"], float) and not float(row["filled_quantity"]).is_integer()
+            ):
+                issues.append(f"INVALID_ORDER_QUANTITY:{order_id}")
+            created = timestamp_value(row["created_at"], f"ORDER_CREATED_AT:{order_id}")
+            updated = timestamp_value(row["updated_at"], f"ORDER_UPDATED_AT:{order_id}")
+            if created is not None and updated is not None and updated < created:
+                issues.append(f"ORDER_TIMESTAMP_REGRESSION:{order_id}")
         for row in fills:
             try:
                 _exact_contract_symbol(row["symbol"])
             except FuturesPaperStateError:
                 issues.append(f"INVALID_FILL_CONTRACT_IDENTITY:{row['fill_id']}")
+            timestamp_value(row["applied_at"], f"FILL_APPLIED_AT:{row['fill_id']}")
         for row in positions:
             try:
                 _exact_contract_symbol(row["symbol"])
@@ -779,6 +816,7 @@ class FuturesPaperStateStore:
                 issues.append(f"INVALID_POSITION_CONTRACT_IDENTITY:{row['symbol']}")
         for report_row in execution_reports:
             order_id = str(report_row["order_id"])
+            timestamp_value(report_row["created_at"], f"EXECUTION_REPORT_CREATED_AT:{order_id}")
             order_row = orders_by_id.get(order_id)
             if order_row is None:
                 issues.append(f"ORPHAN_PAPER_EXECUTION_REPORT:{order_id}")
@@ -978,6 +1016,7 @@ class FuturesPaperStateStore:
         realized_by_fill: dict[str, sqlite3.Row] = {}
         for event in realized_events:
             fill_id = str(event["fill_id"])
+            timestamp_value(event["occurred_at"], f"REALIZED_EVENT_AT:{fill_id}")
             realized_by_fill[fill_id] = event
             fill = fill_by_id.get(fill_id)
             if fill is None:
@@ -988,6 +1027,9 @@ class FuturesPaperStateStore:
             if value is not None:
                 realized_total += value
 
+        for outcome in outcomes:
+            fill_id = str(outcome["close_fill_id"])
+            timestamp_value(outcome["closed_at"], f"TRADE_OUTCOME_AT:{fill_id}")
         outcome_by_fill = {str(row["close_fill_id"]): row for row in outcomes}
         # Reconstruct only side/quantity transitions from the immutable fill
         # sequence. This does not need historical contract specs and lets the
@@ -1164,6 +1206,32 @@ class FuturesPaperStateStore:
             fill_id = str(outcome["close_fill_id"])
             if fill_id not in fill_by_id:
                 issues.append(f"ORPHAN_TRADE_OUTCOME:{fill_id}")
+
+        for event in reconciliation_events:
+            event_id = event["id"]
+            attempted = timestamp_value(
+                event["attempted_at"], f"RECONCILIATION_ATTEMPTED_AT:{event_id}"
+            )
+            observed = (
+                timestamp_value(event["observed_at"], f"RECONCILIATION_OBSERVED_AT:{event_id}")
+                if event["observed_at"] is not None else None
+            )
+            if type(event["trusted"]) is not int or event["trusted"] not in (0, 1):
+                issues.append(f"INVALID_RECONCILIATION_TRUST_FLAG:{event_id}")
+            if type(event["consistent"]) is not int or event["consistent"] not in (0, 1):
+                issues.append(f"INVALID_RECONCILIATION_CONSISTENCY_FLAG:{event_id}")
+            if not isinstance(event["source"], str) or not event["source"].strip():
+                issues.append(f"INVALID_RECONCILIATION_SOURCE:{event_id}")
+            try:
+                reasons = json.loads(event["reasons_json"])
+            except (TypeError, ValueError):
+                reasons = None
+            if not isinstance(reasons, list) or any(
+                not isinstance(reason, str) or not reason.strip() for reason in reasons
+            ):
+                issues.append(f"INVALID_RECONCILIATION_REASONS:{event_id}")
+            if attempted is not None and observed is not None and observed > attempted:
+                issues.append(f"RECONCILIATION_OBSERVATION_AFTER_ATTEMPT:{event_id}")
 
         if account is None:
             issues.append("ACCOUNT_ROW_MISSING")
