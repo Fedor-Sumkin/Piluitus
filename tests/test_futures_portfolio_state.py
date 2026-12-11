@@ -691,3 +691,45 @@ def test_fill_transaction_rolls_back_every_ledger_change_on_accounting_failure(t
     assert store.get_order("atomic-failure").status == "NEW"
     assert store.get_order("atomic-failure").filled_quantity == 0
     assert store.audit_ledger().consistent
+
+
+
+def test_position_cycle_identity_survives_partial_closes_and_resets_after_flat(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="cycle-open-1", side="BUY", quantity=4, price="100", fee="0")
+    assert store.get_position_cycle_id("Si-3.27@RTSX") == "cycle-open-1"
+
+    apply(store, fill_id="cycle-partial-1", side="SELL", quantity=1, price="105", fee="0")
+    assert store.get_position_cycle_id("Si-3.27@RTSX") == "cycle-open-1"
+    apply(store, fill_id="cycle-partial-2", side="SELL", quantity=2, price="105", fee="0")
+    assert store.get_position_cycle_id("Si-3.27@RTSX") == "cycle-open-1"
+
+    apply(store, fill_id="cycle-close", side="SELL", quantity=1, price="105", fee="0")
+    assert store.get_position_cycle_id("Si-3.27@RTSX") is None
+
+
+def test_position_cycle_identity_changes_on_reversal_and_survives_reopen(tmp_path):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    apply(store, fill_id="cycle-buy", side="BUY", quantity=2, price="100", fee="0")
+    apply(store, fill_id="cycle-reverse", side="SELL", quantity=3, price="110", fee="0")
+    assert store.get_position_cycle_id("Si-3.27@RTSX") == "cycle-reverse"
+
+    restarted = FuturesPaperStateStore(path)
+    assert restarted.get_position_cycle_id("Si-3.27@RTSX") == "cycle-reverse"
+    apply(restarted, fill_id="cycle-sell-add", side="SELL", quantity=1, price="109", fee="0")
+    assert restarted.get_position_cycle_id("Si-3.27@RTSX") == "cycle-reverse"
+
+
+def test_fill_sequence_is_explicit_and_monotonic(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="sequence-1", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="sequence-2", side="BUY", quantity=1, price="101", fee="0")
+    apply(store, fill_id="sequence-3", side="SELL", quantity=1, price="102", fee="0")
+    with sqlite3.connect(store.database_path) as db:
+        rows = db.execute(
+            "SELECT fill_id, sequence_id FROM fills ORDER BY sequence_id"
+        ).fetchall()
+    assert rows == [
+        ("sequence-1", 1), ("sequence-2", 2), ("sequence-3", 3),
+    ]
