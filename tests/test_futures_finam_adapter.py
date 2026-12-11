@@ -761,3 +761,59 @@ def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_refere
     readiness = registry.readiness(spec.symbol)
     assert not readiness.ready
     assert "TICK_VALUE_SOURCE_CONFLICT" in readiness.reasons
+
+
+
+def test_futures_discovery_diagnostics_report_partial_enrichment_and_conflicts(monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+
+    async def get_assets():
+        return [
+            {"type": "FUTURE", "ticker": "TEST", "mic": "RTSX", "symbol": "TEST@RTSX"},
+            {"type": "FUTURE", "ticker": "FAIL", "mic": "RTSX", "symbol": "FAIL@RTSX"},
+        ]
+
+    async def get_asset(symbol, account_id=None):
+        if symbol == "FAIL@RTSX":
+            raise RuntimeError("provider unavailable")
+        return valid_asset(ticker="TEST", symbol="TEST@RTSX")
+
+    async def get_asset_params(symbol, account_id=None):
+        return valid_params()
+
+    async def moex_metadata(symbol):
+        assert symbol == "TEST"
+        return {
+            "symbol": "TEST",
+            "price_tick": Decimal("2"),
+            "tick_value": Decimal("1"),
+            "last_trade_date": "2027-03-18",
+            "expiration_date": "2027-03-19",
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+
+    client.get_assets = get_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+    diagnostics = client._futures_contract_discovery_diagnostics
+
+    assert len(specs) == 1
+    assert diagnostics["status"] == "PARTIAL_METADATA"
+    assert diagnostics["skipped_counts"] == {"ENRICHMENT_EXCEPTION:RuntimeError": 1}
+    assert {"symbol": "FAIL@RTSX", "reason": "ENRICHMENT_EXCEPTION:RuntimeError"} in diagnostics["skipped"]
+    assert diagnostics["metadata_conflict_counts"] == {"PRICE_TICK_SOURCE_CONFLICT": 1}
+    assert diagnostics["metadata_conflicted_count"] == 1
+    assert diagnostics["metadata_conflicts"] == [{
+        "symbol": "TEST@RTSX",
+        "reasons": ["PRICE_TICK_SOURCE_CONFLICT"],
+    }]
+    assert diagnostics["metadata_source_counts"]

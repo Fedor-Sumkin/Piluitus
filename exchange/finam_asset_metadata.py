@@ -911,6 +911,8 @@ class FinamAssetMetadataMixin:
             if isinstance(result, Exception):
                 reason = "ENRICHMENT_EXCEPTION:" + type(result).__name__
                 skipped[reason] = skipped.get(reason, 0) + 1
+                if len(diagnostics["skipped"]) < 30:
+                    diagnostics["skipped"].append({"symbol": symbol, "reason": reason})
                 logger.warning(
                     "Finam futures metadata lookup failed for %s (%s).",
                     symbol, type(result).__name__,
@@ -919,11 +921,21 @@ class FinamAssetMetadataMixin:
                 spec, reason = result
                 if spec is not None:
                     specs.append(spec)
-                elif reason:
+                if reason:
                     skipped[reason] = skipped.get(reason, 0) + 1
                     if len(diagnostics["skipped"]) < 30:
                         diagnostics["skipped"].append({"symbol": symbol, "reason": reason})
 
+        metadata_source_counts = Counter(
+            spec.metadata_source or "unknown" for spec in specs
+        )
+        metadata_conflict_counts = Counter(
+            conflict for spec in specs for conflict in spec.metadata_conflicts
+        )
+        conflicted_specs = [
+            {"symbol": spec.symbol, "reasons": list(spec.metadata_conflicts)}
+            for spec in specs if spec.metadata_conflicts
+        ]
         pagination_diagnostics = diagnostics.get("catalog_pagination", {})
         pagination_truncated = bool(
             pagination_diagnostics.get("pagination_truncated")
@@ -935,11 +947,16 @@ class FinamAssetMetadataMixin:
         diagnostics.update(
             status=(
                 "PARTIAL_CATALOG" if pagination_truncated
-                else "COMPLETE" if specs
-                else "NO_CONTRACTS_NORMALIZED"
+                else "NO_CONTRACTS_NORMALIZED" if not specs
+                else "PARTIAL_METADATA" if skipped
+                else "COMPLETE"
             ),
             normalized_count=len(specs),
             skipped_counts=skipped,
+            metadata_source_counts=dict(sorted(metadata_source_counts.items())),
+            metadata_conflict_counts=dict(sorted(metadata_conflict_counts.items())),
+            metadata_conflicted_count=len(conflicted_specs),
+            metadata_conflicts=conflicted_specs[:100],
             verified_spec_counts={
                 "tick_value": sum(spec.tick_value is not None for spec in specs),
                 "last_trade_date": sum(spec.last_trade_date is not None for spec in specs),
