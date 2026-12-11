@@ -814,3 +814,51 @@ def test_exit_processing_is_serialized_per_contract(tmp_path, monkeypatch):
     assert not second.is_alive()
     assert second_entered.is_set()
     assert calls == ["first-exit", "second-exit"]
+
+
+def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
+    import pytest
+    from futures.paper_exit_manager import FuturesPaperExitError, FuturesPaperExitStateStore
+
+    database = tmp_path / "exit-state-cas.sqlite"
+    first = FuturesPaperExitStateStore(database)
+    second = FuturesPaperExitStateStore(database)
+    first.save("SI-3.27@RTSX", {"revision": 0, "stop_price": "90"})
+
+    stale_snapshot = second.get("SI-3.27@RTSX")
+    current_snapshot = first.get("SI-3.27@RTSX")
+    assert stale_snapshot["_store_version"] == current_snapshot["_store_version"]
+
+    current_snapshot["stop_price"] = "95"
+    first.save("SI-3.27@RTSX", current_snapshot)
+    stale_snapshot["stop_price"] = "92"
+    with pytest.raises(FuturesPaperExitError, match="EXIT_STATE_CONCURRENT_UPDATE"):
+        second.save("SI-3.27@RTSX", stale_snapshot)
+
+    persisted = second.get("SI-3.27@RTSX")
+    assert persisted["stop_price"] == "95"
+    assert persisted["_store_version"] == current_snapshot["_store_version"] + 1
+
+
+def test_exit_state_store_migrates_legacy_rows(tmp_path):
+    import sqlite3
+    from futures.paper_exit_manager import FuturesPaperExitStateStore
+
+    database = tmp_path / "exit-state-legacy.sqlite"
+    with sqlite3.connect(database) as db:
+        db.execute(
+            "CREATE TABLE futures_paper_exit_state ("
+            "symbol TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO futures_paper_exit_state VALUES(?,?,?)",
+            ("SI-3.27@RTSX", '{"revision":0,"stop_price":"90"}', "2026-12-01T00:00:00+00:00"),
+        )
+
+    store = FuturesPaperExitStateStore(database)
+    state = store.get("SI-3.27@RTSX")
+    assert state["stop_price"] == "90"
+    assert state["_store_version"] == 1
+    state["stop_price"] = "91"
+    store.save("SI-3.27@RTSX", state)
+    assert store.get("SI-3.27@RTSX")["stop_price"] == "91"

@@ -238,3 +238,12 @@ connected to order routing.
 - Different contracts retain independent locks and can continue to be managed concurrently.
 - Added a threaded regression test proving that a second same-contract exit pass waits for the first pass to complete.
 - This is a local concurrency safeguard; SQLite uniqueness and idempotent fill/report recovery remain the durable cross-process protections. No broker routing or automatic worker startup was introduced.
+
+
+### Stage 11 — cross-process optimistic concurrency for exit state
+
+- Added a durable monotonically increasing state_version to the exit-state sidecar, with an in-place migration for existing databases.
+- Exit-state writes use SQLite BEGIN IMMEDIATE and compare-and-swap against the version read with the state. Stale snapshots cannot overwrite a newer stop/trailing/pending-exit state across independent store instances.
+- The manager converts a stale-write conflict into the explicit EXIT_STATE_CONCURRENT_UPDATE blocker and does not continue with a potentially stale exit decision.
+- Added regression coverage for two independent store instances racing from the same snapshot and migration of a pre-versioned database.
+- This hardens sidecar state writes and the pending-exit intent boundary. It does not replace unique order/fill IDs and immutable simulator reports in the main ledger, and does not introduce broker routing.

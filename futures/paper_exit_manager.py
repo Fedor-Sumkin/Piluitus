@@ -125,7 +125,8 @@ class FuturesPaperExitStateStore:
                 CREATE TABLE IF NOT EXISTS futures_paper_exit_state (
                     symbol TEXT PRIMARY KEY,
                     payload_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    state_version INTEGER NOT NULL DEFAULT 1 CHECK(state_version > 0)
                 );
                 CREATE TABLE IF NOT EXISTS futures_paper_exit_outcomes (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -134,6 +135,9 @@ class FuturesPaperExitStateStore:
                     created_at TEXT NOT NULL
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(futures_paper_exit_state)")}
+            if "state_version" not in columns:
+                db.execute("ALTER TABLE futures_paper_exit_state ADD COLUMN state_version INTEGER NOT NULL DEFAULT 1")
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -145,7 +149,7 @@ class FuturesPaperExitStateStore:
     def get(self, symbol: str) -> dict[str, Any] | None:
         with self._lock, self._connect() as db:
             row = db.execute(
-                "SELECT payload_json FROM futures_paper_exit_state WHERE symbol=?",
+                "SELECT payload_json, state_version FROM futures_paper_exit_state WHERE symbol=?",
                 (str(symbol).strip().upper(),),
             ).fetchone()
         if row is None:
@@ -156,20 +160,50 @@ class FuturesPaperExitStateStore:
             raise FuturesPaperExitError("persisted exit state is malformed") from None
         if not isinstance(value, dict):
             raise FuturesPaperExitError("persisted exit state is malformed")
+        value["_store_version"] = int(row["state_version"])
         return value
 
     def save(self, symbol: str, state: Mapping[str, Any]) -> None:
         key = str(symbol or "").strip().upper()
         if not key or not isinstance(state, Mapping):
             raise FuturesPaperExitError("symbol and exit state are required")
-        payload = json.dumps(dict(state), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        expected_version = state.get("_store_version")
+        if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version <= 0
+        ):
+            raise FuturesPaperExitError("EXIT_STATE_VERSION_INVALID")
+        payload_state = dict(state)
+        payload_state.pop("_store_version", None)
+        payload = json.dumps(payload_state, sort_keys=True, separators=(",", ":"), allow_nan=False)
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as db:
-            db.execute(
-                "INSERT INTO futures_paper_exit_state(symbol,payload_json,updated_at) VALUES(?,?,?) "
-                "ON CONFLICT(symbol) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                (key, payload, now),
-            )
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT state_version FROM futures_paper_exit_state WHERE symbol=?", (key,)
+            ).fetchone()
+            if row is None:
+                if expected_version is not None:
+                    raise FuturesPaperExitError("EXIT_STATE_CONCURRENT_UPDATE")
+                next_version = 1
+                db.execute(
+                    "INSERT INTO futures_paper_exit_state(symbol,payload_json,updated_at,state_version) VALUES(?,?,?,?)",
+                    (key, payload, now, next_version),
+                )
+            else:
+                current_version = int(row["state_version"])
+                if expected_version != current_version:
+                    raise FuturesPaperExitError("EXIT_STATE_CONCURRENT_UPDATE")
+                next_version = current_version + 1
+                updated = db.execute(
+                    "UPDATE futures_paper_exit_state SET payload_json=?, updated_at=?, state_version=? "
+                    "WHERE symbol=? AND state_version=?",
+                    (payload, now, next_version, key, current_version),
+                )
+                if updated.rowcount != 1:
+                    raise FuturesPaperExitError("EXIT_STATE_CONCURRENT_UPDATE")
+            db.commit()
+        if isinstance(state, dict):
+            state["_store_version"] = next_version
 
     def delete(self, symbol: str) -> None:
         with self._lock, self._connect() as db:
@@ -349,9 +383,14 @@ class FuturesPaperExitManager:
                 key, now=now, now_monotonic=now_monotonic, observation=observation,
             )
         with symbol_lock:
-            return self._process_symbol_unlocked(
-                key, now=now, now_monotonic=now_monotonic, observation=observation,
-            )
+            try:
+                return self._process_symbol_unlocked(
+                    key, now=now, now_monotonic=now_monotonic, observation=observation,
+                )
+            except FuturesPaperExitError as exc:
+                if str(exc) == "EXIT_STATE_CONCURRENT_UPDATE":
+                    return self._blocked(key, "EXIT_STATE_CONCURRENT_UPDATE")
+                raise
 
     def _process_symbol_unlocked(self, symbol: str, *, now: datetime, now_monotonic: float, observation: Any = None) -> dict[str, Any]:
         key = str(symbol or "").strip().upper()
