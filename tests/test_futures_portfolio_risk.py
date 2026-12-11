@@ -127,6 +127,23 @@ def test_stale_wrong_unit_or_crossed_book_fails_closed(tmp_path, book):
         snapshot(store, books={"SI-3.27@RTSX": book})
 
 
+@pytest.mark.parametrize("currency", ["USD", "CNY", "EUR"])
+def test_mark_to_market_rejects_non_rub_contract_without_verified_fx(tmp_path, currency):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    spec = make_spec(currency=currency)
+    store.apply_fill(
+        spec=spec, fill_id="foreign-fill", order_id="foreign-order",
+        side="BUY", quantity=1, price="100", fee="2",
+    )
+    with pytest.raises(FuturesPortfolioRiskError, match="without verified FX conversion"):
+        snapshot(
+            store,
+            contracts={spec.symbol: spec},
+            books={spec.symbol: make_book()},
+            exit_fee_per_contract={spec.symbol: "1"},
+        )
+
+
 def test_missing_contract_or_exit_fee_fails_closed(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     open_long(store)

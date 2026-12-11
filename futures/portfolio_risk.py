@@ -11,7 +11,11 @@ from math import isfinite
 from typing import Mapping
 
 from futures.contracts import FuturesContractSpec
-from futures.economics import calculate_gross_pnl, calculate_required_margin
+from futures.economics import (
+    PAPER_ACCOUNT_CURRENCY,
+    calculate_gross_pnl,
+    calculate_required_margin,
+)
 from futures.order_flow import OrderBookState
 from futures.portfolio_state import FuturesPaperStateStore
 
@@ -107,6 +111,10 @@ def mark_to_market_portfolio(
         book = books.get(symbol)
         if spec is None or spec.symbol != symbol:
             raise FuturesPortfolioRiskError(f"{symbol}: verified contract specification is missing")
+        if spec.currency != PAPER_ACCOUNT_CURRENCY:
+            raise FuturesPortfolioRiskError(
+                f"{symbol}: {spec.currency} PnL cannot be added to the RUB PAPER account without verified FX conversion"
+            )
         if book is None or book.symbol != symbol:
             raise FuturesPortfolioRiskError(f"{symbol}: matching order book is missing")
         if book.quantity_unit != "CONTRACTS":

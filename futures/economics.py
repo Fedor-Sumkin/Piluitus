@@ -8,6 +8,9 @@ from typing import Literal
 from futures.contracts import FuturesContractSpec, as_decimal
 
 
+PAPER_ACCOUNT_CURRENCY = "RUB"
+
+
 class FuturesEconomicsError(ValueError):
     """Raised when a calculation lacks verified contract facts."""
 
@@ -100,6 +103,8 @@ def validate_contract_for_entry(
     no_new_entries_before_expiry_days: int = 5,
 ) -> tuple[bool, str]:
     """Fail closed on non-tradable, incomplete or near-expiry contracts."""
+    if spec.currency != PAPER_ACCOUNT_CURRENCY:
+        return False, "CONTRACT_CURRENCY_UNSUPPORTED_FOR_RUB_ACCOUNT"
     if not spec.is_tradable:
         return False, "CONTRACT_NOT_TRADABLE"
     if not spec.is_perpetual:

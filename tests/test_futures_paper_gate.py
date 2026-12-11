@@ -149,6 +149,13 @@ def test_margin_budget_is_enforced():
     assert "MARGIN_EXCEEDS_AVAILABLE_BUDGET" in result.reasons
 
 
+@pytest.mark.parametrize("currency", ["USD", "CNY", "EUR"])
+def test_non_rub_contract_currency_is_blocked_without_fx_conversion(currency):
+    result = evaluate(contract=make_contract(currency=currency))
+    assert not result.eligible
+    assert "CONTRACT_CURRENCY_UNSUPPORTED_FOR_RUB_ACCOUNT" in result.reasons
+
+
 def test_contract_identity_and_tick_alignment_are_enforced():
     result = evaluate(scenario=make_scenario(symbol="CNY-3.27"))
     assert "CONTRACT_SCENARIO_SYMBOL_MISMATCH" in result.reasons
