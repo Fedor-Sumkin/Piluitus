@@ -201,6 +201,23 @@ class FuturesPaperStateStore:
                 INSERT OR IGNORE INTO account(singleton, realized_pnl, fees_total)
                 VALUES(1, '0', '0');
             """)
+            fill_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(fills)")
+            }
+            if "sequence_id" not in fill_columns:
+                db.execute("ALTER TABLE fills ADD COLUMN sequence_id INTEGER")
+                legacy_ids = db.execute(
+                    "SELECT fill_id FROM fills ORDER BY rowid"
+                ).fetchall()
+                for sequence_id, row in enumerate(legacy_ids, start=1):
+                    db.execute(
+                        "UPDATE fills SET sequence_id=? WHERE fill_id=?",
+                        (sequence_id, row["fill_id"]),
+                    )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_fills_sequence_id "
+                "ON fills(sequence_id)"
+            )
 
     @staticmethod
     def _position(row: sqlite3.Row | None) -> FuturesPaperPosition | None:
@@ -234,7 +251,7 @@ class FuturesPaperStateStore:
         contract_symbol = _exact_contract_symbol(symbol)
         with self._connect() as db:
             fills = db.execute(
-                "SELECT fill_id, side, quantity FROM fills WHERE symbol=? ORDER BY rowid",
+                "SELECT fill_id, side, quantity FROM fills WHERE symbol=? ORDER BY sequence_id",
                 (contract_symbol,),
             ).fetchall()
             position_row = db.execute(
@@ -397,9 +414,14 @@ class FuturesPaperStateStore:
                     remaining_qty = 0
                     entry_fees = Decimal(0)
 
+            next_fill_sequence = int(db.execute(
+                "SELECT COALESCE(MAX(sequence_id), 0) + 1 FROM fills"
+            ).fetchone()[0])
             db.execute(
-                "INSERT INTO fills(fill_id,order_id,symbol,side,quantity,price,fee,applied_at) VALUES(?,?,?,?,?,?,?,?)",
-                (fill_id, order_id, contract_symbol, side, quantity, str(fill_price), str(fill_fee), timestamp),
+                "INSERT INTO fills(fill_id,order_id,symbol,side,quantity,price,fee,applied_at,sequence_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (fill_id, order_id, contract_symbol, side, quantity, str(fill_price),
+                 str(fill_fee), timestamp, next_fill_sequence),
             )
             if closed:
                 db.execute(
