@@ -262,6 +262,9 @@ class FuturesPaperExitManager:
         self._counts = {"positions_checked": 0, "exit_attempts": 0, "exit_fills": 0, "blocked": 0, "errors": 0}
         self._last_result: dict[str, Any] | None = None
         self._lock = threading.RLock()
+        # Serialize recovery, decision and commit per contract. Different
+        # contracts remain independently manageable.
+        self._symbol_locks = {symbol: threading.RLock() for symbol in self.contracts}
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -339,6 +342,18 @@ class FuturesPaperExitManager:
         }
 
     def process_symbol(self, symbol: str, *, now: datetime, now_monotonic: float, observation: Any = None) -> dict[str, Any]:
+        key = str(symbol or "").strip().upper()
+        symbol_lock = self._symbol_locks.get(key)
+        if symbol_lock is None:
+            return self._process_symbol_unlocked(
+                key, now=now, now_monotonic=now_monotonic, observation=observation,
+            )
+        with symbol_lock:
+            return self._process_symbol_unlocked(
+                key, now=now, now_monotonic=now_monotonic, observation=observation,
+            )
+
+    def _process_symbol_unlocked(self, symbol: str, *, now: datetime, now_monotonic: float, observation: Any = None) -> dict[str, Any]:
         key = str(symbol or "").strip().upper()
         if now.tzinfo is None or now.utcoffset() is None:
             raise FuturesPaperExitError("now must be timezone-aware")
