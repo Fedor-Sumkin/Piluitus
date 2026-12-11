@@ -496,3 +496,89 @@ def test_exit_outcome_recording_is_idempotent_by_paper_order_id(tmp_path):
         states.record_outcome("SI-3.27@RTSX", {
             **outcome, "realized_net_pnl": "999",
         })
+
+
+
+def _restart_exit_manager(tmp_path, spec, book):
+    return FuturesPaperExitManager(
+        store=FuturesPaperStateStore(tmp_path / "paper.sqlite"),
+        research=_Research(book), contracts={spec.symbol: spec},
+        paper_policy=_policy(), exit_profiles={spec.symbol: {
+            "stop_distance_ticks": 10, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "1", "source": "TEST_VERIFIED", "verified": True,
+        }}, session_calendar=_sessions(),
+    )
+
+
+def test_exit_partial_commit_is_recovered_without_second_execution(tmp_path, monkeypatch):
+    import pytest
+
+    manager, store, spec = _manager(tmp_path, _book(121, 122))
+    manager.research.book = OrderBookState(
+        symbol=spec.symbol, quantity_unit="CONTRACTS",
+        bids=(BookLevel(Decimal("121"), Decimal("1")),),
+        asks=(BookLevel(Decimal("122"), Decimal("10")),),
+        is_snapshot=True, received_monotonic=100.0,
+        event_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+    )
+    original_save = manager.states.save
+    calls = {"count": 0}
+
+    def crash_after_commit(symbol, state):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("crash after execution commit")
+        return original_save(symbol, state)
+
+    manager.states.save = crash_after_commit
+    with pytest.raises(RuntimeError, match="after execution commit"):
+        manager.process_symbol(
+            spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            now_monotonic=100.1,
+        )
+    exit_orders = [order for order in store.list_orders() if order.order_id.startswith("paper-exit-")]
+    assert len(exit_orders) == 1
+    assert store.get_position(spec.symbol).quantity == 3
+
+    restarted = _restart_exit_manager(tmp_path, spec, _book(120, 121, received=101.0))
+    recovered = restarted.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, 0, 2, tzinfo=timezone.utc),
+        now_monotonic=101.1,
+    )
+    assert recovered["status"] == "EXIT_RECOVERED_PARTIAL"
+    assert store.get_position(spec.symbol).quantity == 3
+    assert len([o for o in store.list_orders() if o.order_id.startswith("paper-exit-")]) == 1
+    assert restarted.states.get(spec.symbol).get("pending_exit") is None
+
+
+def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_path, monkeypatch):
+    import pytest
+
+    manager, store, spec = _manager(tmp_path, _book(121, 122))
+    original_record = manager.states.record_outcome
+
+    def crash_before_outcome(symbol, outcome):
+        raise RuntimeError("crash before outcome persistence")
+
+    manager.states.record_outcome = crash_before_outcome
+    with pytest.raises(RuntimeError, match="before outcome persistence"):
+        manager.process_symbol(
+            spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            now_monotonic=100.1,
+        )
+    assert store.get_position(spec.symbol) is None
+    assert manager.states.get(spec.symbol)["pending_exit"]["order_id"]
+
+    restarted = _restart_exit_manager(tmp_path, spec, _book(120, 121, received=101.0))
+    recovered = restarted.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, 0, 2, tzinfo=timezone.utc),
+        now_monotonic=101.1,
+    )
+    assert recovered["status"] == "EXIT_RECOVERED"
+    outcomes = restarted.states.list_outcomes()
+    assert len(outcomes) == 1
+    assert outcomes[0]["paper_order_id"] == recovered["paper_order_id"]
+    assert restarted.states.get(spec.symbol) is None
