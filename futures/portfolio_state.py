@@ -214,10 +214,37 @@ class FuturesPaperStateStore:
                         "UPDATE fills SET sequence_id=? WHERE fill_id=?",
                         (sequence_id, row["fill_id"]),
                     )
+            sequence_rows = db.execute(
+                "SELECT fill_id, sequence_id FROM fills ORDER BY sequence_id"
+            ).fetchall()
+            sequence_ids = [row["sequence_id"] for row in sequence_rows]
+            if any(
+                isinstance(value, bool) or not isinstance(value, int) or value <= 0
+                for value in sequence_ids
+            ):
+                raise FuturesPaperStateError(
+                    "fill ledger contains a missing or invalid sequence_id; manual reconciliation required"
+                )
+            if len(sequence_ids) != len(set(sequence_ids)):
+                raise FuturesPaperStateError(
+                    "fill ledger contains duplicate sequence_id values; manual reconciliation required"
+                )
             db.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_fills_sequence_id "
                 "ON fills(sequence_id)"
             )
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS trg_fills_no_update
+                BEFORE UPDATE ON fills
+                BEGIN
+                    SELECT RAISE(ABORT, 'PAPER fill ledger is append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_fills_no_delete
+                BEFORE DELETE ON fills
+                BEGIN
+                    SELECT RAISE(ABORT, 'PAPER fill ledger is append-only');
+                END;
+            """)
 
     @staticmethod
     def _position(row: sqlite3.Row | None) -> FuturesPaperPosition | None:
