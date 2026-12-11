@@ -303,7 +303,7 @@ class FuturesPaperExitManager:
                 })
         return stuck
 
-    def _initial_state(self, position, profile: FuturesPaperExitProfile, spec: FuturesContractSpec) -> dict[str, Any]:
+    def _initial_state(self, position, profile: FuturesPaperExitProfile, spec: FuturesContractSpec, cycle_id: str) -> dict[str, Any]:
         entry = position.average_entry_price
         entry_tick = spec.price_tick_for(entry)
         if entry_tick is None:
@@ -330,7 +330,7 @@ class FuturesPaperExitManager:
                 or position.side == "SELL" and not target < entry < stop):
             raise FuturesPaperExitError("INITIAL_EXIT_LEVEL_NOT_PROTECTIVE")
         return {
-            "side": position.side, "entry_price": str(entry), "entry_tick": str(entry_tick),
+            "side": position.side, "position_cycle_id": cycle_id, "entry_price": str(entry), "entry_tick": str(entry_tick),
             "initial_risk": str(risk), "stop_price": str(stop), "target_price": str(target),
             "high_water": str(entry), "low_water": str(entry),
             "breakeven_armed": False, "trailing_armed": False, "partial_taken": False,
@@ -365,6 +365,7 @@ class FuturesPaperExitManager:
             if recovered is not None:
                 return recovered
             position = self.store.get_position(key)
+            persisted_state = self.states.get(key)
         if position is None:
             # Exit sidecar state is keyed by the exact contract, not its ticker
             # root. Never delete another venue/expiry's state as a side effect.
@@ -376,6 +377,14 @@ class FuturesPaperExitManager:
         profile = self.profiles.get(position.symbol)
         if spec is None or profile is None:
             return self._blocked(key, "EXIT_CONTRACT_OR_PROFILE_MISSING")
+        try:
+            cycle_id = self.store.get_position_cycle_id(key)
+        except Exception:
+            return self._blocked(key, "EXIT_POSITION_CYCLE_UNVERIFIED")
+        if not cycle_id:
+            return self._blocked(key, "EXIT_POSITION_CYCLE_UNVERIFIED")
+        if isinstance(persisted_state, dict) and "position_cycle_id" not in persisted_state:
+            return self._blocked(key, "EXIT_STATE_LEGACY_CYCLE_ID_MISSING")
         book = self.research.latest_book(position.symbol)
         if book is None:
             return self._blocked(position.symbol, "EXIT_BOOK_MISSING")
@@ -407,9 +416,10 @@ class FuturesPaperExitManager:
         paper_book = book
         mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
         state = self.states.get(spec.symbol)
-        if state is None or state.get("side") != position.side:
+        if (state is None or state.get("side") != position.side
+                or state.get("position_cycle_id") != cycle_id):
             try:
-                state = self._initial_state(position, profile, spec)
+                state = self._initial_state(position, profile, spec, cycle_id)
             except FuturesPaperExitError as exc:
                 return self._blocked(key, str(exc))
         else:
