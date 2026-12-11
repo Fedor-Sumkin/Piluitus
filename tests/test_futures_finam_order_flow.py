@@ -393,3 +393,34 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+def test_duplicate_trade_id_remains_rejected_after_tape_buffer_reset():
+    shadow = FinamOrderFlowShadow({
+        "SI-3.27@RTSX": {
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "1",
+        }
+    })
+    stamp = datetime.now(timezone.utc).isoformat()
+    shadow.ingest_order_book({
+        "symbol": "SI-3.27@RTSX",
+        "bid_levels": [[100, 1]],
+        "ask_levels": [[101, 1]],
+        "book_valid": True,
+        "order_book_timestamp": stamp,
+        "received_monotonic": 10.0,
+    })
+    first = {
+        "symbol": "SI-3.27@RTSX", "price": "101", "size": "1",
+        "side": "BUY", "trade_id": "stable-id", "timestamp": stamp,
+        "received_monotonic": 10.1,
+    }
+    assert shadow.ingest_trade(first) is not None
+    assert shadow.ingest_trade({**first, "received_monotonic": 10.2}) is None
+    assert shadow.diagnostics()["buffered_trades"] == 0
+    assert shadow.ingest_trade({**first, "received_monotonic": 10.3}) is None
+    assert shadow.diagnostics()["buffered_trades"] == 0
