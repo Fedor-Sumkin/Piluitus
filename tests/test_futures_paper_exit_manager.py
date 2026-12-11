@@ -116,6 +116,39 @@ def test_partial_profit_closes_only_configured_fraction(tmp_path):
     assert manager.states.get(spec.symbol)["partial_taken"] is True
 
 
+def test_closed_and_reopened_position_starts_a_new_exit_cycle(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(103, 104))
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    assert manager.process_symbol(spec.symbol, now=now, now_monotonic=100.1)["status"] == "MANAGED"
+    old_state = manager.states.get(spec.symbol)
+    old_cycle = old_state["position_cycle_id"]
+    old_state["stop_price"] = "95"
+    old_state["partial_taken"] = True
+    manager.states.save(spec.symbol, old_state)
+
+    store.record_order(order_id="close-cycle-one", symbol=spec.symbol, side="SELL", quantity=4)
+    store.apply_fill(
+        spec=spec, fill_id="close-cycle-one-fill", order_id="close-cycle-one",
+        side="SELL", quantity=4, price="100", fee="0",
+    )
+    store.record_order(order_id="open-cycle-two", symbol=spec.symbol, side="BUY", quantity=4)
+    store.apply_fill(
+        spec=spec, fill_id="open-cycle-two-fill", order_id="open-cycle-two",
+        side="BUY", quantity=4, price="100", fee="0",
+    )
+    manager.research.book = _book(103, 104, received=102.0)
+
+    result = manager.process_symbol(
+        spec.symbol, now=now.replace(second=2), now_monotonic=102.1,
+    )
+    assert result["status"] == "MANAGED"
+    new_state = manager.states.get(spec.symbol)
+    assert new_state["position_cycle_id"] == "open-cycle-two-fill"
+    assert new_state["position_cycle_id"] != old_cycle
+    assert new_state["stop_price"] == "90"
+    assert new_state["partial_taken"] is False
+
+
 def test_external_partial_close_preserves_existing_exit_protection(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(103, 104))
     now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
