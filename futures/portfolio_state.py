@@ -244,6 +244,16 @@ class FuturesPaperStateStore:
                 BEGIN
                     SELECT RAISE(ABORT, 'PAPER fill ledger is append-only');
                 END;
+                CREATE TRIGGER IF NOT EXISTS trg_paper_execution_reports_no_update
+                BEFORE UPDATE ON paper_execution_reports
+                BEGIN
+                    SELECT RAISE(ABORT, 'PAPER execution reports are immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_paper_execution_reports_no_delete
+                BEFORE DELETE ON paper_execution_reports
+                BEGIN
+                    SELECT RAISE(ABORT, 'PAPER execution reports are immutable');
+                END;
             """)
 
     @staticmethod
@@ -530,6 +540,15 @@ class FuturesPaperStateStore:
                 raise FuturesPaperStateError("execution report payload is invalid JSON") from None
             if not isinstance(payload, dict):
                 raise FuturesPaperStateError("execution report payload must be a JSON object")
+            if (
+                payload.get("symbol") != symbol
+                or payload.get("side") != side
+                or type(payload.get("requested_quantity")) is not int
+                or payload.get("requested_quantity") != quantity
+            ):
+                raise FuturesPaperStateError(
+                    "execution report identity does not match its PAPER order"
+                )
         now = _now_iso()
         created = created_at or now
         with self._connect() as db:

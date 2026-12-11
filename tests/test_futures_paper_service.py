@@ -105,6 +105,47 @@ def test_recovery_rejects_invalid_contract_spec_before_database_lookup(tmp_path,
         )
 
 
+def test_execution_report_rows_are_append_only(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    FuturesPaperExecutionService(store).commit_report(
+        spec=make_spec(), order_id="immutable-report-row", report=make_report(),
+    )
+    with sqlite3.connect(store.database_path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+            db.execute(
+                "UPDATE paper_execution_reports SET report_json='{}' WHERE order_id=?",
+                ("immutable-report-row",),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+            db.execute(
+                "DELETE FROM paper_execution_reports WHERE order_id=?",
+                ("immutable-report-row",),
+            )
+    assert store.audit_ledger().consistent
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("symbol", "OTHER@RTSX"), ("side", "SELL"), ("requested_quantity", 99)],
+)
+def test_store_rejects_execution_report_identity_mismatch(tmp_path, field, value):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    payload = json.loads(json.dumps({
+        "symbol": make_spec().symbol,
+        "side": "BUY",
+        "requested_quantity": 2,
+    }))
+    payload[field] = value
+    with pytest.raises(FuturesPaperStateError, match="identity"):
+        store.record_order(
+            order_id="mismatched-report-identity",
+            symbol=make_spec().symbol, side="BUY", quantity=2,
+            execution_report_json=json.dumps(payload),
+        )
+    assert store.get_order("mismatched-report-identity") is None
+    assert store.get_execution_report("mismatched-report-identity") is None
+
+
 def test_simulated_fills_are_committed_and_restart_replay_is_idempotent(tmp_path):
     path = tmp_path / "paper.sqlite"
     service = FuturesPaperExecutionService(FuturesPaperStateStore(path))
@@ -419,6 +460,7 @@ def test_recovery_rejects_malformed_persisted_fill_types(tmp_path, monkeypatch, 
         ).fetchone()
         payload = json.loads(row[0])
         payload["fills"][0][field] = bad_value
+        db.execute("DROP TRIGGER trg_paper_execution_reports_no_update")
         db.execute(
             "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
             (json.dumps(payload), "malformed-recovery-report"),
@@ -789,6 +831,7 @@ def test_ledger_audit_rejects_report_fields_that_recovery_cannot_parse(
         ).fetchone()
         payload = json.loads(row[0])
         payload[field] = value
+        db.execute("DROP TRIGGER trg_paper_execution_reports_no_update")
         db.execute(
             "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
             (json.dumps(payload), "tampered-report-schema"),

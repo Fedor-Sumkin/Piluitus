@@ -262,3 +262,11 @@ connected to order routing.
 - Recovery cross-checks the immutable simulator report against the exact PAPER order row and pending intent before replaying any fills. A different contract, side, quantity or position cycle is blocked without changing the ledger.
 - An order row without its immutable execution report is treated as inconsistent durable state and retained for operator review; recovery no longer clears that intent as though no order had been created.
 - Added regression tests for orphan PAPER orders and report/intent mismatches. The simulator remains local-only; no broker routing or LIVE execution is introduced.
+
+
+### Stage 13 — immutable simulator evidence
+
+- Enforced append-only semantics for persisted PAPER execution reports at the SQLite layer: UPDATE and DELETE are rejected by database triggers, matching the existing fill-ledger protection.
+- The storage boundary now verifies that an attached report's contract, side and requested quantity match the durable order identity before inserting either.
+- Corruption-focused audit tests explicitly remove the protection trigger to simulate out-of-band database damage; ordinary runtime paths retain the protection.
+- Added tests for direct report mutation/deletion and mismatched order/report identity. No execution or broker-routing behavior changed.
