@@ -173,3 +173,58 @@ def test_enabled_adaptive_exit_policy_requires_verified_profile():
     result = build_futures_paper_readiness(config, rows, _sessions())
     assert result["status"] == "BLOCKED"
     assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
+
+
+@pytest.mark.parametrize("flag", ["false", "true", 0, 1, None, [], {}])
+def test_contract_readiness_flag_requires_an_actual_boolean(flag):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": flag, "readiness_reasons": []}]
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert result["contracts"][0]["ready"] is False
+    assert "CONTRACT_READINESS_FLAG_INVALID" in result["contracts"][0]["reasons"]
+
+
+def test_false_readiness_flag_cannot_be_overridden_by_empty_or_missing_reasons():
+    for reasons in ([], None):
+        result = build_futures_paper_readiness(
+            _config(),
+            [{"symbol": "SI-3.27@RTSX", "paper_readiness": False, "readiness_reasons": reasons}],
+            _sessions(),
+        )
+        assert result["status"] == "BLOCKED"
+        assert result["ready_contract_count"] == 0
+        assert "CONTRACT_OR_BOOK_NOT_READY" in result["contracts"][0]["reasons"]
+
+
+def test_duplicate_contract_rows_are_never_counted_as_ready():
+    rows = [
+        {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
+        {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
+    ]
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert all("DUPLICATE_CONTRACT_READINESS_ROW" in row["reasons"] for row in result["contracts"])
+
+
+def test_malformed_contract_rows_and_reason_collections_fail_closed():
+    result = build_futures_paper_readiness(
+        _config(),
+        [
+            None,
+            {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": "STALE_BOOK"},
+        ],
+        _sessions(),
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert result["contracts"][0]["reasons"] == ["CONTRACT_READINESS_ROW_INVALID"]
+    assert "CONTRACT_READINESS_REASONS_INVALID" in result["contracts"][1]["reasons"]
+
+
+def test_non_sequence_contract_input_fails_closed():
+    result = build_futures_paper_readiness(_config(), "not-a-contract-list", _sessions())
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "CONTRACT_READINESS_INPUT_INVALID" in result["reasons"]

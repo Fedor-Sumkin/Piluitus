@@ -35,13 +35,56 @@ def build_futures_paper_readiness(
     calendar = FuturesSessionCalendar(session_calendars or {})
     contract_rows: list[dict[str, Any]] = []
     ready_count = 0
-    for raw in contracts:
+    if not isinstance(contracts, Sequence) or isinstance(contracts, (str, bytes)):
+        contracts = ()
+        reasons.append("CONTRACT_READINESS_INPUT_INVALID")
+
+    symbol_counts: dict[str, int] = {}
+    for item in contracts:
+        if isinstance(item, Mapping):
+            key = str(item.get("symbol") or "").strip().upper()
+            if key:
+                symbol_counts[key] = symbol_counts.get(key, 0) + 1
+
+    for index, raw in enumerate(contracts):
+        if not isinstance(raw, Mapping):
+            contract_rows.append({
+                "symbol": None, "ready": False, "contract_and_book_ready": False,
+                "verified_fees": False, "verified_session_calendar": False,
+                "verified_execution_profile": False, "verified_exit_profile": False,
+                "reasons": ["CONTRACT_READINESS_ROW_INVALID"],
+            })
+            continue
         symbol = str(raw.get("symbol") or "").strip().upper()
         if not symbol:
+            contract_rows.append({
+                "symbol": None, "ready": False, "contract_and_book_ready": False,
+                "verified_fees": False, "verified_session_calendar": False,
+                "verified_execution_profile": False, "verified_exit_profile": False,
+                "reasons": ["CONTRACT_SYMBOL_MISSING"],
+            })
             continue
-        row_reasons = [str(item) for item in raw.get("readiness_reasons", [])]
-        if not bool(raw.get("paper_readiness")):
-            row_reasons = row_reasons or ["CONTRACT_OR_BOOK_NOT_READY"]
+        row_reasons: list[str] = []
+        raw_reasons = raw.get("readiness_reasons", [])
+        if raw_reasons is None:
+            raw_reasons = []
+        if not isinstance(raw_reasons, (list, tuple)):
+            row_reasons.append("CONTRACT_READINESS_REASONS_INVALID")
+        else:
+            row_reasons.extend(
+                str(item).strip() for item in raw_reasons
+                if isinstance(item, str) and item.strip()
+            )
+            if any(not isinstance(item, str) or not item.strip() for item in raw_reasons):
+                row_reasons.append("CONTRACT_READINESS_REASON_INVALID")
+        readiness_flag = raw.get("paper_readiness")
+        contract_book_ready = readiness_flag is True
+        if readiness_flag not in (True, False) or not isinstance(readiness_flag, bool):
+            row_reasons.append("CONTRACT_READINESS_FLAG_INVALID")
+        elif not contract_book_ready:
+            row_reasons.append("CONTRACT_OR_BOOK_NOT_READY")
+        if symbol_counts.get(symbol, 0) > 1:
+            row_reasons.append("DUPLICATE_CONTRACT_READINESS_ROW")
         fee_verified = False
         if policy.enabled:
             try:
@@ -109,17 +152,20 @@ def build_futures_paper_readiness(
         if not session_status["ready"]:
             row_reasons.append(str(session_status["reason"]))
         contract_ready = bool(
-            policy.enabled and raw.get("paper_readiness") and fee_verified
-            and session_status["ready"] and execution_verified and exit_verified
+            policy.enabled and contract_book_ready
+            and symbol_counts.get(symbol, 0) == 1
+            and fee_verified and session_status.get("ready") is True
+            and execution_verified and exit_verified
+            and not row_reasons
         )
         if contract_ready:
             ready_count += 1
         contract_rows.append({
             "symbol": symbol,
             "ready": contract_ready,
-            "contract_and_book_ready": bool(raw.get("paper_readiness")),
+            "contract_and_book_ready": contract_book_ready,
             "verified_fees": fee_verified,
-            "verified_session_calendar": bool(session_status["ready"]),
+            "verified_session_calendar": session_status.get("ready") is True,
             "verified_execution_profile": execution_verified,
             "verified_exit_profile": exit_verified,
             "session_calendar_source": session_status.get("source"),
@@ -130,7 +176,7 @@ def build_futures_paper_readiness(
             "reasons": list(dict.fromkeys(row_reasons)),
         })
 
-    if not contracts:
+    if not contract_rows:
         reasons.append("CONTRACT_METADATA_NOT_REFRESHED")
     elif ready_count == 0:
         reasons.append("NO_CONTRACT_WITH_VERIFIED_FEES_BOOK_AND_SESSION")
