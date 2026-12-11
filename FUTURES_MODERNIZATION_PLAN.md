@@ -220,3 +220,12 @@ connected to order routing.
 - A contract is counted as ready only when its input flag is exactly `True`, its row has no blockers, and verified fees, session calendar, execution profile and exit profile all pass.
 - Added regression coverage for string/integer/null readiness flags, duplicate symbols, malformed rows/reason collections and invalid top-level inputs.
 - This is a fail-closed validation hardening only. It does not enable PAPER by default, start the worker, or introduce broker order routing.
+
+
+### Stage 9 — strict worker start authorization
+
+- PAPER worker startup now requires literal `armed is True`; truthy integers and strings are rejected.
+- Readiness must be a mapping with the explicit ready status, literal `enabled is True`, and a positive integer ready-contract count. Booleans, numeric strings, floats and malformed values are rejected without coercion.
+- Startup requires a non-empty operator timestamp; invalid readiness and timestamp inputs cannot leave the worker running.
+- Added regression tests for malformed readiness objects, authorization coercion, invalid contract counts and empty timestamps.
+- Worker remains explicitly started, stopped on process restart, and local-simulator-only; no broker routing was added.
