@@ -114,7 +114,7 @@ def test_reconciliation_detects_missing_and_mismatched_positions(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     apply(store, fill_id="f1", side="BUY", quantity=1, price="100", fee="0")
     assert store.reconcile({"SI-3.27@RTSX": ("BUY", 1)}).consistent
-    result = store.reconcile({"SI-3.27@RTSX": ("SELL", 1), "OTHER": ("BUY", 2)})
+    result = store.reconcile({"SI-3.27@RTSX": ("SELL", 1), "OTHER@RTSX": ("BUY", 2)})
     assert not result.consistent
     assert len(result.issues) == 2
 
@@ -801,7 +801,7 @@ def test_legacy_fill_ledger_migrates_to_explicit_sequence(tmp_path):
     assert store.list_positions() == ()
 
 
-@pytest.mark.parametrize("sequence_id", [None, 0, -1, "1"])
+@pytest.mark.parametrize("sequence_id", [None, 0, -1, 1.5])
 def test_ledger_audit_detects_invalid_fill_sequence(tmp_path, sequence_id):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     apply(store, fill_id="sequence-audit", side="BUY", quantity=1, price="100", fee="0")
