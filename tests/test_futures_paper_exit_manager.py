@@ -477,3 +477,22 @@ def test_adaptive_atr_trailing_tightens_but_never_loosens_stop(tmp_path):
     state = manager.states.get(spec.symbol)
     assert Decimal(state["stop_price"]) == Decimal("113")
     assert Decimal(state["liquidity_coverage_ratio"]) >= Decimal("1")
+
+
+def test_exit_outcome_recording_is_idempotent_by_paper_order_id(tmp_path):
+    from futures.paper_exit_manager import FuturesPaperExitStateStore, FuturesPaperExitError
+    import pytest
+
+    states = FuturesPaperExitStateStore(tmp_path / "exit-state.sqlite")
+    outcome = {
+        "paper_order_id": "paper-exit-test-1",
+        "exit_reason": "TAKE_PROFIT",
+        "realized_net_pnl": "12.5",
+    }
+    states.record_outcome("SI-3.27@RTSX", outcome)
+    states.record_outcome("SI-3.27@RTSX", outcome)
+    assert len(states.list_outcomes()) == 1
+    with pytest.raises(FuturesPaperExitError, match="different exit outcome"):
+        states.record_outcome("SI-3.27@RTSX", {
+            **outcome, "realized_net_pnl": "999",
+        })
