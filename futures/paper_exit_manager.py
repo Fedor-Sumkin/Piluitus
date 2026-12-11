@@ -356,6 +356,15 @@ class FuturesPaperExitManager:
         ):
             return self._blocked(key, "EXIT_CONTRACT_SYMBOL_NOT_EXACT")
         position = self.store.get_position(key)
+        persisted_state = self.states.get(key)
+        if isinstance(persisted_state, dict) and isinstance(persisted_state.get("pending_exit"), dict):
+            recovery_spec = self.contracts.get(key)
+            if recovery_spec is None:
+                return self._blocked(key, "EXIT_RECOVERY_CONTRACT_MISSING")
+            recovered = self._recover_pending_exit(key, recovery_spec, persisted_state)
+            if recovered is not None:
+                return recovered
+            position = self.store.get_position(key)
         if position is None:
             # Exit sidecar state is keyed by the exact contract, not its ticker
             # root. Never delete another venue/expiry's state as a side effect.
@@ -564,6 +573,85 @@ class FuturesPaperExitManager:
         self._record("MANAGED", key, "EXIT_LEVELS_UPDATED")
         return {"symbol": key, "status": "MANAGED", "stop_price": str(stop), "target_price": str(target), "r_multiple": str(r_multiple)}
 
+    def _recover_pending_exit(self, symbol: str, spec: FuturesContractSpec,
+                              state: dict[str, Any]) -> dict[str, Any] | None:
+        pending = state.get("pending_exit")
+        if not isinstance(pending, dict):
+            return None
+        order_id = pending.get("order_id")
+        if not isinstance(order_id, str) or not order_id.strip():
+            return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+        payload = self.store.get_execution_report(order_id)
+        if payload is None:
+            # The intent is durable but simulation never persisted its immutable
+            # report. No fills can be inferred or recreated from the old book.
+            state.pop("pending_exit", None)
+            self.states.save(symbol, state)
+            if self.store.get_position(symbol) is None:
+                return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
+            return None
+        try:
+            committed = self.execution.recover_report(spec=spec, order_id=order_id)
+        except Exception as exc:
+            with self._lock:
+                self._counts["errors"] += 1
+            return self._blocked(symbol, f"EXIT_RECOVERY_ERROR:{type(exc).__name__}")
+        report = committed.report
+        remaining = self.store.get_position(symbol)
+        state["revision"] = int(pending["revision"]) + 1
+        state["attempts"] = int(state.get("attempts", 0)) + 1
+        state["last_attempt_at"] = pending["created_at"]
+        state["last_reason"] = pending["reason"]
+        state["last_status"] = report.status
+        state["last_unfilled_quantity"] = max(0, report.requested_quantity - report.filled_quantity)
+        state["liquidity_limited"] = report.filled_quantity < report.requested_quantity
+        if report.filled_quantity < report.requested_quantity:
+            state["consecutive_unfilled_attempts"] = (
+                int(state.get("consecutive_unfilled_attempts", 0)) + 1
+                if report.filled_quantity == 0 else 0
+            )
+            state.setdefault("exit_pending_since", pending["created_at"])
+        else:
+            state["consecutive_unfilled_attempts"] = 0
+            state.pop("exit_pending_since", None)
+        state.pop("pending_exit", None)
+        if remaining is None:
+            realized_before = Decimal(str(pending["realized_before"]))
+            prior_position_realized = Decimal(str(pending["position_realized_before"]))
+            realized_after = self.store.portfolio_totals()["realized_pnl"]
+            self.states.record_outcome(symbol, {
+                "paper_order_id": order_id,
+                "exit_reason": pending["reason"],
+                "realized_net_pnl": str(prior_position_realized + (realized_after - realized_before)),
+                "mfe_ticks": str(state.get("mfe_ticks", "0")),
+                "mfe_r": str(state.get("mfe_r", "0")),
+                "mfe_net_per_contract": state.get("mfe_net_per_contract"),
+                "mae_ticks": str(state.get("mae_ticks", "0")),
+                "filled_quantity": report.filled_quantity,
+                "average_exit_price": str(report.average_price) if report.average_price is not None else None,
+            })
+            self.states.delete(symbol)
+        else:
+            if pending["reason"] == "PARTIAL_PROFIT" and report.filled_quantity > 0:
+                state["partial_taken"] = True
+            self.states.save(symbol, state)
+        result = {
+            "symbol": symbol,
+            "status": "EXIT_RECOVERED" if remaining is None else "EXIT_RECOVERED_PARTIAL",
+            "reason": pending["reason"],
+            "filled_quantity": report.filled_quantity,
+            "requested_quantity": report.requested_quantity,
+            "remaining_position_quantity": remaining.quantity if remaining else 0,
+            "average_price": str(report.average_price) if report.average_price is not None else None,
+            "paper_order_id": order_id,
+        }
+        with self._lock:
+            self._last_result = dict(result)
+            self._counts["exit_attempts"] += 1
+            if report.filled_quantity:
+                self._counts["exit_fills"] += 1
+        return result
+
     def _blocked(self, symbol: str, reason: str) -> dict[str, Any]:
         with self._lock:
             self._counts["blocked"] += 1
@@ -602,6 +690,15 @@ class FuturesPaperExitManager:
             return self._blocked(position.symbol, "EXIT_ORDER_ID_REVISION_EXHAUSTED")
         realized_before = self.store.portfolio_totals()["realized_pnl"]
         prior_position_realized_net = position.realized_pnl
+        state["pending_exit"] = {
+            "order_id": order_id,
+            "reason": reason,
+            "revision": revision,
+            "created_at": now.isoformat(),
+            "realized_before": str(realized_before),
+            "position_realized_before": str(prior_position_realized_net),
+        }
+        self.states.save(spec.symbol, state)
         try:
             fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
             report = simulate_futures_market_order(
@@ -611,6 +708,8 @@ class FuturesPaperExitManager:
             )
             committed = self.execution.commit_report(spec=spec, order_id=order_id, report=report)
         except Exception as exc:
+            # Keep the durable intent. If the immutable report was written before
+            # the failure, the next cycle replays it; otherwise recovery clears it.
             with self._lock:
                 self._counts["errors"] += 1
             return self._blocked(position.symbol, f"EXIT_EXECUTION_ERROR:{type(exc).__name__}")
