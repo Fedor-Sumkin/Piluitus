@@ -116,3 +116,61 @@ def test_position_manager_runs_even_when_observation_is_not_entry_ready():
     assert len(calls) == 1
     assert worker.status()["counts"]["position_checks"] == 1
     assert worker.status()["counts"]["signals_processed"] == 0
+
+
+
+@pytest.mark.parametrize("ready_count", ["1", "01", True, False, 1.0, None, [], {}])
+def test_start_rejects_non_integer_ready_contract_counts(ready_count):
+    worker = FuturesPaperWorker()
+    readiness = ready()
+    readiness["ready_contract_count"] = ready_count
+    with pytest.raises(ValueError, match="NO_PAPER_READY_CONTRACTS"):
+        worker.start(
+            armed=True, readiness=readiness, processor=lambda x: None,
+            position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+            started_at="now",
+        )
+    assert worker.status()["running"] is False
+
+
+@pytest.mark.parametrize("armed", [1, "true", "yes", None])
+def test_start_requires_literal_operator_permission(armed):
+    worker = FuturesPaperWorker()
+    with pytest.raises(ValueError, match="PERMISSION"):
+        worker.start(
+            armed=armed, readiness=ready(), processor=lambda x: None,
+            position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+            started_at="now",
+        )
+    assert worker.status()["running"] is False
+
+
+def test_start_rejects_invalid_readiness_object_and_empty_timestamp():
+    worker = FuturesPaperWorker()
+    with pytest.raises(ValueError, match="READINESS_INVALID"):
+        worker.start(
+            armed=True, readiness=None, processor=lambda x: None,
+            position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+            started_at="now",
+        )
+    with pytest.raises(ValueError, match="TIMESTAMP_REQUIRED"):
+        worker.start(
+            armed=True, readiness=ready(), processor=lambda x: None,
+            position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+            started_at=" ",
+        )
+    assert worker.status()["running"] is False
+
+
+def test_start_rejects_zero_or_negative_ready_contract_counts():
+    worker = FuturesPaperWorker()
+    for count in (0, -1):
+        readiness = ready()
+        readiness["ready_contract_count"] = count
+        with pytest.raises(ValueError, match="NO_PAPER_READY_CONTRACTS"):
+            worker.start(
+                armed=True, readiness=readiness, processor=lambda x: None,
+                position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+                started_at="now",
+            )
+    assert worker.status()["running"] is False

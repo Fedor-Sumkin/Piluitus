@@ -36,13 +36,22 @@ class FuturesPaperWorker:
             raise ValueError("PAPER_PROCESSOR_NOT_AVAILABLE")
         if not callable(position_manager):
             raise ValueError("PAPER_POSITION_MANAGER_NOT_AVAILABLE")
+        if not isinstance(readiness, Mapping):
+            raise ValueError("FUTURES_PAPER_READINESS_INVALID")
+        if armed is not True:
+            raise ValueError("PAPER_OPERATOR_PERMISSION_REQUIRED")
+        ready_count = readiness.get("ready_contract_count")
+        if (
+            readiness.get("status") != "READY_FOR_EXPLICIT_START"
+            or readiness.get("enabled") is not True
+            or isinstance(ready_count, bool)
+            or not isinstance(ready_count, int)
+            or ready_count < 1
+        ):
+            raise ValueError("NO_PAPER_READY_CONTRACTS")
+        if not isinstance(started_at, str) or not started_at.strip():
+            raise ValueError("PAPER_START_TIMESTAMP_REQUIRED")
         with self._lock:
-            if not armed:
-                raise ValueError("PAPER_OPERATOR_PERMISSION_REQUIRED")
-            if readiness.get("status") != "READY_FOR_EXPLICIT_START":
-                raise ValueError("FUTURES_PAPER_READINESS_BLOCKED")
-            if readiness.get("enabled") is not True or int(readiness.get("ready_contract_count", 0)) < 1:
-                raise ValueError("NO_PAPER_READY_CONTRACTS")
             if self._running:
                 return self.status()
             self._processor = processor
