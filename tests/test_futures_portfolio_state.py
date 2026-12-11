@@ -736,6 +736,41 @@ def test_fill_sequence_is_explicit_and_monotonic(tmp_path):
 
 
 
+def test_fill_ledger_is_append_only(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="immutable-fill", side="BUY", quantity=1, price="100", fee="0")
+
+    with sqlite3.connect(store.database_path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE fills SET price='101' WHERE fill_id='immutable-fill'")
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM fills WHERE fill_id='immutable-fill'")
+
+    assert store.audit_ledger().consistent
+    assert store.get_position_cycle_id("Si-3.27@RTSX") == "immutable-fill"
+
+
+@pytest.mark.parametrize("sequence_values", [(None,), (0,), (-1,)])
+def test_existing_invalid_fill_sequence_fails_closed(tmp_path, sequence_values):
+    path = tmp_path / "invalid-sequence.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """CREATE TABLE fills (
+                fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, symbol TEXT NOT NULL,
+                side TEXT NOT NULL, quantity INTEGER NOT NULL, price TEXT NOT NULL,
+                fee TEXT NOT NULL, applied_at TEXT NOT NULL, sequence_id INTEGER
+            )"""
+        )
+        db.execute(
+            "INSERT INTO fills VALUES(?,?,?,?,?,?,?,?,?)",
+            ("bad-sequence", "order", "SI-3.27@RTSX", "BUY", 1, "100", "0",
+             "2026-12-11T00:00:00+00:00", sequence_values[0]),
+        )
+
+    with pytest.raises(FuturesPaperStateError, match="sequence_id"):
+        FuturesPaperStateStore(path)
+
+
 def test_legacy_fill_ledger_migrates_to_explicit_sequence(tmp_path):
     path = tmp_path / "legacy-paper.sqlite"
     with sqlite3.connect(path) as db:
