@@ -5,7 +5,7 @@ from decimal import Decimal
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_exit_manager import FuturesPaperExitManager, FuturesPaperExitProfile
-from futures.paper_execution import FuturesPaperExecutionReport
+from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
 from futures.paper_policy import FuturesPaperRiskConfig
 from futures.portfolio_state import FuturesPaperStateStore
 from futures.research import FuturesResearchShadow
@@ -993,8 +993,8 @@ def test_ledger_audit_rejects_exit_outcome_with_unapplied_or_wrong_average_fills
         filled_quantity=4, remaining_quantity=0, status="FILLED",
         average_price=Decimal("101"), total_fee=Decimal("0"),
         fills=(
-            FuturesPaperExecutionFill(quantity=2, price=Decimal("100"), fee=Decimal("0"), source="BOOK"),
-            FuturesPaperExecutionFill(quantity=2, price=Decimal("102"), fee=Decimal("0"), source="BOOK"),
+            FuturesPaperFill(quantity=2, price=Decimal("100"), fee=Decimal("0"), source="BOOK"),
+            FuturesPaperFill(quantity=2, price=Decimal("102"), fee=Decimal("0"), source="BOOK"),
         ),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
         slippage_ticks=Decimal("0"), reason="FILLED",
