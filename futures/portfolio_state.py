@@ -1036,6 +1036,37 @@ class FuturesPaperStateStore:
                         report_invalid = True
                 if not isinstance(report_data.get("reason"), str):
                     report_invalid = True
+
+                # Terminal orders are never revisited by startup recovery. They
+                # must therefore prove that every immutable report fill was
+                # applied and that the terminal state matches the report.
+                order_status = str(order_row["status"])
+                if order_status in self.TERMINAL_ORDER_STATUSES:
+                    expected_terminal_status = (
+                        "FILLED" if report_data.get("status") == "FILLED"
+                        else "CANCELLED" if report_data.get("status") in {"PARTIAL", "UNFILLED"}
+                        else None
+                    )
+                    try:
+                        persisted_order_filled = int(order_row["filled_quantity"])
+                    except (TypeError, ValueError, OverflowError):
+                        persisted_order_filled = -1
+                    if (
+                        expected_terminal_status is None
+                        or order_status != expected_terminal_status
+                    ):
+                        issues.append(
+                            f"TERMINAL_ORDER_REPORT_STATUS_MISMATCH:{order_id}:"
+                            f"order={order_status}:report={report_data.get('status')}"
+                        )
+                    if (
+                        persisted_order_filled != filled
+                        or linked_fill_ids != expected_fill_ids
+                    ):
+                        issues.append(
+                            f"TERMINAL_ORDER_REPORT_NOT_FULLY_APPLIED:{order_id}:"
+                            f"order_filled={persisted_order_filled}:report_filled={filled}"
+                        )
             if report_invalid:
                 issues.append(f"INVALID_PAPER_EXECUTION_REPORT:{order_id}")
 

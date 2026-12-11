@@ -314,3 +314,12 @@ connected to order routing.
 - Verify the fill-sequence index is actually UNIQUE and covers exactly the sequence_id column; same-name non-unique or wrong-column indexes now fail closed.
 - Added regression cases for all four no-op trigger replacements and both invalid-index variants.
 - These checks remain read-only and feed the pre-recovery PAPER gate. No automatic repair or LIVE/broker-routing changes.
+
+
+### Stage 17 — terminal-order crash-recovery integrity
+
+- Tightened the read-only ledger audit at the boundary between immutable simulator reports and terminal PAPER orders.
+- A terminal order must now have every deterministic report fill applied, an order filled quantity equal to the report's filled quantity, and a terminal status consistent with the simulator report.
+- This closes a recovery gap: startup intentionally skips terminal orders, so a partially applied report must never be allowed to appear terminal and bypass replay.
+- Added a fault-injection regression that interrupts a multi-fill report after its first fill, confirms the valid non-terminal prefix remains recoverable, then proves premature terminalization is rejected by the audit.
+- No automatic ledger repair, re-simulation, Finam order routing or LIVE execution was introduced.

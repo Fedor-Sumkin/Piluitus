@@ -853,3 +853,40 @@ def test_commit_rejects_blank_execution_reason_before_persistence(tmp_path):
 
     assert store.get_order("blank-execution-reason") is None
     assert store.audit_ledger().consistent
+
+
+def test_ledger_audit_blocks_terminal_order_with_unapplied_report_fills(tmp_path, monkeypatch):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    original_apply = store.apply_fill
+    calls = 0
+
+    def interrupt_after_first_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated crash before second report fill")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", interrupt_after_first_fill)
+    with pytest.raises(RuntimeError, match="before second report fill"):
+        service.commit_report(
+            spec=make_spec(), order_id="terminal-incomplete-report",
+            report=make_report("PARTIAL"),
+        )
+
+    # A legitimate interrupted prefix is recoverable while its order is
+    # non-terminal; terminalizing it would make startup skip the report.
+    assert store.audit_ledger().consistent
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE orders SET status='CANCELLED' WHERE order_id=?",
+            ("terminal-incomplete-report",),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert (
+        "TERMINAL_ORDER_REPORT_NOT_FULLY_APPLIED:terminal-incomplete-report:"
+        "order_filled=1:report_filled=2"
+    ) in audit.issues
