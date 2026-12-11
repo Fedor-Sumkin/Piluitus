@@ -229,3 +229,12 @@ connected to order routing.
 - Startup requires a non-empty operator timestamp; invalid readiness and timestamp inputs cannot leave the worker running.
 - Added regression tests for malformed readiness objects, authorization coercion, invalid contract counts and empty timestamps.
 - Worker remains explicitly started, stopped on process restart, and local-simulator-only; no broker routing was added.
+
+
+### Stage 10 — serialized per-contract exit lifecycle
+
+- Exit processing is now serialized per exact contract symbol across recovery, position inspection, exit decision, simulator commit and sidecar persistence.
+- Concurrent observations for the same contract cannot race through the same in-memory manager and independently advance the same exit-state revision.
+- Different contracts retain independent locks and can continue to be managed concurrently.
+- Added a threaded regression test proving that a second same-contract exit pass waits for the first pass to complete.
+- This is a local concurrency safeguard; SQLite uniqueness and idempotent fill/report recovery remain the durable cross-process protections. No broker routing or automatic worker startup was introduced.
