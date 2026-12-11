@@ -334,6 +334,8 @@ class FuturesRuntime:
         return {
             "count": diagnostics.get("count", 0),
             "updated_at": diagnostics.get("updated_at"),
+            "catalog_complete": diagnostics.get("catalog_complete", False),
+            "discovery": diagnostics.get("discovery", {}),
             "ready_count": ready,
             "blocked_reasons": blocked,
             "sample": contracts[:20],
@@ -349,10 +351,30 @@ class FuturesRuntime:
         if self.research is not None:
             self.research.reset_market_state()
         specs = await self.broker.get_futures_contract_specs()
+        discovery = getattr(self.broker, "_futures_contract_discovery_diagnostics", None)
+        discovery = dict(discovery) if isinstance(discovery, Mapping) else {}
+        # A real Finam adapter always publishes diagnostics. Missing diagnostics
+        # are retained as a compatibility path for injected test/custom brokers.
+        catalog_complete = (
+            bool(discovery.get("catalog_complete"))
+            if discovery else True
+        )
+        pagination = discovery.get("catalog_pagination", {})
+        if isinstance(pagination, Mapping) and (
+            pagination.get("pagination_truncated") is True
+            or pagination.get("complete") is False
+        ):
+            catalog_complete = False
         filtered = [spec for spec in specs if spec.exchange.upper() in self._allowed_mics]
-        count = self.registry.replace(filtered)
+        count = self.registry.replace(
+            filtered,
+            catalog_complete=catalog_complete,
+            discovery_diagnostics=discovery,
+        )
         return {
             "discovered": len(specs), "registered": count,
+            "catalog_complete": catalog_complete,
+            "discovery": discovery,
             "allowed_mics": sorted(self._allowed_mics),
             "registry": self._contract_summary(),
         }

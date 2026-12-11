@@ -42,9 +42,21 @@ class FuturesContractRegistry:
     def __init__(self) -> None:
         self._specs: dict[str, FuturesContractSpec] = {}
         self._updated_at: datetime | None = None
+        self._catalog_complete = False
+        self._discovery_diagnostics: dict = {}
         self._lock = RLock()
 
-    def replace(self, specs: Iterable[FuturesContractSpec]) -> int:
+    def replace(
+        self,
+        specs: Iterable[FuturesContractSpec],
+        *,
+        catalog_complete: bool = True,
+        discovery_diagnostics: dict | None = None,
+    ) -> int:
+        if not isinstance(catalog_complete, bool):
+            raise TypeError("catalog_complete must be boolean")
+        if discovery_diagnostics is not None and not isinstance(discovery_diagnostics, dict):
+            raise TypeError("discovery_diagnostics must be a dict or None")
         normalized: dict[str, FuturesContractSpec] = {}
         for spec in specs:
             if not isinstance(spec, FuturesContractSpec):
@@ -56,6 +68,8 @@ class FuturesContractRegistry:
         with self._lock:
             self._specs = normalized
             self._updated_at = datetime.now(timezone.utc)
+            self._catalog_complete = catalog_complete
+            self._discovery_diagnostics = dict(discovery_diagnostics or {})
             return len(normalized)
 
     def get(self, symbol: str) -> FuturesContractSpec | None:
@@ -75,6 +89,10 @@ class FuturesContractRegistry:
             return FuturesContractReadiness(key, False, ("CONTRACT_METADATA_MISSING",))
 
         reasons: list[str] = []
+        with self._lock:
+            catalog_complete = self._catalog_complete
+        if not catalog_complete:
+            reasons.append("CONTRACT_CATALOG_INCOMPLETE")
         if not spec.is_tradable:
             reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
         if spec.price_tick_bands and not spec.has_verified_price_cost:
@@ -158,6 +176,8 @@ class FuturesContractRegistry:
         return {
             "count": len(specs),
             "updated_at": updated_at.isoformat() if updated_at else None,
+            "catalog_complete": self._catalog_complete,
+            "discovery": dict(self._discovery_diagnostics),
             "contracts": [
                 {
                     "symbol": spec.symbol,

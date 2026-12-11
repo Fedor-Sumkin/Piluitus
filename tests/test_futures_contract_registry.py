@@ -239,3 +239,50 @@ def test_registry_blocks_unconfirmed_metadata_source_markers():
         result = registry.readiness("SI-3.27@RTSX")
         assert not result.ready
         assert "CONTRACT_METADATA_SOURCE_UNCONFIRMED" in result.reasons
+
+
+
+def test_registry_blocks_every_contract_when_finam_catalog_is_incomplete():
+    registry = FuturesContractRegistry()
+    spec = _spec()
+    registry.replace(
+        [spec],
+        catalog_complete=False,
+        discovery_diagnostics={
+            "status": "PARTIAL_CATALOG",
+            "reasons": ["FINAM_ASSET_CATALOG_INCOMPLETE"],
+            "catalog_pagination": {"stop_reason": "PAGE_LIMIT_REACHED"},
+        },
+    )
+
+    result = registry.readiness(spec.symbol)
+    diagnostics = registry.diagnostics()
+    assert not result.ready
+    assert "CONTRACT_CATALOG_INCOMPLETE" in result.reasons
+    assert diagnostics["catalog_complete"] is False
+    assert diagnostics["discovery"]["status"] == "PARTIAL_CATALOG"
+
+
+def test_registry_restores_readiness_after_complete_catalog_refresh():
+    registry = FuturesContractRegistry()
+    spec = _spec()
+    registry.replace([spec], catalog_complete=False)
+    assert "CONTRACT_CATALOG_INCOMPLETE" in registry.readiness(spec.symbol).reasons
+
+    registry.replace(
+        [spec],
+        catalog_complete=True,
+        discovery_diagnostics={"status": "COMPLETE", "catalog_complete": True},
+    )
+    assert registry.readiness(spec.symbol).ready
+    assert registry.diagnostics()["catalog_complete"] is True
+
+
+def test_registry_rejects_non_boolean_catalog_completeness():
+    registry = FuturesContractRegistry()
+    try:
+        registry.replace([_spec()], catalog_complete=1)
+    except TypeError as exc:
+        assert "catalog_complete" in str(exc)
+    else:
+        raise AssertionError("catalog completeness must be an explicit boolean")
