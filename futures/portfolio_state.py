@@ -821,6 +821,25 @@ class FuturesPaperStateStore:
             if order_row is None:
                 issues.append(f"ORPHAN_PAPER_EXECUTION_REPORT:{order_id}")
                 continue
+            report_created = timestamp_value(
+                report_row["created_at"], f"EXECUTION_REPORT_CREATED_AT:{order_id}"
+            )
+            order_created = timestamp_value(
+                order_row["created_at"], f"ORDER_CREATED_AT:{order_id}"
+            )
+            order_updated = timestamp_value(
+                order_row["updated_at"], f"ORDER_UPDATED_AT:{order_id}"
+            )
+            if (
+                report_created is not None and order_created is not None
+                and report_created < order_created
+            ):
+                issues.append(f"EXECUTION_REPORT_BEFORE_ORDER:{order_id}")
+            if (
+                report_created is not None and order_updated is not None
+                and report_created > order_updated
+            ):
+                issues.append(f"EXECUTION_REPORT_AFTER_ORDER_UPDATE:{order_id}")
             try:
                 report_data = json.loads(report_row["report_json"])
             except (TypeError, ValueError):

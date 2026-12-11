@@ -1065,3 +1065,46 @@ def test_ledger_audit_detects_ledger_event_timestamp_detached_from_closing_fill(
     report = store.audit_ledger()
     assert not report.consistent
     assert issue in report.issues
+
+@pytest.mark.parametrize(
+    ("report_created_at", "order_created_at", "order_updated_at", "issue"),
+    [
+        ("2026-12-11T09:00:00+00:00", "2026-12-11T10:00:00+00:00",
+         "2026-12-11T11:00:00+00:00", "EXECUTION_REPORT_BEFORE_ORDER:report-time"),
+        ("2026-12-11T12:00:00+00:00", "2026-12-11T10:00:00+00:00",
+         "2026-12-11T11:00:00+00:00", "EXECUTION_REPORT_AFTER_ORDER_UPDATE:report-time"),
+    ],
+)
+def test_ledger_audit_checks_execution_report_timestamp_window(
+    tmp_path, report_created_at, order_created_at, order_updated_at, issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="report-time", symbol="Si-3.27@RTSX", side="BUY", quantity=1,
+        created_at=order_created_at,
+    )
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE orders SET updated_at=? WHERE order_id=?",
+            (order_updated_at, "report-time"),
+        )
+        db.execute(
+            "INSERT INTO paper_execution_reports(order_id, report_json, created_at) VALUES(?,?,?)",
+            ("report-time", "{}", report_created_at),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue in report.issues
+
+
+def test_ledger_audit_detects_orphan_execution_report(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute(
+            "INSERT INTO paper_execution_reports(order_id, report_json, created_at) VALUES(?,?,?)",
+            ("missing-order", "{}", "2026-12-11T10:00:00+00:00"),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "ORPHAN_PAPER_EXECUTION_REPORT:missing-order" in report.issues
