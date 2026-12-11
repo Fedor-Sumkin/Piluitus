@@ -984,6 +984,8 @@ def test_ledger_audit_detects_invalid_ledger_timestamps(
     apply(store, fill_id="timestamp-open", side="BUY", quantity=1, price="100", fee="0")
     apply(store, fill_id="timestamp-close", side="SELL", quantity=1, price="101", fee="0")
     with sqlite3.connect(store.database_path) as db:
+        if table == "fills":
+            db.execute("DROP TRIGGER trg_fills_no_update")
         db.execute(f"UPDATE {table} SET {column}=? WHERE " +
                    ("fill_id='timestamp-open'" if table == "fills" else
                     "fill_id='timestamp-close'" if table == "realized_events" else
