@@ -544,3 +544,129 @@ def test_parser_rejects_margin_without_explicit_currency():
         long_initial_margin={"units": "12000", "nanos": 0}
     )
     assert parse_finam_futures_contract(valid_asset(), params) is None
+
+
+
+def test_get_all_assets_marks_repeated_cursor_as_incomplete(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            self.calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            self.calls += 1
+            if self.calls == 1:
+                return Response({"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": "loop"})
+            return Response({"assets": [{"ticker": "EUZ7", "mic": "RTSX"}], "next_cursor": "loop"})
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+
+    assets = asyncio.run(client.get_all_assets(max_pages=10))
+    assert len(assets) == 2
+    diagnostics = client._finam_all_assets_diagnostics
+    assert diagnostics["complete"] is False
+    assert diagnostics["pagination_truncated"] is True
+    assert diagnostics["stop_reason"] == "REPEATED_CURSOR"
+    assert diagnostics["error_kind"] == "PAGINATION_CURSOR_LOOP"
+
+
+def test_get_all_assets_marks_http_failure_after_partial_page_as_incomplete(monkeypatch):
+    import asyncio
+    import httpx
+    from finam_client import FinamBrokerClient
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            self.calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            self.calls += 1
+            if self.calls == 1:
+                return Response({"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": "page-2"})
+            request = httpx.Request("GET", url)
+            response = httpx.Response(503, request=request)
+            raise httpx.HTTPStatusError("unavailable", request=request, response=response)
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+
+    assets = asyncio.run(client.get_all_assets(max_pages=10))
+    assert len(assets) == 1
+    diagnostics = client._finam_all_assets_diagnostics
+    assert diagnostics["complete"] is False
+    assert diagnostics["pagination_truncated"] is True
+    assert diagnostics["stop_reason"] == "HTTP_ERROR"
+    assert diagnostics["error_kind"] == "HTTP_503"
+
+
+def test_get_all_assets_marks_successful_terminal_page_complete(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": ""}
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            return Response()
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+
+    assets = asyncio.run(client.get_all_assets(max_pages=10))
+    assert len(assets) == 1
+    diagnostics = client._finam_all_assets_diagnostics
+    assert diagnostics["complete"] is True
+    assert diagnostics["pagination_truncated"] is False
+    assert diagnostics["stop_reason"] == "END_OF_CATALOG"

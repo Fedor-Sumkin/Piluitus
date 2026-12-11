@@ -134,6 +134,12 @@ class FinamAssetMetadataMixin:
         account-specific GetAssetParams remains the tradability authority.
         """
         if not self.jwt_token:
+            self._finam_all_assets_diagnostics = {
+                "pages_scanned": 0, "asset_count": 0,
+                "page_limit": 0, "pagination_truncated": False,
+                "complete": False, "stop_reason": "AUTHENTICATION_MISSING",
+                "next_cursor_pending": False,
+            }
             return []
         try:
             page_limit = int(max_pages)
@@ -151,6 +157,10 @@ class FinamAssetMetadataMixin:
             "asset_count": 0,
             "page_limit": page_limit,
             "pagination_truncated": False,
+            "complete": False,
+            "stop_reason": "NOT_STARTED",
+            "next_cursor_pending": False,
+            "error_kind": None,
         }
         self._finam_all_assets_diagnostics = scan_diagnostics
 
@@ -173,11 +183,19 @@ class FinamAssetMetadataMixin:
                     response.raise_for_status()
                     payload = response.json()
                 if not isinstance(payload, dict):
+                    scan_diagnostics.update(
+                        stop_reason="INVALID_RESPONSE",
+                        error_kind="NON_OBJECT_PAYLOAD",
+                    )
                     logger.warning("Finam AllAssets returned a non-object response.")
                     break
                 rows = payload.get("assets", [])
                 scan_diagnostics["pages_scanned"] += 1
                 if not isinstance(rows, list):
+                    scan_diagnostics.update(
+                        stop_reason="INVALID_RESPONSE",
+                        error_kind="INVALID_ASSETS_COLLECTION",
+                    )
                     logger.warning("Finam AllAssets returned an invalid assets collection.")
                     break
                 for item in rows:
@@ -195,8 +213,17 @@ class FinamAssetMetadataMixin:
                 scan_diagnostics["asset_count"] = len(assets)
                 next_cursor = str(payload.get("next_cursor") or "").strip()
                 if not next_cursor or next_cursor == "0":
+                    scan_diagnostics.update(
+                        complete=True, stop_reason="END_OF_CATALOG",
+                        next_cursor_pending=False,
+                    )
                     break
+                scan_diagnostics["next_cursor_pending"] = True
                 if next_cursor == cursor or next_cursor in seen_cursors:
+                    scan_diagnostics.update(
+                        stop_reason="REPEATED_CURSOR",
+                        error_kind="PAGINATION_CURSOR_LOOP",
+                    )
                     logger.warning(
                         "Finam AllAssets pagination stopped: repeated cursor detected."
                     )
@@ -208,19 +235,31 @@ class FinamAssetMetadataMixin:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         request_jwt = self.jwt_token
                         continue
+                scan_diagnostics.update(
+                    stop_reason="HTTP_ERROR",
+                    error_kind=f"HTTP_{exc.response.status_code}",
+                )
                 logger.warning(
                     "Finam AllAssets unavailable: HTTP %s; available asset catalog remains the fallback.",
                     exc.response.status_code,
                 )
                 break
             except (httpx.RequestError, ValueError, TypeError) as exc:
+                scan_diagnostics.update(
+                    stop_reason="REQUEST_ERROR",
+                    error_kind=type(exc).__name__,
+                )
                 logger.warning(
                     "Finam AllAssets request failed (%s); available asset catalog remains the fallback.",
                     type(exc).__name__,
                 )
                 break
         else:
-            scan_diagnostics["pagination_truncated"] = True
+            scan_diagnostics.update(
+                pagination_truncated=True,
+                stop_reason="PAGE_LIMIT_REACHED",
+                next_cursor_pending=True,
+            )
             scan_diagnostics["asset_count"] = len(assets)
             logger.info(
                 "Finam AllAssets scan stopped at configured page limit=%d; "
@@ -228,6 +267,11 @@ class FinamAssetMetadataMixin:
                 page_limit,
                 len(assets),
             )
+
+        if not scan_diagnostics["complete"] and scan_diagnostics["stop_reason"] == "NOT_STARTED":
+            scan_diagnostics["stop_reason"] = "SCAN_INCOMPLETE"
+        scan_diagnostics["pagination_truncated"] = not scan_diagnostics["complete"]
+        scan_diagnostics["asset_count"] = len(assets)
 
         logger.info(
             "Finam AllAssets discovery complete: active_assets=%d pages_scanned<=%d.",
@@ -654,9 +698,18 @@ class FinamAssetMetadataMixin:
             for symbol, item in futures[:100]
         ]
         if not futures:
+            pagination = diagnostics.get("catalog_pagination", {})
+            incomplete = bool(
+                pagination.get("pagination_truncated")
+                or pagination.get("complete") is False
+            )
             diagnostics.update(
-                status="EMPTY_CATALOG",
-                reasons=["NO_FUTURES_IN_FINAM_ACTIVE_ASSET_CATALOG"],
+                status="PARTIAL_CATALOG" if incomplete else "EMPTY_CATALOG",
+                catalog_complete=not incomplete,
+                reasons=(
+                    ["FINAM_ASSET_CATALOG_INCOMPLETE"]
+                    if incomplete else ["NO_FUTURES_IN_FINAM_ACTIVE_ASSET_CATALOG"]
+                ),
             )
             logger.warning(
                 "Finam futures discovery found no futures: catalog=%d source=%s types=%s.",
@@ -852,12 +905,17 @@ class FinamAssetMetadataMixin:
                     if len(diagnostics["skipped"]) < 30:
                         diagnostics["skipped"].append({"symbol": symbol, "reason": reason})
 
+        pagination_diagnostics = diagnostics.get("catalog_pagination", {})
         pagination_truncated = bool(
-            diagnostics.get("catalog_pagination", {}).get("pagination_truncated")
+            pagination_diagnostics.get("pagination_truncated")
+            or pagination_diagnostics.get("complete") is False
+        )
+        pagination_stop_reason = str(
+            pagination_diagnostics.get("stop_reason") or ""
         )
         diagnostics.update(
             status=(
-                "PARTIAL_CATALOG" if specs and pagination_truncated
+                "PARTIAL_CATALOG" if pagination_truncated
                 else "COMPLETE" if specs
                 else "NO_CONTRACTS_NORMALIZED"
             ),
@@ -870,8 +928,20 @@ class FinamAssetMetadataMixin:
                 "perpetual": sum(spec.is_perpetual for spec in specs),
             },
             moex_iss_lookup=dict(moex_lookup_metrics),
+            catalog_complete=not pagination_truncated,
             reasons=(
-                ["FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED"] if pagination_truncated
+                [
+                    "FINAM_ASSET_CATALOG_INCOMPLETE",
+                    *(
+                        [f"FINAM_ASSET_CATALOG_STOPPED:{pagination_stop_reason}"]
+                        if pagination_stop_reason else []
+                    ),
+                    *(
+                        ["FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED"]
+                        if pagination_diagnostics.get("stop_reason") == "PAGE_LIMIT_REACHED"
+                        else []
+                    ),
+                ] if pagination_truncated
                 else [] if specs
                 else ["FUTURES_FOUND_BUT_METADATA_COULD_NOT_BE_NORMALIZED"]
             ),
