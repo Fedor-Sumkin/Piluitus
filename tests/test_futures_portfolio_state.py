@@ -535,6 +535,72 @@ def test_ledger_audit_detects_deleted_realized_and_completed_trade_records(tmp_p
     assert "MISSING_TRADE_OUTCOME:missing-record-close" in report.issues
 
 
+@pytest.mark.parametrize("slippage_ticks", ["0.5", "-1", "NaN"])
+def test_ledger_audit_rejects_invalid_persisted_slippage_ticks(tmp_path, slippage_ticks):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    payload = {
+        "symbol": "Si-3.27@RTSX",
+        "side": "BUY",
+        "requested_quantity": 1,
+        "filled_quantity": 0,
+        "remaining_quantity": 1,
+        "status": "UNFILLED",
+        "average_price": None,
+        "total_fee": "0",
+        "fills": [],
+        "latency_ms": "0",
+        "adverse_selection_ticks": "0",
+        "slippage_ticks": "0",
+        "reason": "NO_FILL",
+    }
+    import json
+    store.record_order(
+        order_id="slippage-audit",
+        symbol="Si-3.27@RTSX",
+        side="BUY",
+        quantity=1,
+        execution_report_json=json.dumps(payload),
+    )
+    payload["slippage_ticks"] = slippage_ticks
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
+            (json.dumps(payload), "slippage-audit"),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_PAPER_EXECUTION_REPORT:slippage-audit" in audit.issues
+
+
+def test_ledger_audit_accepts_legacy_report_without_slippage_ticks(tmp_path):
+    import json
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    payload = {
+        "symbol": "Si-3.27@RTSX",
+        "side": "BUY",
+        "requested_quantity": 1,
+        "filled_quantity": 0,
+        "remaining_quantity": 1,
+        "status": "UNFILLED",
+        "average_price": None,
+        "total_fee": "0",
+        "fills": [],
+        "latency_ms": "0",
+        "adverse_selection_ticks": "0",
+        "reason": "NO_FILL",
+    }
+    store.record_order(
+        order_id="legacy-slippage-audit",
+        symbol="Si-3.27@RTSX",
+        side="BUY",
+        quantity=1,
+        execution_report_json=json.dumps(payload),
+    )
+    assert store.audit_ledger().consistent
+
+
 def test_ledger_audit_is_read_only(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     apply(store, fill_id="audit-read-only", side="BUY", quantity=1,
