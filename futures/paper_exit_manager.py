@@ -519,6 +519,7 @@ class FuturesPaperExitManager:
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
         exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
         # Monetary MFE is only published when its conversion is verified.
+        best_mfe_net = None
         if spec.has_verified_price_cost:
             mfe_gross_per_contract = favorable_price * spec.price_cost
         elif not spec.price_tick_bands and spec.tick_value is not None:
@@ -529,9 +530,6 @@ class FuturesPaperExitManager:
             current_mfe_net = mfe_gross_per_contract - entry_fee_per_contract - exit_fee_per_contract
             prior_mfe_net = state.get("mfe_net_per_contract")
             best_mfe_net = current_mfe_net if prior_mfe_net is None else max(Decimal(str(prior_mfe_net)), current_mfe_net)
-            state["mfe_net_per_contract"] = str(best_mfe_net)
-        else:
-            state.pop("mfe_net_per_contract", None)
         exit_depth = sum(
             (level.quantity for level in (paper_book.bids if position.side == "BUY" else paper_book.asks)),
             Decimal(0),
@@ -544,8 +542,11 @@ class FuturesPaperExitManager:
             "mfe_ticks": str(max(Decimal(str(state.get("mfe_ticks", "0"))), favorable_ticks)),
             "mfe_r": str(max(Decimal(str(state.get("mfe_r", "0"))), favorable_price / risk)),
             "mae_ticks": str(max(Decimal(str(state.get("mae_ticks", "0"))), adverse_ticks)),
-            "mfe_net_per_contract": str(best_mfe_net),
         })
+        if best_mfe_net is not None:
+            state["mfe_net_per_contract"] = str(best_mfe_net)
+        else:
+            state.pop("mfe_net_per_contract", None)
         stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
         target_hit = mark >= target if position.side == "BUY" else mark <= target
         if stop_hit:
