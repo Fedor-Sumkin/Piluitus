@@ -983,6 +983,40 @@ def test_ledger_audit_rejects_exit_outcome_without_terminal_paper_order(tmp_path
     assert any("ORPHAN_EXIT_OUTCOME" in issue for issue in audit.issues)
 
 
+def test_ledger_audit_rejects_exit_outcome_with_unapplied_or_wrong_average_fills(tmp_path):
+    import pytest
+    from futures.paper_exit_manager import FuturesPaperExitError
+
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    report = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="SELL", requested_quantity=4,
+        filled_quantity=4, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("101"), total_fee=Decimal("0"),
+        fills=(
+            FuturesPaperExecutionFill(quantity=2, price=Decimal("100"), fee=Decimal("0"), source="BOOK"),
+            FuturesPaperExecutionFill(quantity=2, price=Decimal("102"), fee=Decimal("0"), source="BOOK"),
+        ),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        slippage_ticks=Decimal("0"), reason="FILLED",
+    )
+    manager.execution.commit_report(spec=spec, order_id="paper-exit-audit-fills", report=report)
+    manager.execution.recover_report(spec=spec, order_id="paper-exit-audit-fills")
+    manager.states.record_outcome(spec.symbol, {
+        "paper_order_id": "paper-exit-audit-fills",
+        "exit_reason": "TAKE_PROFIT",
+        "filled_quantity": 4,
+        "average_exit_price": "100",
+        "realized_net_pnl": "1",
+        "mfe_ticks": "2",
+        "mfe_r": "1",
+        "mae_ticks": "1",
+    })
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any("EXIT_OUTCOME_AVERAGE_PRICE_MISMATCH" in issue for issue in audit.issues)
+
+
 def test_exit_state_store_rejects_stale_cross_instance_updates(tmp_path):
     import pytest
     from futures.paper_exit_manager import FuturesPaperExitError, FuturesPaperExitStateStore

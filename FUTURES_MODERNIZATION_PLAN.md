@@ -340,3 +340,12 @@ connected to order routing.
 - Order-linked exit outcomes must resolve to the matching contract's terminal PAPER order and immutable execution report, with matching filled quantity; duplicate outcome order IDs are rejected.
 - The audit remains read-only and does not clear intents, replay reports, alter PnL or repair damaged state. Legacy diagnostic outcome rows without order IDs remain readable.
 - Added regression coverage for the valid pre-commit crash window, orphan pending orders, and orphan exit outcomes. No broker routing, automatic worker start or LIVE execution was introduced.
+
+
+### Stage 20 — exit outcome versus applied fill economics
+
+- Tightened the read-only PAPER ledger audit so an exit outcome must agree with the quantity of fills actually applied to its terminal simulator order, not merely the immutable report's claimed filled quantity.
+- Reconciles the persisted average exit price against the weighted average of applied order fills.
+- Validates required realized-PnL and excursion metrics as finite decimals; negative excursion magnitudes are rejected.
+- Added a regression test with a fully recovered two-fill order and a deliberately incorrect average exit price.
+- The audit remains read-only. No position, fee, PnL or fill is changed, and no broker/LIVE execution is introduced.

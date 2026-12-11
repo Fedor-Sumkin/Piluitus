@@ -1486,12 +1486,50 @@ class FuturesPaperStateStore:
                 issues.append(f"EXIT_OUTCOME_REPORT_INVALID:{order_id}")
                 continue
             outcome_filled = outcome.get("filled_quantity")
+            linked_order_fills = [
+                fill for fill in fills if str(fill["order_id"]) == order_id
+            ]
+            applied_quantity = 0
+            weighted_exit_notional = Decimal(0)
+            for fill in linked_order_fills:
+                try:
+                    fill_quantity = int(fill["quantity"])
+                    fill_price = decimal_value(
+                        fill["price"], f"EXIT_OUTCOME_FILL_PRICE:{order_id}"
+                    )
+                    if fill_quantity <= 0 or fill_price is None or fill_price <= 0:
+                        raise ValueError
+                    applied_quantity += fill_quantity
+                    weighted_exit_notional += fill_price * fill_quantity
+                except (TypeError, ValueError, OverflowError):
+                    issues.append(f"EXIT_OUTCOME_FILL_INVALID:{order_id}")
+            report_filled = report_data.get("filled_quantity")
             if (
                 str(report_data.get("symbol", "")).upper() != symbol
                 or type(outcome_filled) is not int
-                or outcome_filled != report_data.get("filled_quantity")
+                or type(report_filled) is not int
+                or outcome_filled <= 0
+                or outcome_filled != report_filled
+                or applied_quantity != outcome_filled
             ):
                 issues.append(f"EXIT_OUTCOME_REPORT_MISMATCH:{order_id}")
+            average_exit = decimal_value(
+                outcome.get("average_exit_price"), f"EXIT_OUTCOME_AVERAGE_PRICE:{order_id}"
+            ) if outcome.get("average_exit_price") is not None else None
+            expected_average = (
+                weighted_exit_notional / applied_quantity if applied_quantity else None
+            )
+            if (
+                expected_average is None and outcome.get("average_exit_price") is not None
+                or expected_average is not None and average_exit != expected_average
+            ):
+                issues.append(f"EXIT_OUTCOME_AVERAGE_PRICE_MISMATCH:{order_id}")
+            for field in ("realized_net_pnl", "mfe_ticks", "mfe_r", "mae_ticks"):
+                value = decimal_value(outcome.get(field), f"EXIT_OUTCOME_{field.upper()}:{order_id}")
+                if value is None:
+                    continue
+                if field in {"mfe_ticks", "mfe_r", "mae_ticks"} and value < 0:
+                    issues.append(f"EXIT_OUTCOME_METRIC_NEGATIVE:{order_id}:{field}")
 
         for event in reconciliation_events:
             event_id = event["id"]
