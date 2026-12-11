@@ -40,11 +40,13 @@ class FuturesPaperWorker:
             raise ValueError("FUTURES_PAPER_READINESS_INVALID")
         if armed is not True:
             raise ValueError("PAPER_OPERATOR_PERMISSION_REQUIRED")
+        if readiness.get("status") != "READY_FOR_EXPLICIT_START":
+            raise ValueError("FUTURES_PAPER_READINESS_NOT_READY")
+        if readiness.get("enabled") is not True:
+            raise ValueError("FUTURES_PAPER_DISABLED")
         ready_count = readiness.get("ready_contract_count")
         if (
-            readiness.get("status") != "READY_FOR_EXPLICIT_START"
-            or readiness.get("enabled") is not True
-            or isinstance(ready_count, bool)
+            isinstance(ready_count, bool)
             or not isinstance(ready_count, int)
             or ready_count < 1
         ):
