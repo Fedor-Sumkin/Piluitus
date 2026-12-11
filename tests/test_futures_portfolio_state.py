@@ -896,3 +896,31 @@ def test_ledger_audit_detects_active_position_realized_pnl_drift(tmp_path):
         for issue in audit.issues
     )
 
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "issue_prefix"),
+    [
+        ("average_entry_price", "101", "POSITION_AVERAGE_ENTRY_MISMATCH"),
+        ("entry_fees_remaining", "99", "POSITION_ENTRY_FEES_MISMATCH"),
+    ],
+)
+def test_ledger_audit_detects_active_position_entry_economics_drift(
+    tmp_path, column, value, issue_prefix,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="entry-economics-open", side="BUY", quantity=2,
+          price="100", fee="2")
+    apply(store, fill_id="entry-economics-partial", side="SELL", quantity=1,
+          price="105", fee="1")
+    assert store.audit_ledger().consistent
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            f"UPDATE positions SET {column}=? WHERE symbol=?",
+            (value, "SI-3.27@RTSX"),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(issue.startswith(issue_prefix + ":SI-3.27@RTSX") for issue in report.issues)

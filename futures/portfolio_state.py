@@ -1077,6 +1077,73 @@ class FuturesPaperStateStore:
                         f"stored={stored_position_realized}:ledger={ledger_position_realized}"
                     )
 
+        # Reconstruct open-position entry economics from immutable fills.
+        # This is independent of historical contract specs: only price/fee allocation
+        # and quantity transitions are replayed.
+        entry_state: dict[str, dict[str, Any]] = {}
+        for fill in fills:
+            symbol = str(fill["symbol"])
+            side = str(fill["side"])
+            try:
+                quantity = int(fill["quantity"])
+            except (TypeError, ValueError):
+                continue
+            price = decimal_value(fill["price"], f"ENTRY_PRICE:{fill['fill_id']}")
+            fee = decimal_value(fill["fee"], f"ENTRY_FEE:{fill['fill_id']}")
+            if quantity <= 0 or side not in {"BUY", "SELL"} or price is None or price <= 0 or fee is None or fee < 0:
+                continue
+            current = entry_state.get(symbol)
+            if current is None or current["side"] == side:
+                old_quantity = current["quantity"] if current else 0
+                next_quantity = old_quantity + quantity
+                next_average = (
+                    price if current is None
+                    else (current["average"] * old_quantity + price * quantity) / next_quantity
+                )
+                next_fees = (current["fees"] if current else Decimal(0)) + fee
+                entry_state[symbol] = {
+                    "side": side, "quantity": next_quantity,
+                    "average": next_average, "fees": next_fees,
+                }
+                continue
+
+            closed = min(current["quantity"], quantity)
+            allocated_entry_fee = current["fees"] * Decimal(closed) / Decimal(current["quantity"])
+            allocated_exit_fee = fee * Decimal(closed) / Decimal(quantity)
+            remaining_old = current["quantity"] - closed
+            remaining_new = quantity - closed
+            if remaining_old:
+                current["quantity"] = remaining_old
+                current["fees"] -= allocated_entry_fee
+            elif remaining_new:
+                entry_state[symbol] = {
+                    "side": side, "quantity": remaining_new,
+                    "average": price, "fees": fee - allocated_exit_fee,
+                }
+            else:
+                entry_state.pop(symbol, None)
+
+        for symbol, position in active_positions.items():
+            replayed = entry_state.get(symbol)
+            if replayed is None:
+                continue
+            stored_average = decimal_value(
+                position["average_entry_price"], f"POSITION_AVERAGE_ENTRY:{symbol}"
+            )
+            stored_entry_fees = decimal_value(
+                position["entry_fees_remaining"], f"POSITION_ENTRY_FEES:{symbol}"
+            )
+            if stored_average is not None and stored_average != replayed["average"]:
+                issues.append(
+                    f"POSITION_AVERAGE_ENTRY_MISMATCH:{symbol}:"
+                    f"stored={stored_average}:ledger={replayed['average']}"
+                )
+            if stored_entry_fees is not None and stored_entry_fees != replayed["fees"]:
+                issues.append(
+                    f"POSITION_ENTRY_FEES_MISMATCH:{symbol}:"
+                    f"stored={stored_entry_fees}:ledger={replayed['fees']}"
+                )
+
         for outcome in outcomes:
             fill_id = str(outcome["close_fill_id"])
             if fill_id not in fill_by_id:
