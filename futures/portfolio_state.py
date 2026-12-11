@@ -733,7 +733,7 @@ class FuturesPaperStateStore:
                 if result.lower() != "ok":
                     issues.append(f"SQLITE_INTEGRITY:{result[:256]}")
 
-            fills = db.execute("SELECT * FROM fills ORDER BY rowid").fetchall()
+            fills = db.execute("SELECT * FROM fills ORDER BY sequence_id").fetchall()
             orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
             execution_reports = db.execute(
                 "SELECT * FROM paper_execution_reports ORDER BY order_id"
@@ -748,6 +748,17 @@ class FuturesPaperStateStore:
                 "SELECT * FROM trade_outcomes ORDER BY close_fill_id"
             ).fetchall()
             positions = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
+
+        sequence_ids: set[int] = set()
+        for row in fills:
+            sequence_id = row["sequence_id"]
+            fill_id = str(row["fill_id"])
+            if type(sequence_id) is not int or sequence_id <= 0:
+                issues.append(f"INVALID_FILL_SEQUENCE:{fill_id}")
+            elif sequence_id in sequence_ids:
+                issues.append(f"DUPLICATE_FILL_SEQUENCE:{sequence_id}")
+            else:
+                sequence_ids.add(sequence_id)
 
         orders_by_id = {str(row["order_id"]): row for row in orders}
         fills_by_id = {str(row["fill_id"]): row for row in fills}
@@ -1091,9 +1102,24 @@ class FuturesPaperStateStore:
         return FuturesPaperReconciliation(not issues, tuple(issues))
 
     def reconcile(self, expected_positions: Mapping[str, tuple[str, int]]) -> FuturesPaperReconciliation:
-        """Compare durable local positions with an independently supplied PAPER snapshot."""
+        """Compare local positions with a strictly validated independent PAPER snapshot."""
+        if not isinstance(expected_positions, Mapping):
+            raise FuturesPaperStateError("expected_positions must be a mapping")
+        expected: dict[str, tuple[str, int]] = {}
+        for raw_symbol, raw_position in expected_positions.items():
+            symbol = _exact_contract_symbol(raw_symbol)
+            if not isinstance(raw_position, (tuple, list)) or len(raw_position) != 2:
+                raise FuturesPaperStateError("expected position must contain side and quantity")
+            side, quantity = raw_position
+            if side not in {"BUY", "SELL"}:
+                raise FuturesPaperStateError("expected position side must be BUY or SELL")
+            if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+                raise FuturesPaperStateError("expected position quantity must be a positive integer")
+            if symbol in expected:
+                raise FuturesPaperStateError(f"duplicate expected position: {symbol}")
+            expected[symbol] = (side, quantity)
+
         actual = {p.symbol: (p.side, p.quantity) for p in self.list_positions()}
-        expected = {str(k).strip().upper(): (v[0], v[1]) for k, v in expected_positions.items()}
         issues = []
         for symbol in sorted(set(actual) | set(expected)):
             if actual.get(symbol) != expected.get(symbol):
@@ -1111,10 +1137,28 @@ class FuturesPaperStateStore:
         attempted_at: datetime | None = None,
     ) -> int:
         """Persist a metadata-only reconciliation audit event; never store account payloads."""
-        attempt = attempted_at or datetime.now(timezone.utc)
-        if attempt.tzinfo is None or (observed_at is not None and observed_at.tzinfo is None):
+        attempt = attempted_at if attempted_at is not None else datetime.now(timezone.utc)
+        if type(trusted) is not bool or type(consistent) is not bool:
+            raise FuturesPaperStateError("reconciliation trust and consistency flags must be booleans")
+        if not isinstance(source, str) or not source.strip():
+            raise FuturesPaperStateError("reconciliation source is required")
+        if (
+            not isinstance(attempt, datetime)
+            or attempt.tzinfo is None or attempt.utcoffset() is None
+            or (
+                observed_at is not None
+                and (
+                    not isinstance(observed_at, datetime)
+                    or observed_at.tzinfo is None or observed_at.utcoffset() is None
+                )
+            )
+        ):
             raise FuturesPaperStateError("reconciliation audit timestamps must be timezone-aware")
-        reason_list = [str(reason)[:512] for reason in reasons]
+        if not isinstance(reasons, (tuple, list)) or any(
+            not isinstance(reason, str) or not reason.strip() for reason in reasons
+        ):
+            raise FuturesPaperStateError("reconciliation reasons must be non-empty strings")
+        reason_list = [reason.strip()[:512] for reason in reasons]
         with self._connect() as db:
             cursor = db.execute(
                 """INSERT INTO reconciliation_events

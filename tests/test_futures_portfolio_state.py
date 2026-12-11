@@ -799,3 +799,72 @@ def test_legacy_fill_ledger_migrates_to_explicit_sequence(tmp_path):
     assert rows == [("legacy-fill-1", 1), ("legacy-fill-2", 2)]
     assert "idx_fills_sequence_id" in indexes
     assert store.list_positions() == ()
+
+
+@pytest.mark.parametrize("sequence_id", [None, 0, -1, "1"])
+def test_ledger_audit_detects_invalid_fill_sequence(tmp_path, sequence_id):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="sequence-audit", side="BUY", quantity=1, price="100", fee="0")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TRIGGER trg_fills_no_update")
+        db.execute(
+            "UPDATE fills SET sequence_id=? WHERE fill_id=?",
+            (sequence_id, "sequence-audit"),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_FILL_SEQUENCE:sequence-audit" in report.issues
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        {"SI-3.27": ("BUY", 1)},
+        {"SI-3.27@RTSX": ("HOLD", 1)},
+        {"SI-3.27@RTSX": ("BUY", True)},
+        {"SI-3.27@RTSX": ("BUY", 1.5)},
+        {"SI-3.27@RTSX": ("BUY", 0)},
+        {"SI-3.27@RTSX": ("BUY",)},
+    ],
+)
+def test_reconciliation_rejects_malformed_external_positions(tmp_path, snapshot):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError):
+        store.reconcile(snapshot)
+
+
+def test_reconciliation_rejects_duplicate_normalized_contracts(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="duplicate expected position"):
+        store.reconcile({
+            "SI-3.27@RTSX": ("BUY", 1),
+            "si-3.27@rtsx": ("SELL", 1),
+        })
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"trusted": 1, "consistent": True},
+        {"trusted": True, "consistent": "yes"},
+    ],
+)
+def test_reconciliation_audit_requires_strict_boolean_flags(tmp_path, kwargs):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="must be booleans"):
+        store.record_reconciliation(
+            source="FINAM_PAPER", trusted=kwargs["trusted"],
+            consistent=kwargs["consistent"], reasons=(),
+            observed_at=None,
+        )
+
+
+def test_reconciliation_audit_rejects_invalid_reason_payload(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="non-empty strings"):
+        store.record_reconciliation(
+            source="FINAM_PAPER", trusted=True, consistent=False,
+            reasons=["", 42], observed_at=None,
+        )
+
