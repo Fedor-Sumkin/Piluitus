@@ -607,6 +607,13 @@ class FuturesRuntime:
         if self.research is None or self.paper_state is None:
             raise RuntimeError("FUTURES_PAPER_RUNTIME_COMPONENTS_MISSING")
 
+        # Audit the durable ledger before recovery can replay even one fill.
+        # Recovery is a write path; corrupted aggregates must never be mutated
+        # while attempting to make the ledger look healthy.
+        self._refresh_paper_ledger_audit()
+        if not self._paper_ledger_audit.get("consistent", False):
+            raise RuntimeError("PAPER_LEDGER_INCONSISTENT_BEFORE_RECOVERY")
+
         try:
             policy = FuturesPaperRiskConfig.from_mapping(self._paper_config)
         except FuturesPaperPolicyError as exc:

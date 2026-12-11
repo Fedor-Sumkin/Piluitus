@@ -283,3 +283,11 @@ connected to order routing.
 
 - Updated the invalid persisted slippage audit test to explicitly drop the immutable-report UPDATE trigger only in its isolated test database before simulating out-of-band corruption.
 - Production immutability remains enforced; the test now reaches the intended ledger-audit validation instead of failing prematurely at the database guard.
+
+
+### Stage 14 — pre-recovery ledger integrity gate
+
+- PAPER startup now refreshes and validates the durable ledger before scanning or replaying pending orders. A corrupt or unreadable ledger blocks startup with `PAPER_LEDGER_INCONSISTENT_BEFORE_RECOVERY`; recovery cannot mutate fills, positions, fees or PnL while trying to recover an already inconsistent store.
+- The existing post-recovery audit remains in place, so both the precondition and recovery result are independently checked before the worker is armed.
+- Added an application-runtime regression test that injects a ledger mismatch and proves pending-order enumeration/recovery is never reached, the worker stays stopped, and operator arming stays disabled.
+- This remains local PAPER-only. It does not enable Finam order routing or LIVE execution.

@@ -239,6 +239,28 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert readiness["status"] == "READY_FOR_EXPLICIT_START"
     assert readiness["market_data_ready"] is True
 
+    # A corrupt ledger must block startup before pending-order recovery
+    # or any other recovery write is attempted.
+    original_audit = runtime.paper_state.audit_ledger
+    from futures.portfolio_state import FuturesPaperReconciliation
+    runtime.paper_state.audit_ledger = lambda: FuturesPaperReconciliation(
+        False, ("ACCOUNT_FEES_MISMATCH",)
+    )
+    recovery_touched = []
+    original_list_orders = runtime.paper_state.list_orders
+    runtime.paper_state.list_orders = lambda: recovery_touched.append(True) or original_list_orders()
+    try:
+        runtime.start_paper()
+    except RuntimeError as exc:
+        assert "PAPER_LEDGER_INCONSISTENT_BEFORE_RECOVERY" in str(exc)
+    else:
+        raise AssertionError("corrupt PAPER ledger must block startup")
+    assert recovery_touched == []
+    assert runtime.paper_worker.status()["running"] is False
+    assert runtime.paper_control.status()["armed"] is False
+    runtime.paper_state.audit_ledger = original_audit
+    runtime.paper_state.list_orders = original_list_orders
+
     started = runtime.start_paper()
     assert started["status"] == "RUNNING"
     assert started["worker_started"] is True
