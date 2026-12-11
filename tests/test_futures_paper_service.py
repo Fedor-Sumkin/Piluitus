@@ -759,6 +759,42 @@ def test_commit_rejects_invalid_execution_cost_ticks_before_persistence(tmp_path
     assert store.audit_ledger().consistent
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("total_fee", 4),
+        ("latency_ms", 20.0),
+        ("adverse_selection_ticks", 0),
+        ("slippage_ticks", 1),
+        ("average_price", 100.5),
+        ("reason", "   "),
+    ],
+)
+def test_ledger_audit_rejects_report_fields_that_recovery_cannot_parse(
+    tmp_path, field, value,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    service.commit_report(
+        spec=make_spec(), order_id="tampered-report-schema", report=make_report(),
+    )
+    with sqlite3.connect(store.database_path) as db:
+        row = db.execute(
+            "SELECT report_json FROM paper_execution_reports WHERE order_id=?",
+            ("tampered-report-schema",),
+        ).fetchone()
+        payload = json.loads(row[0])
+        payload[field] = value
+        db.execute(
+            "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
+            (json.dumps(payload), "tampered-report-schema"),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert "INVALID_PAPER_EXECUTION_REPORT:tampered-report-schema" in audit.issues
+
+
 def test_commit_rejects_blank_execution_reason_before_persistence(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     report = replace(make_report(), reason="  ")
