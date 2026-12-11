@@ -702,6 +702,20 @@ class FuturesPaperStateStore:
                 or report_data.get("side") not in {"BUY", "SELL"}
                 or not isinstance(report_data.get("status"), str)
                 or not isinstance(report_data.get("fills"), list)
+                or any(
+                    not isinstance(report_data.get(field), str)
+                    for field in ("total_fee", "latency_ms", "adverse_selection_ticks")
+                )
+                or (
+                    "slippage_ticks" in report_data
+                    and not isinstance(report_data.get("slippage_ticks"), str)
+                )
+                or (
+                    report_data.get("average_price") is not None
+                    and not isinstance(report_data.get("average_price"), str)
+                )
+                or not isinstance(report_data.get("reason"), str)
+                or not report_data.get("reason", "").strip()
             )
             if not report_invalid:
                 requested = report_data["requested_quantity"]
