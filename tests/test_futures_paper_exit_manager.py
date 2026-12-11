@@ -117,7 +117,7 @@ def test_partial_profit_closes_only_configured_fraction(tmp_path):
 
 
 def test_external_partial_close_preserves_existing_exit_protection(tmp_path):
-    manager, store, spec = _manager(tmp_path, _book(108, 109))
+    manager, store, spec = _manager(tmp_path, _book(103, 104))
     now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
     assert manager.process_symbol(
         spec.symbol, now=now, now_monotonic=100.1,
