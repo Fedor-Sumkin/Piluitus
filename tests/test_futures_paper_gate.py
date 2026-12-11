@@ -111,6 +111,19 @@ def test_stale_data_closed_session_and_loss_streak_block():
     assert {"TRADING_SESSION_CLOSED", "MARKET_DATA_NOT_FRESH", "LOSS_STREAK_LIMIT_REACHED"} <= set(result.reasons)
 
 
+def test_operational_gate_flags_require_real_booleans():
+    with pytest.raises(ValueError, match="session_open must be boolean"):
+        evaluate(risk=make_risk(session_open="false"))
+    with pytest.raises(ValueError, match="market_data_fresh must be boolean"):
+        evaluate(risk=make_risk(market_data_fresh="false"))
+
+
+@pytest.mark.parametrize("days", [True, -1, 1.5, "5"])
+def test_expiry_buffer_requires_non_negative_integer(days):
+    with pytest.raises(ValueError, match="no_new_entries_before_expiry_days"):
+        evaluate(policy=FuturesPaperGatePolicy(no_new_entries_before_expiry_days=days))
+
+
 def test_daily_loss_and_per_trade_stop_risk_are_enforced():
     risk = make_risk(daily_realized_pnl=Decimal("-30000"))
     result = evaluate(risk=risk)

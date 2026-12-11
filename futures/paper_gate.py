@@ -82,6 +82,19 @@ def evaluate_futures_paper_candidate(
     Estimated stop risk includes stop-distance loss, explicit round-trip fees,
     and explicit two-sided slippage. All monetary values use verified tick value.
     """
+    if not isinstance(risk.session_open, bool):
+        raise FuturesPaperGateError("session_open must be boolean")
+    if not isinstance(risk.market_data_fresh, bool):
+        raise FuturesPaperGateError("market_data_fresh must be boolean")
+    if (
+        isinstance(policy.no_new_entries_before_expiry_days, bool)
+        or not isinstance(policy.no_new_entries_before_expiry_days, int)
+        or policy.no_new_entries_before_expiry_days < 0
+    ):
+        raise FuturesPaperGateError(
+            "no_new_entries_before_expiry_days must be a non-negative integer"
+        )
+
     reasons: list[str] = []
     required_margin: Decimal | None = None
     estimated_risk: Decimal | None = None
