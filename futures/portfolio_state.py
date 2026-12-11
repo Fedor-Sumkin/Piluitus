@@ -916,6 +916,8 @@ class FuturesPaperStateStore:
             fill_id = str(row["fill_id"])
             order_id = str(row["order_id"])
             fills_by_order.setdefault(order_id, []).append(row)
+            if order_id not in orders_by_id:
+                issues.append(f"ORPHAN_FILL_ORDER:{fill_id}:{order_id}")
             try:
                 quantity = int(row["quantity"])
             except (TypeError, ValueError):

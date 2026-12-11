@@ -501,6 +501,23 @@ def test_ledger_audit_detects_order_and_account_aggregate_drift(tmp_path):
     assert any(issue.startswith("ACCOUNT_FEES_MISMATCH") for issue in report.issues)
 
 
+def test_ledger_audit_detects_fill_without_parent_order(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(
+            """INSERT INTO fills(
+                   fill_id, order_id, symbol, side, quantity, price, fee,
+                   applied_at, sequence_id
+               ) VALUES(?,?,?,?,?,?,?,?,?)""",
+            ("orphan-fill", "missing-order", "SI-3.27@RTSX", "BUY", 1,
+             "100", "0", "2026-12-11T00:00:00+00:00", 1),
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "ORPHAN_FILL_ORDER:orphan-fill:missing-order" in report.issues
+
+
 def test_ledger_audit_detects_orphan_realized_records(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:
