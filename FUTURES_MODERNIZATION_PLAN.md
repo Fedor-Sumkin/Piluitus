@@ -665,3 +665,13 @@ connected to order routing.
 - The lock covers account discovery and the complete account+orders snapshot pair at the runtime boundary; the adapter's existing session lock and JWT pinning remain the lower-level protection for each snapshot.
 - Added an application-runtime concurrency test that launches two account reconciliations simultaneously and proves discovery/account/orders requests execute as two complete, non-overlapping sequences. Both results must remain complete, account-scoped and consistent, and the local PAPER ledger remains intact.
 - This is coordination only: Finam operations remain read-only except existing metadata discovery, PAPER remains local-simulator-only and disabled by default, and LIVE routing remains disabled.
+
+
+### Stage 46 — Futures console status polling and action-state integrity
+
+- Added a three-second status refresh while the console tab is visible; polling pauses in background tabs and refreshes immediately when the operator returns.
+- Added an in-flight guard so slow status requests cannot overlap. Polling is also suspended while an operator action is executing, preventing stale status responses from racing action results.
+- Added a visible last-success timestamp and an explicit refresh-error indicator without replacing the last known good status payload.
+- Centralized action busy tracking. PAPER start/stop buttons are recalculated from authoritative worker/readiness state after each status refresh, so action completion cannot accidentally re-enable a control that must remain disabled.
+- Preserved manual-only PAPER start, local simulator execution, fail-closed readiness, and disabled LIVE routing. No trading or signal logic changed.
+- Added source-level regression checks for polling cadence, visibility handling, in-flight protection, freshness/error feedback and PAPER button-state integrity.

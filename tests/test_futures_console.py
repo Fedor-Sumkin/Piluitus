@@ -19,3 +19,38 @@ def test_futures_console_exposes_safe_volume_reconciliation_view():
     assert "Автовывод: запрещён" in template
     assert "textContent" in template
     assert "innerHTML" not in template
+
+
+
+def test_futures_console_polls_status_safely_and_tracks_freshness():
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "interface"
+        / "templates"
+        / "futures_console.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'id="updatedAt"' in template
+    assert "window.setInterval" in template
+    assert "},3000)" in template
+    assert "document.visibilityState==='visible'" in template
+    assert "document.addEventListener('visibilitychange'" in template
+    assert "refreshInFlight" in template
+    assert "actionBusy.size" in template
+    assert "actionBusy.has('startPaper')" in template
+    assert "await refresh();" in template
+    assert "Статус обновлён:" in template
+    assert "Ошибка обновления:" in template
+
+
+def test_futures_console_does_not_unconditionally_reenable_paper_controls():
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "interface"
+        / "templates"
+        / "futures_console.html"
+    ).read_text(encoding="utf-8")
+
+    assert "finally{b.disabled=false" not in template
+    assert "p.readiness?.status!=='READY_FOR_EXPLICIT_START'" in template
+    assert "p.readiness?.market_data_ready!==true" in template
