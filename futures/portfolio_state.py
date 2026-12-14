@@ -889,9 +889,13 @@ class FuturesPaperStateStore:
             execution_reports = db.execute(
                 "SELECT * FROM paper_execution_reports ORDER BY order_id"
             ).fetchall()
-            account = db.execute(
-                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
-            ).fetchone()
+            account_rows = db.execute(
+                "SELECT singleton, realized_pnl, fees_total FROM account ORDER BY singleton"
+            ).fetchall()
+            account_matches = [row for row in account_rows if row["singleton"] == 1]
+            account = account_matches[0] if len(account_matches) == 1 else None
+            if len(account_matches) != 1:
+                issues.append("INVALID_ACCOUNT_SINGLETON_ROW_COUNT")
             realized_events = db.execute(
                 "SELECT * FROM realized_events ORDER BY rowid"
             ).fetchall()
