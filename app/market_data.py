@@ -600,6 +600,7 @@ class FuturesMarketDataManager:
             "counts": dict(self._counts), "queue_depth": queue_depth,
             "queue_diagnostics": {
                 "capacity": self.queue.maxsize,
+                "ready_threshold": self.max_queue_depth_for_ready,
                 "high_watermark": self._queue_high_watermark,
                 "put_timeout_sec": self.queue_put_timeout_sec,
                 "last_saturation_age_sec": (

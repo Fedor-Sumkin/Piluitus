@@ -862,6 +862,40 @@ def test_paper_readiness_is_blocked_until_live_market_feed_is_healthy() -> None:
     assert readiness["ready_contract_count"] == 0
 
 
+def test_paper_readiness_uses_configured_market_queue_threshold() -> None:
+    def runtime_with_threshold(threshold: int):
+        runtime = FuturesRuntime(
+            paper_config={"enabled": False},
+            market_data_config={"max_queue_depth_for_ready": threshold},
+        )
+        runtime.registry.replace([
+            FuturesContractSpec(
+                symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+                price_tick=Decimal("10"), tick_value=None,
+            ),
+        ])
+        runtime.market_manager = type("Manager", (), {
+            "status": lambda self: {
+                "status": "RUNNING", "connected": True, "ready_for_paper": True,
+                "queue_depth": 120,
+                "symbol_health": {
+                    "RIH7@RTSX": {"ready_for_paper": True, "readiness_reasons": []},
+                },
+                "readiness_reasons": [],
+            },
+        })()
+        return runtime
+
+    assert runtime_with_threshold(150)._paper_readiness()["market_data_ready"] is True
+    assert runtime_with_threshold(100)._paper_readiness()["market_data_ready"] is False
+    try:
+        FuturesRuntime(market_data_config={"queue_capacity": 10, "max_queue_depth_for_ready": 11})
+    except ValueError as exc:
+        assert "cannot exceed queue_capacity" in str(exc)
+    else:
+        raise AssertionError("runtime accepted a ready threshold above queue capacity")
+
+
 def test_paper_readiness_uses_market_manager_feed_health() -> None:
     runtime = FuturesRuntime(paper_config={"enabled": False})
     runtime.registry.replace([

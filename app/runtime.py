@@ -232,6 +232,22 @@ class FuturesRuntime:
         self._session_calendars = dict(session_calendars or {})
         self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
+        def positive_config_integer(name: str, default: int) -> int:
+            value = self._market_data_config.get(name, default)
+            if isinstance(value, bool):
+                raise ValueError(f"{name} must be a positive integer")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"{name} must be a positive integer") from None
+            if not isfinite(parsed) or parsed <= 0 or not parsed.is_integer():
+                raise ValueError(f"{name} must be a positive integer")
+            return int(parsed)
+
+        self._market_data_queue_capacity = positive_config_integer("queue_capacity", 5000)
+        self._max_queue_depth_for_ready = positive_config_integer("max_queue_depth_for_ready", 100)
+        if self._max_queue_depth_for_ready > self._market_data_queue_capacity:
+            raise ValueError("max_queue_depth_for_ready cannot exceed queue_capacity")
         try:
             self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
         except (TypeError, ValueError, OverflowError):
@@ -645,6 +661,8 @@ class FuturesRuntime:
             on_disconnect=self._on_market_data_disconnect,
             max_book_age_sec=self._max_book_age_sec,
             max_trade_age_sec=self._max_trade_age_sec,
+            queue_capacity=self._market_data_queue_capacity,
+            max_queue_depth_for_ready=self._max_queue_depth_for_ready,
             queue_put_timeout_sec=self._market_data_config.get(
                 "queue_put_timeout_sec", 1.0
             ),
@@ -962,7 +980,7 @@ class FuturesRuntime:
         elif not market_status.get("connected"):
             market_reasons = ["MARKET_DATA_DISCONNECTED"]
         elif symbol_health_available:
-            if market_status.get("queue_depth", 0) > 100:
+            if market_status.get("queue_depth", 0) > self._max_queue_depth_for_ready:
                 market_reasons = ["MARKET_DATA_QUEUE_BACKLOG"]
         else:
             # Backward-compatible fallback for injected managers and older

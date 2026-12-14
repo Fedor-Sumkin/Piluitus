@@ -713,6 +713,7 @@ def test_market_queue_uses_configured_capacity_and_bounds_ready_threshold():
         queue_capacity=7, max_queue_depth_for_ready=5,
     )
     assert manager.queue.maxsize == 7
+    assert manager.status()["queue_diagnostics"]["ready_threshold"] == 5
     try:
         FuturesMarketDataManager(
             FakeBroker(), lambda event: None,
