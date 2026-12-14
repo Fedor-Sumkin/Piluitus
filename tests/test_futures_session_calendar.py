@@ -60,6 +60,38 @@ def test_holiday_and_special_session_override_weekly_schedule():
     assert opened["session_start"] == "2026-12-09T12:00:00+03:00"
 
 
+def test_special_session_can_override_holiday_closure():
+    profile = _profile(
+        holidays=["2026-12-08"],
+        special_sessions={"2026-12-08": [{"start": "12:00", "end": "14:00"}]},
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+
+    result = calendar.resolve(
+        "SI-3.27@RTSX", datetime(2026, 12, 8, 10, 30, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "OPEN"
+    assert result["is_open"] is True
+    assert result["session_start"] == "2026-12-08T12:00:00+03:00"
+    assert result["source"] == "MOEX_OFFICIAL_SCHEDULE"
+
+
+def test_empty_special_session_explicitly_closes_weekly_open_day():
+    profile = _profile(
+        special_sessions={"2026-12-08": []},
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+
+    result = calendar.resolve(
+        "SI-3.27@RTSX", datetime(2026, 12, 8, 10, 30, tzinfo=timezone.utc)
+    )
+
+    assert result["status"] == "CLOSED"
+    assert result["is_open"] is False
+    assert result["reason"] == "OUTSIDE_VERIFIED_SESSION"
+
+
 def test_missing_unverified_and_invalid_profiles_fail_closed():
     assert FuturesSessionCalendar({}).profile_status("SI-3.27@RTSX")["reason"] == "SESSION_CALENDAR_MISSING"
     assert FuturesSessionCalendar({"SI-3.27@RTSX": _profile(verified=False)}).profile_status("SI-3.27@RTSX")["reason"] == "SESSION_CALENDAR_UNVERIFIED"

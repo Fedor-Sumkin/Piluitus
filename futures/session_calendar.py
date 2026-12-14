@@ -153,11 +153,14 @@ class FuturesSessionCalendar:
         return valid_candidates[0]
 
     def _windows_for_date(self, profile: Mapping[str, Any], session_date: date) -> list[FuturesSessionWindow]:
-        if session_date in profile["holidays"]:
+        # A date-specific schedule is the most explicit calendar instruction:
+        # it may open an otherwise holiday date or explicitly close a weekly day.
+        if session_date in profile["special"]:
+            sessions = profile["special"][session_date]
+        elif session_date in profile["holidays"]:
             return []
-        sessions = profile["special"].get(
-            session_date, profile["weekly"].get(session_date.weekday(), ())
-        )
+        else:
+            sessions = profile["weekly"].get(session_date.weekday(), ())
         zone = profile["zone"]
         windows = []
         for start_clock, end_clock, day_offset in sessions:

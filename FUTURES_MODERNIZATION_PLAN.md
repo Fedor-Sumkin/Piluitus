@@ -613,3 +613,11 @@ connected to order routing.
 - Responses returned after the session changed are discarded before their asset rows are merged into the catalog.
 - Preserved first-page 401 refresh behavior: a successful refresh restarts the scan from its first page under the new token.
 - Added regression tests for rotation between pages and during an in-flight page response. Contract refresh remains fail-closed when catalog discovery is incomplete.
+
+
+### Stage 40 — explicit session-date override precedence
+
+- Date-specific special sessions now take precedence over both the recurring weekly schedule and the holiday closure list. This permits an explicitly verified exchange exception to open a date that would otherwise be closed.
+- An empty special-session list remains an explicit full-day closure, including on a normally open weekly session.
+- Added regression coverage for special-open-on-holiday and special-closed-on-weekly-open-date behavior.
+- No exchange hours or holidays are embedded in code; profiles remain operator-supplied, source-labelled and explicitly verified. Unknown/invalid schedules continue to fail closed.
