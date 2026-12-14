@@ -790,6 +790,72 @@ class FuturesPaperStateStore:
                 issues.extend(f"MISSING_LEDGER_TABLE:{name}" for name in missing_tables)
                 return FuturesPaperReconciliation(False, tuple(issues))
 
+            # Validate the complete core column contract before any table-specific
+            # SELECT. A damaged database must produce blockers, never leak
+            # sqlite3.OperationalError into the startup/recovery path.
+            required_columns = {
+                "positions": {
+                    "symbol", "side", "quantity", "average_entry_price",
+                    "entry_fees_remaining", "realized_pnl", "margin_reserved",
+                    "updated_at",
+                },
+                "fills": {
+                    "fill_id", "order_id", "symbol", "side", "quantity",
+                    "price", "fee", "applied_at", "sequence_id",
+                },
+                "orders": {
+                    "order_id", "symbol", "side", "quantity", "filled_quantity",
+                    "status", "created_at", "updated_at",
+                },
+                "paper_execution_reports": {"order_id", "report_json", "created_at"},
+                "account": {"singleton", "realized_pnl", "fees_total"},
+                "trade_outcomes": {"close_fill_id", "symbol", "realized_pnl", "closed_at"},
+                "reconciliation_events": {
+                    "id", "attempted_at", "source", "observed_at",
+                    "trusted", "consistent", "reasons_json",
+                },
+                "realized_events": {"fill_id", "symbol", "realized_pnl_delta", "occurred_at"},
+            }
+            required_not_null = {
+                "positions": {
+                    "side", "quantity", "average_entry_price", "entry_fees_remaining",
+                    "realized_pnl", "margin_reserved", "updated_at",
+                },
+                "fills": {
+                    "order_id", "symbol", "side", "quantity", "price", "fee", "applied_at",
+                },
+                "orders": {
+                    "symbol", "side", "quantity", "filled_quantity", "status",
+                    "created_at", "updated_at",
+                },
+                "paper_execution_reports": {"report_json", "created_at"},
+                "account": {"realized_pnl", "fees_total"},
+                "trade_outcomes": {"symbol", "realized_pnl", "closed_at"},
+                "reconciliation_events": {"attempted_at", "source", "trusted", "consistent", "reasons_json"},
+                "realized_events": {"symbol", "realized_pnl_delta", "occurred_at"},
+            }
+            schema_blocked = False
+            for table_name, expected_columns in required_columns.items():
+                column_rows = db.execute(
+                    f"PRAGMA table_info('{table_name}')"
+                ).fetchall()
+                actual_columns = {str(column["name"]) for column in column_rows}
+                for column_name in sorted(expected_columns - actual_columns):
+                    issues.append(f"MISSING_LEDGER_COLUMN:{table_name}:{column_name}")
+                    schema_blocked = True
+                for column in column_rows:
+                    column_name = str(column["name"])
+                    if (
+                        column_name in required_not_null[table_name]
+                        and int(column["notnull"]) != 1
+                    ):
+                        issues.append(
+                            f"INVALID_LEDGER_NOT_NULL:{table_name}:{column_name}"
+                        )
+                        schema_blocked = True
+            if schema_blocked:
+                return FuturesPaperReconciliation(False, tuple(issues))
+
             # Durable protections are part of the ledger contract, not just
             # initialization conveniences. Detect out-of-band schema drift.
             required_triggers = {

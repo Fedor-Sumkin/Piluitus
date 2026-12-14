@@ -381,3 +381,10 @@ connected to order routing.
 - Removed a redundant copy of the financial-key corruption test that referenced parametrized arguments without its own pytest parametrization, causing pytest to look for a nonexistent `table` fixture.
 - The preceding parametrized `test_ledger_audit_rejects_duplicate_logical_keys` already covers both realized-event and trade-outcome tables, including missing primary keys and duplicate logical keys; coverage is retained without duplicating setup.
 - No production code or PAPER/LIVE execution behavior changed.
+
+### Stage 24 — core ledger column and nullability contract
+
+- The read-only PAPER ledger audit now verifies the required column set for every core ledger table before issuing table-specific queries.
+- Missing columns produce explicit `MISSING_LEDGER_COLUMN` blockers; the audit returns safely instead of leaking SQLite query errors into startup/recovery.
+- Critical persisted fields are checked for their declared NOT NULL contract, including financial amounts, order/fill identity and timestamps. Legitimately nullable fields (such as reconciliation observed_at and migrated fill sequence metadata) are not incorrectly tightened.
+- Added corruption tests for missing fill/reconciliation columns and a nullable account PnL column. The audit remains read-only and fail-closed; no automatic schema repair, broker routing or LIVE execution is introduced.

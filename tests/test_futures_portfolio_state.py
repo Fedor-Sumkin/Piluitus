@@ -700,6 +700,43 @@ def test_ledger_audit_reports_missing_core_table_without_raising(tmp_path):
     assert "MISSING_LEDGER_TABLE:reconciliation_events" in report.issues
 
 
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [
+        ("fills", "price"),
+        ("reconciliation_events", "source"),
+    ],
+)
+def test_ledger_audit_reports_missing_required_columns_without_raising(
+    tmp_path, table, column,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert f"MISSING_LEDGER_COLUMN:{table}:{column}" in report.issues
+
+
+def test_ledger_audit_rejects_nullable_financial_columns(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE account")
+        db.execute(
+            """CREATE TABLE account(
+                   singleton INTEGER PRIMARY KEY,
+                   realized_pnl TEXT,
+                   fees_total TEXT NOT NULL
+               )"""
+        )
+        db.execute("INSERT INTO account VALUES(1, '0', '0')")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_LEDGER_NOT_NULL:account:realized_pnl" in report.issues
+
+
 def test_ledger_audit_requires_execution_report_order_foreign_key(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:
