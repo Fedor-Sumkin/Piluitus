@@ -33,3 +33,29 @@ def test_concurrent_disarm_leaves_disarmed():
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda i: control.disarm(changed_at=f"2026-12-08T10:0{i}:00+00:00"), range(4)))
     assert control.status()["armed"] is False
+
+
+@pytest.mark.parametrize("ready_count", ["1", "01", True, False, 1.0, None, [], {}, 0, -1])
+def test_arm_requires_literal_positive_integer_ready_count(ready_count):
+    control = FuturesPaperOperatorControl()
+    readiness = ready()
+    readiness["ready_contract_count"] = ready_count
+    with pytest.raises(ValueError, match="NO_PAPER_READY_CONTRACTS"):
+        control.arm(readiness, changed_at="2026-12-08T10:00:00+00:00")
+    assert control.status()["armed"] is False
+
+
+@pytest.mark.parametrize("readiness", [None, [], "READY", 1])
+def test_arm_rejects_non_mapping_readiness(readiness):
+    control = FuturesPaperOperatorControl()
+    with pytest.raises(ValueError, match="READINESS_INVALID"):
+        control.arm(readiness, changed_at="2026-12-08T10:00:00+00:00")
+    assert control.status()["armed"] is False
+
+
+@pytest.mark.parametrize("changed_at", [None, "", "   ", 1])
+def test_arm_requires_non_empty_operator_timestamp(changed_at):
+    control = FuturesPaperOperatorControl()
+    with pytest.raises(ValueError, match="TIMESTAMP_REQUIRED"):
+        control.arm(ready(), changed_at=changed_at)
+    assert control.status()["armed"] is False

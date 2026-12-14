@@ -267,7 +267,60 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     assert started["status"] == "RUNNING"
     assert started["worker_started"] is True
     assert started["execution_routed"] is False
+    assert started["execution_mode"] == "LOCAL_PAPER_SIMULATOR_ONLY"
+    assert started["order_submission_enabled"] is False
     assert runtime.paper_control.status()["armed"] is True
+
+    # Exercise the actual app event -> PAPER worker -> sizing/gate ->
+    # simulator -> durable order/fill/position path using a controlled
+    # research observation and a fresh Finam-shaped book snapshot.
+    from types import SimpleNamespace
+    from futures.research import FuturesResearchObservation
+    from futures.scenarios import FuturesScenario
+
+    observation = FuturesResearchObservation(
+        symbol=symbol,
+        status="SHADOW_READY",
+        reason="CONTROLLED_E2E_TEST",
+        closed_bar_count=12,
+        structure=SimpleNamespace(reason="TEST_STRUCTURE"),
+        order_flow=SimpleNamespace(
+            valid=True, spread_ticks=Decimal("1"),
+            queue_imbalance=0.8, order_flow_imbalance=3.0,
+            trade_imbalance=0.5, classified_trade_ratio=1.0,
+        ),
+        scenario=FuturesScenario(
+            symbol=symbol, setup="TREND_CONTINUATION", direction="BUY",
+            status="SHADOW_READY", reason="CONTROLLED_E2E_TEST",
+            evidence=("SPREAD_ACCEPTABLE", "QUEUE_IMBALANCE_SUPPORTS_DIRECTION"),
+            blockers=(), order_flow_source="TEST", structure_source="TEST",
+        ),
+    )
+    original_ingest = runtime.research.ingest
+    runtime.research.ingest = lambda _event: observation
+    try:
+        runtime._on_market_event(_valid_book_event(time.monotonic()))
+        first_worker_status = runtime.paper_worker.status()
+        assert first_worker_status["counts"]["paper_filled"] == 1
+        assert first_worker_status["last_result"]["status"] == "PAPER_FILLED"
+        assert len(runtime.paper_state.list_orders()) == 1
+        assert len(runtime.paper_state.list_fills()) == 1
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None
+        assert position.side == "BUY"
+        assert position.quantity >= 1
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # A second READY update in the same episode must not create another
+        # order, even when it arrives with a new market-data event.
+        runtime._on_market_event(_valid_book_event(time.monotonic()))
+        duplicate_worker_status = runtime.paper_worker.status()
+        assert duplicate_worker_status["counts"]["paper_filled"] == 1
+        assert duplicate_worker_status["counts"]["ready_updates_deduplicated"] == 1
+        assert len(runtime.paper_state.list_orders()) == 1
+        assert runtime.paper_state.get_position(symbol).quantity == position.quantity
+    finally:
+        runtime.research.ingest = original_ingest
 
     runtime._on_market_data_disconnect()
     stopped = runtime.status()["paper"]

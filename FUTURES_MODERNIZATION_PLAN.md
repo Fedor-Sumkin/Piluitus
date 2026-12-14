@@ -467,3 +467,11 @@ connected to order routing.
 
 - Added the standard-library imports required by the new SQLite corruption and event-timestamp regression tests (sqlite3 and timedelta).
 - No runtime code or audit semantics changed.
+
+### Stage 32 — strict operator arming and app-to-ledger PAPER integration
+
+- Hardened the operator arming latch: readiness must be a mapping with the exact ready status, literal enabled flag, and a true positive integer ready-contract count. Truthy strings, booleans, floats and coercible values are rejected. Arming also requires a non-empty operator timestamp.
+- Removed boolean coercion when passing the operator latch into the worker. Only the literal True permission can start the worker.
+- Extended the application-runtime integration test to drive a controlled SHADOW_READY observation through the actual event callback, worker, portfolio sizing, gate, local simulator, durable order/fill/position ledger and post-fill audit.
+- Added a repeated READY event assertion: one signal episode creates only one PAPER order and cannot duplicate the position. The test explicitly verifies LOCAL_PAPER_SIMULATOR_ONLY and disabled order submission.
+- No network order-routing path, automatic startup, Telegram behavior or LIVE permission was added.

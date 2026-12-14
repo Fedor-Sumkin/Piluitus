@@ -762,7 +762,7 @@ class FuturesRuntime:
         )
         try:
             self.paper_worker.start(
-                armed=bool(armed.get("armed")),
+                armed=armed.get("armed") is True,
                 readiness=readiness,
                 processor=process_candidate,
                 position_manager=manage_open_positions,

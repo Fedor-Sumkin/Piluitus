@@ -14,15 +14,20 @@ class FuturesPaperOperatorControl:
             return {"armed": self._armed, "status": "ARMED_NOT_ROUTED" if self._armed else "DISARMED", "execution_started": False, "execution_routed": False, "changed_at": self._changed_at, "restart_behavior": "DISARMED"}
 
     def arm(self, readiness: Mapping[str, Any], *, changed_at: str) -> dict[str, Any]:
+        if not isinstance(readiness, Mapping):
+            raise ValueError("FUTURES_PAPER_READINESS_INVALID")
+        if readiness.get("status") != "READY_FOR_EXPLICIT_START":
+            raise ValueError("FUTURES_PAPER_READINESS_BLOCKED")
+        if readiness.get("enabled") is not True:
+            raise ValueError("FUTURES_PAPER_POLICY_DISABLED")
+        ready_count = readiness.get("ready_contract_count")
+        if type(ready_count) is not int or ready_count < 1:
+            raise ValueError("NO_PAPER_READY_CONTRACTS")
+        if not isinstance(changed_at, str) or not changed_at.strip():
+            raise ValueError("PAPER_OPERATOR_TIMESTAMP_REQUIRED")
         with self._lock:
-            if readiness.get("status") != "READY_FOR_EXPLICIT_START":
-                raise ValueError("FUTURES_PAPER_READINESS_BLOCKED")
-            if readiness.get("enabled") is not True:
-                raise ValueError("FUTURES_PAPER_POLICY_DISABLED")
-            if int(readiness.get("ready_contract_count", 0)) < 1:
-                raise ValueError("NO_PAPER_READY_CONTRACTS")
             self._armed = True
-            self._changed_at = changed_at
+            self._changed_at = changed_at.strip()
             return self.status()
 
     def disarm(self, *, changed_at: str) -> dict[str, Any]:
