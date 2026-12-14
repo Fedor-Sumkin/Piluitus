@@ -60,6 +60,7 @@ def test_futures_console_renders_per_contract_feed_freshness_and_subscription_st
     assert "subscription_diagnostics" in template
     assert "missing_requests" in template
     assert "broker_acknowledged" in template
+    assert "Object.keys(subs).length>0" in template
     assert "renderMarket(d.market_data||{})" in template
     assert "innerHTML" not in template
 
