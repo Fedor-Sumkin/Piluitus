@@ -1182,31 +1182,30 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         assert position.quantity == 4
         assert runtime.paper_state.audit_ledger().consistent
 
-        # At +0.6R the configured half-position exit is armed. Only one
-        # contract is visible at the bid, so the simulator must record a
-        # real partial exit rather than fabricate liquidity.
-        runtime._on_market_event(book_event([[140, 1], [130, 0]], [[150, 10], [160, 0]]))
+        # At +0.6R the configured half-position profit action is armed.
+        # The valid two-level book fully fills that partial-position exit.
+        runtime._on_market_event(book_event([[140, 1], [130, 1]], [[150, 10], [160, 10]]))
         observed_exit_book = runtime.research.latest_book(symbol)
         assert observed_exit_book is not None
         assert observed_exit_book.bids[0].price == Decimal("140")
         position = runtime.paper_state.get_position(symbol)
         assert position is not None, runtime._paper_exit_manager.status()
-        assert position.quantity == 3, runtime._paper_exit_manager.status()
+        assert position.quantity == 2, runtime._paper_exit_manager.status()
         exit_orders = [
             order for order in runtime.paper_state.list_orders()
             if order.order_id.startswith("paper-exit-")
         ]
         assert len(exit_orders) == 1
-        assert exit_orders[0].filled_quantity == 1
-        assert exit_orders[0].status == "CANCELLED"
+        assert exit_orders[0].filled_quantity == 2
+        assert exit_orders[0].status == "FILLED"
         exit_state = runtime._paper_exit_manager.states.get(symbol)
         assert exit_state["partial_taken"] is True
-        assert exit_state["liquidity_limited"] is True
+        assert exit_state["liquidity_limited"] is False
         assert runtime.paper_state.audit_ledger().consistent
 
         # The target is 2R (210). A later deeper book completes the remaining
         # position cycle; only the remaining three contracts may be closed.
-        runtime._on_market_event(book_event([[210, 10], [200, 0]], [[220, 10], [230, 0]]))
+        runtime._on_market_event(book_event([[210, 10], [200, 10]], [[220, 10], [230, 10]]))
         assert runtime.paper_state.get_position(symbol) is None
         exit_orders = [
             order for order in runtime.paper_state.list_orders()

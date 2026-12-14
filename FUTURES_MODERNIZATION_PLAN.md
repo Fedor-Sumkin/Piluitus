@@ -562,3 +562,8 @@ connected to order routing.
 - Expanded the synthetic exit snapshots to two levels while keeping only one contract visible at the best bid, preserving the intended one-contract partial fill against a two-contract exit request.
 - Added an explicit assertion that the normalized research book has advanced to the new best bid before verifying position reduction. Failure output now includes the exit-manager diagnostic snapshot.
 - Production exit logic is unchanged.
+### Stage 36 CI correction — keep test books valid for research normalization
+
+- Replaced zero-quantity second book levels (rejected by the normalized Order Flow book contract) with positive executable depth.
+- The app-level test now verifies a valid two-contract partial-position profit exit from a four-contract position, followed by a separate final target exit of the remaining two contracts.
+- The dedicated exit-manager suite continues to cover under-depth partial execution and retries, so the full test coverage still includes both partial-position closes and liquidity-limited fills.
