@@ -537,3 +537,9 @@ connected to order routing.
 - Corrected the new mismatch test to reflect the reconciliation contract: a complete authoritative Finam snapshot can be trusted while still being inconsistent with the local PAPER ledger.
 - The result remains BLOCKED; only the semantic trust assertion changes. The test continues to verify no mutation of local positions, orders, fees or PnL.
 - No production code changed.
+
+### Stage 35 CI correction — assert stable reconciliation reason code
+
+- Updated the integration test to check the stable POSITION_MISMATCH reason prefix while retaining detailed local/external position values in diagnostics.
+- The full reason string is intentionally descriptive and may include quantities and sides; test matching no longer assumes it is a fixed literal.
+- No production code or reconciliation behavior changed.

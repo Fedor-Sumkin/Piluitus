@@ -283,7 +283,10 @@ def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(
             # only because its external position does not match local PAPER.
             assert result["trusted"] is True
             assert result["consistent"] is False
-            assert "POSITION_MISMATCH:SI-3.27@RTSX" in result["reasons"]
+            assert any(
+                reason.startswith("POSITION_MISMATCH:SI-3.27@RTSX:")
+                for reason in result["reasons"]
+            )
             assert result["read_only"] is True
             assert result["state_repair_performed"] is False
             assert result["order_actions_performed"] is False
