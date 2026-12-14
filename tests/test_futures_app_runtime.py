@@ -1046,8 +1046,21 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
     assert runtime.paper_state.audit_ledger().consistent
 
     # Start-up must recover the missing immutable-report fill before arming.
-    runtime._on_market_event(_valid_book_event(time.monotonic()))
-    assert runtime.research.latest_book(symbol) is not None, runtime.research.diagnostics()
+    # Allow both wall-clock event time and the monotonic receive clock to advance
+    # before the replacement snapshot; the feed rejects duplicate/out-of-order books.
+    previous_book = runtime.research.latest_book(symbol)
+    assert previous_book is not None, {
+        "feed_validation": runtime._feed_validation,
+        "research": runtime.research.diagnostics(),
+    }
+    time.sleep(0.02)
+    refresh_event = _valid_book_event(time.monotonic())
+    assert refresh_event["received_monotonic"] > previous_book.received_monotonic
+    runtime._on_market_event(refresh_event)
+    assert runtime.research.latest_book(symbol) is not None, {
+        "feed_validation": runtime._feed_validation,
+        "research": runtime.research.diagnostics(),
+    }
     readiness_before_recovery = runtime._paper_readiness()
     assert (
         readiness_before_recovery["status"] == "READY_FOR_EXPLICIT_START"

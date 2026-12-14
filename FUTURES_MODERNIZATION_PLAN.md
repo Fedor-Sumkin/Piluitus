@@ -636,3 +636,9 @@ connected to order routing.
 - Updated the Futures entry point to pass a structured mapping directly into FuturesRuntime; it no longer reads Order Flow conversion parameters through a string/environment setting.
 - Added configuration regression tests for object shape, deep-copy isolation, invalid root types and removal of the legacy JSON-string key.
 - Secrets remain environment-only. PAPER remains disabled by default; an empty unit map means no contract volume conversion is enabled.
+
+### Stage 42 CI correction — deterministic recovery-test book refresh
+
+- The configuration migration itself passed 958 tests; one existing app-recovery test intermittently invalidated its second book snapshot because two consecutive test events used immediately sampled wall-clock and monotonic timestamps.
+- Made the test explicitly wait for a later receive/event timestamp and assert monotonic progression before sending the replacement snapshot.
+- Improved failure diagnostics to include feed-validation counters and normalized Order Flow diagnostics. Runtime order-book rejection semantics are unchanged.
