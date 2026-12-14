@@ -504,8 +504,31 @@ class FuturesMarketDataManager:
             book_fresh = book_age is not None and book_age <= self.max_book_age_sec
             trades_fresh = trades_age is not None and trades_age <= self.max_trade_age_sec
             reasons = []
+            subscription_current = (
+                self._subscription_generation == self._stream_generation
+                and set(self._subscription_expected) == {
+                    "ORDER_BOOK", "INSTRUMENT_TRADES"
+                }
+            )
+            requested = self._subscription_requested
+            expected = self._subscription_expected
+            order_book_requested = (
+                symbol in expected.get("ORDER_BOOK", set())
+                and symbol in requested.get("ORDER_BOOK", set())
+            )
+            trades_requested = (
+                symbol in expected.get("INSTRUMENT_TRADES", set())
+                and symbol in requested.get("INSTRUMENT_TRADES", set())
+            )
             if not self._connected:
                 reasons.append("MARKET_DATA_DISCONNECTED")
+            if not subscription_current:
+                reasons.append("SUBSCRIPTION_DIAGNOSTICS_NOT_CURRENT")
+            else:
+                if not order_book_requested:
+                    reasons.append("ORDER_BOOK_SUBSCRIPTION_NOT_REQUESTED")
+                if not trades_requested:
+                    reasons.append("TRADES_SUBSCRIPTION_NOT_REQUESTED")
             if not book_fresh:
                 reasons.append("ORDER_BOOK_NOT_FRESH")
             if not trades_fresh:
@@ -515,6 +538,11 @@ class FuturesMarketDataManager:
             symbol_health[symbol] = {
                 "ready_for_paper": not reasons,
                 "readiness_reasons": reasons,
+                "subscriptions": {
+                    "current": subscription_current,
+                    "order_book_requested": order_book_requested,
+                    "trades_requested": trades_requested,
+                },
                 "order_book": {
                     "age_sec": round(book_age, 3) if book_age is not None else None,
                     "fresh": book_fresh,
@@ -533,6 +561,19 @@ class FuturesMarketDataManager:
         all_symbols_ready = bool(self.symbols) and all(
             item["ready_for_paper"] for item in symbol_health.values()
         )
+        if self.symbols and (
+            self._subscription_generation != self._stream_generation
+            or set(self._subscription_expected) != {
+                "ORDER_BOOK", "INSTRUMENT_TRADES"
+            }
+        ):
+            ready_reasons.append("SUBSCRIPTION_DIAGNOSTICS_NOT_CURRENT")
+        elif any(
+            symbol not in self._subscription_requested.get(kind, set())
+            for symbol in self.symbols
+            for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES")
+        ):
+            ready_reasons.append("SUBSCRIPTION_REQUESTS_INCOMPLETE")
         if not all_symbols_ready:
             ready_reasons.append("CONTRACT_MARKET_DATA_NOT_READY")
         return {

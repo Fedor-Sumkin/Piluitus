@@ -4,7 +4,15 @@ import asyncio
 import json
 import time
 
-from app.market_data import FuturesMarketDataManager, validate_finam_symbols
+from app.market_data import FuturesMarketDataManager
+
+def _mark_all_subscriptions_requested(manager):
+    manager._reset_subscription_diagnostics()
+    for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+        manager._subscription_requested[kind].update(manager.symbols)
+
+
+, validate_finam_symbols
 
 
 class FakeBroker:
@@ -373,6 +381,8 @@ def test_feed_health_does_not_refresh_when_research_rejects_event():
 def test_symbol_feed_health_is_independent_and_requires_both_streams():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager._connected = True
+    manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
+    _mark_all_subscriptions_requested(manager)
     now = time.monotonic()
     manager._symbol_event_monotonic = {
         "RIH7@RTSX": {"order_book": now, "trades": now},
@@ -424,6 +434,7 @@ def test_same_ticker_on_different_mics_has_independent_health():
     manager._connected = True
     now = time.monotonic()
     manager.symbols = ("RIH7@RTSX", "RIH7@OTHER")
+    _mark_all_subscriptions_requested(manager)
     manager._symbol_event_monotonic = {
         "RIH7@RTSX": {"order_book": now, "trades": now},
         "RIH7@OTHER": {"order_book": now, "trades": None},
@@ -512,6 +523,7 @@ def test_recovered_stream_requires_fresh_book_and_trades_for_every_contract():
         manager._connected = True
         manager._disconnect_invalidated = False
         manager._disconnect_callback_active = True
+        _mark_all_subscriptions_requested(manager)
         recovered = manager.status()
         assert recovered["ready_for_paper"] is False
         assert all(
@@ -773,6 +785,7 @@ def test_global_paper_readiness_requires_every_subscribed_contract():
     manager._connected = True
     now = time.monotonic()
     manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
+    _mark_all_subscriptions_requested(manager)
     manager._last_event_monotonic = {"order_book": now, "trades": now}
     manager._symbol_event_monotonic = {
         "RIH7@RTSX": {"order_book": now, "trades": now},
@@ -784,6 +797,31 @@ def test_global_paper_readiness_requires_every_subscribed_contract():
     assert status["symbol_health"]["SIH7@RTSX"]["ready_for_paper"] is False
     assert status["ready_for_paper"] is False
     assert "CONTRACT_MARKET_DATA_NOT_READY" in status["readiness_reasons"]
+
+
+def test_market_readiness_requires_current_complete_subscription_requests():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._connected = True
+    now = time.monotonic()
+    manager._symbol_event_monotonic = {
+        "RIH7@RTSX": {"order_book": now, "trades": now},
+    }
+
+    blocked = manager.status()
+    assert blocked["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is False
+    assert "SUBSCRIPTION_DIAGNOSTICS_NOT_CURRENT" in blocked["symbol_health"]["RIH7@RTSX"]["readiness_reasons"]
+
+    manager._reset_subscription_diagnostics()
+    manager._subscription_requested["ORDER_BOOK"].add("RIH7@RTSX")
+    partial = manager.status()
+    assert "TRADES_SUBSCRIPTION_NOT_REQUESTED" in partial["symbol_health"]["RIH7@RTSX"]["readiness_reasons"]
+    assert "SUBSCRIPTION_REQUESTS_INCOMPLETE" in partial["readiness_reasons"]
+
+    manager._subscription_requested["INSTRUMENT_TRADES"].add("RIH7@RTSX")
+    ready = manager.status()
+    assert ready["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is True
+    assert ready["ready_for_paper"] is True
 
 
 def test_market_queue_saturation_fails_closed_instead_of_blocking_forever():
