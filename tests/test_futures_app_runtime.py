@@ -1397,3 +1397,62 @@ def test_runtime_close_is_safe_after_manual_paper_stop():
         assert runtime.broker is None
 
     asyncio.run(scenario())
+
+
+def test_runtime_close_is_serialized_and_idempotent():
+    runtime = FuturesRuntime()
+    calls = []
+
+    class SlowMarketManager:
+        async def stop(self):
+            calls.append("stop")
+            await asyncio.sleep(0.01)
+            return {"status": "STOPPED"}
+
+    runtime.market_manager = SlowMarketManager()
+    runtime.broker = object()
+    runtime._connected = True
+
+    async def scenario():
+        await asyncio.gather(runtime.close(), runtime.close(), runtime.close())
+        await runtime.close()
+        assert calls == ["stop"]
+        assert runtime._close_complete is True
+        assert runtime._closed is True
+        assert runtime._connected is False
+        assert runtime.broker is None
+        assert runtime.paper_control.status()["armed"] is False
+
+    asyncio.run(scenario())
+
+
+def test_runtime_close_retries_feed_stop_after_failure():
+    runtime = FuturesRuntime()
+    calls = []
+
+    class RecoveringMarketManager:
+        async def stop(self):
+            calls.append("stop")
+            if len(calls) == 1:
+                raise RuntimeError("temporary stop failure")
+            return {"status": "STOPPED"}
+
+    runtime.market_manager = RecoveringMarketManager()
+    runtime.broker = object()
+    runtime._connected = True
+
+    async def scenario():
+        try:
+            await runtime.close()
+        except RuntimeError as exc:
+            assert "temporary stop failure" in str(exc)
+        else:
+            raise AssertionError("first stop attempt must propagate its failure")
+        assert runtime._closed is True
+        assert runtime._close_complete is False
+        assert runtime.broker is None
+        await runtime.close()
+        assert calls == ["stop", "stop"]
+        assert runtime._close_complete is True
+
+    asyncio.run(scenario())

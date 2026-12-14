@@ -683,3 +683,11 @@ connected to order routing.
 - The existing Finam connection action remains a harmless status read after closure and cannot construct a new broker client.
 - Added regression coverage for post-close connect/refresh/feed-start attempts and shutdown after an already-disarmed PAPER worker.
 - This closes a lifecycle edge case without changing the normal startup sequence, manual PAPER controls, local simulator boundary, or LIVE-disabled policy.
+
+
+### Stage 48 — serialized, retryable runtime shutdown
+
+- Concurrent shutdown requests now coalesce behind a dedicated lifecycle lock; only one feed-stop operation runs and subsequent completed close calls are no-ops.
+- Shutdown cleanup always clears the active broker connection state and closes raw-volume diagnostics, even if feed shutdown raises. The completion flag is set only after a successful stop, so a later close call can retry an interrupted feed shutdown.
+- Added regression coverage for concurrent/repeated close and retry after a transient feed-stop failure.
+- No changes to trading startup, explicit PAPER arming, simulator-only execution, broker order submission or LIVE policy.

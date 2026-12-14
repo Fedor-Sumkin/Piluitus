@@ -222,6 +222,8 @@ class FuturesRuntime:
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
         self._finam_control_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
+        self._close_complete = False
         self._finam_token = str(finam_token or "").strip()
         self._finam_demo = bool(finam_demo)
         self._broker_factory = broker_factory
@@ -1046,9 +1048,17 @@ class FuturesRuntime:
         }
 
     async def close(self) -> None:
-        self._closed = True
-        self.stop_paper()
-        await self.stop_market_data()
-        self._connected = False
-        self.broker = None
-        self.volume_diagnostics.close()
+        # Coalesce concurrent shutdown requests. A failed feed stop remains
+        # retryable; cleanup of broker credentials and diagnostics is unconditional.
+        async with self._close_lock:
+            if self._close_complete:
+                return
+            self._closed = True
+            self.stop_paper()
+            try:
+                await self.stop_market_data()
+            finally:
+                self._connected = False
+                self.broker = None
+                self.volume_diagnostics.close()
+            self._close_complete = True
