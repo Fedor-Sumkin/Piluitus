@@ -693,3 +693,11 @@ connected to order routing.
 - No changes to trading startup, explicit PAPER arming, simulator-only execution, broker order submission or LIVE policy.
 
 - Stage48 CI follow-up: test doubles now implement the market manager's synchronous `status()` contract as well as asynchronous `stop()`; the production runtime lifecycle code was not weakened or bypassed.
+
+
+### Stage 49 — exactly-once market-feed disconnect transitions
+
+- The runtime disconnect callback is now emitted exactly once for each successfully established Finam WebSocket session, even though both the reconnect exception handler and task-finally cleanup may run.
+- Queue draining, stream-generation invalidation and freshness reset remain idempotent on every cleanup pass; only the side-effecting runtime callback is deduplicated.
+- Extended the reconnect integration test to verify one callback on the first disconnected session and one callback when the recovered session is explicitly stopped.
+- This prevents duplicate PAPER disarm/research reset transitions without weakening disconnect safety or automatic reconnect behavior.

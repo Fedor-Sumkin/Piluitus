@@ -424,7 +424,10 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
 
     monkeypatch.setattr("app.market_data.websockets.connect", fake_connect)
     broker = FakeBroker()
-    manager = FuturesMarketDataManager(broker, lambda event: None)
+    disconnects = []
+    manager = FuturesMarketDataManager(
+        broker, lambda event: None, on_disconnect=lambda: disconnects.append("disconnect")
+    )
 
     async def scenario():
         await manager.start(["RIH7@RTSX", "SIH7@RTSX"])
@@ -434,6 +437,7 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
             await asyncio.sleep(0.001)
         assert broker.connect_calls == 1
         assert len(calls) == 2
+        assert disconnects == ["disconnect"]
         assert calls[0]["headers"] == {"Authorization": "test-jwt"}
         assert calls[1]["headers"] == {"Authorization": "refreshed-jwt"}
         expected = [
@@ -447,6 +451,7 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
             assert all(item["action"] == "SUBSCRIBE" for item in sent)
         assert broker._order_book_snapshot_required == {"RIH7@RTSX", "SIH7@RTSX"}
         await manager.stop()
+        assert disconnects == ["disconnect", "disconnect"]
 
     asyncio.run(scenario())
 

@@ -90,6 +90,7 @@ class FuturesMarketDataManager:
         self._error: str | None = None
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0}
         self._connected = False
+        self._disconnect_callback_active = False
         self._stream_generation = 0
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
@@ -147,7 +148,12 @@ class FuturesMarketDataManager:
         for timestamps in self._symbol_event_monotonic.values():
             timestamps["order_book"] = None
             timestamps["trades"] = None
-        if self.on_disconnect is None:
+        # Notify the runtime once per successfully established WS session.
+        # The exception path and task-finally path can both reach this method;
+        # repeated cleanup must not disarm PAPER or reset research twice.
+        was_active = self._disconnect_callback_active
+        self._disconnect_callback_active = False
+        if not was_active or self.on_disconnect is None:
             return
         result = self.on_disconnect()
         if inspect.isawaitable(result):
@@ -208,6 +214,7 @@ class FuturesMarketDataManager:
                                     raise RuntimeError("Finam closed WebSocket during handshake")
                         await self._subscribe(ws)
                         self._connected = True
+                        self._disconnect_callback_active = True
                         self._status = "RUNNING"
                         backoff = 1.0
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
