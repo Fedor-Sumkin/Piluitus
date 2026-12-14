@@ -297,14 +297,29 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         ),
     )
     original_ingest = runtime.research.ingest
+    # Refresh the executable snapshot after the startup/recovery checks above;
+    # freshness is deliberately measured at the actual entry event.
+    original_ingest(_valid_book_event(time.monotonic()))
     runtime.research.ingest = lambda _event: observation
+    processor_errors = []
+    original_processor = runtime.paper_worker._processor
+
+    def capture_processor_error(item):
+        try:
+            return original_processor(item)
+        except Exception as exc:
+            processor_errors.append(f"{type(exc).__name__}: {exc}")
+            raise
+
+    runtime.paper_worker._processor = capture_processor_error
     try:
         runtime._on_market_event(_valid_book_event(time.monotonic()))
         first_worker_status = runtime.paper_worker.status()
         assert first_worker_status["counts"]["signals_processed"] == 1
+        assert not processor_errors, processor_errors
         assert first_worker_status["last_result"]["status"] in {
             "PAPER_FILLED", "PAPER_PARTIAL_CANCELLED",
-        }, first_worker_status
+        }, first_worker_status["last_result"]
         orders = runtime.paper_state.list_orders()
         assert len(orders) == 1
         order = orders[0]
@@ -325,6 +340,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         assert runtime.paper_state.get_position(symbol).quantity == position.quantity
     finally:
         runtime.research.ingest = original_ingest
+        runtime.paper_worker._processor = original_processor
 
     runtime._on_market_data_disconnect()
     stopped = runtime.status()["paper"]

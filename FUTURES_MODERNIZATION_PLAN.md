@@ -482,3 +482,10 @@ connected to order routing.
 - The assertion now reads the durable order's filled_quantity and cross-checks the persisted position quantity. It no longer calls a non-existent list_fills convenience method.
 - This preserves the intended end-to-end guarantee: a positive simulator fill must be reflected in exactly one durable order and one position, repeated READY updates must not duplicate it, and the ledger audit must remain consistent.
 - No production code or execution policy changed.
+
+
+### Stage 32 CI follow-up — capture application processor exceptions in integration tests
+
+- The end-to-end app test now refreshes the normalized executable book immediately before the signal, so test setup time cannot age the market snapshot beyond the runtime freshness limit.
+- Added a test-only wrapper around the actual worker processor to surface the original exception message if the application event-to-PAPER path fails. Production exception handling and telemetry remain unchanged.
+- This is diagnostic test instrumentation only; no trading behavior or policy changed.
