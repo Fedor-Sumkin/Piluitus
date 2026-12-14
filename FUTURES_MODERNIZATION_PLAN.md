@@ -621,3 +621,10 @@ connected to order routing.
 - An empty special-session list remains an explicit full-day closure, including on a normally open weekly session.
 - Added regression coverage for special-open-on-holiday and special-closed-on-weekly-open-date behavior.
 - No exchange hours or holidays are embedded in code; profiles remain operator-supplied, source-labelled and explicitly verified. Unknown/invalid schedules continue to fail closed.
+
+### Stage 41 — session-aware PAPER exit execution integration
+
+- Added an exit-manager integration test proving that a stop-loss trigger cannot create a simulated exit order merely because an apparently executable quote is visible during a verified holiday closure.
+- The test verifies the local position, orders, exit sidecar and exported PAPER ledger remain unchanged while the calendar is closed.
+- It then supplies an explicitly verified date-specific special session overriding the holiday and confirms that the same still-open position can execute its already-triggered stop once the session opens and the book is fresh.
+- Runtime wiring was audited: the exit manager receives a calendar built from the same FUTURES_SESSIONS configuration used by entry/readiness. No market hours or holiday data are embedded in production code.

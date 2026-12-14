@@ -255,6 +255,68 @@ def test_external_partial_close_preserves_existing_exit_protection(tmp_path):
     assert store.get_position(spec.symbol).quantity == 2
 
 
+def test_exit_waits_for_verified_special_session_after_holiday(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89, 90))
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+
+    # A stop is already crossed, but the verified calendar says the exchange
+    # is closed for this date. A visible quote is not executable outside session.
+    manager.session_calendar = FuturesSessionCalendar({spec.symbol: {
+        "timezone": "UTC",
+        "source": "TEST_VERIFIED_MOEX_SESSION",
+        "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+        "holidays": ["2026-12-08"],
+        "special_sessions": {},
+    }})
+    before = store.export_state()
+
+    blocked = manager.process_symbol(
+        spec.symbol, now=now, now_monotonic=100.1,
+    )
+
+    assert blocked["status"] == "BLOCKED"
+    assert blocked["reason"] == "OUTSIDE_VERIFIED_SESSION"
+    assert store.get_position(spec.symbol).quantity == 4
+    assert len(store.list_orders()) == 1
+    assert manager.states.get(spec.symbol) is None
+    assert store.export_state() == before
+    assert store.audit_ledger().consistent
+
+    # An explicit date-specific verified session overrides the holiday.
+    # Once open with a fresh book, the already-triggered stop may execute.
+    manager.session_calendar = FuturesSessionCalendar({spec.symbol: {
+        "timezone": "UTC",
+        "source": "TEST_VERIFIED_MOEX_SPECIAL_SESSION",
+        "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+        "holidays": ["2026-12-08"],
+        "special_sessions": {
+            "2026-12-08": [{"start": "10:00", "end": "14:00"}],
+        },
+    }})
+    manager.research.book = _book(89, 90, received=100.2)
+    opened = manager.process_symbol(
+        spec.symbol,
+        now=now + timedelta(minutes=1),
+        now_monotonic=100.3,
+    )
+
+    assert opened["status"] == "EXIT_FILLED"
+    assert opened["reason"] == "STOP_LOSS"
+    assert opened["filled_quantity"] == 4
+    assert store.get_position(spec.symbol) is None
+    assert len(store.list_orders()) == 2
+    assert manager.states.get(spec.symbol) is None
+    assert store.audit_ledger().consistent
+
+
 def test_stop_loss_closes_position_using_bid_depth(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(89,90))
     result = manager.process_symbol("SI-3.27@RTSX", now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1)
