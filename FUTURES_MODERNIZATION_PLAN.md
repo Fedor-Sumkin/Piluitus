@@ -530,3 +530,10 @@ connected to order routing.
 - The reconciliation result correctly reports the external mismatch and persists a diagnostic history event, while the local PAPER export (orders, positions, fees and PnL) remains unchanged and the ledger audit remains consistent.
 - Clarified the UI action as read-only and documented that the Finam comparison does not merge external holdings, repair local PAPER state, or submit/cancel broker orders.
 - This preserves the local simulator boundary. A future LIVE transition must use a distinct broker-account preflight and an explicit state handoff; real broker positions are not silently imported into the local PAPER portfolio.
+
+
+### Stage 35 CI correction — distinguish snapshot trust from account consistency
+
+- Corrected the new mismatch test to reflect the reconciliation contract: a complete authoritative Finam snapshot can be trusted while still being inconsistent with the local PAPER ledger.
+- The result remains BLOCKED; only the semantic trust assertion changes. The test continues to verify no mutation of local positions, orders, fees or PnL.
+- No production code changed.

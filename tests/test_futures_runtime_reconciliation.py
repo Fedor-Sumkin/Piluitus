@@ -279,7 +279,9 @@ def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(
         try:
             result = await runtime.reconcile_account()
             assert result["status"] == "BLOCKED"
-            assert result["trusted"] is False
+            # The broker snapshot is complete and trustworthy; it is blocked
+            # only because its external position does not match local PAPER.
+            assert result["trusted"] is True
             assert result["consistent"] is False
             assert "POSITION_MISMATCH:SI-3.27@RTSX" in result["reasons"]
             assert result["read_only"] is True
@@ -292,7 +294,7 @@ def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(
             assert runtime.paper_state.audit_ledger().consistent
             history = runtime.paper_state.reconciliation_history(limit=5)
             assert len(history) == 1
-            assert history[0]["trusted"] is False
+            assert history[0]["trusted"] is True
             assert history[0]["consistent"] is False
         finally:
             await runtime.close()
