@@ -746,3 +746,11 @@ connected to order routing.
 - A successfully established/recovered handshake re-arms exactly one invalidation for its session; duplicate cleanup no longer increments the generation twice or repeats session cleanup.
 - Added regression coverage for duplicate disconnect cleanup and successive recovered sessions.
 - Disconnect still invalidates all prior-session data and PAPER readiness remains fail-closed. No trading signal, order routing, or LIVE behavior changed.
+
+
+### Stage 55 — fail-closed disconnect transport state and full feed recovery
+
+- Made the disconnect transition itself clear the connected flag, rather than relying on each caller to do so first. Any direct, exception-path or shutdown cleanup now exposes a disconnected state before callbacks run.
+- Added a multi-contract recovery test proving a successful reconnect restores transport connectivity but does not restore prior-session freshness.
+- PAPER readiness returns only after fresh order-book and trade observations have been processed for every subscribed contract.
+- No freshness thresholds, contract metadata, strategy decisions, order execution or LIVE policy changed.

@@ -152,6 +152,9 @@ class FuturesMarketDataManager:
         return dropped
 
     async def _notify_disconnect(self) -> None:
+        # The disconnect transition owns transport health, even when invoked
+        # directly by shutdown/recovery code rather than the stream exception path.
+        self._connected = False
         # The exception path and task-finally path both call this method.
         # Invalidate/drain a stream generation only once; a later successful
         # handshake opens the next invalidation window.

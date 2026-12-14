@@ -434,6 +434,70 @@ def test_disconnect_invalidation_is_idempotent_across_exception_and_finally_clea
     asyncio.run(scenario())
 
 
+
+def test_recovered_stream_requires_fresh_book_and_trades_for_every_contract():
+    received = []
+    manager = FuturesMarketDataManager(FakeBroker(), received.append)
+    symbols = ("RIH7@RTSX", "SIH7@RTSX")
+    manager.symbols = symbols
+    manager._connected = True
+    manager._disconnect_invalidated = False
+    manager._symbol_event_monotonic = {
+        symbol: {"order_book": time.monotonic(), "trades": time.monotonic()}
+        for symbol in symbols
+    }
+    manager._last_event_monotonic = {
+        "order_book": time.monotonic(), "trades": time.monotonic(),
+    }
+
+    async def scenario():
+        await manager._notify_disconnect()
+        disconnected = manager.status()
+        assert disconnected["connected"] is False
+        assert disconnected["ready_for_paper"] is False
+        assert all(
+            item["ready_for_paper"] is False
+            for item in disconnected["symbol_health"].values()
+        )
+
+        # A successful handshake restores transport connectivity only; it
+        # must not restore freshness inherited from the previous session.
+        manager._connected = True
+        manager._disconnect_invalidated = False
+        manager._disconnect_callback_active = True
+        recovered = manager.status()
+        assert recovered["ready_for_paper"] is False
+        assert all(
+            item["order_book"]["state"] == "WAITING_FOR_DATA"
+            and item["trades"]["state"] == "WAITING_FOR_DATA"
+            for item in recovered["symbol_health"].values()
+        )
+
+        manager._stop = asyncio.Event()
+        consumer = asyncio.create_task(manager._consume())
+        for symbol in symbols:
+            await manager._enqueue({
+                "event_type": "ORDER_BOOK", "symbol": symbol,
+                "received_monotonic": time.monotonic(),
+            }, replaceable=True)
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE", "symbol": symbol,
+                "received_monotonic": time.monotonic(),
+            }, replaceable=False)
+        await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+        ready = manager.status()
+        assert len(received) == 4
+        assert ready["ready_for_paper"] is True
+        assert all(item["ready_for_paper"] for item in ready["symbol_health"].values())
+        manager._stop.set()
+        consumer.cancel()
+        try:
+            await consumer
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+
 def test_successful_reconnect_rearms_exactly_one_disconnect_invalidation():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager._disconnect_invalidated = True
