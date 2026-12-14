@@ -4,15 +4,13 @@ import asyncio
 import json
 import time
 
-from app.market_data import FuturesMarketDataManager
+from app.market_data import FuturesMarketDataManager, validate_finam_symbols
+
 
 def _mark_all_subscriptions_requested(manager):
     manager._reset_subscription_diagnostics()
     for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
         manager._subscription_requested[kind].update(manager.symbols)
-
-
-, validate_finam_symbols
 
 
 class FakeBroker:
