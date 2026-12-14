@@ -1200,6 +1200,60 @@ class FuturesPaperStateStore:
                 if "futures_paper_exit_outcomes" in sidecar_tables else []
             )
 
+
+        # SQLite affinity is permissive: a damaged database can still contain
+        # BLOBs or unexpected storage classes. Validate actual values before
+        # converting identifiers, quantities, timestamps or exact decimals.
+        storage_contracts = {
+            "positions": {"text": ("symbol", "side", "average_entry_price", "entry_fees_remaining",
+                "realized_pnl", "margin_reserved", "updated_at"), "integer": ("quantity",), "key": "symbol"},
+            "fills": {"text": ("fill_id", "order_id", "symbol", "side", "price", "fee", "applied_at"),
+                "integer": ("quantity", "sequence_id"), "key": "fill_id"},
+            "orders": {"text": ("order_id", "symbol", "side", "status", "created_at", "updated_at"),
+                "integer": ("quantity", "filled_quantity"), "key": "order_id"},
+            "paper_execution_reports": {"text": ("order_id", "report_json", "created_at"),
+                "integer": (), "key": "order_id"},
+            "account": {"text": ("realized_pnl", "fees_total"), "integer": ("singleton",), "key": "singleton"},
+            "trade_outcomes": {"text": ("close_fill_id", "symbol", "realized_pnl", "closed_at"),
+                "integer": (), "key": "close_fill_id"},
+            "reconciliation_events": {"text": ("attempted_at", "source", "reasons_json"),
+                "integer": ("id", "trusted", "consistent"), "key": "id"},
+            "realized_events": {"text": ("fill_id", "symbol", "realized_pnl_delta", "occurred_at"),
+                "integer": (), "key": "fill_id"},
+            "futures_paper_exit_state": {"text": ("symbol", "payload_json", "updated_at"),
+                "integer": ("state_version",), "key": "symbol"},
+            "futures_paper_exit_outcomes": {"text": ("symbol", "payload_json", "created_at"),
+                "integer": ("id",), "key": "id"},
+        }
+        loaded_rows = {
+            "positions": positions, "fills": fills, "orders": orders,
+            "paper_execution_reports": execution_reports, "account": account_rows,
+            "trade_outcomes": outcomes, "reconciliation_events": reconciliation_events,
+            "realized_events": realized_events,
+            "futures_paper_exit_state": exit_state_rows,
+            "futures_paper_exit_outcomes": exit_outcome_rows,
+        }
+        for table_name, rows in loaded_rows.items():
+            contract = storage_contracts[table_name]
+            for row in rows:
+                key_label = str(row[contract["key"]])[:96]
+                for column_name in contract["text"]:
+                    if not isinstance(row[column_name], str):
+                        issues.append(
+                            f"INVALID_LEDGER_STORAGE_CLASS:{table_name}:{column_name}:{key_label}"
+                        )
+                for column_name in contract["integer"]:
+                    if type(row[column_name]) is not int:
+                        issues.append(
+                            f"INVALID_LEDGER_STORAGE_CLASS:{table_name}:{column_name}:{key_label}"
+                        )
+                if table_name == "reconciliation_events":
+                    observed = row["observed_at"]
+                    if observed is not None and not isinstance(observed, str):
+                        issues.append(
+                            f"INVALID_LEDGER_STORAGE_CLASS:reconciliation_events:observed_at:{key_label}"
+                        )
+
         def audit_unique_keys(rows: Sequence[sqlite3.Row], field: str, table: str) -> None:
             seen: set[str] = set()
             duplicates: set[str] = set()

@@ -437,3 +437,11 @@ connected to order routing.
 - The audit now rejects unexpected foreign-key declarations on core ledger tables; the execution-report-to-order relationship remains the only declared core FK under the current schema contract.
 - Added regression coverage for an unexpected relationship on trade outcomes and for invoking the full integrity pragma.
 - All checks remain read-only and execute within the existing audit snapshot. No automatic repair, schema migration, PAPER execution change, Finam routing change, or LIVE enablement.
+
+
+### Stage 30 — persisted SQLite storage-class integrity
+
+- Added row-level storage-class validation for every core ledger table and both optional exit sidecars. TEXT-backed identifiers, timestamps, JSON and exact-decimal fields must actually be text; integer keys, flags and quantities must actually be integers.
+- The nullable reconciliation observation timestamp remains supported; BLOB payloads/identifiers and fractional REAL values now produce bounded, field-specific audit blockers before unsafe coercion or reconciliation.
+- Added corruption-focused tests covering BLOBs in financial, identity, JSON and event fields, plus non-integer quantity/flag storage.
+- Audit remains read-only and fail-closed. No migration, automatic repair, accounting change, broker routing or LIVE enablement.

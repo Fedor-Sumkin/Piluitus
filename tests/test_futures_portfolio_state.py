@@ -1213,6 +1213,82 @@ def test_reconciliation_audit_rejects_invalid_reason_payload(tmp_path):
             reasons=["", 42], observed_at=None,
         )
 
+@pytest.mark.parametrize(
+    ("table", "column", "key_column", "key_value"),
+    [
+        ("fills", "fill_id", "fill_id", "storage-fill"),
+        ("fills", "price", "fill_id", "storage-fill"),
+        ("positions", "symbol", "symbol", "SI-3.27@RTSX"),
+        ("account", "realized_pnl", "singleton", 1),
+        ("realized_events", "realized_pnl_delta", "fill_id", "storage-close"),
+        ("paper_execution_reports", "report_json", "order_id", "storage-order"),
+    ],
+)
+def test_ledger_audit_rejects_blob_values_in_text_columns(
+    tmp_path, table, column, key_column, key_value,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    apply(store, fill_id="storage-open", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="storage-close", side="SELL", quantity=1, price="101", fee="0")
+    if table == "paper_execution_reports":
+        store.record_order(
+            order_id="storage-order", symbol="SI-3.27@RTSX", side="BUY", quantity=1,
+        )
+        with sqlite3.connect(store.database_path) as db:
+            db.execute(
+                "INSERT INTO paper_execution_reports(order_id,report_json,created_at) VALUES(?,?,?)",
+                ("storage-order", "{}", datetime.now(timezone.utc).isoformat()),
+            )
+    with sqlite3.connect(store.database_path) as db:
+        if table == "fills":
+            db.execute("DROP TRIGGER trg_fills_no_update")
+        db.execute(
+            f"UPDATE {table} SET {column}=? WHERE {key_column}=?",
+            (sqlite3.Binary(b"not-text"), key_value),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(
+        issue.startswith(f"INVALID_LEDGER_STORAGE_CLASS:{table}:{column}:")
+        for issue in report.issues
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "key_column", "key_value"),
+    [
+        ("orders", "quantity", "order_id", "strict-quantity"),
+        ("reconciliation_events", "trusted", "id", 1),
+    ],
+)
+def test_ledger_audit_rejects_non_integer_storage_values(
+    tmp_path, table, column, key_column, key_value,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    if table == "orders":
+        store.record_order(
+            order_id="strict-quantity", symbol="SI-3.27@RTSX",
+            side="BUY", quantity=2,
+        )
+    else:
+        store.record_reconciliation(
+            source="FINAM_PAPER", trusted=True, consistent=True,
+            reasons=(), observed_at=None,
+        )
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("PRAGMA ignore_check_constraints=ON")
+        db.execute(
+            f"UPDATE {table} SET {column}=? WHERE {key_column}=?",
+            (1.5, key_value),
+        )
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert any(
+        issue.startswith(f"INVALID_LEDGER_STORAGE_CLASS:{table}:{column}:")
+        for issue in report.issues
+    )
+
+
 def test_ledger_audit_detects_active_position_realized_pnl_drift(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     apply(
