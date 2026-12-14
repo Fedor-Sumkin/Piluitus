@@ -522,3 +522,11 @@ connected to order routing.
 - Preserved the distinct execution contract: fractional slippage remains allowed for conservative whole-tick rounding; adverse-selection ticks remain integral; exit distances and timing values remain positive; partial-profit fraction must be in [0,1).
 - Added parameterized readiness tests to cover numeric type coercion, non-finite values, invalid ranges and unverified sources.
 - No changes to order routing, PAPER simulation, worker auto-start or LIVE policy.
+
+
+### Stage 35 — isolate local PAPER state from read-only Finam reconciliation
+
+- Added an application-level regression with a real local PAPER fill and position, followed by a deliberately mismatching empty Finam account snapshot.
+- The reconciliation result correctly reports the external mismatch and persists a diagnostic history event, while the local PAPER export (orders, positions, fees and PnL) remains unchanged and the ledger audit remains consistent.
+- Clarified the UI action as read-only and documented that the Finam comparison does not merge external holdings, repair local PAPER state, or submit/cancel broker orders.
+- This preserves the local simulator boundary. A future LIVE transition must use a distinct broker-account preflight and an explicit state handoff; real broker positions are not silently imported into the local PAPER portfolio.

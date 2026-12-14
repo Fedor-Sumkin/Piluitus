@@ -233,3 +233,68 @@ def test_runtime_blocks_and_persists_snapshot_when_jwt_rotates_mid_read(tmp_path
             await runtime.close()
 
     asyncio.run(scenario())
+
+
+def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(tmp_path):
+    from datetime import date
+    from decimal import Decimal
+
+    from futures.contracts import FuturesContractSpec
+    from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
+    from futures.paper_service import FuturesPaperExecutionService
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        spec = FuturesContractSpec(
+            symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("1"), tick_value=Decimal("10"),
+            tick_value_source="MOEX_OFFICIAL",
+            quantity_step=1, minimum_quantity=1,
+            initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+            expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+            is_tradable=True, metadata_source="FINAM+MOEX",
+        )
+        report = FuturesPaperExecutionReport(
+            symbol=spec.symbol, side="BUY",
+            requested_quantity=1, filled_quantity=1, remaining_quantity=0,
+            status="FILLED", average_price=Decimal("100"), total_fee=Decimal("1"),
+            fills=(FuturesPaperFill(1, Decimal("100"), Decimal("1"), "TEST_BOOK"),),
+            latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+            reason="LOCAL_PAPER_TEST", slippage_ticks=Decimal("0"),
+        )
+        committed = FuturesPaperExecutionService(runtime.paper_state).commit_report(
+            spec=spec, order_id="local-paper-only-order", report=report,
+        )
+        assert committed.order.status == "FILLED"
+        before = runtime.paper_state.export_state()
+        assert runtime.paper_state.audit_ledger().consistent
+
+        runtime.broker = FakeFinam()
+        runtime._connected = True
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert "POSITION_MISMATCH:SI-3.27@RTSX" in result["reasons"]
+            assert result["read_only"] is True
+            assert result["state_repair_performed"] is False
+            assert result["order_actions_performed"] is False
+
+            # Only the reconciliation history may change. Local simulator
+            # orders, positions, fees and PnL remain exactly as before.
+            assert runtime.paper_state.export_state() == before
+            assert runtime.paper_state.audit_ledger().consistent
+            history = runtime.paper_state.reconciliation_history(limit=5)
+            assert len(history) == 1
+            assert history[0]["trusted"] is False
+            assert history[0]["consistent"] is False
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())
