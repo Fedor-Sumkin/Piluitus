@@ -657,3 +657,11 @@ connected to order routing.
 - Restored `account_scope` is derived fail-closed; missing snapshot evidence or account/session mismatch remains BLOCKED after process restart.
 - Added tests for successful complete account scope, account endpoint timeout (including ensuring orders are not queried afterward), and persisted discovery/read failures across restart.
 - No local PAPER rows are repaired or altered; Finam endpoints remain read-only and LIVE routing stays disabled.
+
+
+### Stage 45 — serialized Finam control-plane lifecycle
+
+- Added one runtime-owned asynchronous lock around Finam authentication, contract refresh, account reconciliation, and market-data start/stop operations. Concurrent UI actions can no longer interleave REST control-plane work against one mutable JWT/account context or race a contract refresh against stream startup.
+- The lock covers account discovery and the complete account+orders snapshot pair at the runtime boundary; the adapter's existing session lock and JWT pinning remain the lower-level protection for each snapshot.
+- Added an application-runtime concurrency test that launches two account reconciliations simultaneously and proves discovery/account/orders requests execute as two complete, non-overlapping sequences. Both results must remain complete, account-scoped and consistent, and the local PAPER ledger remains intact.
+- This is coordination only: Finam operations remain read-only except existing metadata discovery, PAPER remains local-simulator-only and disabled by default, and LIVE routing remains disabled.

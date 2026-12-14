@@ -1,10 +1,12 @@
 """Isolated Futures runtime: no equity strategy, Telegram, or order routing imports."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
 import threading
+from functools import wraps
 from math import isfinite
 from typing import Any, Callable, Mapping
 from datetime import date, datetime, timezone
@@ -195,6 +197,15 @@ def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]
     return accepted
 
 
+def _serialize_finam_control_plane(method):
+    """Serialize REST control-plane actions that share one Finam JWT/account context."""
+    @wraps(method)
+    async def wrapped(self, *args, **kwargs):
+        async with self._finam_control_lock:
+            return await method(self, *args, **kwargs)
+    return wrapped
+
+
 class FuturesRuntime:
     """Owns Futures metadata, normalized market data, and shadow research only."""
 
@@ -210,6 +221,7 @@ class FuturesRuntime:
         market_data_config: Mapping[str, Any] | None = None,
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
+        self._finam_control_lock = asyncio.Lock()
         self._finam_token = str(finam_token or "").strip()
         self._finam_demo = bool(finam_demo)
         self._broker_factory = broker_factory
@@ -321,6 +333,7 @@ class FuturesRuntime:
         self._paper_runtime: FuturesPaperRuntime | None = None
         self._paper_exit_manager: FuturesPaperExitManager | None = None
 
+    @_serialize_finam_control_plane
     async def connect_finam(self) -> dict[str, Any]:
         if self._closed:
             return self.status()
@@ -357,6 +370,7 @@ class FuturesRuntime:
             "sample": contracts[:20],
         }
 
+    @_serialize_finam_control_plane
     async def refresh_contracts(self) -> dict[str, Any]:
         if self.paper_worker.status()["running"]:
             raise RuntimeError("Stop Futures PAPER before refreshing contract metadata")
@@ -459,6 +473,7 @@ class FuturesRuntime:
         self._last_account_reconciliation = payload
         return payload
 
+    @_serialize_finam_control_plane
     async def reconcile_account(self) -> dict[str, Any]:
         """Read-only Finam account comparison; never repairs state or routes orders."""
         if not self._connected or self.broker is None:
@@ -603,6 +618,7 @@ class FuturesRuntime:
             accepted.append(symbol)
         return tuple(sorted(set(accepted)))
 
+    @_serialize_finam_control_plane
     async def start_market_data(self) -> dict[str, Any]:
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam authentication is required")
@@ -634,6 +650,7 @@ class FuturesRuntime:
         if self.research is not None:
             self.research.reset_market_state()
 
+    @_serialize_finam_control_plane
     async def stop_market_data(self) -> dict[str, Any]:
         if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
             self.stop_paper()

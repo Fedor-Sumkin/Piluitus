@@ -1125,6 +1125,66 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
     assert runtime.paper_control.status()["armed"] is False
 
 
+def test_finam_control_plane_serializes_concurrent_account_snapshots(tmp_path):
+    class ConcurrentBroker:
+        jwt_token = "stable-jwt"
+
+        def __init__(self):
+            self.active = 0
+            self.max_active = 0
+            self.calls = []
+
+        async def _track(self, name):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            self.calls.append(name)
+            await asyncio.sleep(0.01)
+            self.active -= 1
+
+        async def discover_accounts(self):
+            await self._track("discover")
+            return "DEMO-1001"
+
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-1001"
+            await self._track("account")
+            return {"account_id": account_id, "positions": []}
+
+        async def get_orders(self, account_id):
+            assert account_id == "DEMO-1001"
+            await self._track("orders")
+            return {"account_id": account_id, "orders": []}
+
+    broker = ConcurrentBroker()
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+        },
+    )
+    runtime.broker = broker
+    runtime._connected = True
+
+    async def run():
+        first, second = await asyncio.gather(
+            runtime.reconcile_account(),
+            runtime.reconcile_account(),
+        )
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first["snapshot_complete"] is True
+    assert second["snapshot_complete"] is True
+    assert first["account_scope"] == second["account_scope"] == "MATCHED"
+    assert first["consistent"] is True and second["consistent"] is True
+    assert broker.max_active == 1
+    assert broker.calls == [
+        "discover", "account", "orders",
+        "discover", "account", "orders",
+    ]
+    assert runtime.paper_state.audit_ledger().consistent
+
+
 def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
     from types import SimpleNamespace
     from futures.research import FuturesResearchObservation
