@@ -411,3 +411,12 @@ connected to order routing.
 - Updated the damaged-account fixture in the primary-key regression test to retain the valid `CHECK(singleton = 1)` constraint while deliberately removing only the primary key.
 - This allows the audit to proceed to its duplicate-key scan, so the test verifies both the missing primary-key blocker and duplicate singleton detection instead of being correctly short-circuited by the separate safety-CHECK schema gate.
 - Production audit behavior is unchanged; malformed schemas continue to fail closed before row-level queries.
+
+
+### Stage 27 — SQLite declared-type affinity contract
+
+- Extended the read-only ledger schema audit to verify SQLite type affinity for every required core-ledger column and both exit-sidecar tables.
+- Detects schema drift such as text-backed integer identifiers/quantities and floating-point affinity on exact-decimal text fields before row-level reconciliation queries run.
+- Uses SQLite's documented affinity classification rules rather than comparing raw type spelling, so equivalent declarations such as `INT` and `INTEGER`, or `VARCHAR` and `TEXT`, remain compatible.
+- Added regression coverage for incorrect account key/financial affinities and an exit-sidecar state-version affinity mismatch.
+- The audit remains read-only and fail-closed; no migration, coercion, financial-row rewrite, broker routing or LIVE execution is introduced.

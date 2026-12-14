@@ -816,6 +816,56 @@ class FuturesPaperStateStore:
                 },
                 "realized_events": {"fill_id", "symbol", "realized_pnl_delta", "occurred_at"},
             }
+            required_affinities = {
+                "positions": {
+                    "symbol": "TEXT", "side": "TEXT", "quantity": "INTEGER",
+                    "average_entry_price": "TEXT", "entry_fees_remaining": "TEXT",
+                    "realized_pnl": "TEXT", "margin_reserved": "TEXT",
+                    "updated_at": "TEXT",
+                },
+                "fills": {
+                    "fill_id": "TEXT", "order_id": "TEXT", "symbol": "TEXT",
+                    "side": "TEXT", "quantity": "INTEGER", "price": "TEXT",
+                    "fee": "TEXT", "applied_at": "TEXT", "sequence_id": "INTEGER",
+                },
+                "orders": {
+                    "order_id": "TEXT", "symbol": "TEXT", "side": "TEXT",
+                    "quantity": "INTEGER", "filled_quantity": "INTEGER",
+                    "status": "TEXT", "created_at": "TEXT", "updated_at": "TEXT",
+                },
+                "paper_execution_reports": {
+                    "order_id": "TEXT", "report_json": "TEXT", "created_at": "TEXT",
+                },
+                "account": {
+                    "singleton": "INTEGER", "realized_pnl": "TEXT", "fees_total": "TEXT",
+                },
+                "trade_outcomes": {
+                    "close_fill_id": "TEXT", "symbol": "TEXT",
+                    "realized_pnl": "TEXT", "closed_at": "TEXT",
+                },
+                "reconciliation_events": {
+                    "id": "INTEGER", "attempted_at": "TEXT", "source": "TEXT",
+                    "observed_at": "TEXT", "trusted": "INTEGER",
+                    "consistent": "INTEGER", "reasons_json": "TEXT",
+                },
+                "realized_events": {
+                    "fill_id": "TEXT", "symbol": "TEXT",
+                    "realized_pnl_delta": "TEXT", "occurred_at": "TEXT",
+                },
+            }
+
+            def sqlite_affinity(declared_type: Any) -> str:
+                value = str(declared_type or "").upper()
+                if "INT" in value:
+                    return "INTEGER"
+                if any(token in value for token in ("CHAR", "CLOB", "TEXT")):
+                    return "TEXT"
+                if "BLOB" in value or not value.strip():
+                    return "BLOB"
+                if any(token in value for token in ("REAL", "FLOA", "DOUB")):
+                    return "REAL"
+                return "NUMERIC"
+
             required_not_null = {
                 "positions": {
                     "side", "quantity", "average_entry_price", "entry_fees_remaining",
@@ -845,6 +895,16 @@ class FuturesPaperStateStore:
                     schema_blocked = True
                 for column in column_rows:
                     column_name = str(column["name"])
+                    expected_affinity = required_affinities[table_name].get(column_name)
+                    if (
+                        expected_affinity is not None
+                        and sqlite_affinity(column["type"]) != expected_affinity
+                    ):
+                        issues.append(
+                            f"INVALID_LEDGER_COLUMN_AFFINITY:{table_name}:{column_name}:"
+                            f"expected={expected_affinity}:actual={sqlite_affinity(column['type'])}"
+                        )
+                        schema_blocked = True
                     if (
                         column_name in required_not_null[table_name]
                         and int(column["notnull"]) != 1
@@ -1045,8 +1105,28 @@ class FuturesPaperStateStore:
                     if primary_key != contract["primary_key"]:
                         issues.append(f"INVALID_EXIT_SIDECAR_PRIMARY_KEY:{table_name}")
                         sidecar_schema_blocked = True
+                    sidecar_affinities = {
+                        "futures_paper_exit_state": {
+                            "symbol": "TEXT", "payload_json": "TEXT",
+                            "updated_at": "TEXT", "state_version": "INTEGER",
+                        },
+                        "futures_paper_exit_outcomes": {
+                            "id": "INTEGER", "symbol": "TEXT",
+                            "payload_json": "TEXT", "created_at": "TEXT",
+                        },
+                    }[table_name]
                     for column in column_rows:
                         name = str(column["name"])
+                        expected_affinity = sidecar_affinities.get(name)
+                        if (
+                            expected_affinity is not None
+                            and sqlite_affinity(column["type"]) != expected_affinity
+                        ):
+                            issues.append(
+                                f"INVALID_EXIT_SIDECAR_COLUMN_AFFINITY:{table_name}:{name}:"
+                                f"expected={expected_affinity}:actual={sqlite_affinity(column['type'])}"
+                            )
+                            sidecar_schema_blocked = True
                         if name in contract["not_null"] and int(column["notnull"]) != 1:
                             issues.append(
                                 f"INVALID_EXIT_SIDECAR_NOT_NULL:{table_name}:{name}"

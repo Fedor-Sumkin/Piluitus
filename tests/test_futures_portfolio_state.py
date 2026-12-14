@@ -1502,3 +1502,62 @@ def test_ledger_audit_detects_removed_safety_check_constraints(
     report = store.audit_ledger()
     assert not report.consistent
     assert issue_fragment in report.issues
+
+
+@pytest.mark.parametrize(
+    ("replacement_sql", "expected_issue"),
+    [
+        (
+            """CREATE TABLE account (
+                singleton TEXT PRIMARY KEY CHECK(singleton = 1),
+                realized_pnl TEXT NOT NULL, fees_total TEXT NOT NULL
+            )""",
+            "INVALID_LEDGER_COLUMN_AFFINITY:account:singleton:expected=INTEGER:actual=TEXT",
+        ),
+        (
+            """CREATE TABLE account (
+                singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                realized_pnl REAL NOT NULL, fees_total TEXT NOT NULL
+            )""",
+            "INVALID_LEDGER_COLUMN_AFFINITY:account:realized_pnl:expected=TEXT:actual=REAL",
+        ),
+    ],
+)
+def test_ledger_audit_rejects_wrong_core_column_affinity(
+    tmp_path, replacement_sql, expected_issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE account")
+        db.execute(replacement_sql)
+        db.execute(
+            "INSERT INTO account(singleton, realized_pnl, fees_total) VALUES(1, '0', '0')"
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert expected_issue in report.issues
+
+
+def test_ledger_audit_rejects_wrong_exit_sidecar_column_affinity(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.executescript("""
+            CREATE TABLE futures_paper_exit_state (
+                symbol TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL, state_version TEXT NOT NULL
+                    CHECK(state_version > 0)
+            );
+            CREATE TABLE futures_paper_exit_outcomes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL, payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert (
+        "INVALID_EXIT_SIDECAR_COLUMN_AFFINITY:"
+        "futures_paper_exit_state:state_version:expected=INTEGER:actual=TEXT"
+    ) in report.issues
