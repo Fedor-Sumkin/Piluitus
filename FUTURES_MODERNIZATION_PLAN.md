@@ -404,3 +404,10 @@ connected to order routing.
 - Added complete schema validation for both exit sidecar tables: required columns, NOT NULL declarations, exact primary keys, and the positive state-version CHECK. A partial or malformed sidecar schema now returns explicit blockers before sidecar SELECTs, avoiding raw SQLite missing-column errors.
 - Added regression tests for removed core CHECK constraints, missing sidecar columns and a weakened state-version constraint.
 - Audit remains read-only and fail-closed; schema creation/migration remains in the existing store initialization paths. No accounting formulas, Finam integration, worker start policy, PAPER routing or LIVE execution changed.
+
+
+### Stage 26 CI correction — isolate duplicate-key audit from CHECK-constraint validation
+
+- Updated the damaged-account fixture in the primary-key regression test to retain the valid `CHECK(singleton = 1)` constraint while deliberately removing only the primary key.
+- This allows the audit to proceed to its duplicate-key scan, so the test verifies both the missing primary-key blocker and duplicate singleton detection instead of being correctly short-circuited by the separate safety-CHECK schema gate.
+- Production audit behavior is unchanged; malformed schemas continue to fail closed before row-level queries.

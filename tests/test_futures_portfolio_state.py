@@ -652,8 +652,8 @@ def test_ledger_audit_rejects_duplicate_logical_keys(
         (
             "account",
             """CREATE TABLE account(
-                   singleton INTEGER NOT NULL, realized_pnl TEXT NOT NULL,
-                   fees_total TEXT NOT NULL
+                   singleton INTEGER NOT NULL CHECK(singleton = 1),
+                   realized_pnl TEXT NOT NULL, fees_total TEXT NOT NULL
                )""",
             "INVALID_LEDGER_PRIMARY_KEY:account:singleton",
         ),
