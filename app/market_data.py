@@ -96,7 +96,7 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
         self._connected = False
         self._disconnect_callback_active = False
         self._stream_generation = 0
@@ -111,7 +111,7 @@ class FuturesMarketDataManager:
         self._stream_generation += 1
         self._drain_queue()
         self._error = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
@@ -223,6 +223,9 @@ class FuturesMarketDataManager:
                         await self._subscribe(ws)
                         self._connected = True
                         self._disconnect_callback_active = True
+                        # A recovered handshake clears the previous session's
+                        # transport error; counters retain the incident history.
+                        self._error = None
                         self._status = "RUNNING"
                         backoff = 1.0
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
@@ -309,6 +312,7 @@ class FuturesMarketDataManager:
                     self.queue.put(event), timeout=self.queue_put_timeout_sec
                 )
             except asyncio.TimeoutError as exc:
+                self._counts["queue_saturated"] += 1
                 raise MarketDataQueueSaturated(
                     "MARKET_DATA_QUEUE_SATURATED"
                 ) from exc

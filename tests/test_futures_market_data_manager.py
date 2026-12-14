@@ -568,6 +568,7 @@ def test_market_queue_saturation_fails_closed_instead_of_blocking_forever():
         else:
             raise AssertionError("saturated queue must fail closed after its deadline")
         assert manager.queue.qsize() == 1
+        assert manager.status()["counts"]["queue_saturated"] == 1
 
     asyncio.run(scenario())
 

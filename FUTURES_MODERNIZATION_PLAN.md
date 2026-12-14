@@ -710,3 +710,11 @@ connected to order routing.
 - Exposed the stable MARKET_DATA_QUEUE_SATURATED diagnostic, reset stream-generation state through the existing disconnect path, and wired the timeout to the central Futures market-data configuration with a conservative default.
 - Added regression coverage for invalid timeout values, bounded saturation failure and continued order-book coalescing.
 - No events are silently declared processed, no stale feed can keep PAPER ready, and all execution remains local PAPER simulator only; LIVE routing stays disabled.
+
+
+### Stage 51 — market-feed recovery diagnostics
+
+- Added a dedicated cumulative queue-saturation counter so operators can distinguish bounded-queue overload from ordinary rejected/stale events.
+- A successful WebSocket handshake now clears the previous session's active transport error while preserving cumulative incident counters; status no longer reports an old disconnect as the current error after recovery.
+- Extended queue saturation regression coverage to verify the incident counter. Existing fail-closed reconnect and freshness reset behavior is unchanged.
+- No trading behavior, PAPER arming, broker order routing or LIVE policy changed.
