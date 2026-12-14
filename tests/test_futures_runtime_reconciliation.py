@@ -32,6 +32,8 @@ def test_runtime_performs_read_only_account_reconciliation_and_persists_audit(tm
             result = await runtime.reconcile_account()
             assert result["status"] == "CONSISTENT"
             assert result["trusted"] is True
+            assert result["snapshot_complete"] is True
+            assert result["account_scope"] == "MATCHED"
             assert result["consistent"] is True
             assert result["read_only"] is True
             assert result["state_repair_performed"] is False
@@ -115,6 +117,22 @@ def test_account_discovery_transport_failure_is_sanitized_and_persisted(tmp_path
             assert runtime.status()["paper"]["account_reconciliation"]["audit_id"] == result["audit_id"]
         finally:
             await runtime.close()
+
+        restarted = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        try:
+            restored = restarted.status()["paper"]["account_reconciliation"]
+            assert restored["source"] == "FINAM_ACCOUNT_DISCOVERY"
+            assert restored["snapshot_complete"] is False
+            assert restored["account_scope"] == "BLOCKED"
+            assert restored["restored_from_history"] is True
+            assert restored["freshness"] == "HISTORICAL_REQUIRES_NEW_RECONCILIATION"
+        finally:
+            await restarted.close()
 
     asyncio.run(scenario())
 
@@ -266,6 +284,70 @@ def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
         assert "PAPER_LEDGER_INCONSISTENT" in paper["readiness"]["reasons"]
     finally:
         asyncio.run(runtime.close())
+
+
+def test_account_read_failure_is_incomplete_and_never_claims_matched_scope(tmp_path):
+    class FailingAccountReadFinam(FakeFinam):
+        def __init__(self):
+            self.orders_reads = 0
+
+        async def get_account(self, account_id):
+            raise TimeoutError("sensitive-account-response")
+
+        async def get_orders(self, account_id):
+            self.orders_reads += 1
+            raise AssertionError("orders must not be read after account endpoint failure")
+
+    async def scenario():
+        database = tmp_path / "paper.sqlite3"
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(database),
+                "diagnostics_storage_path": "",
+            },
+        )
+        finam = FailingAccountReadFinam()
+        runtime.broker = finam
+        runtime._connected = True
+        before = runtime.paper_state.export_state()
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert result["source"] == "FINAM_READ_ONLY"
+            assert result["account_scope"] == "BLOCKED"
+            assert result["snapshot_complete"] is False
+            assert "SNAPSHOT_INCOMPLETE" in result["reasons"]
+            assert "FINAM_ACCOUNT_READ_FAILED:TimeoutError" in result["snapshot_reasons"]
+            assert "sensitive-account-response" not in repr(result)
+            assert result["read_only"] is True
+            assert result["state_repair_performed"] is False
+            assert result["order_actions_performed"] is False
+            assert finam.orders_reads == 0
+            assert runtime.paper_state.export_state() == before
+            history = runtime.paper_state.reconciliation_history(limit=1)
+            assert len(history) == 1
+            assert history[0]["source"] == "FINAM_READ_ONLY"
+            assert "SNAPSHOT_INCOMPLETE" in history[0]["reasons"]
+        finally:
+            await runtime.close()
+
+        restarted = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(database),
+                "diagnostics_storage_path": "",
+            },
+        )
+        try:
+            restored = restarted.status()["paper"]["account_reconciliation"]
+            assert restored["snapshot_complete"] is False
+            assert restored["account_scope"] == "BLOCKED"
+            assert restored["restored_from_history"] is True
+        finally:
+            await restarted.close()
+
+    asyncio.run(scenario())
 
 
 def test_runtime_blocks_and_persists_wrong_finam_account_scope(tmp_path):

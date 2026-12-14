@@ -277,15 +277,27 @@ class FuturesRuntime:
                 reasons = list(latest.get("reasons") or ())
                 trusted = bool(latest.get("trusted"))
                 consistent = bool(latest.get("consistent"))
+                source = str(latest.get("source") or "")
+                snapshot_complete = (
+                    source == "FINAM_READ_ONLY"
+                    and "SNAPSHOT_INCOMPLETE" not in reasons
+                )
+                scope_blocked = any(reason.startswith((
+                    "ACCOUNT_ID_", "FINAM_ACCOUNT_SCOPE_", "FINAM_SESSION_CHANGED_",
+                    "SNAPSHOT_ACCOUNT_ID_", "SNAPSHOT_ACCOUNT_",
+                )) for reason in reasons)
                 self._last_account_reconciliation = {
                     "status": "CONSISTENT" if trusted and consistent else "BLOCKED",
                     "trusted": trusted,
                     "consistent": consistent,
-                    "source": latest.get("source"),
+                    "source": source,
+                    "account_scope": (
+                        "MATCHED" if snapshot_complete and not scope_blocked else "BLOCKED"
+                    ),
                     "observed_at": latest.get("observed_at"),
                     "attempted_at": latest.get("attempted_at"),
                     "audit_id": latest.get("id"),
-                    "snapshot_complete": "SNAPSHOT_INCOMPLETE" not in reasons,
+                    "snapshot_complete": snapshot_complete,
                     "snapshot_reasons": reasons,
                     "reasons": reasons,
                     "positions_count": None,
@@ -495,17 +507,20 @@ class FuturesRuntime:
             "consistent": result.consistent,
             "source": snapshot.source,
             "account_scope": (
-                "MATCHED" if snapshot.account_id == account_id
+                "MATCHED" if snapshot.complete is True
+                and snapshot.account_id == account_id
                 and not any(reason.startswith((
                     "ACCOUNT_ID_",
                     "FINAM_ACCOUNT_SCOPE_",
                     "FINAM_SESSION_CHANGED_",
+                    "SNAPSHOT_ACCOUNT_ID_",
+                    "SNAPSHOT_ACCOUNT_",
                 )) for reason in result.reasons)
                 else "BLOCKED"
             ),
             "observed_at": result.observed_at.isoformat() if result.observed_at else None,
             "audit_id": audit_id,
-            "snapshot_complete": snapshot.complete,
+            "snapshot_complete": snapshot.complete is True,
             "snapshot_reasons": list(snapshot.reasons),
             "reasons": list(result.reasons),
             "positions_count": len(snapshot.positions),

@@ -649,3 +649,11 @@ connected to order routing.
 - Contract root keys must be strings. Numeric/object keys now fail with a dedicated reason even if their string representation resembles a valid ticker.
 - Added regression tests proving all colliding entries are rejected and non-string roots cannot enter the accepted unit map.
 - No contract metadata, conversion multiplier or source evidence is inferred. Invalid configuration remains excluded from research and PAPER readiness.
+
+### Stage 44 — trustworthy Finam snapshot and account-scope restoration
+
+- `account_scope=MATCHED` now requires a complete normalized snapshot whose declared account scope matches the discovered account. A network failure, missing collection, unsupported order status, JWT/session mismatch or other incomplete response cannot be presented as a matched account.
+- Historical reconciliation restoration now reconstructs `snapshot_complete` from the persisted source and explicit SNAPSHOT_INCOMPLETE blocker. Discovery-only attempts are no longer restored as complete snapshots.
+- Restored `account_scope` is derived fail-closed; missing snapshot evidence or account/session mismatch remains BLOCKED after process restart.
+- Added tests for successful complete account scope, account endpoint timeout (including ensuring orders are not queried afterward), and persisted discovery/read failures across restart.
+- No local PAPER rows are repaired or altered; Finam endpoints remain read-only and LIVE routing stays disabled.
