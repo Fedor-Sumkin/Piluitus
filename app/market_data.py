@@ -103,6 +103,8 @@ class FuturesMarketDataManager:
         self._disconnect_callback_active = False
         self._disconnect_invalidated = False
         self._stream_generation = 0
+        self._subscription_expected: dict[str, set[str]] = {}
+        self._subscription_requested: dict[str, set[str]] = {}
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
@@ -130,12 +132,17 @@ class FuturesMarketDataManager:
         return self.status()
 
     async def _subscribe(self, ws: Any) -> None:
-        for subscription_type in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+        # Track successful client-side sends only; this is not a broker ACK.
+        subscription_types = ("ORDER_BOOK", "INSTRUMENT_TRADES")
+        self._subscription_expected = {kind: set(self.symbols) for kind in subscription_types}
+        self._subscription_requested = {kind: set() for kind in subscription_types}
+        for subscription_type in subscription_types:
             for symbol in self.symbols:
                 await ws.send(json.dumps({
                     "action": "SUBSCRIBE", "type": subscription_type,
                     "data": {"symbol": symbol}, "token": self.broker.jwt_token,
                 }, ensure_ascii=False))
+                self._subscription_requested[subscription_type].add(symbol)
                 await asyncio.sleep(0.025)
 
     def _drain_queue(self) -> int:
@@ -520,6 +527,20 @@ class FuturesMarketDataManager:
             "symbols": list(self.symbols),
             "symbol_health": symbol_health,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
+            "subscription_diagnostics": {
+                kind: {
+                    "expected": len(expected),
+                    "requested": len(self._subscription_requested.get(kind, set())),
+                    "missing_requests": sorted(expected - self._subscription_requested.get(kind, set())),
+                    "state": (
+                        "REQUESTED" if expected and expected <= self._subscription_requested.get(kind, set())
+                        else "PARTIAL" if self._subscription_requested.get(kind)
+                        else "NOT_REQUESTED"
+                    ),
+                    "broker_acknowledged": False,
+                }
+                for kind, expected in self._subscription_expected.items()
+            },
             "counts": dict(self._counts), "queue_depth": queue_depth,
             "queue_diagnostics": {
                 "capacity": self.queue.maxsize,

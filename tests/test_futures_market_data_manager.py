@@ -119,6 +119,10 @@ def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch
         ]
         assert all(item["action"] == "SUBSCRIBE" for item in socket.sent)
         assert all(item["data"]["symbol"] == "RIH7@RTSX" for item in socket.sent)
+        diagnostics = manager.status()["subscription_diagnostics"]
+        assert diagnostics["ORDER_BOOK"]["state"] == "REQUESTED"
+        assert diagnostics["INSTRUMENT_TRADES"]["state"] == "REQUESTED"
+        assert diagnostics["ORDER_BOOK"]["broker_acknowledged"] is False
         stopped = await manager.stop()
         assert stopped["status"] == "STOPPED"
 
@@ -931,5 +935,35 @@ def test_market_session_start_resets_invalid_event_type_counter(monkeypatch):
         assert counts["malformed_envelope"] == 0
         assert counts["unsupported_subscription"] == 0
         await manager.stop()
+
+    asyncio.run(scenario())
+
+
+def test_subscription_diagnostics_preserve_partial_send_without_claiming_ack():
+    class FailingSocket:
+        def __init__(self):
+            self.sent = 0
+
+        async def send(self, message):
+            self.sent += 1
+            if self.sent == 2:
+                raise OSError("socket write failed")
+
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
+
+    async def scenario():
+        try:
+            await manager._subscribe(FailingSocket())
+        except OSError:
+            pass
+        else:
+            raise AssertionError("failed subscription send was hidden")
+        diagnostics = manager.status()["subscription_diagnostics"]
+        assert diagnostics["ORDER_BOOK"]["requested"] == 1
+        assert diagnostics["ORDER_BOOK"]["missing_requests"] == ["SIH7@RTSX"]
+        assert diagnostics["ORDER_BOOK"]["state"] == "PARTIAL"
+        assert diagnostics["INSTRUMENT_TRADES"]["state"] == "NOT_REQUESTED"
+        assert diagnostics["ORDER_BOOK"]["broker_acknowledged"] is False
 
     asyncio.run(scenario())
