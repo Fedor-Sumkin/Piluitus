@@ -543,3 +543,11 @@ connected to order routing.
 - Updated the integration test to check the stable POSITION_MISMATCH reason prefix while retaining detailed local/external position values in diagnostics.
 - The full reason string is intentionally descriptive and may include quantities and sides; test matching no longer assumes it is a fixed literal.
 - No production code or reconciliation behavior changed.
+
+### Stage 36 — app-level position lifecycle: partial exit, final exit and episode deduplication
+
+- Added an application/worker end-to-end test that opens a four-contract PAPER position through the real research event callback and local simulator.
+- A +0.6R market event triggers the configured half-position profit action. The test exposes only one contract at the exit bid and verifies the simulator records exactly one partial fill, retains the remaining three-contract position, and marks the exit liquidity-limited.
+- A later deeper book reaches the verified 2R target and closes only the remaining three contracts. The test validates the durable exit outcome, exit-fill counters, full ledger audit and one completed cycle.
+- A further READY update in the same signal episode cannot reopen the closed position or create a duplicate entry.
+- All actions remain local PAPER simulation. No broker order submission, automatic start, or LIVE routing is introduced.

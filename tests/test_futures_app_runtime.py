@@ -1061,3 +1061,171 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
     assert runtime.paper_control.status()["armed"] is True
     runtime.stop_paper()
     assert runtime.paper_control.status()["armed"] is False
+
+
+def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
+    from types import SimpleNamespace
+    from futures.research import FuturesResearchObservation
+    from futures.scenarios import FuturesScenario
+
+    symbol = "RIH7@RTSX"
+    unit_map = {
+        "RIH7": {
+            "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.01", "max_daily_loss_pct": "0.02",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {symbol: {
+            "currency": "RUB",
+            "round_trip_per_contract": "2",
+            "execution_per_contract": "1",
+            "exit_per_contract": "1",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "execution_profiles": {symbol: {
+            "stop_distance_ticks": 5, "slippage_ticks_per_side": "0",
+            "latency_ms": "5", "adverse_selection_ticks": "0",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "exit_profiles": {symbol: {
+            "stop_distance_ticks": 5, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "2", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    }
+    sessions = {symbol: {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+    }}
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=unit_map,
+        paper_config=paper_config,
+        session_calendars=sessions,
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+            "max_book_age_sec": 1.5,
+        },
+    )
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="MOEX_OFFICIAL",
+        quantity_step=1, minimum_quantity=4,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+
+    def book_event(bids, asks):
+        return {
+            "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
+            "bid_levels": bids, "ask_levels": asks, "book_valid": True,
+            "received_monotonic": time.monotonic(),
+            "order_book_timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+    runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+    assert runtime._paper_readiness()["status"] == "READY_FOR_EXPLICIT_START"
+    runtime.start_paper()
+
+    observation = FuturesResearchObservation(
+        symbol=symbol, status="SHADOW_READY", reason="CONTROLLED_EXIT_E2E",
+        closed_bar_count=12,
+        structure=SimpleNamespace(reason="TEST_STRUCTURE", atr=Decimal("10")),
+        order_flow=SimpleNamespace(
+            valid=True, spread_ticks=Decimal("1"),
+            queue_imbalance=0.8, order_flow_imbalance=3.0,
+            trade_imbalance=0.5, classified_trade_ratio=1.0,
+        ),
+        scenario=FuturesScenario(
+            symbol=symbol, setup="TREND_CONTINUATION", direction="BUY",
+            status="SHADOW_READY", reason="CONTROLLED_EXIT_E2E",
+            evidence=("SPREAD_ACCEPTABLE", "QUEUE_IMBALANCE_SUPPORTS_DIRECTION"),
+            blockers=(), order_flow_source="TEST", structure_source="TEST",
+        ),
+    )
+    original_ingest = runtime.research.ingest
+
+    def controlled_ingest(event):
+        original_ingest(event)
+        return observation
+
+    runtime.research.ingest = controlled_ingest
+    try:
+        # Entry: four contracts are filled at the same tick-aligned ask.
+        runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None
+        assert position.side == "BUY"
+        assert position.quantity == 4
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # At +0.6R the configured half-position exit is armed. Only one
+        # contract is visible at the bid, so the simulator must record a
+        # real partial exit rather than fabricate liquidity.
+        runtime._on_market_event(book_event([[140, 1]], [[150, 10]]))
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None
+        assert position.quantity == 3
+        exit_orders = [
+            order for order in runtime.paper_state.list_orders()
+            if order.order_id.startswith("paper-exit-")
+        ]
+        assert len(exit_orders) == 1
+        assert exit_orders[0].filled_quantity == 1
+        assert exit_orders[0].status == "CANCELLED"
+        exit_state = runtime._paper_exit_manager.states.get(symbol)
+        assert exit_state["partial_taken"] is True
+        assert exit_state["liquidity_limited"] is True
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # The target is 2R (210). A later deeper book completes the remaining
+        # position cycle; only the remaining three contracts may be closed.
+        runtime._on_market_event(book_event([[210, 10]], [[220, 10]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        exit_orders = [
+            order for order in runtime.paper_state.list_orders()
+            if order.order_id.startswith("paper-exit-")
+        ]
+        assert len(exit_orders) == 2
+        final_exit = max(exit_orders, key=lambda order: order.created_at)
+        assert final_exit.filled_quantity == 3
+        assert final_exit.status == "FILLED"
+        exit_status = runtime._paper_exit_manager.status()
+        assert len(exit_status["recent_outcomes"]) == 1
+        assert exit_status["recent_outcomes"][0]["exit_reason"] == "TAKE_PROFIT"
+        assert runtime.paper_worker.status()["counts"]["position_exit_fills"] == 2
+        assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # A continuing READY observation in the same episode cannot reopen
+        # the just-closed contract.
+        runtime._on_market_event(book_event([[210, 10]], [[220, 10]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
+        assert len(runtime.paper_state.list_orders()) == 3
+    finally:
+        runtime.research.ingest = original_ingest
+        runtime.stop_paper()
