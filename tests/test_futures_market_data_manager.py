@@ -473,6 +473,10 @@ def test_market_manager_rejects_invalid_freshness_and_queue_configuration():
         {"max_queue_depth_for_ready": 0},
         {"max_queue_depth_for_ready": 1.5},
         {"max_queue_depth_for_ready": True},
+        {"queue_put_timeout_sec": 0},
+        {"queue_put_timeout_sec": -1},
+        {"queue_put_timeout_sec": float("nan")},
+        {"queue_put_timeout_sec": True},
     )
     for options in invalid:
         try:
@@ -539,3 +543,55 @@ def test_global_paper_readiness_requires_every_subscribed_contract():
     assert status["symbol_health"]["SIH7@RTSX"]["ready_for_paper"] is False
     assert status["ready_for_paper"] is False
     assert "CONTRACT_MARKET_DATA_NOT_READY" in status["readiness_reasons"]
+
+
+def test_market_queue_saturation_fails_closed_instead_of_blocking_forever():
+    from app.market_data import MarketDataQueueSaturated
+
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None,
+        queue_capacity=1, max_queue_depth_for_ready=1,
+        queue_put_timeout_sec=0.01,
+    )
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        await manager.queue.put({"event_type": "INSTRUMENT_TRADE", "symbol": "RIH7@RTSX"})
+        try:
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+            }, replaceable=False)
+        except MarketDataQueueSaturated as exc:
+            assert str(exc) == "MARKET_DATA_QUEUE_SATURATED"
+        else:
+            raise AssertionError("saturated queue must fail closed after its deadline")
+        assert manager.queue.qsize() == 1
+
+    asyncio.run(scenario())
+
+
+def test_replaceable_book_event_still_coalesces_before_saturation_guard():
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None,
+        queue_capacity=1, max_queue_depth_for_ready=1,
+        queue_put_timeout_sec=0.01,
+    )
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(), "bid_levels": [[100, 1]],
+            "ask_levels": [[101, 1]],
+        }, replaceable=True)
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(), "bid_levels": [[100, 2]],
+            "ask_levels": [[101, 2]],
+        }, replaceable=True)
+        assert manager.status()["counts"]["coalesced"] == 1
+        assert manager.queue.qsize() == 1
+
+    asyncio.run(scenario())

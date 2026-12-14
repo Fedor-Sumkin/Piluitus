@@ -701,3 +701,12 @@ connected to order routing.
 - Queue draining, stream-generation invalidation and freshness reset remain idempotent on every cleanup pass; only the side-effecting runtime callback is deduplicated.
 - Extended the reconnect integration test to verify one callback on the first disconnected session and one callback when the recovered session is explicitly stopped.
 - This prevents duplicate PAPER disarm/research reset transitions without weakening disconnect safety or automatic reconnect behavior.
+
+
+### Stage 50 — bounded market-feed queue backpressure and fail-closed recovery
+
+- Added a validated enqueue deadline for the bounded WebSocket event queue. If non-coalescible events (including trades) cannot be accepted before the deadline, the stream exits the current session and enters the existing disconnect/reconnect path instead of blocking its receive loop indefinitely.
+- Preserved same-symbol order-book coalescing as the first overflow response; the deadline is used only when safe coalescing cannot free capacity.
+- Exposed the stable MARKET_DATA_QUEUE_SATURATED diagnostic, reset stream-generation state through the existing disconnect path, and wired the timeout to the central Futures market-data configuration with a conservative default.
+- Added regression coverage for invalid timeout values, bounded saturation failure and continued order-book coalescing.
+- No events are silently declared processed, no stale feed can keep PAPER ready, and all execution remains local PAPER simulator only; LIVE routing stays disabled.

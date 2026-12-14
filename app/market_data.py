@@ -35,6 +35,10 @@ def validate_finam_symbols(symbols: Iterable[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+class MarketDataQueueSaturated(RuntimeError):
+    """The bounded feed queue stayed full beyond its safe enqueue deadline."""
+
+
 class FuturesMarketDataManager:
     """Owns one reconnecting Finam WS task and one bounded research consumer."""
 
@@ -43,6 +47,7 @@ class FuturesMarketDataManager:
         on_disconnect: Callable[[], Any] | None = None, queue_capacity: int = 5000,
         max_book_age_sec: float = 1.5, max_trade_age_sec: float = 3.0,
         max_queue_depth_for_ready: int = 100,
+        queue_put_timeout_sec: float = 1.0,
     ):
         def positive_integer(value: Any, name: str) -> int:
             if isinstance(value, bool):
@@ -77,6 +82,9 @@ class FuturesMarketDataManager:
         self.max_book_age_sec = positive_seconds(max_book_age_sec, "max_book_age_sec")
         self.max_trade_age_sec = positive_seconds(max_trade_age_sec, "max_trade_age_sec")
         self.max_queue_depth_for_ready = ready_depth
+        self.queue_put_timeout_sec = positive_seconds(
+            queue_put_timeout_sec, "queue_put_timeout_sec"
+        )
         self._last_event_monotonic: dict[str, float | None] = {
             "order_book": None, "trades": None,
         }
@@ -245,9 +253,14 @@ class FuturesMarketDataManager:
                     await self._notify_disconnect()
                     if self._stop.is_set():
                         break
-                    self._error = type(exc).__name__
+                    self._error = (
+                        "MARKET_DATA_QUEUE_SATURATED"
+                        if isinstance(exc, MarketDataQueueSaturated)
+                        else type(exc).__name__
+                    )
                     self._status = "RECONNECTING"
-                    logger.warning("[FUTURES WS] disconnected (%s); retry in %.1fs", type(exc).__name__, backoff)
+                    error_label = self._error or type(exc).__name__
+                    logger.warning("[FUTURES WS] disconnected (%s); retry in %.1fs", error_label, backoff)
                     try:
                         await asyncio.wait_for(self._stop.wait(), timeout=backoff)
                         break
@@ -291,7 +304,14 @@ class FuturesMarketDataManager:
             if replaceable and _coalesce_queued_market_event(self.queue, event):
                 self._counts["coalesced"] += 1
                 return
-            await self.queue.put(event)
+            try:
+                await asyncio.wait_for(
+                    self.queue.put(event), timeout=self.queue_put_timeout_sec
+                )
+            except asyncio.TimeoutError as exc:
+                raise MarketDataQueueSaturated(
+                    "MARKET_DATA_QUEUE_SATURATED"
+                ) from exc
 
     async def _consume(self) -> None:
         try:

@@ -645,6 +645,9 @@ class FuturesRuntime:
             on_disconnect=self._on_market_data_disconnect,
             max_book_age_sec=self._max_book_age_sec,
             max_trade_age_sec=self._max_trade_age_sec,
+            queue_put_timeout_sec=self._market_data_config.get(
+                "queue_put_timeout_sec", 1.0
+            ),
         )
         return await self.market_manager.start(symbols)
 
