@@ -710,6 +710,21 @@ def test_market_queue_uses_configured_capacity_and_bounds_ready_threshold():
         raise AssertionError("ready threshold above queue capacity was accepted")
 
 
+def test_malformed_broker_payloads_are_rejected_without_transport_failure():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    envelope = {"type": "DATA"}
+
+    def raises(_):
+        raise ValueError("bad payload")
+
+    assert manager._extract_events_safely(raises, envelope) == []
+    assert manager._extract_events_safely(lambda _: None, envelope) == []
+    assert manager._extract_events_safely(lambda _: [{"event_type": "ORDER_BOOK"}, None, "bad"], envelope) == [
+        {"event_type": "ORDER_BOOK"}
+    ]
+    assert manager.status()["counts"]["rejected"] == 4
+
+
 def test_unconfigured_symbol_is_rejected_before_it_can_refresh_feed_health():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("RIH7@RTSX",)

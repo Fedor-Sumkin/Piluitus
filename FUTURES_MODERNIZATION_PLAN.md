@@ -777,3 +777,10 @@ connected to order routing.
 - Unsupported event types are rejected before queue admission and counted separately; the consumer repeats the check as defense in depth for malformed/internal queue writes.
 - Added regression coverage proving unsupported event types never reach research callbacks and do not inflate valid book/trade counters.
 - No strategy, feed freshness thresholds, contract metadata, PAPER execution, broker order routing, or LIVE policy changed.
+
+### Stage 60 — изоляция некорректных Finam payloads
+
+- Ошибки разбора конкретного сообщения и неожиданные типы результата extractor больше не должны ронять WebSocket-цикл и запускать ненужное переподключение.
+- В очередь допускаются только словари событий; исключения extractor, не-коллекции и повреждённые элементы учитываются как rejected.
+- Добавлены unit-регрессии для исключения extractor, некорректного результата и смешанного списка событий.
+- Не менялись торговая логика, readiness, риск, PAPER-модель, контрактные метаданные или LIVE-политика.

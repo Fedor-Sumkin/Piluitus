@@ -178,6 +178,25 @@ class FuturesMarketDataManager:
         if inspect.isawaitable(result):
             await result
 
+    def _extract_events_safely(self, extractor: Callable[[dict[str, Any]], Any], envelope: dict[str, Any]) -> list[dict[str, Any]]:
+        """Treat malformed broker payloads as rejected messages, not transport failures."""
+        try:
+            events = extractor(envelope)
+        except Exception as exc:
+            self._counts["rejected"] += 1
+            logger.warning("[FUTURES WS] malformed market payload rejected (%s)", type(exc).__name__)
+            return []
+        if not isinstance(events, (list, tuple)):
+            self._counts["rejected"] += 1
+            return []
+        valid: list[dict[str, Any]] = []
+        for event in events:
+            if not isinstance(event, dict):
+                self._counts["rejected"] += 1
+                continue
+            valid.append(event)
+        return valid
+
     async def _run_stream(self) -> None:
         backoff = 1.0
         try:
@@ -252,14 +271,14 @@ class FuturesMarketDataManager:
                             envelope["_received_monotonic"] = time.monotonic()
                             subscription = str(envelope.get("subscription_type") or "").upper()
                             if subscription in {"ORDER_BOOK", "ORDERBOOK"}:
-                                events = self.broker._extract_order_book_updates(envelope)
+                                events = self._extract_events_safely(self.broker._extract_order_book_updates, envelope)
                                 received_monotonic = envelope["_received_monotonic"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_ORDER_BOOK"
                                     event["received_monotonic"] = received_monotonic
                                     await self._enqueue(event, replaceable=True)
                             elif subscription in {"INSTRUMENT_TRADES", "INSTRUMENT_TRADE"}:
-                                events = self.broker._extract_instrument_trades(envelope)
+                                events = self._extract_events_safely(self.broker._extract_instrument_trades, envelope)
                                 received_monotonic = envelope["_received_monotonic"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_INSTRUMENT_TRADES"
