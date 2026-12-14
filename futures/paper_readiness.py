@@ -14,6 +14,26 @@ from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
 from futures.session_calendar import FuturesSessionCalendar
 
 
+def _configured_decimal(value: Any, *, positive: bool = False) -> Decimal | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not parsed.is_finite() or (parsed <= 0 if positive else parsed < 0):
+        return None
+    return parsed
+
+
+def _verified_source(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    return value.strip().lower() not in {
+        "", "unknown", "unconfirmed", "none", "null", "n/a",
+    }
+
+
 def build_futures_paper_readiness(
     config: Mapping[str, object],
     contracts: Sequence[Mapping[str, Any]],
@@ -103,23 +123,14 @@ def build_futures_paper_readiness(
             slippage_ticks = execution_profile.get("slippage_ticks_per_side")
             latency_ms = execution_profile.get("latency_ms")
             adverse_selection_ticks = execution_profile.get("adverse_selection_ticks")
-            def non_negative_decimal(value: Any) -> Decimal | None:
-                if isinstance(value, bool):
-                    return None
-                try:
-                    parsed = Decimal(str(value))
-                except (InvalidOperation, TypeError, ValueError):
-                    return None
-                return parsed if parsed.is_finite() and parsed >= 0 else None
-
             stop_valid = (
                 isinstance(stop_ticks, int)
                 and not isinstance(stop_ticks, bool)
                 and stop_ticks > 0
             )
-            slippage_value = non_negative_decimal(slippage_ticks)
-            latency_value = non_negative_decimal(latency_ms)
-            adverse_value = non_negative_decimal(adverse_selection_ticks)
+            slippage_value = _configured_decimal(slippage_ticks)
+            latency_value = _configured_decimal(latency_ms)
+            adverse_value = _configured_decimal(adverse_selection_ticks)
             slippage_valid = slippage_value is not None
             latency_valid = latency_value is not None
             # The simulator adjusts prices only in whole exchange ticks.
@@ -131,7 +142,7 @@ def build_futures_paper_readiness(
             )
             execution_verified = (
                 execution_profile.get("verified") is True
-                and bool(str(execution_profile.get("source") or "").strip())
+                and _verified_source(execution_profile.get("source"))
                 and stop_valid and slippage_valid and latency_valid and adverse_valid
             )
         if not execution_verified:
@@ -143,18 +154,25 @@ def build_futures_paper_readiness(
             try:
                 stop_exit = exit_profile.get("stop_distance_ticks")
                 stop_entry = execution_profile.get("stop_distance_ticks") if isinstance(execution_profile, Mapping) else None
-                numeric_fields = ("take_profit_r", "breakeven_arm_r", "trailing_arm_r", "trailing_distance_r", "partial_profit_arm_r", "retry_interval_sec")
-                numeric_valid = all(float(exit_profile.get(name)) > 0 and float(exit_profile.get(name)) < float("inf") for name in numeric_fields)
-                fraction = float(exit_profile.get("partial_profit_fraction"))
+                numeric_fields = (
+                    "take_profit_r", "breakeven_arm_r", "trailing_arm_r",
+                    "trailing_distance_r", "partial_profit_arm_r", "retry_interval_sec",
+                )
+                numeric_values = {
+                    name: _configured_decimal(exit_profile.get(name), positive=True)
+                    for name in numeric_fields
+                }
+                numeric_valid = all(value is not None for value in numeric_values.values())
+                fraction = _configured_decimal(exit_profile.get("partial_profit_fraction"))
                 buffer_ticks = exit_profile.get("breakeven_buffer_ticks")
                 adaptive = FuturesAdaptiveExitPolicy.from_mapping(exit_profile.get("adaptive"))
                 exit_verified = (
                     exit_profile.get("verified") is True
-                    and bool(str(exit_profile.get("source") or "").strip())
+                    and _verified_source(exit_profile.get("source"))
                     and isinstance(stop_exit, int) and not isinstance(stop_exit, bool)
                     and stop_exit > 0 and stop_exit == stop_entry
                     and isinstance(buffer_ticks, int) and not isinstance(buffer_ticks, bool) and buffer_ticks >= 0
-                    and 0 <= fraction < 1 and numeric_valid
+                    and fraction is not None and fraction < 1 and numeric_valid
                     and (not adaptive.enabled or adaptive.verified)
                 )
             except (TypeError, ValueError, OverflowError, FuturesAdaptiveExitError):

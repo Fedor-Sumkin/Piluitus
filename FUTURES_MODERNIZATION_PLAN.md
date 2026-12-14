@@ -513,3 +513,12 @@ connected to order routing.
 - Added an application-level recovery test using the real SQLite PAPER store and immutable simulator report: the test interrupts a two-fill commit after the first persisted fill, leaving a valid recoverable PARTIAL order.
 - On the next explicit application start, runtime must replay the missing report fill before creating/arming the worker. The test verifies terminal order status, exact filled quantity, restored position, fee aggregate, full ledger audit and explicit operator arming.
 - The worker remains local-simulator-only; no broker order routing or automatic process startup is involved.
+
+
+### Stage 34 — exact execution and exit-profile readiness parity
+
+- Replaced binary-float readiness checks with finite Decimal parsing for all execution and exit assumptions. Boolean values, NaN, infinities, negative values and malformed numeric settings are rejected before arming.
+- Aligned profile source validation with runtime consumers: non-text, blank and unconfirmed source labels cannot count as verified execution or exit assumptions.
+- Preserved the distinct execution contract: fractional slippage remains allowed for conservative whole-tick rounding; adverse-selection ticks remain integral; exit distances and timing values remain positive; partial-profit fraction must be in [0,1).
+- Added parameterized readiness tests to cover numeric type coercion, non-finite values, invalid ranges and unverified sources.
+- No changes to order routing, PAPER simulation, worker auto-start or LIVE policy.

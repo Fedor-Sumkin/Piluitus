@@ -178,6 +178,51 @@ def test_missing_or_unverified_exit_profile_blocks_contract():
     assert unverified["status"] == "BLOCKED"
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("take_profit_r", True),
+        ("breakeven_arm_r", False),
+        ("trailing_arm_r", True),
+        ("trailing_distance_r", False),
+        ("partial_profit_arm_r", True),
+        ("retry_interval_sec", False),
+        ("partial_profit_fraction", True),
+        ("partial_profit_fraction", False),
+        ("take_profit_r", "NaN"),
+        ("trailing_arm_r", "Infinity"),
+        ("retry_interval_sec", "-1"),
+        ("partial_profit_fraction", "1"),
+    ],
+)
+def test_exit_profile_decimal_fields_reject_booleans_non_finite_and_out_of_range(
+    field, value,
+):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["exit_profiles"]["SI-3.27@RTSX"][field] = value
+    result = build_futures_paper_readiness(config, rows, _sessions())
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
+
+
+@pytest.mark.parametrize("source", ["", "unknown", "unconfirmed", "none", "n/a", None, 123])
+def test_execution_and_exit_profiles_require_verified_text_sources(source):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["execution_profiles"]["SI-3.27@RTSX"]["source"] = source
+    execution = build_futures_paper_readiness(config, rows, _sessions())
+    assert execution["status"] == "BLOCKED"
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in execution["contracts"][0]["reasons"]
+
+    config = _config()
+    config["exit_profiles"]["SI-3.27@RTSX"]["source"] = source
+    exit_result = build_futures_paper_readiness(config, rows, _sessions())
+    assert exit_result["status"] == "BLOCKED"
+    assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in exit_result["contracts"][0]["reasons"]
+
+
 def test_exit_stop_distance_must_match_entry_execution_profile():
     rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
     config = _config()
