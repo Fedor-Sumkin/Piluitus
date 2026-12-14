@@ -177,6 +177,49 @@ def test_websocket_ingress_timestamp_reaches_events_before_freshness_validation(
     asyncio.run(scenario())
 
 
+
+def test_market_ingress_rejects_unsupported_event_types_before_queueing():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "QUOTE_UPDATE",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
+        assert manager.queue.empty()
+        counts = manager.status()["counts"]
+        assert counts["rejected"] == 1
+        assert counts["invalid_event_type"] == 1
+        assert counts["order_book"] == 0
+        assert counts["trades"] == 0
+
+        # Defense in depth for malformed events inserted by internal callers.
+        await manager.queue.put({
+            "event_type": "QUOTE_UPDATE",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        })
+        received = []
+        manager.on_event = received.append
+        consumer = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["invalid_event_type"] == 2:
+                break
+            await asyncio.sleep(0.001)
+        manager._stop.set()
+        consumer.cancel()
+        try:
+            await consumer
+        except asyncio.CancelledError:
+            pass
+        assert received == []
+        assert manager.queue.empty()
+
+    asyncio.run(scenario())
+
+
 def test_market_manager_refuses_to_start_without_jwt():
     broker = FakeBroker()
     broker.jwt_token = ""

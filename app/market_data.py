@@ -96,7 +96,7 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "invalid_event_type": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic: float | None = None
         self._connected = False
@@ -305,6 +305,11 @@ class FuturesMarketDataManager:
         if self._stop.is_set():
             self._counts["session_dropped"] += 1
             return
+        kind = str(event.get("event_type") or "").strip().upper()
+        if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+            self._counts["rejected"] += 1
+            self._counts["invalid_event_type"] += 1
+            return
         symbol = self._event_symbol(event)
         if self.symbols and symbol not in self.symbols:
             self._counts["rejected"] += 1
@@ -345,6 +350,10 @@ class FuturesMarketDataManager:
                 event = await self.queue.get()
                 try:
                     kind = str(event.get("event_type") or "").strip().upper()
+                    if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+                        self._counts["rejected"] += 1
+                        self._counts["invalid_event_type"] += 1
+                        continue
                     max_age = (
                         self.max_book_age_sec if kind == "ORDER_BOOK"
                         else self.max_trade_age_sec if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}

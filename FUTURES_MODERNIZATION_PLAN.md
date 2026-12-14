@@ -769,3 +769,11 @@ connected to order routing.
 - Added an application-level concurrency regression test for simultaneous market-feed starts and a stop request while startup is still in flight.
 - Verifies the control-plane lock creates exactly one manager, prevents duplicate stream starts, serializes stop after startup, and permits a later explicit start to create a fresh manager rather than reusing the stopped session.
 - The test also exercises orderly cleanup after the restarted session. No automatic PAPER re-arm, strategy/risk change, contract inference, broker order routing, or LIVE enablement.
+
+
+### Stage 58 — strict market-event type validation at ingress and consumer
+
+- Added an explicit allowlist for Futures order-book and instrument-trade event types.
+- Unsupported event types are rejected before queue admission and counted separately; the consumer repeats the check as defense in depth for malformed/internal queue writes.
+- Added regression coverage proving unsupported event types never reach research callbacks and do not inflate valid book/trade counters.
+- No strategy, feed freshness thresholds, contract metadata, PAPER execution, broker order routing, or LIVE policy changed.
