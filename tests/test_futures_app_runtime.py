@@ -676,6 +676,49 @@ def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
     assert {item["symbol"] for item in invalid} == {"SIH7", "NGH7", "BRH7"}
 
 
+def test_unit_map_rejects_all_duplicate_roots_after_case_normalization() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid_spec = {
+        "finam_symbol": "RIH7@RTSX",
+        "quantity_unit": "CONTRACTS",
+        "book_lot_size": 1,
+        "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+        "price_tick": "10",
+    }
+    valid, invalid = validate_order_flow_units({
+        "RIH7": valid_spec,
+        "rih7": valid_spec,
+    })
+
+    assert valid == {}
+    assert len(invalid) == 2
+    assert {item["symbol"] for item in invalid} == {"RIH7"}
+    assert all(
+        "UNIT_MAP_DUPLICATE_NORMALIZED_ROOT" in item["reasons"]
+        for item in invalid
+    )
+
+
+def test_unit_map_rejects_non_string_contract_root_keys() -> None:
+    from app.runtime import validate_order_flow_units
+
+    valid, invalid = validate_order_flow_units({
+        123: {
+            "finam_symbol": "123@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        },
+    })
+
+    assert valid == {}
+    assert len(invalid) == 1
+    assert invalid[0]["symbol"] == "123"
+    assert "UNIT_MAP_ROOT_MUST_BE_STRING" in invalid[0]["reasons"]
+
+
 def test_variable_tick_bands_are_normalized_and_overlap_is_rejected() -> None:
     from app.runtime import validate_order_flow_units
 

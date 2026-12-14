@@ -53,11 +53,20 @@ def validate_order_flow_units(
     from futures.contracts import PriceTickBand
     accepted: dict[str, dict[str, Any]] = {}
     rejected: list[dict[str, Any]] = []
+    normalized_root_counts: dict[str, int] = {}
+    for raw_root in value:
+        normalized_root = str(raw_root or "").strip().upper()
+        normalized_root_counts[normalized_root] = normalized_root_counts.get(normalized_root, 0) + 1
+
     for raw_root, raw_spec in value.items():
         root = str(raw_root or "").strip().upper()
         reasons: list[str] = []
-        if not root or "@" in root or any(ch.isspace() for ch in root):
+        if not isinstance(raw_root, str):
+            reasons.append("UNIT_MAP_ROOT_MUST_BE_STRING")
+        elif raw_root != raw_root.strip() or not root or "@" in root or any(ch.isspace() for ch in root):
             reasons.append("UNIT_MAP_ROOT_INVALID")
+        if normalized_root_counts.get(root, 0) > 1:
+            reasons.append("UNIT_MAP_DUPLICATE_NORMALIZED_ROOT")
         if not isinstance(raw_spec, Mapping):
             rejected.append({"symbol": root, "reasons": ["UNIT_SPEC_MUST_BE_OBJECT"]})
             continue

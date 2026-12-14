@@ -642,3 +642,10 @@ connected to order routing.
 - The configuration migration itself passed 958 tests; one existing app-recovery test intermittently invalidated its second book snapshot because two consecutive test events used immediately sampled wall-clock and monotonic timestamps.
 - Made the test explicitly wait for a later receive/event timestamp and assert monotonic progression before sending the replacement snapshot.
 - Improved failure diagnostics to include feed-validation counters and normalized Order Flow diagnostics. Runtime order-book rejection semantics are unchanged.
+
+### Stage 43 — collision-safe Order Flow contract keys
+
+- Added a pre-validation inventory of normalized contract roots. Every row that collides after trim/case normalization is rejected with UNIT_MAP_DUPLICATE_NORMALIZED_ROOT; no last-write-wins overwrite can silently select a different unit conversion.
+- Contract root keys must be strings. Numeric/object keys now fail with a dedicated reason even if their string representation resembles a valid ticker.
+- Added regression tests proving all colliding entries are rejected and non-string roots cannot enter the accepted unit map.
+- No contract metadata, conversion multiplier or source evidence is inferred. Invalid configuration remains excluded from research and PAPER readiness.
