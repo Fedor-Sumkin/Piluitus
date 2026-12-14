@@ -557,3 +557,8 @@ connected to order routing.
 - Corrected only the test risk budget from 1.0% to 0.5%. The actual risk-based sizing correctly selected nine contracts at the previous budget; that was not a runtime defect.
 - The test now intentionally sizes the intended four-contract position so the partial-exit fraction and finite-depth assertions are deterministic.
 - Production risk sizing, portfolio limits and execution behavior are unchanged.
+### Stage 36 CI correction — provide a normalized multi-level exit book
+
+- Expanded the synthetic exit snapshots to two levels while keeping only one contract visible at the best bid, preserving the intended one-contract partial fill against a two-contract exit request.
+- Added an explicit assertion that the normalized research book has advanced to the new best bid before verifying position reduction. Failure output now includes the exit-manager diagnostic snapshot.
+- Production exit logic is unchanged.

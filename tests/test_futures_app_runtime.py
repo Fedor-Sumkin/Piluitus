@@ -1185,10 +1185,13 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         # At +0.6R the configured half-position exit is armed. Only one
         # contract is visible at the bid, so the simulator must record a
         # real partial exit rather than fabricate liquidity.
-        runtime._on_market_event(book_event([[140, 1]], [[150, 10]]))
+        runtime._on_market_event(book_event([[140, 1], [130, 0]], [[150, 10], [160, 0]]))
+        observed_exit_book = runtime.research.latest_book(symbol)
+        assert observed_exit_book is not None
+        assert observed_exit_book.bids[0].price == Decimal("140")
         position = runtime.paper_state.get_position(symbol)
-        assert position is not None
-        assert position.quantity == 3
+        assert position is not None, runtime._paper_exit_manager.status()
+        assert position.quantity == 3, runtime._paper_exit_manager.status()
         exit_orders = [
             order for order in runtime.paper_state.list_orders()
             if order.order_id.startswith("paper-exit-")
@@ -1203,7 +1206,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
         # The target is 2R (210). A later deeper book completes the remaining
         # position cycle; only the remaining three contracts may be closed.
-        runtime._on_market_event(book_event([[210, 10]], [[220, 10]]))
+        runtime._on_market_event(book_event([[210, 10], [200, 0]], [[220, 10], [230, 0]]))
         assert runtime.paper_state.get_position(symbol) is None
         exit_orders = [
             order for order in runtime.paper_state.list_orders()
@@ -1222,7 +1225,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
         # A continuing READY observation in the same episode cannot reopen
         # the just-closed contract.
-        runtime._on_market_event(book_event([[210, 10]], [[220, 10]]))
+        runtime._on_market_event(book_event([[210, 10], [200, 0]], [[220, 10], [230, 0]]))
         assert runtime.paper_state.get_position(symbol) is None
         assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
         assert len(runtime.paper_state.list_orders()) == 3
