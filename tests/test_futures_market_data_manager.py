@@ -913,6 +913,9 @@ def test_market_session_start_resets_invalid_event_type_counter(monkeypatch):
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("RIH7@RTSX",)
     manager._counts["invalid_event_type"] = 7
+    manager._counts["malformed_json"] = 5
+    manager._counts["malformed_envelope"] = 4
+    manager._counts["unsupported_subscription"] = 3
 
     async def idle_task():
         await manager._stop.wait()
@@ -922,7 +925,11 @@ def test_market_session_start_resets_invalid_event_type_counter(monkeypatch):
 
     async def scenario():
         await manager.start(("RIH7@RTSX",))
-        assert manager.status()["counts"]["invalid_event_type"] == 0
+        counts = manager.status()["counts"]
+        assert counts["invalid_event_type"] == 0
+        assert counts["malformed_json"] == 0
+        assert counts["malformed_envelope"] == 0
+        assert counts["unsupported_subscription"] == 0
         await manager.stop()
 
     asyncio.run(scenario())
