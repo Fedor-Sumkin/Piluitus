@@ -452,3 +452,12 @@ connected to order routing.
 - Corrected the BLOB-corruption fixtures to update the actual opening fill ID and to retain an active position while testing the position primary key.
 - The execution-report corruption case now disables only its immutability trigger inside the isolated test database, matching the existing pattern used to simulate out-of-band corruption.
 - Production audit behavior is unchanged; this correction fixes test setup so it reaches the intended storage-class validation.
+
+
+### Stage 31 — event chronology and completed-cycle PnL reconciliation
+
+- The read-only ledger audit now verifies that each persisted fill timestamp falls inside its linked order's created/updated lifecycle window.
+- Final exit outcomes are linked to exactly one completed-trade record through the applied fills of the same PAPER order.
+- The exit journal's realized_net_pnl is compared exactly (Decimal) with the authoritative completed position-cycle PnL. Missing or multiply-linked completed cycles and PnL drift fail closed.
+- Added tests for fills recorded before order creation or after order update, exit-outcome PnL corruption, and a valid final exit following an earlier partial profit.
+- Audit remains read-only. No historical contract PnL is guessed; no execution, risk, broker-routing or LIVE behavior is altered.

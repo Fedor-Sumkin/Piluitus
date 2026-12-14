@@ -504,6 +504,111 @@ def test_final_exit_writes_mfe_vs_realized_pnl_outcome(tmp_path):
     assert outcomes[0]["exit_reason"] == "TAKE_PROFIT"
     assert Decimal(outcomes[0]["mfe_ticks"]) >= Decimal("21")
     assert "realized_net_pnl" in outcomes[0]
+    assert store.audit_ledger().consistent
+
+
+def test_exit_outcome_realized_pnl_must_match_completed_trade_cycle(tmp_path):
+    import json
+    manager, store, spec = _manager(tmp_path, _book(121,122))
+    manager.process_symbol(
+        spec.symbol, now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+    )
+    assert store.audit_ledger().consistent
+
+    with sqlite3.connect(store.database_path) as db:
+        row = db.execute(
+            "SELECT id, payload_json FROM futures_paper_exit_outcomes"
+        ).fetchone()
+        payload = json.loads(row[1])
+        payload["realized_net_pnl"] = str(Decimal(payload["realized_net_pnl"]) + Decimal("1"))
+        db.execute(
+            "UPDATE futures_paper_exit_outcomes SET payload_json=? WHERE id=?",
+            (json.dumps(payload, sort_keys=True, separators=(",", ":")), row[0]),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any(
+        issue.startswith("EXIT_OUTCOME_REALIZED_PNL_MISMATCH:")
+        for issue in audit.issues
+    )
+
+
+def test_fill_timestamp_must_fall_inside_order_lifecycle(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="fill-window", symbol=_spec().symbol, side="BUY", quantity=1,
+        created_at="2026-01-01T10:00:00+00:00",
+    )
+    store.apply_fill(
+        spec=_spec(), fill_id="fill-window-id", order_id="fill-window",
+        side="BUY", quantity=1, price="100", fee="0",
+    )
+    with sqlite3.connect(store.database_path) as db:
+        raw = db.execute(
+            "SELECT applied_at FROM fills WHERE fill_id='fill-window-id'"
+        ).fetchone()[0]
+        applied = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        created = (applied + timedelta(seconds=1)).isoformat()
+        updated = (applied + timedelta(seconds=2)).isoformat()
+        db.execute(
+            "UPDATE orders SET created_at=?, updated_at=? WHERE order_id=?",
+            (created, updated, "fill-window"),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any(
+        issue.startswith("FILL_BEFORE_ORDER_CREATED:fill-window-id:")
+        for issue in audit.issues
+    )
+
+
+def test_fill_after_order_update_is_rejected_by_ledger_audit(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="fill-window-late", symbol=_spec().symbol, side="BUY", quantity=1,
+        created_at="2026-01-01T10:00:00+00:00",
+    )
+    store.apply_fill(
+        spec=_spec(), fill_id="fill-window-late-id", order_id="fill-window-late",
+        side="BUY", quantity=1, price="100", fee="0",
+    )
+    with sqlite3.connect(store.database_path) as db:
+        raw = db.execute(
+            "SELECT applied_at FROM fills WHERE fill_id='fill-window-late-id'"
+        ).fetchone()[0]
+        applied = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        created = (applied - timedelta(seconds=2)).isoformat()
+        updated = (applied - timedelta(seconds=1)).isoformat()
+        db.execute(
+            "UPDATE orders SET created_at=?, updated_at=? WHERE order_id=?",
+            (created, updated, "fill-window-late"),
+        )
+
+    audit = store.audit_ledger()
+    assert not audit.consistent
+    assert any(
+        issue.startswith("FILL_AFTER_ORDER_UPDATE:fill-window-late-id:")
+        for issue in audit.issues
+    )
+
+
+def test_exit_outcome_cycle_pnl_remains_consistent_after_partial_profit(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(106,107))
+    partial = manager.process_symbol(
+        spec.symbol, now=datetime(2026,12,8,10,tzinfo=timezone.utc), now_monotonic=100.1
+    )
+    assert partial["status"] == "EXIT_PARTIAL_OR_PENDING"
+    assert store.get_position(spec.symbol).quantity == 2
+
+    manager.research.book = _book(121,122,received=101.0)
+    final = manager.process_symbol(
+        spec.symbol, now=datetime(2026,12,8,10,0,1,tzinfo=timezone.utc), now_monotonic=101.1
+    )
+    assert final["status"] == "EXIT_FILLED"
+    assert store.audit_ledger().consistent
+
 
 
 def test_adaptive_flow_weakening_exits_only_after_confirmations(tmp_path):

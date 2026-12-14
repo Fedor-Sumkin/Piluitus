@@ -1310,11 +1310,24 @@ class FuturesPaperStateStore:
             if created is not None and updated is not None and updated < created:
                 issues.append(f"ORDER_TIMESTAMP_REGRESSION:{order_id}")
         for row in fills:
+            fill_id = str(row["fill_id"])
             try:
                 _exact_contract_symbol(row["symbol"])
             except FuturesPaperStateError:
-                issues.append(f"INVALID_FILL_CONTRACT_IDENTITY:{row['fill_id']}")
-            timestamp_value(row["applied_at"], f"FILL_APPLIED_AT:{row['fill_id']}")
+                issues.append(f"INVALID_FILL_CONTRACT_IDENTITY:{fill_id}")
+            fill_at = timestamp_value(row["applied_at"], f"FILL_APPLIED_AT:{fill_id}")
+            linked_order = orders_by_id.get(str(row["order_id"]))
+            if linked_order is not None and fill_at is not None:
+                order_created = timestamp_value(
+                    linked_order["created_at"], f"ORDER_CREATED_AT:{row['order_id']}"
+                )
+                order_updated = timestamp_value(
+                    linked_order["updated_at"], f"ORDER_UPDATED_AT:{row['order_id']}"
+                )
+                if order_created is not None and fill_at < order_created:
+                    issues.append(f"FILL_BEFORE_ORDER_CREATED:{fill_id}:{row['order_id']}")
+                if order_updated is not None and fill_at > order_updated:
+                    issues.append(f"FILL_AFTER_ORDER_UPDATE:{fill_id}:{row['order_id']}")
         for row in positions:
             try:
                 _exact_contract_symbol(row["symbol"])
@@ -1939,6 +1952,39 @@ class FuturesPaperStateStore:
                     continue
                 if field in {"mfe_ticks", "mfe_r", "mae_ticks"} and value < 0:
                     issues.append(f"EXIT_OUTCOME_METRIC_NEGATIVE:{order_id}:{field}")
+
+            # A final exit outcome represents one completed position cycle.
+            # Its cycle PnL must match the authoritative completed-trade row
+            # linked to one of this PAPER order's applied fills.
+            completed_cycles = [
+                outcome_by_fill[str(fill["fill_id"])]
+                for fill in linked_order_fills
+                if str(fill["fill_id"]) in outcome_by_fill
+            ]
+            if len(completed_cycles) != 1:
+                issues.append(
+                    f"EXIT_OUTCOME_TRADE_CYCLE_LINK_MISMATCH:{order_id}:"
+                    f"completed_cycles={len(completed_cycles)}"
+                )
+            else:
+                completed = completed_cycles[0]
+                completed_fill_id = str(completed["close_fill_id"])
+                completed_pnl = decimal_value(
+                    completed["realized_pnl"],
+                    f"EXIT_OUTCOME_TRADE_CYCLE_PNL:{order_id}",
+                )
+                exit_cycle_pnl = decimal_value(
+                    outcome.get("realized_net_pnl"),
+                    f"EXIT_OUTCOME_REALIZED_NET_PNL:{order_id}",
+                )
+                if completed["symbol"] != symbol:
+                    issues.append(f"EXIT_OUTCOME_TRADE_CYCLE_SYMBOL_MISMATCH:{order_id}")
+                if completed_pnl is not None and exit_cycle_pnl is not None and completed_pnl != exit_cycle_pnl:
+                    issues.append(
+                        f"EXIT_OUTCOME_REALIZED_PNL_MISMATCH:{order_id}:"
+                        f"trade={completed_pnl}:exit={exit_cycle_pnl}:"
+                        f"close_fill={completed_fill_id}"
+                    )
 
         for event in reconciliation_events:
             event_id = event["id"]
