@@ -976,14 +976,18 @@ class FuturesPaperStateStore:
             report_foreign_keys = db.execute(
                 "PRAGMA foreign_key_list('paper_execution_reports')"
             ).fetchall()
-            valid_report_fk = any(
-                str(row["table"]) == "orders"
-                and str(row["from"]) == "order_id"
-                and str(row["to"]) == "order_id"
-                and str(row["on_delete"]).upper() == "CASCADE"
+            report_fk_contract = [
+                (
+                    int(row["seq"]), str(row["table"]), str(row["from"]),
+                    str(row["to"]), str(row["on_update"]).upper(),
+                    str(row["on_delete"]).upper(), str(row["match"]).upper(),
+                )
                 for row in report_foreign_keys
-            )
-            if not valid_report_fk:
+            ]
+            expected_report_fk_contract = [
+                (0, "orders", "order_id", "order_id", "NO ACTION", "CASCADE", "NONE")
+            ]
+            if report_fk_contract != expected_report_fk_contract:
                 issues.append("INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id")
             foreign_key_violations = db.execute("PRAGMA foreign_key_check").fetchall()
             for violation in foreign_key_violations:

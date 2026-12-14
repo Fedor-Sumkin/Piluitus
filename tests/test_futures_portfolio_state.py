@@ -756,6 +756,23 @@ def test_ledger_audit_requires_execution_report_order_foreign_key(tmp_path):
     )
 
 
+def test_ledger_audit_rejects_noncanonical_execution_report_foreign_key_actions(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE paper_execution_reports")
+        db.execute(
+            """CREATE TABLE paper_execution_reports(
+                   order_id TEXT PRIMARY KEY REFERENCES orders(order_id)
+                       ON UPDATE SET NULL ON DELETE CASCADE,
+                   report_json TEXT NOT NULL, created_at TEXT NOT NULL
+               )"""
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id" in report.issues
+
+
 def test_ledger_audit_detects_foreign_key_violations(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:

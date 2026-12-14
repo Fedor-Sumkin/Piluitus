@@ -420,3 +420,12 @@ connected to order routing.
 - Uses SQLite's documented affinity classification rules rather than comparing raw type spelling, so equivalent declarations such as `INT` and `INTEGER`, or `VARCHAR` and `TEXT`, remain compatible.
 - Added regression coverage for incorrect account key/financial affinities and an exit-sidecar state-version affinity mismatch.
 - The audit remains read-only and fail-closed; no migration, coercion, financial-row rewrite, broker routing or LIVE execution is introduced.
+
+
+### Stage 28 — exact relational foreign-key contract
+
+- Tightened the read-only ledger audit to require the complete execution-report relationship definition, not merely the presence of a partially matching foreign key.
+- The contract now checks the exact parent table and columns, sequence, ON UPDATE, ON DELETE, and MATCH behavior; additional, duplicated, or weakened FK declarations are rejected.
+- Added a regression test proving that a changed ON UPDATE action is detected even when the expected parent and ON DELETE CASCADE remain present.
+- Existing `PRAGMA foreign_key_check` orphan detection remains in place and runs within the same read snapshot.
+- No schema migration or automatic repair is performed. PAPER simulation, Finam connectivity, order routing, and LIVE behavior are unchanged.
