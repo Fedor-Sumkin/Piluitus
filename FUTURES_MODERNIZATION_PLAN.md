@@ -461,3 +461,9 @@ connected to order routing.
 - The exit journal's realized_net_pnl is compared exactly (Decimal) with the authoritative completed position-cycle PnL. Missing or multiply-linked completed cycles and PnL drift fail closed.
 - Added tests for fills recorded before order creation or after order update, exit-outcome PnL corruption, and a valid final exit following an earlier partial profit.
 - Audit remains read-only. No historical contract PnL is guessed; no execution, risk, broker-routing or LIVE behavior is altered.
+
+
+### Stage 31 CI correction — import isolated-test utilities
+
+- Added the standard-library imports required by the new SQLite corruption and event-timestamp regression tests (sqlite3 and timedelta).
+- No runtime code or audit semantics changed.
