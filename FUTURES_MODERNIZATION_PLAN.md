@@ -497,3 +497,12 @@ connected to order routing.
 - After confirming the exact-symbol calendar returns status OPEN and literal is_open=True, the runtime now passes literal True into the PAPER pipeline. Closed, unknown, missing or malformed sessions continue to block before order creation.
 - Added a direct regression test for the production call pattern where session_open is unset but the verified calendar supplies the authoritative OPEN decision.
 - This is not a relaxation of the session gate; it removes a missing handoff between two strict checks.
+
+
+### Stage 32 production correction — validate executable adverse-selection ticks before arming
+
+- Tightened futures PAPER readiness to parse execution assumptions as exact finite Decimal values rather than binary floats.
+- Fractional slippage remains allowed and is rounded upward to an executable whole tick by the risk/execution layers. Adverse-selection ticks must be finite, non-negative and integral, matching the simulator's actual price-grid operation.
+- Invalid profiles now prevent a contract from counting as ready, so the operator cannot arm a worker that is guaranteed to reject its first execution.
+- Added regression coverage for fractional, negative, non-finite, boolean and malformed adverse-selection values, plus accepted integral values. The app integration fixture now uses a valid whole-tick adverse-selection profile.
+- No relaxation of execution checks, no live routing and no change to default-disabled PAPER policy.

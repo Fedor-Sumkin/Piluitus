@@ -188,7 +188,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         }},
         "execution_profiles": {symbol: {
             "stop_distance_ticks": 5, "slippage_ticks_per_side": "0.1",
-            "latency_ms": "5", "adverse_selection_ticks": "0.1",
+            "latency_ms": "5", "adverse_selection_ticks": "0",
             "source": "TEST_VERIFIED", "verified": True,
         }},
         "exit_profiles": {symbol: {

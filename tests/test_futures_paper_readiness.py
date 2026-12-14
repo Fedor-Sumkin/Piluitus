@@ -141,6 +141,30 @@ def test_latency_and_adverse_selection_must_be_explicit_and_non_negative():
     assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in negative["contracts"][0]["reasons"]
 
 
+@pytest.mark.parametrize(
+    "adverse",
+    ["0.1", 0.1, "-0.1", "NaN", "Infinity", True, None, [], {}],
+)
+def test_adverse_selection_requires_finite_non_negative_whole_ticks(adverse):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["execution_profiles"]["SI-3.27@RTSX"]["adverse_selection_ticks"] = adverse
+    result = build_futures_paper_readiness(config, rows, _sessions())
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
+
+
+@pytest.mark.parametrize("adverse", ["0", 0, "1", "1.0", 1])
+def test_adverse_selection_accepts_explicit_non_negative_whole_ticks(adverse):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["execution_profiles"]["SI-3.27@RTSX"]["adverse_selection_ticks"] = adverse
+    result = build_futures_paper_readiness(config, rows, _sessions())
+    assert result["status"] == "READY_FOR_EXPLICIT_START"
+    assert result["ready_contract_count"] == 1
+
+
 def test_missing_or_unverified_exit_profile_blocks_contract():
     rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
     config = _config()

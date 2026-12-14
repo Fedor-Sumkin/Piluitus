@@ -6,6 +6,7 @@ contract-specific verified exchange session profile and explicit execution assum
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from futures.adaptive_exit import FuturesAdaptiveExitError, FuturesAdaptiveExitPolicy
@@ -102,20 +103,32 @@ def build_futures_paper_readiness(
             slippage_ticks = execution_profile.get("slippage_ticks_per_side")
             latency_ms = execution_profile.get("latency_ms")
             adverse_selection_ticks = execution_profile.get("adverse_selection_ticks")
-            try:
-                stop_valid = isinstance(stop_ticks, int) and not isinstance(stop_ticks, bool) and stop_ticks > 0
-                if isinstance(slippage_ticks, bool):
-                    raise ValueError("boolean slippage is invalid")
-                if isinstance(latency_ms, bool) or isinstance(adverse_selection_ticks, bool):
-                    raise ValueError("boolean execution assumptions are invalid")
-                slippage_value = float(slippage_ticks)
-                latency_value = float(latency_ms)
-                adverse_value = float(adverse_selection_ticks)
-                slippage_valid = slippage_value >= 0 and slippage_value < float("inf")
-                latency_valid = latency_value >= 0 and latency_value < float("inf")
-                adverse_valid = adverse_value >= 0 and adverse_value < float("inf")
-            except (TypeError, ValueError, OverflowError):
-                stop_valid = slippage_valid = latency_valid = adverse_valid = False
+            def non_negative_decimal(value: Any) -> Decimal | None:
+                if isinstance(value, bool):
+                    return None
+                try:
+                    parsed = Decimal(str(value))
+                except (InvalidOperation, TypeError, ValueError):
+                    return None
+                return parsed if parsed.is_finite() and parsed >= 0 else None
+
+            stop_valid = (
+                isinstance(stop_ticks, int)
+                and not isinstance(stop_ticks, bool)
+                and stop_ticks > 0
+            )
+            slippage_value = non_negative_decimal(slippage_ticks)
+            latency_value = non_negative_decimal(latency_ms)
+            adverse_value = non_negative_decimal(adverse_selection_ticks)
+            slippage_valid = slippage_value is not None
+            latency_valid = latency_value is not None
+            # The simulator adjusts prices only in whole exchange ticks.
+            # Fractional slippage is rounded up; adverse selection must already
+            # be an executable whole-tick assumption.
+            adverse_valid = (
+                adverse_value is not None
+                and adverse_value == adverse_value.to_integral_value()
+            )
             execution_verified = (
                 execution_profile.get("verified") is True
                 and bool(str(execution_profile.get("source") or "").strip())
