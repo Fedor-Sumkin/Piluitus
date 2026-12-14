@@ -445,3 +445,10 @@ connected to order routing.
 - The nullable reconciliation observation timestamp remains supported; BLOB payloads/identifiers and fractional REAL values now produce bounded, field-specific audit blockers before unsafe coercion or reconciliation.
 - Added corruption-focused tests covering BLOBs in financial, identity, JSON and event fields, plus non-integer quantity/flag storage.
 - Audit remains read-only and fail-closed. No migration, automatic repair, accounting change, broker routing or LIVE enablement.
+
+
+### Stage 30 CI correction — repair corruption-test fixtures
+
+- Corrected the BLOB-corruption fixtures to update the actual opening fill ID and to retain an active position while testing the position primary key.
+- The execution-report corruption case now disables only its immutability trigger inside the isolated test database, matching the existing pattern used to simulate out-of-band corruption.
+- Production audit behavior is unchanged; this correction fixes test setup so it reaches the intended storage-class validation.

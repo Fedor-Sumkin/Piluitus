@@ -1216,8 +1216,8 @@ def test_reconciliation_audit_rejects_invalid_reason_payload(tmp_path):
 @pytest.mark.parametrize(
     ("table", "column", "key_column", "key_value"),
     [
-        ("fills", "fill_id", "fill_id", "storage-fill"),
-        ("fills", "price", "fill_id", "storage-fill"),
+        ("fills", "fill_id", "fill_id", "storage-open"),
+        ("fills", "price", "fill_id", "storage-open"),
         ("positions", "symbol", "symbol", "SI-3.27@RTSX"),
         ("account", "realized_pnl", "singleton", 1),
         ("realized_events", "realized_pnl_delta", "fill_id", "storage-close"),
@@ -1228,7 +1228,7 @@ def test_ledger_audit_rejects_blob_values_in_text_columns(
     tmp_path, table, column, key_column, key_value,
 ):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    apply(store, fill_id="storage-open", side="BUY", quantity=1, price="100", fee="0")
+    apply(store, fill_id="storage-open", side="BUY", quantity=2, price="100", fee="0")
     apply(store, fill_id="storage-close", side="SELL", quantity=1, price="101", fee="0")
     if table == "paper_execution_reports":
         store.record_order(
@@ -1242,6 +1242,8 @@ def test_ledger_audit_rejects_blob_values_in_text_columns(
     with sqlite3.connect(store.database_path) as db:
         if table == "fills":
             db.execute("DROP TRIGGER trg_fills_no_update")
+        elif table == "paper_execution_reports":
+            db.execute("DROP TRIGGER trg_paper_execution_reports_no_update")
         db.execute(
             f"UPDATE {table} SET {column}=? WHERE {key_column}=?",
             (sqlite3.Binary(b"not-text"), key_value),
