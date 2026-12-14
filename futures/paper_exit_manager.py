@@ -820,9 +820,10 @@ class FuturesPaperExitManager:
         # triggered stop/target (or another distinct protective reason) must
         # not be delayed by the cooldown of an earlier completed partial exit.
         unfilled_quantity = state.get("last_unfilled_quantity", 0)
+        prior_status = state.get("last_status")
         retry_same_incomplete_exit = (
             state.get("last_reason") == reason
-            and state.get("liquidity_limited") is True
+            and prior_status in {"PARTIAL", "UNFILLED"}
             and type(unfilled_quantity) is int
             and unfilled_quantity > 0
         )

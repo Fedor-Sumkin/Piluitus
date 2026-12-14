@@ -586,3 +586,11 @@ connected to order routing.
 - A newly triggered stop-loss, take-profit, or other distinct protective exit is not delayed by a prior completed partial exit or an unrelated retry timer.
 - Added regression coverage for immediate final target execution and continued cooldown protection on repeated same-reason liquidity-limited exits.
 - Kept the entire path local PAPER simulator only; no broker routing, automatic worker start, or LIVE enablement.
+
+
+### Stage 37 CI correction — persistently identify retryable partial exits
+
+- Made the retry throttle use durable execution-report state (PARTIAL/UNFILLED) plus the exact remaining unfilled quantity and matching exit reason. This avoids depending on a secondary diagnostic boolean when determining whether the same exit is still incomplete.
+- Added explicit assertions that a partial exit retains its reason, report status, unfilled quantity, and position-cycle identity in the sidecar before the next retry.
+- Added diagnostic readiness assertions before the interrupted-start recovery test arms the worker, so stale/missing feed or contract readiness is surfaced with its exact blocker rather than a generic start error.
+- No readiness conditions were loosened; local PAPER-only execution remains mandatory.

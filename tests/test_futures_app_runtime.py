@@ -1047,6 +1047,12 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
 
     # Start-up must recover the missing immutable-report fill before arming.
     runtime._on_market_event(_valid_book_event(time.monotonic()))
+    assert runtime.research.latest_book(symbol) is not None, runtime.research.diagnostics()
+    readiness_before_recovery = runtime._paper_readiness()
+    assert (
+        readiness_before_recovery["status"] == "READY_FOR_EXPLICIT_START"
+        and readiness_before_recovery["market_data_ready"] is True
+    ), readiness_before_recovery
     started = runtime.start_paper()
     recovered = runtime.paper_state.get_order("app-startup-recovery")
     position = runtime.paper_state.get_position(symbol)

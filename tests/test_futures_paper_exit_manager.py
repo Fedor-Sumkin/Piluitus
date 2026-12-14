@@ -163,6 +163,13 @@ def test_same_liquidity_limited_exit_retry_obeys_cooldown(tmp_path):
     assert first["reason"] == "STOP_LOSS"
     assert first["filled_quantity"] == 1
     assert store.get_position(spec.symbol).quantity == 3
+    retry_state = manager.states.get(spec.symbol)
+    assert retry_state is not None, "partial exit must retain its sidecar state"
+    assert retry_state["last_reason"] == "STOP_LOSS", retry_state
+    assert retry_state["last_status"] == "PARTIAL", retry_state
+    assert retry_state["last_unfilled_quantity"] == 3, retry_state
+    assert retry_state["liquidity_limited"] is True, retry_state
+    assert retry_state["position_cycle_id"] == store.get_position_cycle_id(spec.symbol), retry_state
 
     manager.research.book = OrderBookState(
         symbol=base.symbol, quantity_unit="CONTRACTS",
