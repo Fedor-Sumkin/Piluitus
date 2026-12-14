@@ -1203,8 +1203,8 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         assert exit_state["liquidity_limited"] is False
         assert runtime.paper_state.audit_ledger().consistent
 
-        # The target is 2R (210). A later deeper book completes the remaining
-        # position cycle; only the remaining three contracts may be closed.
+        # The target is 2R (210). A later deeper book closes only the
+        # remaining two contracts, without a cooldown from the completed partial exit.
         runtime._on_market_event(book_event([[210, 10], [200, 10]], [[220, 10], [230, 10]]))
         assert runtime.paper_state.get_position(symbol) is None
         exit_orders = [
@@ -1213,7 +1213,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         ]
         assert len(exit_orders) == 2
         final_exit = max(exit_orders, key=lambda order: order.created_at)
-        assert final_exit.filled_quantity == 3
+        assert final_exit.filled_quantity == 2
         assert final_exit.status == "FILLED"
         exit_status = runtime._paper_exit_manager.status()
         assert len(exit_status["recent_outcomes"]) == 1

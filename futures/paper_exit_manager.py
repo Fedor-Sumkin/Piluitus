@@ -816,10 +816,20 @@ class FuturesPaperExitManager:
     def _execute_exit(self, position, spec, book: OrderBookState, state: dict[str, Any], reason: str,
                       quantity: int, profile: FuturesPaperExitProfile, now: datetime, now_monotonic: float) -> dict[str, Any]:
         last_attempt = state.get("last_attempt_at")
-        if last_attempt:
+        # Throttle only a retry of the same liquidity-limited exit. A newly
+        # triggered stop/target (or another distinct protective reason) must
+        # not be delayed by the cooldown of an earlier completed partial exit.
+        unfilled_quantity = state.get("last_unfilled_quantity", 0)
+        retry_same_incomplete_exit = (
+            state.get("last_reason") == reason
+            and state.get("liquidity_limited") is True
+            and type(unfilled_quantity) is int
+            and unfilled_quantity > 0
+        )
+        if last_attempt and retry_same_incomplete_exit:
             try:
                 elapsed = (now - datetime.fromisoformat(last_attempt)).total_seconds()
-            except ValueError:
+            except (TypeError, ValueError, OverflowError):
                 return self._blocked(position.symbol, "EXIT_RETRY_TIMESTAMP_INVALID")
             if elapsed < float(profile.retry_interval_sec):
                 return self._blocked(position.symbol, "EXIT_RETRY_COOLDOWN")

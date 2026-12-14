@@ -118,6 +118,69 @@ def test_partial_profit_closes_only_configured_fraction(tmp_path):
     assert manager.states.get(spec.symbol)["partial_taken"] is True
 
 
+def test_distinct_target_exit_bypasses_completed_partial_profit_cooldown(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(106, 107))
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+
+    partial = manager.process_symbol(
+        spec.symbol, now=now, now_monotonic=100.1,
+    )
+    assert partial["reason"] == "PARTIAL_PROFIT"
+    assert partial["filled_quantity"] == 2
+    assert store.get_position(spec.symbol).quantity == 2
+
+    # A new TP condition is actionable immediately; the previous partial
+    # profit order was fully filled and must not impose its retry cooldown.
+    manager.research.book = _book(120, 121, received=100.2)
+    final = manager.process_symbol(
+        spec.symbol, now=now + timedelta(milliseconds=200),
+        now_monotonic=100.3,
+    )
+    assert final["status"] == "EXIT_FILLED"
+    assert final["reason"] == "TAKE_PROFIT"
+    assert final["filled_quantity"] == 2
+    assert store.get_position(spec.symbol) is None
+    assert len(manager.status()["recent_outcomes"]) == 1
+    assert store.audit_ledger().consistent
+
+
+def test_same_liquidity_limited_exit_retry_obeys_cooldown(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(89, 90))
+    base = manager.research.book
+    manager.research.book = OrderBookState(
+        symbol=base.symbol, quantity_unit="CONTRACTS",
+        bids=(BookLevel(Decimal("89"), Decimal("1")),),
+        asks=(BookLevel(Decimal("90"), Decimal("10")),),
+        is_snapshot=True, received_monotonic=100.0,
+        event_time=base.event_time,
+    )
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+
+    first = manager.process_symbol(
+        spec.symbol, now=now, now_monotonic=100.1,
+    )
+    assert first["status"] == "EXIT_PARTIAL_OR_PENDING"
+    assert first["reason"] == "STOP_LOSS"
+    assert first["filled_quantity"] == 1
+    assert store.get_position(spec.symbol).quantity == 3
+
+    manager.research.book = OrderBookState(
+        symbol=base.symbol, quantity_unit="CONTRACTS",
+        bids=(BookLevel(Decimal("89"), Decimal("10")),),
+        asks=(BookLevel(Decimal("90"), Decimal("10")),),
+        is_snapshot=True, received_monotonic=100.2,
+        event_time=base.event_time,
+    )
+    retry = manager.process_symbol(
+        spec.symbol, now=now + timedelta(milliseconds=200),
+        now_monotonic=100.3,
+    )
+    assert retry["status"] == "BLOCKED"
+    assert retry["reason"] == "EXIT_RETRY_COOLDOWN"
+    assert store.get_position(spec.symbol).quantity == 3
+    assert store.audit_ledger().consistent
+
+
 def test_closed_and_reopened_position_starts_a_new_exit_cycle(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(103, 104))
     now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)

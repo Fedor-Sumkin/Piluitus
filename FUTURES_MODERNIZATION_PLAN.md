@@ -572,3 +572,17 @@ connected to order routing.
 - Corrected the test contract minimum quantity from four to one. The prior fixture correctly caused the exit manager to skip a two-contract partial close because both the exit request and remaining position were below the contract minimum of four.
 - The 0.5% test risk budget still selects a four-contract initial position; the corrected minimum permits its two-contract partial exit and two-contract final exit.
 - Production exit sizing and minimum-quantity enforcement are unchanged.
+
+### Stage 36 CI correction — permit immediate distinct protective exits
+
+- The app-level lifecycle test exposed that a retry cooldown from a fully filled partial-profit order could suppress a later, newly triggered take-profit/stop-loss decision.
+- Changed the exit manager to throttle only the same exit reason when the previous order remained liquidity-limited with unfilled quantity. A distinct newly triggered protective reason is evaluated immediately.
+- Added focused tests proving both sides of the contract: an immediate target exit completes after a fully filled partial profit, while a repeated liquidity-limited stop-loss remains subject to cooldown.
+- Corrected the end-to-end expectation to close the two contracts actually remaining after the fully filled half-position exit. No execution route or LIVE behavior changed.
+
+### Stage 37 — reason-aware exit retry and protective-trigger priority
+
+- Retry cooldown now applies only to the same reason after a liquidity-limited execution leaves unfilled quantity.
+- A newly triggered stop-loss, take-profit, or other distinct protective exit is not delayed by a prior completed partial exit or an unrelated retry timer.
+- Added regression coverage for immediate final target execution and continued cooldown protection on repeated same-reason liquidity-limited exits.
+- Kept the entire path local PAPER simulator only; no broker routing, automatic worker start, or LIVE enablement.
