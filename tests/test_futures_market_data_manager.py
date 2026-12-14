@@ -408,6 +408,52 @@ def test_disconnect_invalidates_all_per_symbol_feed_freshness():
     asyncio.run(scenario())
 
 
+
+def test_disconnect_invalidation_is_idempotent_across_exception_and_finally_cleanup():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._symbol_event_monotonic = {
+        "RIH7@RTSX": {"order_book": time.monotonic(), "trades": time.monotonic()},
+    }
+    manager._last_event_monotonic = {
+        "order_book": time.monotonic(), "trades": time.monotonic(),
+    }
+    manager._disconnect_callback_active = True
+    generation_before = manager.status()["stream_generation"]
+
+    async def scenario():
+        await manager._notify_disconnect()
+        generation_after_first = manager.status()["stream_generation"]
+        assert generation_after_first == generation_before + 1
+        assert manager.status()["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
+        await manager._notify_disconnect()
+        assert manager.status()["stream_generation"] == generation_after_first
+        assert manager.status()["counts"]["session_dropped"] == 0
+        assert manager._disconnect_callback_active is False
+
+    asyncio.run(scenario())
+
+
+def test_successful_reconnect_rearms_exactly_one_disconnect_invalidation():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._disconnect_invalidated = True
+    generation_before = manager.status()["stream_generation"]
+
+    async def scenario():
+        manager._connected = True
+        manager._disconnect_invalidated = False
+        manager._disconnect_callback_active = True
+        await manager._notify_disconnect()
+        assert manager.status()["stream_generation"] == generation_before + 1
+        manager._disconnect_invalidated = False
+        manager._connected = True
+        manager._disconnect_callback_active = True
+        await manager._notify_disconnect()
+        assert manager.status()["stream_generation"] == generation_before + 2
+
+    asyncio.run(scenario())
+
+
 def test_disconnect_drains_queued_events_from_previous_stream_generation():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
 

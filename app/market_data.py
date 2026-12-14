@@ -101,6 +101,7 @@ class FuturesMarketDataManager:
         self._last_queue_saturation_monotonic: float | None = None
         self._connected = False
         self._disconnect_callback_active = False
+        self._disconnect_invalidated = False
         self._stream_generation = 0
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
@@ -111,6 +112,7 @@ class FuturesMarketDataManager:
             raise RuntimeError("Finam JWT is not available")
         self._stop = asyncio.Event()
         self._stream_generation += 1
+        self._disconnect_invalidated = False
         self._drain_queue()
         self._error = None
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
@@ -150,16 +152,18 @@ class FuturesMarketDataManager:
         return dropped
 
     async def _notify_disconnect(self) -> None:
-        # Invalidate the generation before draining: a consumer must never
-        # apply queued events from the stream that just disconnected.
-        self._stream_generation += 1
-        self._counts["session_dropped"] += self._drain_queue()
-        # A reconnect must obtain fresh observations for every contract; never
-        # carry pre-disconnect feed timestamps into the new stream session.
-        self._last_event_monotonic = {"order_book": None, "trades": None}
-        for timestamps in self._symbol_event_monotonic.values():
-            timestamps["order_book"] = None
-            timestamps["trades"] = None
+        # The exception path and task-finally path both call this method.
+        # Invalidate/drain a stream generation only once; a later successful
+        # handshake opens the next invalidation window.
+        if not self._disconnect_invalidated:
+            self._disconnect_invalidated = True
+            self._stream_generation += 1
+            self._counts["session_dropped"] += self._drain_queue()
+            # A reconnect must obtain fresh observations for every contract.
+            self._last_event_monotonic = {"order_book": None, "trades": None}
+            for timestamps in self._symbol_event_monotonic.values():
+                timestamps["order_book"] = None
+                timestamps["trades"] = None
         # Notify the runtime once per successfully established WS session.
         # The exception path and task-finally path can both reach this method;
         # repeated cleanup must not disarm PAPER or reset research twice.
@@ -226,6 +230,7 @@ class FuturesMarketDataManager:
                                     raise RuntimeError("Finam closed WebSocket during handshake")
                         await self._subscribe(ws)
                         self._connected = True
+                        self._disconnect_invalidated = False
                         self._disconnect_callback_active = True
                         # A recovered handshake clears the previous session's
                         # transport error; counters retain the incident history.

@@ -739,3 +739,10 @@ connected to order routing.
 - This aligns the producer field with the consumer freshness contract, so queue delay is measured from actual socket receipt rather than an absent/default timestamp.
 - Added a WebSocket-to-consumer integration regression test proving a real DATA envelope reaches research with a valid receive timestamp and refreshes book health instead of being discarded as stale.
 - No freshness thresholds, trading signals, PAPER controls, broker order routing, or LIVE policy changed.
+
+### Stage 54 — idempotent market-stream disconnect invalidation
+
+- Made stream-generation invalidation, queue draining and feed-freshness reset idempotent across the WebSocket exception path and task-finally cleanup.
+- A successfully established/recovered handshake re-arms exactly one invalidation for its session; duplicate cleanup no longer increments the generation twice or repeats session cleanup.
+- Added regression coverage for duplicate disconnect cleanup and successive recovered sessions.
+- Disconnect still invalidates all prior-session data and PAPER readiness remains fail-closed. No trading signal, order routing, or LIVE behavior changed.
