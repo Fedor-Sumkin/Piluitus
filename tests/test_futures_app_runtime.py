@@ -1079,7 +1079,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
     }
     paper_config = {
         "enabled": True, "starting_equity": "50000",
-        "risk_per_trade_pct": "0.01", "max_daily_loss_pct": "0.02",
+        "risk_per_trade_pct": "0.005", "max_daily_loss_pct": "0.02",
         "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
         "max_open_positions": 1,
         "fees": {symbol: {

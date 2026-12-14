@@ -551,3 +551,9 @@ connected to order routing.
 - A later deeper book reaches the verified 2R target and closes only the remaining three contracts. The test validates the durable exit outcome, exit-fill counters, full ledger audit and one completed cycle.
 - A further READY update in the same signal episode cannot reopen the closed position or create a duplicate entry.
 - All actions remain local PAPER simulation. No broker order submission, automatic start, or LIVE routing is introduced.
+
+### Stage 36 CI correction — make the E2E risk budget match the intended four-lot scenario
+
+- Corrected only the test risk budget from 1.0% to 0.5%. The actual risk-based sizing correctly selected nine contracts at the previous budget; that was not a runtime defect.
+- The test now intentionally sizes the intended four-contract position so the partial-exit fraction and finite-depth assertions are deterministic.
+- Production risk sizing, portfolio limits and execution behavior are unchanged.
