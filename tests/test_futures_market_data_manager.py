@@ -556,7 +556,11 @@ def test_market_queue_saturation_fails_closed_instead_of_blocking_forever():
     manager.symbols = ("RIH7@RTSX",)
 
     async def scenario():
-        await manager.queue.put({"event_type": "INSTRUMENT_TRADE", "symbol": "RIH7@RTSX"})
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
         try:
             await manager._enqueue({
                 "event_type": "INSTRUMENT_TRADE",

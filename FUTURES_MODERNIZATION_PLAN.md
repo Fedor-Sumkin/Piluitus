@@ -726,3 +726,9 @@ connected to order routing.
 - High-watermark advances only after an event is accepted into the queue; rejected/saturated events cannot inflate accepted-depth telemetry.
 - Queue pressure metrics reset at a fresh manager start and remain available across reconnects within the same run, alongside the cumulative saturation counter.
 - Extended regression coverage for accepted queue depth and saturation diagnostics. No queue policy, event ordering, readiness threshold, or execution behavior changed.
+
+
+### Stage 52 CI correction
+
+- Corrected the queue-saturation regression fixture to fill the queue through the manager's enqueue path rather than mutating its internal asyncio queue directly.
+- This makes the high-watermark assertion exercise the same accepted-event instrumentation used in production; queue behavior and runtime code are unchanged.
