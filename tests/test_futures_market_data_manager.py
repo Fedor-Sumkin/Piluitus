@@ -876,3 +876,21 @@ def test_stop_drains_pending_events_and_rejects_late_ingress():
         manager._drain_queue()
 
     asyncio.run(scenario())
+
+def test_market_session_start_resets_invalid_event_type_counter(monkeypatch):
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._counts["invalid_event_type"] = 7
+
+    async def idle_task():
+        await manager._stop.wait()
+
+    monkeypatch.setattr(manager, "_consume", idle_task)
+    monkeypatch.setattr(manager, "_run_stream", idle_task)
+
+    async def scenario():
+        await manager.start(("RIH7@RTSX",))
+        assert manager.status()["counts"]["invalid_event_type"] == 0
+        await manager.stop()
+
+    asyncio.run(scenario())
