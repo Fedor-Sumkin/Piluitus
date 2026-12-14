@@ -1404,6 +1404,9 @@ def test_runtime_close_is_serialized_and_idempotent():
     calls = []
 
     class SlowMarketManager:
+        def status(self):
+            return {"status": "RUNNING"}
+
         async def stop(self):
             calls.append("stop")
             await asyncio.sleep(0.01)
@@ -1431,6 +1434,9 @@ def test_runtime_close_retries_feed_stop_after_failure():
     calls = []
 
     class RecoveringMarketManager:
+        def status(self):
+            return {"status": "RUNNING"}
+
         async def stop(self):
             calls.append("stop")
             if len(calls) == 1:

@@ -691,3 +691,5 @@ connected to order routing.
 - Shutdown cleanup always clears the active broker connection state and closes raw-volume diagnostics, even if feed shutdown raises. The completion flag is set only after a successful stop, so a later close call can retry an interrupted feed shutdown.
 - Added regression coverage for concurrent/repeated close and retry after a transient feed-stop failure.
 - No changes to trading startup, explicit PAPER arming, simulator-only execution, broker order submission or LIVE policy.
+
+- Stage48 CI follow-up: test doubles now implement the market manager's synchronous `status()` contract as well as asynchronous `stop()`; the production runtime lifecycle code was not weakened or bypassed.
