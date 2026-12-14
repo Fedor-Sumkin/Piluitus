@@ -489,3 +489,11 @@ connected to order routing.
 - The end-to-end app test now refreshes the normalized executable book immediately before the signal, so test setup time cannot age the market snapshot beyond the runtime freshness limit.
 - Added a test-only wrapper around the actual worker processor to surface the original exception message if the application event-to-PAPER path fails. Production exception handling and telemetry remain unchanged.
 - This is diagnostic test instrumentation only; no trading behavior or policy changed.
+
+
+### Stage 32 production correction — propagate verified OPEN session to PAPER gate
+
+- Fixed an application integration defect: the worker intentionally omitted caller-supplied session_open and relied on the verified session calendar, but the resolved OPEN state was not propagated to the downstream pipeline's strict boolean input.
+- After confirming the exact-symbol calendar returns status OPEN and literal is_open=True, the runtime now passes literal True into the PAPER pipeline. Closed, unknown, missing or malformed sessions continue to block before order creation.
+- Added a direct regression test for the production call pattern where session_open is unset but the verified calendar supplies the authoritative OPEN decision.
+- This is not a relaxation of the session gate; it removes a missing handoff between two strict checks.

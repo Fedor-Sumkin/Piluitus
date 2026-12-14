@@ -146,6 +146,10 @@ class FuturesPaperRuntime:
             return FuturesPaperPipelineResult(
                 "BLOCKED", (reason,), None, None, None, None
             )
+        # The verified calendar is authoritative. The app intentionally
+        # leaves session_open unset and relies on this resolution; propagate
+        # the confirmed OPEN state to the downstream strict PAPER gate.
+        session_open = session["is_open"] is True
         try:
             session_start = datetime.fromisoformat(str(session["session_start"]))
             session_end = datetime.fromisoformat(str(session["session_end"]))

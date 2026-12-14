@@ -199,6 +199,15 @@ def test_runtime_blocks_unverified_contract_or_missing_book(tmp_path):
 
 
 
+def test_runtime_uses_verified_calendar_open_state_when_caller_leaves_flag_unset(tmp_path):
+    runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
+    result = _run(runtime, session_open=None)
+    assert result.status == "PAPER_FILLED"
+    assert result.decision.eligible
+    assert store.get_position("SI-3.27@RTSX").quantity == result.report.filled_quantity
+    assert store.audit_ledger().consistent
+
+
 def test_runtime_requires_processing_clock_for_session_gate(tmp_path):
     runtime, store = _runtime(tmp_path, spec=_spec(), book=_book())
     result = _run(runtime, calendar_now=None)
