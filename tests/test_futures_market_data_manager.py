@@ -568,7 +568,12 @@ def test_market_queue_saturation_fails_closed_instead_of_blocking_forever():
         else:
             raise AssertionError("saturated queue must fail closed after its deadline")
         assert manager.queue.qsize() == 1
-        assert manager.status()["counts"]["queue_saturated"] == 1
+        status = manager.status()
+        assert status["counts"]["queue_saturated"] == 1
+        assert status["queue_diagnostics"]["capacity"] == 1
+        assert status["queue_diagnostics"]["high_watermark"] == 1
+        assert status["queue_diagnostics"]["put_timeout_sec"] == 0.01
+        assert status["queue_diagnostics"]["last_saturation_age_sec"] is not None
 
     asyncio.run(scenario())
 
@@ -594,5 +599,29 @@ def test_replaceable_book_event_still_coalesces_before_saturation_guard():
         }, replaceable=True)
         assert manager.status()["counts"]["coalesced"] == 1
         assert manager.queue.qsize() == 1
+
+    asyncio.run(scenario())
+
+
+def test_market_queue_high_watermark_tracks_accepted_depth_only():
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None,
+        queue_capacity=3, max_queue_depth_for_ready=2,
+    )
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        for index in range(2):
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+                "trade_id": str(index),
+            }, replaceable=False)
+        status = manager.status()
+        assert status["queue_depth"] == 2
+        assert status["queue_diagnostics"]["high_watermark"] == 2
+        assert status["queue_diagnostics"]["capacity"] == 3
+        assert status["queue_diagnostics"]["last_saturation_age_sec"] is None
 
     asyncio.run(scenario())

@@ -718,3 +718,11 @@ connected to order routing.
 - A successful WebSocket handshake now clears the previous session's active transport error while preserving cumulative incident counters; status no longer reports an old disconnect as the current error after recovery.
 - Extended queue saturation regression coverage to verify the incident counter. Existing fail-closed reconnect and freshness reset behavior is unchanged.
 - No trading behavior, PAPER arming, broker order routing or LIVE policy changed.
+
+
+### Stage 52 — market-feed queue pressure telemetry
+
+- Added bounded-queue diagnostics for configured capacity, observed high-watermark, enqueue timeout and age of the latest saturation incident.
+- High-watermark advances only after an event is accepted into the queue; rejected/saturated events cannot inflate accepted-depth telemetry.
+- Queue pressure metrics reset at a fresh manager start and remain available across reconnects within the same run, alongside the cumulative saturation counter.
+- Extended regression coverage for accepted queue depth and saturation diagnostics. No queue policy, event ordering, readiness threshold, or execution behavior changed.

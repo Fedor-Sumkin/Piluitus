@@ -97,6 +97,8 @@ class FuturesMarketDataManager:
         self._status = "NOT_STARTED"
         self._error: str | None = None
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._queue_high_watermark = 0
+        self._last_queue_saturation_monotonic: float | None = None
         self._connected = False
         self._disconnect_callback_active = False
         self._stream_generation = 0
@@ -112,6 +114,8 @@ class FuturesMarketDataManager:
         self._drain_queue()
         self._error = None
         self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._queue_high_watermark = 0
+        self._last_queue_saturation_monotonic = None
         self._last_event_monotonic = {"order_book": None, "trades": None}
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
@@ -303,6 +307,7 @@ class FuturesMarketDataManager:
             feed_key = ""
         try:
             self.queue.put_nowait(event)
+            self._queue_high_watermark = max(self._queue_high_watermark, self.queue.qsize())
         except asyncio.QueueFull:
             if replaceable and _coalesce_queued_market_event(self.queue, event):
                 self._counts["coalesced"] += 1
@@ -311,8 +316,10 @@ class FuturesMarketDataManager:
                 await asyncio.wait_for(
                     self.queue.put(event), timeout=self.queue_put_timeout_sec
                 )
+                self._queue_high_watermark = max(self._queue_high_watermark, self.queue.qsize())
             except asyncio.TimeoutError as exc:
                 self._counts["queue_saturated"] += 1
+                self._last_queue_saturation_monotonic = time.monotonic()
                 raise MarketDataQueueSaturated(
                     "MARKET_DATA_QUEUE_SATURATED"
                 ) from exc
@@ -460,6 +467,15 @@ class FuturesMarketDataManager:
             "symbol_health": symbol_health,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "counts": dict(self._counts), "queue_depth": queue_depth,
+            "queue_diagnostics": {
+                "capacity": self.queue.maxsize,
+                "high_watermark": self._queue_high_watermark,
+                "put_timeout_sec": self.queue_put_timeout_sec,
+                "last_saturation_age_sec": (
+                    round(max(0.0, now - self._last_queue_saturation_monotonic), 3)
+                    if self._last_queue_saturation_monotonic is not None else None
+                ),
+            },
             "stream_generation": self._stream_generation,
             "ready_for_paper": not ready_reasons and all_symbols_ready,
             "readiness_reasons": ready_reasons,
