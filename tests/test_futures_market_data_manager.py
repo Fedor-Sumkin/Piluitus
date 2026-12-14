@@ -791,3 +791,45 @@ def test_market_queue_high_watermark_tracks_accepted_depth_only():
         assert status["queue_diagnostics"]["last_saturation_age_sec"] is None
 
     asyncio.run(scenario())
+
+
+def test_stop_drains_pending_events_and_rejects_late_ingress():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        for index in range(3):
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+                "trade_id": str(index),
+            }, replaceable=False)
+        assert manager.queue.qsize() == 3
+
+        status = await manager.stop()
+        assert status["status"] == "STOPPED"
+        assert status["queue_depth"] == 0
+        assert status["counts"]["session_dropped"] == 3
+        assert manager.queue._unfinished_tasks == 0
+        await asyncio.wait_for(manager.queue.join(), timeout=0.1)
+
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=True)
+        assert manager.queue.empty()
+        assert manager.status()["counts"]["session_dropped"] == 4
+
+        # A fresh explicit start reopens ingress with a new stop event.
+        manager._stop = asyncio.Event()
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=True)
+        assert manager.queue.qsize() == 1
+        manager._drain_queue()
+
+    asyncio.run(scenario())

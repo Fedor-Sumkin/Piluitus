@@ -302,6 +302,9 @@ class FuturesMarketDataManager:
         ).strip().upper()
 
     async def _enqueue(self, event: dict[str, Any], *, replaceable: bool) -> None:
+        if self._stop.is_set():
+            self._counts["session_dropped"] += 1
+            return
         symbol = self._event_symbol(event)
         if self.symbols and symbol not in self.symbols:
             self._counts["rejected"] += 1
@@ -402,6 +405,9 @@ class FuturesMarketDataManager:
                 except asyncio.CancelledError:
                     pass
         self._stream_task = self._consumer_task = None
+        # The consumer may have been cancelled with accepted events still queued.
+        # Retire them here so queue.join() and the next session start cleanly.
+        self._counts["session_dropped"] += self._drain_queue()
         self._connected = False
         self._status = "STOPPED"
         return self.status()

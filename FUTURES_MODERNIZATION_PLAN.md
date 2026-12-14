@@ -754,3 +754,11 @@ connected to order routing.
 - Added a multi-contract recovery test proving a successful reconnect restores transport connectivity but does not restore prior-session freshness.
 - PAPER readiness returns only after fresh order-book and trade observations have been processed for every subscribed contract.
 - No freshness thresholds, contract metadata, strategy decisions, order execution or LIVE policy changed.
+
+
+### Stage 56 — deterministic market-feed shutdown and ingress fencing
+
+- Shutdown now drains accepted but unprocessed events after both stream and consumer tasks have stopped, balancing every queue task counter so `queue.join()` cannot remain blocked by abandoned events.
+- Ingress is fenced as soon as the stop event is set; late callbacks are counted as session-dropped and cannot repopulate the queue during shutdown.
+- Added regression coverage for pending-event drain, queue task accounting, late-ingress rejection and reopening ingress for a fresh explicit session.
+- This is lifecycle/telemetry hardening only. No strategy, risk thresholds, contract metadata, PAPER fills or LIVE execution policy changed.
