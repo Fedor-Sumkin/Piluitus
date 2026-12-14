@@ -125,6 +125,58 @@ def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch
     asyncio.run(scenario())
 
 
+
+class DataWebSocket(FakeWebSocket):
+    def __init__(self):
+        super().__init__()
+        self.data_sent = False
+
+    async def recv(self):
+        if not self.handshake_sent:
+            return await super().recv()
+        if not self.data_sent:
+            self.data_sent = True
+            return json.dumps({
+                "type": "DATA",
+                "subscription_type": "ORDER_BOOK",
+                "data": {"symbol": "RIH7@RTSX"},
+            })
+        await asyncio.Future()
+
+
+def test_websocket_ingress_timestamp_reaches_events_before_freshness_validation(monkeypatch):
+    socket = DataWebSocket()
+    monkeypatch.setattr(
+        "app.market_data.websockets.connect",
+        lambda url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None:
+            FakeConnection(socket),
+    )
+    broker = FakeBroker()
+    broker._extract_order_book_updates = lambda envelope: [{
+        "event_type": "ORDER_BOOK",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+    }]
+    received = []
+    manager = FuturesMarketDataManager(broker, received.append)
+
+    async def scenario():
+        await manager.start(["RIH7@RTSX"])
+        for _ in range(500):
+            if received:
+                break
+            await asyncio.sleep(0.001)
+        assert len(received) == 1
+        assert received[0]["received_monotonic"] > 0
+        assert received[0]["received_monotonic"] <= time.monotonic()
+        assert received[0]["source"] == "FINAM_WS_ORDER_BOOK"
+        assert manager.status()["counts"]["stale_dropped"] == 0
+        assert manager.status()["feed_health"]["order_book"]["state"] == "FRESH"
+        await manager.stop()
+
+    asyncio.run(scenario())
+
+
 def test_market_manager_refuses_to_start_without_jwt():
     broker = FakeBroker()
     broker.jwt_token = ""

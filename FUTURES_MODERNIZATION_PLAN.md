@@ -732,3 +732,10 @@ connected to order routing.
 
 - Corrected the queue-saturation regression fixture to fill the queue through the manager's enqueue path rather than mutating its internal asyncio queue directly.
 - This makes the high-watermark assertion exercise the same accepted-event instrumentation used in production; queue behavior and runtime code are unchanged.
+
+### Stage 53 — preserve WebSocket ingress timestamps through event extraction
+
+- Propagated the socket-ingress monotonic timestamp from each Finam DATA envelope into every extracted order-book and instrument-trade event before enqueue.
+- This aligns the producer field with the consumer freshness contract, so queue delay is measured from actual socket receipt rather than an absent/default timestamp.
+- Added a WebSocket-to-consumer integration regression test proving a real DATA envelope reaches research with a valid receive timestamp and refreshes book health instead of being discarded as stale.
+- No freshness thresholds, trading signals, PAPER controls, broker order routing, or LIVE policy changed.

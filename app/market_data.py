@@ -245,13 +245,17 @@ class FuturesMarketDataManager:
                             subscription = str(envelope.get("subscription_type") or "").upper()
                             if subscription in {"ORDER_BOOK", "ORDERBOOK"}:
                                 events = self.broker._extract_order_book_updates(envelope)
+                                received_monotonic = envelope["_received_monotonic"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_ORDER_BOOK"
+                                    event["received_monotonic"] = received_monotonic
                                     await self._enqueue(event, replaceable=True)
                             elif subscription in {"INSTRUMENT_TRADES", "INSTRUMENT_TRADE"}:
                                 events = self.broker._extract_instrument_trades(envelope)
+                                received_monotonic = envelope["_received_monotonic"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_INSTRUMENT_TRADES"
+                                    event["received_monotonic"] = received_monotonic
                                     await self._enqueue(event, replaceable=False)
                 except asyncio.CancelledError:
                     raise
