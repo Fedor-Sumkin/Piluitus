@@ -737,41 +737,6 @@ def test_ledger_audit_detects_foreign_key_violations(tmp_path):
     )
 
 
-def test_ledger_audit_detects_missing_primary_key_and_duplicate_financial_events(
-    tmp_path, table, create_sql, insert_sql, key, expected_issue,
-):
-    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    apply(store, fill_id="duplicate-open", side="BUY", quantity=1,
-          price="100", fee="0")
-    apply(store, fill_id="duplicate-close", side="SELL", quantity=1,
-          price="101", fee="0")
-
-    with sqlite3.connect(store.database_path) as db:
-        db.execute(f"DROP TABLE {table}")
-        db.execute(create_sql)
-        if table == "realized_events":
-            db.executemany(
-                insert_sql,
-                [
-                    ("duplicate-close", "SI-3.27@RTSX", "1", "2026-12-11T00:00:00+00:00"),
-                    ("duplicate-close", "SI-3.27@RTSX", "1", "2026-12-11T00:00:00+00:00"),
-                ],
-            )
-        else:
-            db.executemany(
-                insert_sql,
-                [
-                    ("duplicate-close", "SI-3.27@RTSX", "1", "2026-12-11T00:00:00+00:00"),
-                    ("duplicate-close", "SI-3.27@RTSX", "1", "2026-12-11T00:00:00+00:00"),
-                ],
-            )
-
-    report = store.audit_ledger()
-    assert not report.consistent
-    assert f"INVALID_LEDGER_PRIMARY_KEY:{table}:{key}" in report.issues
-    assert expected_issue in report.issues
-
-
 def test_ledger_audit_detects_fill_without_parent_order(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:

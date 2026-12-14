@@ -375,3 +375,9 @@ connected to order routing.
 - The audit verifies the declared paper_execution_reports.order_id to orders.order_id cascading foreign key and runs SQLite foreign_key_check to detect persisted violations.
 - Added corruption-focused tests for missing tables, removed account/position primary keys, duplicate account singleton rows, missing foreign-key declarations and orphan foreign-key records.
 - The audit remains read-only and fail-closed. It does not repair schemas, alter financial rows, enable broker routing or change PAPER/LIVE policy.
+
+### Stage 23 CI correction — remove duplicate unparameterized corruption test
+
+- Removed a redundant copy of the financial-key corruption test that referenced parametrized arguments without its own pytest parametrization, causing pytest to look for a nonexistent `table` fixture.
+- The preceding parametrized `test_ledger_audit_rejects_duplicate_logical_keys` already covers both realized-event and trade-outcome tables, including missing primary keys and duplicate logical keys; coverage is retained without duplicating setup.
+- No production code or PAPER/LIVE execution behavior changed.
