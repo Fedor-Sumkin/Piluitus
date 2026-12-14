@@ -430,7 +430,10 @@ class FuturesMarketDataManager:
                     self._last_processed_lag_sec = age
                     result = self.on_event(event)
                     if inspect.isawaitable(result):
-                        await result
+                        result = await result
+                    if result is False:
+                        self._counts["rejected"] += 1
+                        continue
                     feed_key = (
                         "order_book" if kind == "ORDER_BOOK"
                         else "trades" if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}

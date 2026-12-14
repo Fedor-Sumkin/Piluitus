@@ -376,6 +376,32 @@ def test_feed_health_does_not_refresh_when_research_rejects_event():
     asyncio.run(scenario())
 
 
+def test_feed_health_does_not_refresh_when_runtime_explicitly_rejects_event():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda _event: False)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["rejected"]:
+                break
+            await asyncio.sleep(0.001)
+        status = manager.status()
+        assert status["counts"]["rejected"] == 1
+        assert status["feed_health"]["trades"]["state"] == "WAITING_FOR_DATA"
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+
+
 def test_symbol_feed_health_is_independent_and_requires_both_streams():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager._connected = True

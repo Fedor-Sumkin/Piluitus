@@ -572,6 +572,27 @@ def test_paper_readiness_rejects_stale_book_and_disconnect_clears_snapshot() -> 
     assert "FRESH_CONTRACTS_BOOK_MISSING" in disconnected
 
 
+def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
+    import time
+
+    runtime = FuturesRuntime()
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    event = {
+        "event_type": "INSTRUMENT_TRADES",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": "BUY",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": time.monotonic(),
+    }
+    assert runtime._on_market_event(event) is True
+    assert runtime.status()["research"]["feed_validation"] == {
+        "received": 1, "accepted": 1, "unexpected_symbol": 0, "malformed": 0,
+    }
+
+
 def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
     import time
 

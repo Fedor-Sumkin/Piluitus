@@ -586,11 +586,12 @@ class FuturesRuntime:
         ambiguous = {root for root, values in roots.items() if len(values) > 1}
         return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
 
-    def _on_market_event(self, event: dict[str, Any]) -> None:
+    def _on_market_event(self, event: dict[str, Any]) -> bool:
+        """Validate one transport event; False means it must not refresh feed health."""
         self._feed_validation["received"] += 1
         if not isinstance(event, dict):
             self._feed_validation["malformed"] += 1
-            return
+            return False
         kind = str(event.get("event_type") or "").strip().upper()
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         try:
@@ -599,21 +600,25 @@ class FuturesRuntime:
             received = 0.0
         if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not symbol or "@" not in symbol or received <= 0 or not isfinite(received):
             self._feed_validation["malformed"] += 1
-            return
+            return False
         if self._active_market_symbols and symbol not in self._active_market_symbols:
             self._feed_validation["unexpected_symbol"] += 1
-            return
+            return False
         self._feed_validation["accepted"] += 1
         # Raw observations are independent from normalized Research units.
         self.volume_diagnostics.record(event)
         if self.research is None:
-            return
-        observation = self.research.ingest(event)
+            return True
+        research_event = event
+        if kind == "INSTRUMENT_TRADES":
+            research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
+        observation = self.research.ingest(research_event)
         if observation is not None:
             self.diagnostics.record(observation)
             if self.paper_worker.status()["running"]:
                 self.paper_worker.process_observation(observation)
                 self._refresh_paper_ledger_audit()
+        return True
 
     def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
         """Return explicitly allowlisted catalog symbols for raw-unit observation only."""
