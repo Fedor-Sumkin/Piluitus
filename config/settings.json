@@ -13,7 +13,6 @@
   "APP_HOST": "0.0.0.0",
   "APP_PORT": "5813",
   "APP_RELOAD": "false",
-  "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": "",
   "FUTURES_PAPER": {
     "enabled": false,
     "starting_equity": 50000,
@@ -32,10 +31,11 @@
   "FUTURES_SESSIONS": {},
   "FUTURES_MARKET_DATA": {
     "max_book_age_sec": 1.5,
-    "max_trade_age_sec": 3.0,
+    "max_trade_age_sec": 3,
     "diagnostic_symbols": [],
     "diagnostics_storage_path": "data/futures/volume_diagnostics.sqlite3",
     "max_diagnostic_contract_rows": 100,
     "paper_state_database_path": "data/futures/paper_state.sqlite3"
-  }
+  },
+  "FUTURES_ORDER_FLOW_UNITS": {}
 }

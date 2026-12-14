@@ -43,6 +43,34 @@ def test_futures_paper_config_is_returned_as_isolated_deep_copy():
     assert "__test__" not in config.get_futures_paper_config().get("execution_profiles", {})
 
 
+def test_futures_order_flow_units_are_structured_and_returned_as_deep_copy():
+    values = config.get_futures_order_flow_units_config()
+    assert isinstance(values, dict)
+    values["__test__"] = {"book_lot_size": 1}
+    assert "__test__" not in config.get_futures_order_flow_units_config()
+
+
+def test_futures_order_flow_units_reject_non_object_configuration(monkeypatch):
+    monkeypatch.setattr(
+        config, "_SETTINGS_VALUES",
+        {"FUTURES_ORDER_FLOW_UNITS": ["not", "an", "object"]},
+    )
+    try:
+        config.get_futures_order_flow_units_config()
+    except RuntimeError as exc:
+        assert str(exc) == "FUTURES_ORDER_FLOW_UNITS must be an object"
+    else:
+        raise AssertionError("non-object unit map must be rejected")
+
+
+def test_futures_order_flow_units_are_not_kept_as_json_environment_string():
+    values = json.loads(
+        (Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8")
+    )
+    assert isinstance(values["FUTURES_ORDER_FLOW_UNITS"], dict)
+    assert "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON" not in values
+
+
 def test_futures_paper_is_disarmed_and_legacy_ai_settings_are_absent():
     values = json.loads((Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8"))
     assert values["FUTURES_PAPER"]["enabled"] is False

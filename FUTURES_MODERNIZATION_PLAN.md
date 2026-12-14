@@ -628,3 +628,11 @@ connected to order routing.
 - The test verifies the local position, orders, exit sidecar and exported PAPER ledger remain unchanged while the calendar is closed.
 - It then supplies an explicitly verified date-specific special session overriding the holiday and confirms that the same still-open position can execute its already-triggered stop once the session opens and the book is fresh.
 - Runtime wiring was audited: the exit manager receives a calendar built from the same FUTURES_SESSIONS configuration used by entry/readiness. No market hours or holiday data are embedded in production code.
+
+### Stage 42 — structured central Order Flow unit configuration
+
+- Replaced the non-secret JSON-string setting PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON with the native FUTURES_ORDER_FLOW_UNITS object in config/settings.json.
+- Added a strict central-config getter that returns an isolated deep copy and rejects any non-object value before the runtime validates per-contract identity, quantity units and controlled-reconciliation evidence.
+- Updated the Futures entry point to pass a structured mapping directly into FuturesRuntime; it no longer reads Order Flow conversion parameters through a string/environment setting.
+- Added configuration regression tests for object shape, deep-copy isolation, invalid root types and removal of the legacy JSON-string key.
+- Secrets remain environment-only. PAPER remains disabled by default; an empty unit map means no contract volume conversion is enabled.

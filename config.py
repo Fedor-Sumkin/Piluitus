@@ -68,6 +68,14 @@ def get_futures_paper_config() -> dict[str, object]:
     return copy.deepcopy(value)
 
 
+def get_futures_order_flow_units_config() -> dict[str, object]:
+    """Return structured, non-secret Order Flow unit mappings from central config."""
+    value = _SETTINGS_VALUES.get("FUTURES_ORDER_FLOW_UNITS", {})
+    if not isinstance(value, dict):
+        raise RuntimeError("FUTURES_ORDER_FLOW_UNITS must be an object")
+    return copy.deepcopy(value)
+
+
 def get_futures_session_config() -> dict[str, object]:
     value = _SETTINGS_VALUES.get("FUTURES_SESSIONS", {})
     if not isinstance(value, dict):
