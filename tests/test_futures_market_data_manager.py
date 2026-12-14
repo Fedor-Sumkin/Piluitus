@@ -939,6 +939,33 @@ def test_market_session_start_resets_invalid_event_type_counter(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_subscription_diagnostics_are_scoped_to_stream_generation():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
+
+    async def scenario():
+        await manager._subscribe(FakeWebSocket())
+        first = manager.status()["subscription_diagnostics"]
+        first_generation = first["ORDER_BOOK"]["stream_generation"]
+        assert first["ORDER_BOOK"]["current"] is True
+        assert first["ORDER_BOOK"]["requested"] == 2
+
+        await manager._notify_disconnect()
+        invalidated = manager.status()["subscription_diagnostics"]
+        assert invalidated["ORDER_BOOK"]["stream_generation"] == first_generation
+        assert invalidated["ORDER_BOOK"]["current"] is False
+
+        manager._reset_subscription_diagnostics()
+        retry = manager.status()["subscription_diagnostics"]
+        assert retry["ORDER_BOOK"]["stream_generation"] == manager.status()["stream_generation"]
+        assert retry["ORDER_BOOK"]["current"] is True
+        assert retry["ORDER_BOOK"]["requested"] == 0
+        assert retry["ORDER_BOOK"]["missing_requests"] == ["RIH7@RTSX", "SIH7@RTSX"]
+        assert retry["INSTRUMENT_TRADES"]["requested"] == 0
+
+    asyncio.run(scenario())
+
+
 def test_subscription_diagnostics_preserve_partial_send_without_claiming_ack():
     class FailingSocket:
         def __init__(self):

@@ -105,6 +105,7 @@ class FuturesMarketDataManager:
         self._stream_generation = 0
         self._subscription_expected: dict[str, set[str]] = {}
         self._subscription_requested: dict[str, set[str]] = {}
+        self._subscription_generation: int | None = None
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
@@ -131,11 +132,21 @@ class FuturesMarketDataManager:
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
         return self.status()
 
+    def _reset_subscription_diagnostics(self) -> None:
+        """Start a clean request ledger for the current stream generation."""
+        subscription_types = ("ORDER_BOOK", "INSTRUMENT_TRADES")
+        self._subscription_expected = {
+            kind: set(self.symbols) for kind in subscription_types
+        }
+        self._subscription_requested = {
+            kind: set() for kind in subscription_types
+        }
+        self._subscription_generation = self._stream_generation
+
     async def _subscribe(self, ws: Any) -> None:
         # Track successful client-side sends only; this is not a broker ACK.
+        self._reset_subscription_diagnostics()
         subscription_types = ("ORDER_BOOK", "INSTRUMENT_TRADES")
-        self._subscription_expected = {kind: set(self.symbols) for kind in subscription_types}
-        self._subscription_requested = {kind: set() for kind in subscription_types}
         for subscription_type in subscription_types:
             for symbol in self.symbols:
                 await ws.send(json.dumps({
@@ -221,6 +232,8 @@ class FuturesMarketDataManager:
         try:
             while not self._stop.is_set():
                 try:
+                    # Do not present prior-socket sends as current during reconnect.
+                    self._reset_subscription_diagnostics()
                     params = inspect.signature(websockets.connect).parameters
                     header_key = "additional_headers" if "additional_headers" in params else (
                         "extra_headers" if "extra_headers" in params else None
@@ -529,6 +542,8 @@ class FuturesMarketDataManager:
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "subscription_diagnostics": {
                 kind: {
+                    "stream_generation": self._subscription_generation,
+                    "current": self._subscription_generation == self._stream_generation,
                     "expected": len(expected),
                     "requested": len(self._subscription_requested.get(kind, set())),
                     "missing_requests": sorted(expected - self._subscription_requested.get(kind, set())),
