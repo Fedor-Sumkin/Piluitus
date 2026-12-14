@@ -724,6 +724,23 @@ def test_malformed_broker_payloads_are_rejected_without_transport_failure():
     ]
     assert manager.status()["counts"]["rejected"] == 4
 
+    try:
+        manager._extract_events_safely(
+            lambda _: (_ for _ in ()).throw(RuntimeError("internal extractor defect")),
+            envelope,
+        )
+    except RuntimeError as exc:
+        assert str(exc) == "internal extractor defect"
+    else:
+        raise AssertionError("unexpected extractor failures must not be hidden")
+
+    assert manager._decode_envelope("{broken") is None
+    assert manager._decode_envelope("[]") is None
+    assert manager._decode_envelope('{"type":"DATA"}') == {"type": "DATA"}
+    counts = manager.status()["counts"]
+    assert counts["malformed_json"] == 1
+    assert counts["malformed_envelope"] == 1
+
 
 def test_unconfigured_symbol_is_rejected_before_it_can_refresh_feed_health():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)

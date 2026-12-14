@@ -96,7 +96,7 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "invalid_event_type": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "malformed_json": 0, "malformed_envelope": 0, "unsupported_subscription": 0, "invalid_event_type": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic: float | None = None
         self._connected = False
@@ -178,11 +178,23 @@ class FuturesMarketDataManager:
         if inspect.isawaitable(result):
             await result
 
+    def _decode_envelope(self, raw: Any) -> dict[str, Any] | None:
+        """Decode one WebSocket frame and account for malformed frame shapes."""
+        try:
+            envelope = json.loads(raw)
+        except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
+            self._counts["malformed_json"] += 1
+            return None
+        if not isinstance(envelope, dict):
+            self._counts["malformed_envelope"] += 1
+            return None
+        return envelope
+
     def _extract_events_safely(self, extractor: Callable[[dict[str, Any]], Any], envelope: dict[str, Any]) -> list[dict[str, Any]]:
         """Treat malformed broker payloads as rejected messages, not transport failures."""
         try:
             events = extractor(envelope)
-        except Exception as exc:
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, UnicodeError) as exc:
             self._counts["rejected"] += 1
             logger.warning("[FUTURES WS] malformed market payload rejected (%s)", type(exc).__name__)
             return []
@@ -234,11 +246,8 @@ class FuturesMarketDataManager:
                             if remaining <= 0:
                                 raise TimeoutError("Finam Futures handshake timeout")
                             raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
-                            try:
-                                envelope = json.loads(raw)
-                            except (TypeError, json.JSONDecodeError):
-                                continue
-                            if not isinstance(envelope, dict):
+                            envelope = self._decode_envelope(raw)
+                            if envelope is None:
                                 continue
                             kind = str(envelope.get("type") or "").upper()
                             if kind == "ERROR":
@@ -262,11 +271,8 @@ class FuturesMarketDataManager:
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
                         while not self._stop.is_set():
                             raw = await asyncio.wait_for(ws.recv(), timeout=60.0)
-                            try:
-                                envelope = json.loads(raw)
-                            except (TypeError, json.JSONDecodeError):
-                                continue
-                            if not isinstance(envelope, dict) or str(envelope.get("type") or "").upper() != "DATA":
+                            envelope = self._decode_envelope(raw)
+                            if envelope is None or str(envelope.get("type") or "").upper() != "DATA":
                                 continue
                             envelope["_received_monotonic"] = time.monotonic()
                             subscription = str(envelope.get("subscription_type") or "").upper()
@@ -284,6 +290,8 @@ class FuturesMarketDataManager:
                                     event["source"] = "FINAM_WS_INSTRUMENT_TRADES"
                                     event["received_monotonic"] = received_monotonic
                                     await self._enqueue(event, replaceable=False)
+                            else:
+                                self._counts["unsupported_subscription"] += 1
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
