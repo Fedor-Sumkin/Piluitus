@@ -210,6 +210,7 @@ def test_market_ingress_rejects_unsupported_event_types_before_queueing():
             "event_type": "QUOTE_UPDATE",
             "symbol": "RIH7@RTSX",
             "received_monotonic": time.monotonic(),
+            "_stream_generation": manager._stream_generation,
         })
         received = []
         manager.on_event = received.append
@@ -257,6 +258,7 @@ def test_market_manager_drops_stale_queued_events_before_research():
             "event_type": "ORDER_BOOK",
             "ticker": "RIH7",
             "received_monotonic": time.monotonic() - 5.0,
+            "_stream_generation": manager._stream_generation,
         })
         task = asyncio.create_task(manager._consume())
         for _ in range(100):
@@ -285,6 +287,7 @@ def test_market_manager_drops_non_finite_receive_timestamps():
                 "event_type": "ORDER_BOOK",
                 "ticker": "RIH7",
                 "received_monotonic": received,
+                "_stream_generation": manager._stream_generation,
             })
         task = asyncio.create_task(manager._consume())
         for _ in range(100):
@@ -614,6 +617,35 @@ def test_disconnect_drains_queued_events_from_previous_stream_generation():
         await manager._notify_disconnect()
         assert manager.queue.empty()
         assert manager.status()["counts"]["session_dropped"] == 1
+
+    asyncio.run(scenario())
+
+
+def test_consumer_rejects_event_without_stream_generation():
+    received = []
+    manager = FuturesMarketDataManager(FakeBroker(), received.append)
+
+    async def scenario():
+        manager._stop = asyncio.Event()
+        await manager.queue.put({
+            "event_type": "ORDER_BOOK",
+            "ticker": "RIH7",
+            "received_monotonic": time.monotonic(),
+        })
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["session_dropped"]:
+                break
+            await asyncio.sleep(0.001)
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        assert received == []
+        assert manager.status()["counts"]["session_dropped"] == 1
+        assert manager.status()["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
 
     asyncio.run(scenario())
 

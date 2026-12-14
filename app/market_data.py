@@ -410,8 +410,15 @@ class FuturesMarketDataManager:
                         received = float(event.get("received_monotonic") or 0.0)
                     except (TypeError, ValueError, OverflowError):
                         received = 0.0
-                    generation = event.get("_stream_generation", self._stream_generation)
-                    if generation != self._stream_generation:
+                    generation = event.get("_stream_generation")
+                    # Events entering the consumer must carry the generation
+                    # assigned by _enqueue. Missing metadata is not evidence
+                    # that an internally injected event belongs to this socket.
+                    if (
+                        isinstance(generation, bool)
+                        or not isinstance(generation, int)
+                        or generation != self._stream_generation
+                    ):
                         self._counts["session_dropped"] += 1
                         continue
                     symbol = self._event_symbol(event)
