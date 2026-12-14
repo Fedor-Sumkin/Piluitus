@@ -626,6 +626,26 @@ def test_ledger_audit_rejects_non_integer_or_non_positive_fill_quantity(
         ),
     ],
 )
+def test_ledger_audit_rejects_duplicate_logical_keys(
+    tmp_path, table, create_sql, insert_sql, key, expected_issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP TABLE {table}")
+        db.execute(create_sql)
+        values = (
+            "duplicate-close", "SI-3.27@RTSX", "1",
+            "2026-12-11T10:00:00+00:00",
+        )
+        db.execute(insert_sql, values)
+        db.execute(insert_sql, values)
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert f"INVALID_LEDGER_PRIMARY_KEY:{table}:{key}" in report.issues
+    assert expected_issue in report.issues
+
+
 @pytest.mark.parametrize(
     ("table", "create_sql", "expected_issue"),
     [
