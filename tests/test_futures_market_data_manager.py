@@ -678,6 +678,39 @@ def test_consumer_rejects_event_tagged_with_old_stream_generation():
 
     asyncio.run(scenario())
 
+def test_consumer_rejects_invalid_stream_generation_types():
+    received = []
+    manager = FuturesMarketDataManager(FakeBroker(), received.append)
+
+    async def scenario():
+        manager._stop = asyncio.Event()
+        invalid_generations = (True, False, "0", None, manager._stream_generation + 1)
+        for generation in invalid_generations:
+            await manager.queue.put({
+                "event_type": "ORDER_BOOK",
+                "ticker": "RIH7",
+                "received_monotonic": time.monotonic(),
+                "_stream_generation": generation,
+            })
+        task = asyncio.create_task(manager._consume())
+        for _ in range(100):
+            if manager.status()["counts"]["session_dropped"] == len(invalid_generations):
+                break
+            await asyncio.sleep(0.001)
+        manager._stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        status = manager.status()
+        assert received == []
+        assert status["counts"]["session_dropped"] == len(invalid_generations)
+        assert status["feed_health"]["order_book"]["state"] == "WAITING_FOR_DATA"
+
+    asyncio.run(scenario())
+
+
 class DisconnectOnceWebSocket(FakeWebSocket):
     def __init__(self):
         super().__init__()
@@ -727,6 +760,23 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
             assert [(item["type"], item["data"]["symbol"]) for item in sent] == expected
             assert all(item["action"] == "SUBSCRIBE" for item in sent)
         assert broker._order_book_snapshot_required == {"RIH7@RTSX", "SIH7@RTSX"}
+        recovered = manager.status()
+        assert recovered["stream_generation"] == 2
+        for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+            diagnostic = recovered["subscription_diagnostics"][kind]
+            assert diagnostic["current"] is True
+            assert diagnostic["stream_generation"] == recovered["stream_generation"]
+            assert diagnostic["state"] == "REQUESTED"
+            assert diagnostic["requested"] == diagnostic["expected"] == 2
+            assert diagnostic["broker_acknowledged"] is False
+        assert all(
+            item["subscriptions"] == {
+                "current": True,
+                "order_book_requested": True,
+                "trades_requested": True,
+            }
+            for item in recovered["symbol_health"].values()
+        )
         await manager.stop()
         assert disconnects == ["disconnect", "disconnect"]
 
