@@ -1378,3 +1378,48 @@ def test_ledger_audit_detects_orphan_execution_report(tmp_path):
     report = store.audit_ledger()
     assert not report.consistent
     assert "ORPHAN_PAPER_EXECUTION_REPORT:missing-order" in report.issues
+
+
+@pytest.mark.parametrize(
+    ("table", "index_name", "wrong_columns", "issue"),
+    [
+        ("trade_outcomes", "idx_trade_outcomes_closed_at", "symbol",
+         "INVALID_TRADE_OUTCOMES_LOOKUP_INDEX"),
+        ("reconciliation_events", "idx_reconciliation_events_attempted", "source",
+         "INVALID_RECONCILIATION_EVENTS_LOOKUP_INDEX"),
+        ("realized_events", "idx_realized_events_occurred_at", "symbol",
+         "INVALID_REALIZED_EVENTS_LOOKUP_INDEX"),
+    ],
+)
+def test_ledger_audit_validates_lookup_index_definitions(
+    tmp_path, table, index_name, wrong_columns, issue,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP INDEX {index_name}")
+        db.execute(f"CREATE INDEX {index_name} ON {table}({wrong_columns})")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue in report.issues
+
+
+@pytest.mark.parametrize(
+    ("table", "index_name", "issue"),
+    [
+        ("trade_outcomes", "idx_trade_outcomes_closed_at",
+         "MISSING_TRADE_OUTCOMES_LOOKUP_INDEX"),
+        ("reconciliation_events", "idx_reconciliation_events_attempted",
+         "MISSING_RECONCILIATION_EVENTS_LOOKUP_INDEX"),
+        ("realized_events", "idx_realized_events_occurred_at",
+         "MISSING_REALIZED_EVENTS_LOOKUP_INDEX"),
+    ],
+)
+def test_ledger_audit_requires_lookup_indexes(tmp_path, table, index_name, issue):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP INDEX {index_name}")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue in report.issues

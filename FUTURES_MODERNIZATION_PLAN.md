@@ -388,3 +388,11 @@ connected to order routing.
 - Missing columns produce explicit `MISSING_LEDGER_COLUMN` blockers; the audit returns safely instead of leaking SQLite query errors into startup/recovery.
 - Critical persisted fields are checked for their declared NOT NULL contract, including financial amounts, order/fill identity and timestamps. Legitimately nullable fields (such as reconciliation observed_at and migrated fill sequence metadata) are not incorrectly tightened.
 - Added corruption tests for missing fill/reconciliation columns and a nullable account PnL column. The audit remains read-only and fail-closed; no automatic schema repair, broker routing or LIVE execution is introduced.
+
+
+### Stage 25 — exact PAPER ledger lookup-index contract
+
+- Extended the read-only ledger audit to validate the actual definitions of all required durable lookup indexes: fill sequence uniqueness, completed-trade chronology, reconciliation attempt chronology and realized-event chronology.
+- The audit checks exact indexed column order, uniqueness and partial-index flags; a same-name index over the wrong columns or with weakened/altered semantics is rejected.
+- Added regression tests for missing indexes and same-name wrong-column replacements across all three history indexes.
+- Index validation remains read-only and fail-closed. Initialization remains responsible for creating expected indexes; audit never repairs a damaged database. No accounting, Finam routing, PAPER execution or LIVE behavior changed.

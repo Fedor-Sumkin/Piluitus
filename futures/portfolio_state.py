@@ -933,22 +933,50 @@ class FuturesPaperStateStore:
                     f"{str(violation['parent'])}:{str(violation['fkid'])}"
                 )
 
-            sequence_index = None
-            for index_row in db.execute("PRAGMA index_list('fills')").fetchall():
-                if str(index_row["name"]) == "idx_fills_sequence_id":
-                    sequence_index = index_row
-                    break
-            if sequence_index is None:
-                issues.append("MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX")
-            else:
-                index_columns = [
+            # Required lookup indexes are part of the durable ledger contract.
+            # Validate their actual key columns and flags, not merely their names.
+            index_contracts = (
+                ("fills", "idx_fills_sequence_id", ("sequence_id",), True,
+                 "MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX",
+                 "INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX"),
+                ("trade_outcomes", "idx_trade_outcomes_closed_at",
+                 ("closed_at", "close_fill_id"), False,
+                 "MISSING_TRADE_OUTCOMES_LOOKUP_INDEX",
+                 "INVALID_TRADE_OUTCOMES_LOOKUP_INDEX"),
+                ("reconciliation_events", "idx_reconciliation_events_attempted",
+                 ("attempted_at",), False,
+                 "MISSING_RECONCILIATION_EVENTS_LOOKUP_INDEX",
+                 "INVALID_RECONCILIATION_EVENTS_LOOKUP_INDEX"),
+                ("realized_events", "idx_realized_events_occurred_at",
+                 ("occurred_at", "fill_id"), False,
+                 "MISSING_REALIZED_EVENTS_LOOKUP_INDEX",
+                 "INVALID_REALIZED_EVENTS_LOOKUP_INDEX"),
+            )
+            for table_name, index_name, expected_columns, expected_unique, missing_code, invalid_code in index_contracts:
+                index_rows = db.execute(
+                    f"PRAGMA index_list('{table_name}')"
+                ).fetchall()
+                index_row = next(
+                    (row for row in index_rows if str(row["name"]) == index_name),
+                    None,
+                )
+                if index_row is None:
+                    issues.append(missing_code)
+                    continue
+                index_columns = tuple(
                     str(row["name"])
                     for row in db.execute(
-                        "PRAGMA index_info('idx_fills_sequence_id')"
+                        f"PRAGMA index_info('{index_name}')"
                     ).fetchall()
-                ]
-                if int(sequence_index["unique"]) != 1 or index_columns != ["sequence_id"]:
-                    issues.append("INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX")
+                )
+                is_unique = int(index_row["unique"]) == 1
+                is_partial = int(index_row["partial"]) == 1
+                if (
+                    index_columns != expected_columns
+                    or is_unique != expected_unique
+                    or is_partial
+                ):
+                    issues.append(invalid_code)
 
             fills = db.execute("SELECT * FROM fills ORDER BY sequence_id").fetchall()
             orders = db.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
