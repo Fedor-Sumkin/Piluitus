@@ -43,6 +43,27 @@ def test_futures_console_polls_status_safely_and_tracks_freshness():
     assert "Ошибка обновления:" in template
 
 
+def test_futures_console_renders_per_contract_feed_freshness_and_subscription_state():
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "interface"
+        / "templates"
+        / "futures_console.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'id="marketSummary"' in template
+    assert 'id="marketContracts"' in template
+    assert "d.symbol_health" in template
+    assert "health.order_book" in template
+    assert "health.trades" in template
+    assert "readiness_reasons" in template
+    assert "subscription_diagnostics" in template
+    assert "missing_requests" in template
+    assert "broker_acknowledged" in template
+    assert "renderMarket(d.market_data||{})" in template
+    assert "innerHTML" not in template
+
+
 def test_futures_console_does_not_unconditionally_reenable_paper_controls():
     template = (
         Path(__file__).resolve().parents[1]
