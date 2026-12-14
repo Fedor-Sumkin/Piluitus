@@ -805,6 +805,8 @@ def test_market_readiness_requires_current_complete_subscription_requests():
     manager._symbol_event_monotonic = {
         "RIH7@RTSX": {"order_book": now, "trades": now},
     }
+    # Global readiness independently requires fresh aggregate feed timestamps.
+    manager._last_event_monotonic = {"order_book": now, "trades": now}
 
     blocked = manager.status()
     assert blocked["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is False
