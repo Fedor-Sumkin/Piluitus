@@ -372,6 +372,8 @@ class FuturesRuntime:
 
     @_serialize_finam_control_plane
     async def refresh_contracts(self) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("FUTURES_RUNTIME_CLOSED")
         if self.paper_worker.status()["running"]:
             raise RuntimeError("Stop Futures PAPER before refreshing contract metadata")
         if not self._connected or self.broker is None:
@@ -620,6 +622,8 @@ class FuturesRuntime:
 
     @_serialize_finam_control_plane
     async def start_market_data(self) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("FUTURES_RUNTIME_CLOSED")
         if not self._connected or self.broker is None:
             raise RuntimeError("Finam authentication is required")
         if self.market_manager and self.market_manager.status()["status"] in {"RUNNING", "STARTING", "RECONNECTING"}:

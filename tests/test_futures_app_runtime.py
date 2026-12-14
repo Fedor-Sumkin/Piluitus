@@ -1353,3 +1353,47 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
     finally:
         runtime.research.ingest = original_ingest
         runtime.stop_paper()
+
+
+def test_closed_runtime_rejects_new_finam_and_market_data_work():
+    created = []
+
+    def broker_factory(**kwargs):
+        created.append(kwargs)
+        return FakeBroker(**kwargs)
+
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=broker_factory,
+    )
+
+    async def scenario():
+        await runtime.close()
+        connected = await runtime.connect_finam()
+        assert connected["finam"]["jwt_available"] is False
+        for operation in (runtime.refresh_contracts, runtime.start_market_data):
+            try:
+                await operation()
+            except RuntimeError as exc:
+                assert str(exc) == "FUTURES_RUNTIME_CLOSED"
+            else:
+                raise AssertionError("closed runtime must reject new control-plane work")
+        assert created == []
+        assert runtime.market_manager is None
+        assert runtime.broker is None
+
+    asyncio.run(scenario())
+
+
+def test_runtime_close_is_safe_after_manual_paper_stop():
+    runtime = FuturesRuntime()
+    runtime.stop_paper()
+
+    async def scenario():
+        await runtime.close()
+        assert runtime._closed is True
+        assert runtime.paper_worker.status()["running"] is False
+        assert runtime.paper_control.status()["armed"] is False
+        assert runtime.broker is None
+
+    asyncio.run(scenario())

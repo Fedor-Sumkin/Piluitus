@@ -675,3 +675,11 @@ connected to order routing.
 - Centralized action busy tracking. PAPER start/stop buttons are recalculated from authoritative worker/readiness state after each status refresh, so action completion cannot accidentally re-enable a control that must remain disabled.
 - Preserved manual-only PAPER start, local simulator execution, fail-closed readiness, and disabled LIVE routing. No trading or signal logic changed.
 - Added source-level regression checks for polling cadence, visibility handling, in-flight protection, freshness/error feedback and PAPER button-state integrity.
+
+
+### Stage 47 — closed-runtime control-plane guards
+
+- Contract refresh and market-data startup now reject requests after runtime shutdown with the stable FUTURES_RUNTIME_CLOSED reason, before touching broker/feed state.
+- The existing Finam connection action remains a harmless status read after closure and cannot construct a new broker client.
+- Added regression coverage for post-close connect/refresh/feed-start attempts and shutdown after an already-disarmed PAPER worker.
+- This closes a lifecycle edge case without changing the normal startup sequence, manual PAPER controls, local simulator boundary, or LIVE-disabled policy.
