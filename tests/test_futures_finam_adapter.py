@@ -592,6 +592,115 @@ def test_get_all_assets_marks_repeated_cursor_as_incomplete(monkeypatch):
     assert diagnostics["error_kind"] == "PAGINATION_CURSOR_LOOP"
 
 
+def test_get_all_assets_stops_between_pages_when_jwt_rotates(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "jwt-before"
+    calls = []
+
+    class Payload(dict):
+        def get(self, key, default=None):
+            value = super().get(key, default)
+            if key == "next_cursor":
+                client.jwt_token = "jwt-after"
+            return value
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return Payload({
+                "assets": [{"ticker": "SIH7", "mic": "RTSX"}],
+                "next_cursor": "page-2",
+            })
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            calls.append((dict(params or {}), headers["Authorization"]))
+            return Response()
+
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+    assets = asyncio.run(client.get_all_assets(max_pages=10))
+
+    assert [item["ticker"] for item in assets] == ["SIH7"]
+    assert len(calls) == 1
+    assert calls[0][1] == "Bearer jwt-before"
+    diagnostics = client._finam_all_assets_diagnostics
+    assert diagnostics["complete"] is False
+    assert diagnostics["pagination_truncated"] is True
+    assert diagnostics["stop_reason"] == "SESSION_CHANGED"
+    assert diagnostics["error_kind"] == "JWT_ROTATED_DURING_PAGINATION"
+    assert diagnostics["next_cursor_pending"] is True
+
+
+def test_get_all_assets_discards_page_returned_after_jwt_rotation(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "jwt-before"
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class AsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            calls.append((dict(params or {}), headers["Authorization"]))
+            if len(calls) == 1:
+                return Response({
+                    "assets": [{"ticker": "SIH7", "mic": "RTSX"}],
+                    "next_cursor": "page-2",
+                })
+            client.jwt_token = "jwt-after"
+            return Response({
+                "assets": [{"ticker": "EUZ7", "mic": "RTSX"}],
+                "next_cursor": "",
+            })
+
+    monkeypatch.setattr("exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient)
+    assets = asyncio.run(client.get_all_assets(max_pages=10))
+
+    assert [item["ticker"] for item in assets] == ["SIH7"]
+    assert len(calls) == 2
+    assert all(header == "Bearer jwt-before" for _, header in calls)
+    diagnostics = client._finam_all_assets_diagnostics
+    assert diagnostics["pages_scanned"] == 1
+    assert diagnostics["complete"] is False
+    assert diagnostics["pagination_truncated"] is True
+    assert diagnostics["stop_reason"] == "SESSION_CHANGED"
+    assert diagnostics["error_kind"] == "JWT_ROTATED_DURING_PAGINATION"
+    assert diagnostics["next_cursor_pending"] is True
+
+
 def test_get_all_assets_marks_http_failure_after_partial_page_as_incomplete(monkeypatch):
     import asyncio
     import httpx

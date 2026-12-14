@@ -165,6 +165,16 @@ class FinamAssetMetadataMixin:
         self._finam_all_assets_diagnostics = scan_diagnostics
 
         for page_number in range(page_limit):
+            # A pagination cursor belongs to the scan that produced it. Never
+            # continue a catalog with a rotated JWT, even if the new session
+            # can access the same endpoint.
+            if self.jwt_token != request_jwt:
+                scan_diagnostics.update(
+                    stop_reason="SESSION_CHANGED",
+                    error_kind="JWT_ROTATED_DURING_PAGINATION",
+                    next_cursor_pending=bool(cursor),
+                )
+                break
             params: dict[str, str] = {}
             if only_active:
                 params["only_active"] = "true"
@@ -175,13 +185,20 @@ class FinamAssetMetadataMixin:
                     response = await client.get(
                         url,
                         headers={
-                            "Authorization": f"Bearer {self.jwt_token}",
+                            "Authorization": f"Bearer {request_jwt}",
                             "Accept": "application/json",
                         },
                         params=params,
                     )
                     response.raise_for_status()
                     payload = response.json()
+                if self.jwt_token != request_jwt:
+                    scan_diagnostics.update(
+                        stop_reason="SESSION_CHANGED",
+                        error_kind="JWT_ROTATED_DURING_PAGINATION",
+                        next_cursor_pending=bool(cursor),
+                    )
+                    break
                 if not isinstance(payload, dict):
                     scan_diagnostics.update(
                         stop_reason="INVALID_RESPONSE",
@@ -231,6 +248,13 @@ class FinamAssetMetadataMixin:
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
             except httpx.HTTPStatusError as exc:
+                if self.jwt_token != request_jwt:
+                    scan_diagnostics.update(
+                        stop_reason="SESSION_CHANGED",
+                        error_kind="JWT_ROTATED_DURING_PAGINATION",
+                        next_cursor_pending=bool(cursor),
+                    )
+                    break
                 if exc.response.status_code == 401 and page_number == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         request_jwt = self.jwt_token

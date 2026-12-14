@@ -604,3 +604,12 @@ connected to order routing.
 - The adapter does not call GetAccount/GetOrders when account discovery fails or returns an invalid identifier. The local PAPER orders, positions, fees and PnL remain unchanged.
 - Added regression coverage for discovery exceptions, multiple accounts, malformed IDs, booleans, empty values and absent IDs.
 - The feature remains read-only and does not tie the external broker account's holdings to local PAPER trading state.
+
+
+### Stage 39 — single-session Finam contract catalog pagination
+
+- Pinned every AllAssets page request to the JWT captured for the current scan instead of reading a potentially rotated token between pages.
+- Detects JWT changes before a page request, after a response, and on HTTP failure. A mixed-session catalog is reported as incomplete with a sanitized SESSION_CHANGED diagnostic and a pending-cursor flag.
+- Responses returned after the session changed are discarded before their asset rows are merged into the catalog.
+- Preserved first-page 401 refresh behavior: a successful refresh restarts the scan from its first page under the new token.
+- Added regression tests for rotation between pages and during an in-flight page response. Contract refresh remains fail-closed when catalog discovery is incomplete.
