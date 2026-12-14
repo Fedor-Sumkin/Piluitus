@@ -594,3 +594,13 @@ connected to order routing.
 - Added explicit assertions that a partial exit retains its reason, report status, unfilled quantity, and position-cycle identity in the sidecar before the next retry.
 - Added diagnostic readiness assertions before the interrupted-start recovery test arms the worker, so stale/missing feed or contract readiness is surfaced with its exact blocker rather than a generic start error.
 - No readiness conditions were loosened; local PAPER-only execution remains mandatory.
+
+
+### Stage 38 — fail-closed Finam account discovery boundary
+
+- Finam account reconciliation no longer stringifies arbitrary discovery results or proceeds with a list/dict/boolean as though it were one account ID.
+- Account discovery transport failures, missing methods, empty identifiers and ambiguous/invalid return shapes now produce a structured BLOCKED reconciliation result.
+- Each failed attempt is persisted in the metadata-only reconciliation history with a sanitized reason code. Exception messages and raw broker payloads are not included.
+- The adapter does not call GetAccount/GetOrders when account discovery fails or returns an invalid identifier. The local PAPER orders, positions, fees and PnL remain unchanged.
+- Added regression coverage for discovery exceptions, multiple accounts, malformed IDs, booleans, empty values and absent IDs.
+- The feature remains read-only and does not tie the external broker account's holdings to local PAPER trading state.

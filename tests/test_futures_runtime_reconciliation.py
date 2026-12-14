@@ -63,6 +63,120 @@ def test_runtime_performs_read_only_account_reconciliation_and_persists_audit(tm
     asyncio.run(scenario())
 
 
+def test_account_discovery_transport_failure_is_sanitized_and_persisted(tmp_path):
+    class FailingDiscoveryFinam(FakeFinam):
+        def __init__(self):
+            self.account_reads = 0
+            self.order_reads = 0
+
+        async def discover_accounts(self):
+            raise RuntimeError("sensitive-session-payload")
+
+        async def get_account(self, account_id):
+            self.account_reads += 1
+            raise AssertionError("account read must not follow failed discovery")
+
+        async def get_orders(self, account_id):
+            self.order_reads += 1
+            raise AssertionError("order read must not follow failed discovery")
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        finam = FailingDiscoveryFinam()
+        runtime.broker = finam
+        runtime._connected = True
+        before = runtime.paper_state.export_state()
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert result["source"] == "FINAM_ACCOUNT_DISCOVERY"
+            assert result["snapshot_complete"] is False
+            assert result["reasons"] == ["FINAM_ACCOUNT_DISCOVERY_FAILED:RuntimeError"]
+            assert "sensitive-session-payload" not in repr(result)
+            assert result["read_only"] is True
+            assert result["state_repair_performed"] is False
+            assert result["order_actions_performed"] is False
+            assert finam.account_reads == 0
+            assert finam.order_reads == 0
+            assert runtime.paper_state.export_state() == before
+            history = runtime.paper_state.reconciliation_history(limit=5)
+            assert len(history) == 1
+            assert history[0]["source"] == "FINAM_ACCOUNT_DISCOVERY"
+            assert history[0]["trusted"] is False
+            assert history[0]["consistent"] is False
+            assert history[0]["reasons"] == ("FINAM_ACCOUNT_DISCOVERY_FAILED:RuntimeError",)
+            assert runtime.status()["paper"]["account_reconciliation"]["audit_id"] == result["audit_id"]
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("discovered", "expected_reason"),
+    [
+        (["DEMO-ACCOUNT", "OTHER-ACCOUNT"], "FINAM_ACCOUNT_ID_AMBIGUOUS_OR_INVALID"),
+        ({"account_id": "DEMO-ACCOUNT"}, "FINAM_ACCOUNT_ID_AMBIGUOUS_OR_INVALID"),
+        (True, "FINAM_ACCOUNT_ID_AMBIGUOUS_OR_INVALID"),
+        ("   ", "FINAM_ACCOUNT_ID_EMPTY"),
+        (None, "FINAM_ACCOUNT_ID_AMBIGUOUS_OR_INVALID"),
+    ],
+)
+def test_account_discovery_requires_one_unambiguous_identifier(
+    tmp_path, discovered, expected_reason,
+):
+    class AmbiguousDiscoveryFinam(FakeFinam):
+        def __init__(self):
+            self.account_reads = 0
+            self.order_reads = 0
+
+        async def discover_accounts(self):
+            return discovered
+
+        async def get_account(self, account_id):
+            self.account_reads += 1
+            raise AssertionError("account read must not follow invalid discovery")
+
+        async def get_orders(self, account_id):
+            self.order_reads += 1
+            raise AssertionError("order read must not follow invalid discovery")
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        finam = AmbiguousDiscoveryFinam()
+        runtime.broker = finam
+        runtime._connected = True
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "BLOCKED"
+            assert result["trusted"] is False
+            assert result["consistent"] is False
+            assert result["reasons"] == [expected_reason]
+            assert result["snapshot_complete"] is False
+            assert finam.account_reads == 0
+            assert finam.order_reads == 0
+            history = runtime.paper_state.latest_reconciliation()
+            assert history is not None
+            assert history["source"] == "FINAM_ACCOUNT_DISCOVERY"
+            assert history["reasons"] == (expected_reason,)
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())
+
+
 def test_runtime_refuses_account_reconciliation_without_finam_authentication(tmp_path):
     async def scenario():
         runtime = FuturesRuntime(

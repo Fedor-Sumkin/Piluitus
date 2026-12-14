@@ -403,6 +403,41 @@ class FuturesRuntime:
             "registry": self._contract_summary(),
         }
 
+    def _record_blocked_account_discovery(self, reason: str) -> dict[str, Any]:
+        """Persist a sanitized failed account-discovery attempt without reading account data."""
+        if self.paper_state is None:
+            raise RuntimeError("Futures PAPER state database is not configured")
+        attempted_at = datetime.now(timezone.utc)
+        audit_id = self.paper_state.record_reconciliation(
+            source="FINAM_ACCOUNT_DISCOVERY",
+            trusted=False,
+            consistent=False,
+            reasons=(reason,),
+            observed_at=None,
+            attempted_at=attempted_at,
+        )
+        payload = {
+            "status": "BLOCKED",
+            "trusted": False,
+            "consistent": False,
+            "source": "FINAM_ACCOUNT_DISCOVERY",
+            "account_scope": "BLOCKED",
+            "observed_at": None,
+            "audit_id": audit_id,
+            "snapshot_complete": False,
+            "snapshot_reasons": [reason],
+            "reasons": [reason],
+            "positions_count": None,
+            "orders_count": None,
+            "read_only": True,
+            "state_repair_performed": False,
+            "order_actions_performed": False,
+            "restored_from_history": False,
+            "freshness": "NO_ACCOUNT_SNAPSHOT",
+        }
+        self._last_account_reconciliation = payload
+        return payload
+
     async def reconcile_account(self) -> dict[str, Any]:
         """Read-only Finam account comparison; never repairs state or routes orders."""
         if not self._connected or self.broker is None:
@@ -411,10 +446,28 @@ class FuturesRuntime:
             raise RuntimeError("Futures PAPER state database is not configured")
         discover = getattr(self.broker, "discover_accounts", None)
         if not callable(discover):
-            raise RuntimeError("Finam account discovery is unavailable")
-        account_id = str(await discover() or "").strip()
+            return self._record_blocked_account_discovery(
+                "FINAM_ACCOUNT_DISCOVERY_UNAVAILABLE"
+            )
+        try:
+            discovered_account_id = await discover()
+        except Exception as exc:
+            # Do not expose broker exception messages or response payloads:
+            # they may contain account/session details. Persist only the type.
+            return self._record_blocked_account_discovery(
+                f"FINAM_ACCOUNT_DISCOVERY_FAILED:{type(exc).__name__}"
+            )
+        if isinstance(discovered_account_id, bool) or not isinstance(
+            discovered_account_id, (str, int)
+        ):
+            return self._record_blocked_account_discovery(
+                "FINAM_ACCOUNT_ID_AMBIGUOUS_OR_INVALID"
+            )
+        account_id = str(discovered_account_id).strip()
         if not account_id:
-            raise RuntimeError("No unambiguous Finam account is authorized for the configured demo/live mode")
+            return self._record_blocked_account_discovery(
+                "FINAM_ACCOUNT_ID_EMPTY"
+            )
         snapshot = await fetch_finam_account_snapshot(client=self.broker, account_id=account_id)
         now = datetime.now(timezone.utc)
         result = reconcile_futures_account(
