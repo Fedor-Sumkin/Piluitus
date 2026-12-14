@@ -762,3 +762,10 @@ connected to order routing.
 - Ingress is fenced as soon as the stop event is set; late callbacks are counted as session-dropped and cannot repopulate the queue during shutdown.
 - Added regression coverage for pending-event drain, queue task accounting, late-ingress rejection and reopening ingress for a fresh explicit session.
 - This is lifecycle/telemetry hardening only. No strategy, risk thresholds, contract metadata, PAPER fills or LIVE execution policy changed.
+
+
+### Stage 57 — serialized market-data start/stop and clean restart
+
+- Added an application-level concurrency regression test for simultaneous market-feed starts and a stop request while startup is still in flight.
+- Verifies the control-plane lock creates exactly one manager, prevents duplicate stream starts, serializes stop after startup, and permits a later explicit start to create a fresh manager rather than reusing the stopped session.
+- The test also exercises orderly cleanup after the restarted session. No automatic PAPER re-arm, strategy/risk change, contract inference, broker order routing, or LIVE enablement.

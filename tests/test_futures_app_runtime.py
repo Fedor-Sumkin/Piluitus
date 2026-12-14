@@ -1355,6 +1355,76 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         runtime.stop_paper()
 
 
+
+def test_market_data_start_stop_control_plane_is_serialized_and_restartable(monkeypatch) -> None:
+    from app import runtime as runtime_module
+
+    created = []
+    start_entered = asyncio.Event()
+    release_start = asyncio.Event()
+
+    class ControlledMarketManager:
+        def __init__(self, broker, on_event, **kwargs):
+            self.state = "CREATED"
+            self.start_calls = 0
+            self.stop_calls = 0
+            created.append(self)
+
+        async def start(self, symbols):
+            self.start_calls += 1
+            self.state = "STARTING"
+            start_entered.set()
+            await release_start.wait()
+            self.state = "RUNNING"
+            return self.status()
+
+        async def stop(self):
+            self.stop_calls += 1
+            self.state = "STOPPED"
+            return self.status()
+
+        def status(self):
+            return {"status": self.state, "connected": self.state == "RUNNING"}
+
+    monkeypatch.setattr(runtime_module, "FuturesMarketDataManager", ControlledMarketManager)
+    runtime = FuturesRuntime(finam_token="test-token", broker_factory=FakeBroker)
+    runtime.subscription_symbols = lambda: ("RIH7@RTSX",)
+    runtime.diagnostic_subscription_symbols = lambda: ()
+
+    async def scenario():
+        await runtime.connect_finam()
+        first_start = asyncio.create_task(runtime.start_market_data())
+        await start_entered.wait()
+        second_start = asyncio.create_task(runtime.start_market_data())
+        stop = asyncio.create_task(runtime.stop_market_data())
+        await asyncio.sleep(0)
+        assert len(created) == 1
+        assert created[0].start_calls == 1
+        release_start.set()
+
+        first_status, second_status, stopped_status = await asyncio.gather(
+            first_start, second_start, stop
+        )
+        assert first_status["status"] == "RUNNING"
+        assert second_status["status"] == "RUNNING"
+        assert stopped_status["status"] == "STOPPED"
+        assert len(created) == 1
+        assert created[0].start_calls == 1
+        assert created[0].stop_calls == 1
+
+        restarted = await runtime.start_market_data()
+        assert restarted["status"] == "RUNNING"
+        assert len(created) == 2
+        assert created[1] is runtime.market_manager
+        assert created[1] is not created[0]
+        assert created[1].start_calls == 1
+        assert created[0].state == "STOPPED"
+
+        await runtime.stop_market_data()
+        await runtime.close()
+
+    asyncio.run(scenario())
+
 def test_closed_runtime_rejects_new_finam_and_market_data_work():
     created = []
 
