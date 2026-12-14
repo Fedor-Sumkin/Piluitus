@@ -567,3 +567,8 @@ connected to order routing.
 - Replaced zero-quantity second book levels (rejected by the normalized Order Flow book contract) with positive executable depth.
 - The app-level test now verifies a valid two-contract partial-position profit exit from a four-contract position, followed by a separate final target exit of the remaining two contracts.
 - The dedicated exit-manager suite continues to cover under-depth partial execution and retries, so the full test coverage still includes both partial-position closes and liquidity-limited fills.
+### Stage 36 CI correction — permit partial exit above the verified minimum quantity
+
+- Corrected the test contract minimum quantity from four to one. The prior fixture correctly caused the exit manager to skip a two-contract partial close because both the exit request and remaining position were below the contract minimum of four.
+- The 0.5% test risk budget still selects a four-contract initial position; the corrected minimum permits its two-contract partial exit and two-contract final exit.
+- Production exit sizing and minimum-quantity enforcement are unchanged.

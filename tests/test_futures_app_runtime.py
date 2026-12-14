@@ -1123,7 +1123,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
         tick_value_source="MOEX_OFFICIAL",
-        quantity_step=1, minimum_quantity=4,
+        quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
         is_tradable=True, metadata_source="FINAM+MOEX",
