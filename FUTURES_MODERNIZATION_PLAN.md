@@ -506,3 +506,10 @@ connected to order routing.
 - Invalid profiles now prevent a contract from counting as ready, so the operator cannot arm a worker that is guaranteed to reject its first execution.
 - Added regression coverage for fractional, negative, non-finite, boolean and malformed adverse-selection values, plus accepted integral values. The app integration fixture now uses a valid whole-tick adverse-selection profile.
 - No relaxation of execution checks, no live routing and no change to default-disabled PAPER policy.
+
+
+### Stage 33 — application startup recovery of interrupted PAPER execution
+
+- Added an application-level recovery test using the real SQLite PAPER store and immutable simulator report: the test interrupts a two-fill commit after the first persisted fill, leaving a valid recoverable PARTIAL order.
+- On the next explicit application start, runtime must replay the missing report fill before creating/arming the worker. The test verifies terminal order status, exact filled quantity, restored position, fee aggregate, full ledger audit and explicit operator arming.
+- The worker remains local-simulator-only; no broker order routing or automatic process startup is involved.

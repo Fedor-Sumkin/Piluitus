@@ -921,3 +921,143 @@ def test_failed_contract_refresh_invalidates_previous_metadata():
     assert diagnostics["discovery"]["status"] == "REFRESH_FAILED"
     assert diagnostics["discovery"]["error_kind"] == "RuntimeError"
     assert runtime.subscription_symbols() == ()
+
+
+def test_application_recovers_interrupted_paper_execution_before_worker_start(tmp_path):
+    from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
+    from futures.paper_service import FuturesPaperExecutionService
+
+    symbol = "RIH7@RTSX"
+    unit_map = {
+        "RIH7": {
+            "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1, "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.01", "max_daily_loss_pct": "0.02",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {symbol: {
+            "currency": "RUB",
+            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "execution_profiles": {symbol: {
+            "stop_distance_ticks": 5, "slippage_ticks_per_side": "0.1",
+            "latency_ms": "5", "adverse_selection_ticks": "0",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "exit_profiles": {symbol: {
+            "stop_distance_ticks": 5, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "2", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    }
+    sessions = {symbol: {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+    }}
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=unit_map,
+        paper_config=paper_config,
+        session_calendars=sessions,
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+            "max_book_age_sec": 1.5,
+        },
+    )
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="MOEX_OFFICIAL",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True, metadata_source="FINAM+MOEX",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+
+    # Persist an immutable two-fill report, then simulate process death after
+    # only its first fill has reached the durable ledger.
+    report = FuturesPaperExecutionReport(
+        symbol=symbol,
+        side="BUY",
+        requested_quantity=2,
+        filled_quantity=2,
+        remaining_quantity=0,
+        status="FILLED",
+        average_price=Decimal("120"),
+        total_fee=Decimal("2"),
+        fills=(
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH"),
+        ),
+        latency_ms=Decimal("5"),
+        adverse_selection_ticks=Decimal("0"),
+        reason="RECOVERY_TEST",
+        slippage_ticks=Decimal("0"),
+    )
+    service = FuturesPaperExecutionService(runtime.paper_state)
+    original_apply = runtime.paper_state.apply_fill
+    calls = 0
+
+    def interrupt_before_second_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated process crash between fills")
+        return original_apply(**kwargs)
+
+    runtime.paper_state.apply_fill = interrupt_before_second_fill
+    try:
+        try:
+            service.commit_report(
+                spec=spec, order_id="app-startup-recovery", report=report,
+            )
+        except RuntimeError as exc:
+            assert "between fills" in str(exc)
+        else:
+            raise AssertionError("the simulated interruption must occur")
+    finally:
+        runtime.paper_state.apply_fill = original_apply
+
+    interrupted = runtime.paper_state.get_order("app-startup-recovery")
+    assert interrupted.status == "PARTIAL"
+    assert interrupted.filled_quantity == 1
+    assert runtime.paper_state.get_position(symbol).quantity == 1
+    assert runtime.paper_state.audit_ledger().consistent
+
+    # Start-up must recover the missing immutable-report fill before arming.
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+    started = runtime.start_paper()
+    recovered = runtime.paper_state.get_order("app-startup-recovery")
+    position = runtime.paper_state.get_position(symbol)
+    assert recovered.status == "FILLED"
+    assert recovered.filled_quantity == 2
+    assert position.quantity == 2
+    assert runtime.paper_state.portfolio_totals()["fees_total"] == Decimal("2")
+    assert runtime.paper_state.audit_ledger().consistent
+    assert started["worker_started"] is True
+    assert started["execution_routed"] is False
+    assert started["execution_mode"] == "LOCAL_PAPER_SIMULATOR_ONLY"
+    assert runtime.paper_control.status()["armed"] is True
+    runtime.stop_paper()
+    assert runtime.paper_control.status()["armed"] is False
