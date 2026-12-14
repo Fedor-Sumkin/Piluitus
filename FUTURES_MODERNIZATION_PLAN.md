@@ -475,3 +475,10 @@ connected to order routing.
 - Extended the application-runtime integration test to drive a controlled SHADOW_READY observation through the actual event callback, worker, portfolio sizing, gate, local simulator, durable order/fill/position ledger and post-fill audit.
 - Added a repeated READY event assertion: one signal episode creates only one PAPER order and cannot duplicate the position. The test explicitly verifies LOCAL_PAPER_SIMULATOR_ONLY and disabled order submission.
 - No network order-routing path, automatic startup, Telegram behavior or LIVE permission was added.
+
+### Stage 32 CI correction — assert depth-realistic PAPER fills
+
+- Corrected the application integration test to accept both a fully filled order and a legitimate partial fill from the supplied finite depth snapshot.
+- The assertion now reads the durable order's filled_quantity and cross-checks the persisted position quantity. It no longer calls a non-existent list_fills convenience method.
+- This preserves the intended end-to-end guarantee: a positive simulator fill must be reflected in exactly one durable order and one position, repeated READY updates must not duplicate it, and the ledger audit must remain consistent.
+- No production code or execution policy changed.

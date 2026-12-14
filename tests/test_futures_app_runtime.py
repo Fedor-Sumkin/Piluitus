@@ -301,21 +301,25 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     try:
         runtime._on_market_event(_valid_book_event(time.monotonic()))
         first_worker_status = runtime.paper_worker.status()
-        assert first_worker_status["counts"]["paper_filled"] == 1
-        assert first_worker_status["last_result"]["status"] == "PAPER_FILLED"
-        assert len(runtime.paper_state.list_orders()) == 1
-        assert len(runtime.paper_state.list_fills()) == 1
+        assert first_worker_status["counts"]["signals_processed"] == 1
+        assert first_worker_status["last_result"]["status"] in {
+            "PAPER_FILLED", "PAPER_PARTIAL_CANCELLED",
+        }, first_worker_status
+        orders = runtime.paper_state.list_orders()
+        assert len(orders) == 1
+        order = orders[0]
+        assert order.filled_quantity > 0
         position = runtime.paper_state.get_position(symbol)
         assert position is not None
         assert position.side == "BUY"
-        assert position.quantity >= 1
+        assert position.quantity == order.filled_quantity
         assert runtime.paper_state.audit_ledger().consistent
 
         # A second READY update in the same episode must not create another
         # order, even when it arrives with a new market-data event.
         runtime._on_market_event(_valid_book_event(time.monotonic()))
         duplicate_worker_status = runtime.paper_worker.status()
-        assert duplicate_worker_status["counts"]["paper_filled"] == 1
+        assert duplicate_worker_status["counts"]["signals_processed"] == 1
         assert duplicate_worker_status["counts"]["ready_updates_deduplicated"] == 1
         assert len(runtime.paper_state.list_orders()) == 1
         assert runtime.paper_state.get_position(symbol).quantity == position.quantity
