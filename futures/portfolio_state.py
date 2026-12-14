@@ -768,7 +768,9 @@ class FuturesPaperStateStore:
 
         with self._connect() as db:
             db.execute("BEGIN")
-            integrity_rows = db.execute("PRAGMA quick_check").fetchall()
+            # Full integrity_check additionally validates index/table consistency
+            # and UNIQUE constraints; quick_check intentionally skips some checks.
+            integrity_rows = db.execute("PRAGMA integrity_check").fetchall()
             for row in integrity_rows:
                 result = str(row[0])
                 if result.lower() != "ok":
@@ -989,6 +991,16 @@ class FuturesPaperStateStore:
             ]
             if report_fk_contract != expected_report_fk_contract:
                 issues.append("INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id")
+
+            # The report-to-order link is the sole declared FK in the current
+            # PAPER ledger schema. Unexpected relationships are schema drift,
+            # even when the current rows happen not to violate them.
+            for table_name in sorted(required_tables - {"paper_execution_reports"}):
+                unexpected = db.execute(
+                    f"PRAGMA foreign_key_list('{table_name}')"
+                ).fetchall()
+                if unexpected:
+                    issues.append(f"UNEXPECTED_LEDGER_FOREIGN_KEY:{table_name}")
             foreign_key_violations = db.execute("PRAGMA foreign_key_check").fetchall()
             for violation in foreign_key_violations:
                 issues.append(

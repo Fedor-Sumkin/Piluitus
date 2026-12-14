@@ -773,6 +773,42 @@ def test_ledger_audit_rejects_noncanonical_execution_report_foreign_key_actions(
     assert "INVALID_LEDGER_FOREIGN_KEY:paper_execution_reports.order_id" in report.issues
 
 
+def test_ledger_audit_rejects_unexpected_foreign_key_on_core_table(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TABLE trade_outcomes")
+        db.execute(
+            """CREATE TABLE trade_outcomes(
+                   close_fill_id TEXT PRIMARY KEY,
+                   symbol TEXT NOT NULL REFERENCES positions(symbol),
+                   realized_pnl TEXT NOT NULL,
+                   closed_at TEXT NOT NULL
+               )"""
+        )
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "UNEXPECTED_LEDGER_FOREIGN_KEY:trade_outcomes" in report.issues
+
+
+def test_ledger_audit_uses_full_sqlite_integrity_check(tmp_path, monkeypatch):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    original_connect = store._connect
+    statements = []
+
+    def traced_connect():
+        connection = original_connect()
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    monkeypatch.setattr(store, "_connect", traced_connect)
+    report = store.audit_ledger()
+
+    assert report.consistent
+    assert any("PRAGMA integrity_check" in statement for statement in statements)
+    assert not any("PRAGMA quick_check" in statement for statement in statements)
+
+
 def test_ledger_audit_detects_foreign_key_violations(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     with sqlite3.connect(store.database_path) as db:

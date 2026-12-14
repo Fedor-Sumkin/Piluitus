@@ -429,3 +429,11 @@ connected to order routing.
 - Added a regression test proving that a changed ON UPDATE action is detected even when the expected parent and ON DELETE CASCADE remain present.
 - Existing `PRAGMA foreign_key_check` orphan detection remains in place and runs within the same read snapshot.
 - No schema migration or automatic repair is performed. PAPER simulation, Finam connectivity, order routing, and LIVE behavior are unchanged.
+
+
+### Stage 29 — full SQLite integrity and closed foreign-key inventory
+
+- Replaced the lightweight `quick_check` with full `integrity_check`, which also validates index/table consistency and UNIQUE constraints that the quick variant omits.
+- The audit now rejects unexpected foreign-key declarations on core ledger tables; the execution-report-to-order relationship remains the only declared core FK under the current schema contract.
+- Added regression coverage for an unexpected relationship on trade outcomes and for invoking the full integrity pragma.
+- All checks remain read-only and execute within the existing audit snapshot. No automatic repair, schema migration, PAPER execution change, Finam routing change, or LIVE enablement.
