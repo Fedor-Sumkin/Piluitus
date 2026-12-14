@@ -1423,3 +1423,82 @@ def test_ledger_audit_requires_lookup_indexes(tmp_path, table, index_name, issue
     report = store.audit_ledger()
     assert not report.consistent
     assert issue in report.issues
+
+
+
+def test_ledger_audit_detects_missing_exit_sidecar_column_without_sqlite_error(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.executescript("""
+            CREATE TABLE futures_paper_exit_state (
+                symbol TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL, state_version INTEGER NOT NULL
+                    CHECK(state_version > 0)
+            );
+            CREATE TABLE futures_paper_exit_outcomes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL, payload_json TEXT NOT NULL
+            );
+        """)
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "MISSING_EXIT_SIDECAR_COLUMN:futures_paper_exit_outcomes:created_at" in report.issues
+
+
+def test_ledger_audit_detects_missing_exit_state_version_check(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.executescript("""
+            CREATE TABLE futures_paper_exit_state (
+                symbol TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL, state_version INTEGER NOT NULL
+            );
+            CREATE TABLE futures_paper_exit_outcomes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL, payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "MISSING_EXIT_STATE_VERSION_CHECK" in report.issues
+
+
+@pytest.mark.parametrize(
+    ("table", "replacement_sql", "issue_fragment"),
+    [
+        (
+            "positions",
+            """CREATE TABLE positions (
+                symbol TEXT PRIMARY KEY, side TEXT NOT NULL,
+                quantity INTEGER NOT NULL, average_entry_price TEXT NOT NULL,
+                entry_fees_remaining TEXT NOT NULL, realized_pnl TEXT NOT NULL,
+                margin_reserved TEXT NOT NULL, updated_at TEXT NOT NULL
+            )""",
+            "MISSING_LEDGER_CHECK:positions:check(side in ('buy','sell'))",
+        ),
+        (
+            "reconciliation_events",
+            """CREATE TABLE reconciliation_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                attempted_at TEXT NOT NULL, source TEXT NOT NULL, observed_at TEXT,
+                trusted INTEGER NOT NULL, consistent INTEGER NOT NULL,
+                reasons_json TEXT NOT NULL
+            )""",
+            "MISSING_LEDGER_CHECK:reconciliation_events:check(trusted in (0,1))",
+        ),
+    ],
+)
+def test_ledger_audit_detects_removed_safety_check_constraints(
+    tmp_path, table, replacement_sql, issue_fragment,
+):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute(f"DROP TABLE {table}")
+        db.execute(replacement_sql)
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert issue_fragment in report.issues

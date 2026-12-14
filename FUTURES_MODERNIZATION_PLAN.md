@@ -396,3 +396,11 @@ connected to order routing.
 - The audit checks exact indexed column order, uniqueness and partial-index flags; a same-name index over the wrong columns or with weakened/altered semantics is rejected.
 - Added regression tests for missing indexes and same-name wrong-column replacements across all three history indexes.
 - Index validation remains read-only and fail-closed. Initialization remains responsible for creating expected indexes; audit never repairs a damaged database. No accounting, Finam routing, PAPER execution or LIVE behavior changed.
+
+
+### Stage 26 — safety CHECK and exit-sidecar schema contract
+
+- Extended the read-only ledger audit to inspect normalized SQLite table definitions for safety-critical CHECK constraints on position/order sides and quantities, account singleton identity, and reconciliation trust/consistency flags.
+- Added complete schema validation for both exit sidecar tables: required columns, NOT NULL declarations, exact primary keys, and the positive state-version CHECK. A partial or malformed sidecar schema now returns explicit blockers before sidecar SELECTs, avoiding raw SQLite missing-column errors.
+- Added regression tests for removed core CHECK constraints, missing sidecar columns and a weakened state-version constraint.
+- Audit remains read-only and fail-closed; schema creation/migration remains in the existing store initialization paths. No accounting formulas, Finam integration, worker start policy, PAPER routing or LIVE execution changed.

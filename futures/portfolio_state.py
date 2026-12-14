@@ -1005,6 +1005,90 @@ class FuturesPaperStateStore:
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
+            sidecar_names = {
+                "futures_paper_exit_state", "futures_paper_exit_outcomes"
+            }
+            present_sidecars = sidecar_names & sidecar_tables
+            sidecar_schema_blocked = False
+            if present_sidecars and present_sidecars != sidecar_names:
+                issues.append("PAPER_EXIT_SIDECAR_SCHEMA_INCOMPLETE")
+                sidecar_schema_blocked = True
+
+            sidecar_contracts = {
+                "futures_paper_exit_state": {
+                    "columns": {"symbol", "payload_json", "updated_at", "state_version"},
+                    "not_null": {"payload_json", "updated_at", "state_version"},
+                    "primary_key": ["symbol"],
+                },
+                "futures_paper_exit_outcomes": {
+                    "columns": {"id", "symbol", "payload_json", "created_at"},
+                    "not_null": {"symbol", "payload_json", "created_at"},
+                    "primary_key": ["id"],
+                },
+            }
+            if present_sidecars == sidecar_names:
+                for table_name, contract in sidecar_contracts.items():
+                    column_rows = db.execute(
+                        f"PRAGMA table_info('{table_name}')"
+                    ).fetchall()
+                    actual_columns = {str(column["name"]) for column in column_rows}
+                    for missing in sorted(contract["columns"] - actual_columns):
+                        issues.append(f"MISSING_EXIT_SIDECAR_COLUMN:{table_name}:{missing}")
+                        sidecar_schema_blocked = True
+                    primary_key = [
+                        str(column["name"])
+                        for column in sorted(
+                            column_rows, key=lambda column: int(column["pk"])
+                        )
+                        if int(column["pk"]) > 0
+                    ]
+                    if primary_key != contract["primary_key"]:
+                        issues.append(f"INVALID_EXIT_SIDECAR_PRIMARY_KEY:{table_name}")
+                        sidecar_schema_blocked = True
+                    for column in column_rows:
+                        name = str(column["name"])
+                        if name in contract["not_null"] and int(column["notnull"]) != 1:
+                            issues.append(
+                                f"INVALID_EXIT_SIDECAR_NOT_NULL:{table_name}:{name}"
+                            )
+                            sidecar_schema_blocked = True
+                    if table_name == "futures_paper_exit_state":
+                        definition = db.execute(
+                            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                            (table_name,),
+                        ).fetchone()
+                        normalized_sql = " ".join(
+                            str(definition["sql"] or "").lower().replace('"', "").split()
+                        ) if definition else ""
+                        if "check(state_version > 0)" not in normalized_sql:
+                            issues.append("MISSING_EXIT_STATE_VERSION_CHECK")
+                            sidecar_schema_blocked = True
+
+            # Validate safety-critical CHECK clauses by their normalized SQL
+            # contract. PRAGMA table_info alone does not expose CHECK semantics.
+            check_contracts = {
+                "positions": ("check(side in ('buy','sell'))", "check(quantity > 0)"),
+                "orders": ("check(side in ('buy','sell'))", "check(quantity > 0)"),
+                "account": ("check(singleton = 1)",),
+                "reconciliation_events": (
+                    "check(trusted in (0,1))", "check(consistent in (0,1))",
+                ),
+            }
+            for table_name, fragments in check_contracts.items():
+                definition = db.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                    (table_name,),
+                ).fetchone()
+                normalized_sql = " ".join(
+                    str(definition["sql"] or "").lower().replace('"', "").split()
+                ) if definition else ""
+                for fragment in fragments:
+                    if fragment not in normalized_sql:
+                        issues.append(f"MISSING_LEDGER_CHECK:{table_name}:{fragment}")
+                        schema_blocked = True
+            if schema_blocked or sidecar_schema_blocked:
+                return FuturesPaperReconciliation(False, tuple(issues))
+
             exit_state_rows = (
                 db.execute(
                     "SELECT symbol,payload_json,updated_at,state_version "
@@ -1019,10 +1103,6 @@ class FuturesPaperStateStore:
                 ).fetchall()
                 if "futures_paper_exit_outcomes" in sidecar_tables else []
             )
-            if bool({"futures_paper_exit_state", "futures_paper_exit_outcomes"} & sidecar_tables) and not {
-                "futures_paper_exit_state", "futures_paper_exit_outcomes"
-            }.issubset(sidecar_tables):
-                issues.append("PAPER_EXIT_SIDECAR_SCHEMA_INCOMPLETE")
 
         def audit_unique_keys(rows: Sequence[sqlite3.Row], field: str, table: str) -> None:
             seen: set[str] = set()
