@@ -159,9 +159,6 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIsNone(captured["params"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_get_asset_schedule_preserves_exact_futures_mic(self):
         client = FinamBrokerClient(token="test-token")
@@ -185,6 +182,52 @@ if __name__ == "__main__":
         client._request_asset_schedule = _request
         payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
 
-        self.assertEqual(captured["url"], "https://api.finam.ru/v1/assets/RIH7@RTSX/schedule")
+        self.assertEqual(
+            captured["url"],
+            "https://api.finam.ru/v1/assets/RIH7@RTSX/schedule",
+        )
         self.assertEqual(captured["jwt"], "test-jwt")
         self.assertEqual(payload["symbol"], "RIH7@RTSX")
+
+    def test_get_asset_schedule_normalizes_exact_symbol_and_preserves_legacy_mic(self):
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        requested = []
+
+        async def _request(url, jwt_token):
+            requested.append(url)
+            symbol = url.split("/v1/assets/", 1)[1].split("/schedule", 1)[0]
+            return {"symbol": symbol, "sessions": []}
+
+        client._request_asset_schedule = _request
+        futures = asyncio.run(client.get_asset_schedule(" rih7@rtsx "))
+        stock = asyncio.run(client.get_asset_schedule("sber"))
+
+        self.assertEqual(futures["symbol"], "RIH7@RTSX")
+        self.assertEqual(stock["symbol"], "SBER@MISX")
+        self.assertEqual(
+            requested,
+            [
+                "https://api.finam.ru/v1/assets/RIH7@RTSX/schedule",
+                "https://api.finam.ru/v1/assets/SBER@MISX/schedule",
+            ],
+        )
+
+    def test_get_asset_schedule_rejects_malformed_qualified_symbols(self):
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        requested = []
+
+        async def _request(url, jwt_token):
+            requested.append(url)
+            return {"symbol": "X@RTSX", "sessions": []}
+
+        client._request_asset_schedule = _request
+        for symbol in ("@RTSX", "RIH7@", "RI H7@RTSX", "RIH7@RT SX", "RIH7@RTSX@MISX"):
+            self.assertIsNone(asyncio.run(client.get_asset_schedule(symbol)))
+
+        self.assertEqual(requested, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1101,8 +1101,14 @@ class FinamAssetMetadataMixin:
         if not raw_symbol:
             return None
         if raw_symbol.count("@") == 1:
-            symbol, mic = raw_symbol.split("@", 1)
-            if not normalized_ticker or not mic or any(ch.isspace() for ch in raw_symbol):
+            normalized_ticker, mic = (
+                part.strip().upper() for part in raw_symbol.split("@", 1)
+            )
+            if (
+                not normalized_ticker
+                or not mic
+                or any(ch.isspace() for ch in raw_symbol)
+            ):
                 return None
             symbol = f"{normalized_ticker}@{mic}"
         elif "@" not in raw_symbol and not any(ch.isspace() for ch in raw_symbol):
