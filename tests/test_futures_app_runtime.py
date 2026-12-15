@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.factory import create_app
@@ -1435,12 +1435,22 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         },
     })()
 
+    # Windows CI clocks can expose coarse wall/monotonic resolution. Keep
+    # both feed sequence watermarks deterministic while preserving realistic age.
+    event_received = time.monotonic()
+    event_time = datetime.now(timezone.utc)
+    event_index = 0
+
     def book_event(bids, asks):
+        nonlocal event_index
+        event_index += 1
         return {
             "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
             "bid_levels": bids, "ask_levels": asks, "book_valid": True,
-            "received_monotonic": time.monotonic(),
-            "order_book_timestamp": datetime.now(timezone.utc).isoformat(),
+            "received_monotonic": event_received + event_index * 0.01,
+            "order_book_timestamp": (
+                event_time + timedelta(milliseconds=event_index * 10)
+            ).isoformat(),
         }
 
     runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
