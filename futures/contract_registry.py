@@ -220,9 +220,41 @@ class FuturesContractRegistry:
                     "exchange": spec.exchange,
                     "currency": spec.currency,
                     "price_tick": str(spec.price_tick),
+                    "price_tick_source": (
+                        "FINAM_GET_ASSET_PRICE_STEP"
+                        if spec.price_tick_bands
+                        else "MOEX_ISS_FORTS_RFUD"
+                        if "MOEX_ISS_FORTS_RFUD" in spec.metadata_source.upper()
+                        else "REVIEWED_MOEX_REFERENCE"
+                        if "MOEX_" in spec.metadata_source.upper()
+                        else "FINAM_GET_ASSET"
+                    ),
+                    "price_tick_bands": [
+                        {
+                            "min_price": str(band.min_price) if band.min_price is not None else None,
+                            "max_price": str(band.max_price) if band.max_price is not None else None,
+                            "tick": str(band.tick),
+                        }
+                        for band in spec.price_tick_bands
+                    ],
                     "tick_value": str(spec.tick_value) if spec.tick_value is not None else None,
                     "quantity_step": spec.quantity_step,
                     "minimum_quantity": spec.minimum_quantity,
+                    "quantity_unit": "CONTRACTS",
+                    "contract_size": str(spec.contract_size) if spec.contract_size is not None else None,
+                    "initial_margin_long": (
+                        str(spec.initial_margin_long) if spec.initial_margin_long is not None else None
+                    ),
+                    "initial_margin_short": (
+                        str(spec.initial_margin_short) if spec.initial_margin_short is not None else None
+                    ),
+                    "initial_margin_source": (
+                        "FINAM_GET_ASSET_PARAMS"
+                        if spec.has_margin_spec and "GET_ASSET_PARAMS" in spec.metadata_source.upper()
+                        else "INCOMPLETE_FINAM_GET_ASSET_PARAMS"
+                        if "GET_ASSET_PARAMS" in spec.metadata_source.upper()
+                        else "UNCONFIRMED"
+                    ),
                     "has_margin": spec.has_margin_spec,
                     "has_tick_value": spec.tick_value is not None,
                     "has_complete_pnl_spec": spec.has_complete_pnl_spec,
@@ -230,6 +262,7 @@ class FuturesContractRegistry:
                     "price_cost_source": spec.price_cost_source,
                     "is_tradable": spec.is_tradable,
                     "last_trade_date": spec.last_trade_date.isoformat() if spec.last_trade_date else None,
+                    "expiration_date": spec.expiration_date.isoformat() if spec.expiration_date else None,
                     "is_perpetual": spec.is_perpetual,
                     "metadata_source": spec.metadata_source,
                     "metadata_conflicts": list(spec.metadata_conflicts),

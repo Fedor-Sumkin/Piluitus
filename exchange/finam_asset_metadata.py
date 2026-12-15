@@ -982,7 +982,30 @@ class FinamAssetMetadataMixin:
             metadata_conflicted_count=len(conflicted_specs),
             metadata_conflicts=conflicted_specs[:100],
             verified_spec_counts={
+                "price_tick": sum(spec.price_tick is not None for spec in specs),
                 "tick_value": sum(spec.tick_value is not None for spec in specs),
+                "complete_pnl_spec": sum(spec.has_complete_pnl_spec for spec in specs),
+                "contract_size": sum(spec.contract_size is not None for spec in specs),
+                "long_initial_margin": sum(spec.initial_margin_long is not None for spec in specs),
+                "short_initial_margin": sum(spec.initial_margin_short is not None for spec in specs),
+                "complete_margin": sum(spec.has_margin_spec for spec in specs),
+                "quantity_step": sum(spec.quantity_step > 0 for spec in specs),
+                "tradable": sum(spec.is_tradable for spec in specs),
+                "price_tick_cross_checked": sum(
+                    not spec.price_tick_bands and "MOEX_" in spec.metadata_source.upper()
+                    for spec in specs
+                ),
+                "paper_metadata_ready": sum(
+                    spec.is_tradable
+                    and spec.has_complete_pnl_spec
+                    and spec.has_margin_spec
+                    and not spec.metadata_conflicts
+                    and (
+                        spec.is_perpetual
+                        or (spec.expiration_date is not None and spec.last_trade_date is not None)
+                    )
+                    for spec in specs
+                ),
                 "last_trade_date": sum(spec.last_trade_date is not None for spec in specs),
                 "expiration_date": sum(spec.expiration_date is not None for spec in specs),
                 "perpetual": sum(spec.is_perpetual for spec in specs),

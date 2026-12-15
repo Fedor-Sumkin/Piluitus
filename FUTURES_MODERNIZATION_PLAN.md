@@ -1108,3 +1108,14 @@ connected to order routing.
 - disarm требует непустую временную метку до изменения latch; ошибочный вызов не меняет armed state.
 - Добавлены регрессии на bool clock, malformed candidate и атомарность невалидного disarm.
 - Формулы исполнения, комиссии, slippage, sizing, риск-пороги, торговые сигналы, контрактные данные и LIVE routing policy не менялись.
+
+
+### Stage 97 — selected PAPER contour, verifiable specifications and market-event delivery
+
+- Runtime readiness and market-feed health now gate only exact Finam symbols explicitly selected in the futures unit map. Unselected catalog instruments remain visible with CONTRACT_NOT_SELECTED_FOR_PAPER but cannot block a correctly selected contract.
+- Extended the full application PAPER-start regression with one selected RTSX contract and an additional discovered-but-unselected contract. The test continues through the local worker, risk gate, simulator and durable ledger, including disarm on feed disconnect and explicit manual restart.
+- Contract registry diagnostics now expose price tick and variable tick bands, metadata source, quantity unit/step, contract size, separate long/short initial margin values and both expiration dates. Discovery diagnostics count the completeness of price/PnL/margin/tradability fields and cross-check provenance; adapter regression verifies Finam/MOEX enriched sample values.
+- Market-data status now separates received, enqueued and processed order-book/trade events, queue saturation, stale/session drops, callback rejects/errors, and intentional full-book snapshot coalescing. A lost trade print or failed delivery is visible as DEGRADED; full reconstructed book replacement is reported separately as an intentional state refresh.
+- The delivery report is scoped to the local WebSocket consumer. Without provider sequence numbers the client cannot prove there were no omissions upstream before arrival.
+- CI tests cover local delivery accounting, safe snapshot coalescing, trade queue saturation and full selected-contract PAPER lifecycle. They cannot substitute for a continuous 2–3 hour Finam JWT/data-feed soak in the deployed environment.
+- No contract facts, strategy, risk thresholds, fill/PnL/commission formulas or execution routing were changed. LIVE remains disabled; PAPER is still a local simulator only.

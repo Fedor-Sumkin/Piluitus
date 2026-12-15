@@ -514,3 +514,35 @@ def test_registry_reports_book_missing_even_when_contract_is_blocked():
     )
     assert "CONTRACT_CATALOG_INCOMPLETE" in result.reasons
     assert "FRESH_CONTRACTS_BOOK_MISSING" in result.reasons
+
+
+
+def test_registry_diagnostics_expose_contract_steps_margins_and_expiry():
+    registry = FuturesContractRegistry()
+    spec = _spec(
+        contract_size=Decimal("1000"),
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS+MOEX_ISS_FORTS_RFUD",
+        price_tick_bands=(
+            PriceTickBand(None, Decimal("100"), Decimal("0.5")),
+            PriceTickBand(Decimal("100"), None, Decimal("1")),
+        ),
+    )
+    registry.replace([spec])
+    row = registry.diagnostics()["contracts"][0]
+
+    assert row["price_tick"] == "1"
+    assert row["price_tick_source"] == "FINAM_GET_ASSET_PRICE_STEP"
+    assert row["price_tick_bands"] == [
+        {"min_price": None, "max_price": "100", "tick": "0.5"},
+        {"min_price": "100", "max_price": None, "tick": "1"},
+    ]
+    assert row["quantity_unit"] == "CONTRACTS"
+    assert row["quantity_step"] == 1
+    assert row["minimum_quantity"] == 1
+    assert row["contract_size"] == "1000"
+    assert row["initial_margin_long"] == "12000"
+    assert row["initial_margin_short"] == "12500"
+    assert row["initial_margin_source"] == "FINAM_GET_ASSET_PARAMS"
+    assert row["expiration_date"] == "2027-03-18"
+    assert row["has_margin"] is True
+    assert row["has_complete_pnl_spec"] is False

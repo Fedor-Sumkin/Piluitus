@@ -96,7 +96,20 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "malformed_json": 0, "malformed_envelope": 0, "unsupported_subscription": 0, "invalid_event_type": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._counts = {
+            "order_book": 0, "trades": 0, "rejected": 0,
+            "malformed_json": 0, "malformed_envelope": 0,
+            "unsupported_subscription": 0, "invalid_event_type": 0,
+            "coalesced": 0, "stale_dropped": 0, "session_dropped": 0,
+            "unconfigured_symbol": 0, "queue_saturated": 0,
+            "enqueued_order_book": 0, "enqueued_trades": 0,
+            "processed_order_book": 0, "processed_trades": 0,
+            "stale_order_book_dropped": 0, "stale_trades_dropped": 0,
+            "session_order_book_dropped": 0, "session_trades_dropped": 0,
+            "processing_rejected_order_book": 0, "processing_rejected_trades": 0,
+            "processing_errors_order_book": 0, "processing_errors_trades": 0,
+            "queue_saturated_order_book": 0, "queue_saturated_trades": 0,
+        }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic: float | None = None
         self._connected = False
@@ -180,10 +193,19 @@ class FuturesMarketDataManager:
         dropped = 0
         while True:
             try:
-                self.queue.get_nowait()
+                queued_event = self.queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
             else:
+                if isinstance(queued_event, dict):
+                    kind = str(queued_event.get("event_type") or "").upper()
+                    feed_key = (
+                        "order_book" if kind == "ORDER_BOOK"
+                        else "trades" if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}
+                        else ""
+                    )
+                    if feed_key:
+                        self._counts[f"session_{feed_key}_dropped"] += 1
                 self.queue.task_done()
                 dropped += 1
         return dropped
@@ -391,20 +413,25 @@ class FuturesMarketDataManager:
             feed_key = "trades"
         else:
             feed_key = ""
+        enqueued_key = f"enqueued_{feed_key}"
         try:
             self.queue.put_nowait(event)
+            self._counts[enqueued_key] += 1
             self._queue_high_watermark = max(self._queue_high_watermark, self.queue.qsize())
         except asyncio.QueueFull:
             if replaceable and _coalesce_queued_market_event(self.queue, event):
                 self._counts["coalesced"] += 1
+                self._counts[enqueued_key] += 1
                 return
             try:
                 await asyncio.wait_for(
                     self.queue.put(event), timeout=self.queue_put_timeout_sec
                 )
+                self._counts[enqueued_key] += 1
                 self._queue_high_watermark = max(self._queue_high_watermark, self.queue.qsize())
             except asyncio.TimeoutError as exc:
                 self._counts["queue_saturated"] += 1
+                self._counts[f"queue_saturated_{feed_key}"] += 1
                 self._last_queue_saturation_monotonic = time.monotonic()
                 raise MarketDataQueueSaturated(
                     "MARKET_DATA_QUEUE_SATURATED"
@@ -414,8 +441,14 @@ class FuturesMarketDataManager:
         try:
             while not self._stop.is_set():
                 event = await self.queue.get()
+                feed_key = ""
                 try:
                     kind = str(event.get("event_type") or "").strip().upper()
+                    feed_key = (
+                        "order_book" if kind == "ORDER_BOOK"
+                        else "trades" if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}
+                        else ""
+                    )
                     if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
                         self._counts["rejected"] += 1
                         self._counts["invalid_event_type"] += 1
@@ -439,11 +472,15 @@ class FuturesMarketDataManager:
                         or generation != self._stream_generation
                     ):
                         self._counts["session_dropped"] += 1
+                        if feed_key:
+                            self._counts[f"session_{feed_key}_dropped"] += 1
                         continue
                     symbol = self._event_symbol(event)
                     if self.symbols and symbol not in self.symbols:
                         self._counts["rejected"] += 1
                         self._counts["unconfigured_symbol"] += 1
+                        if feed_key:
+                            self._counts[f"processing_rejected_{feed_key}"] += 1
                         continue
                     now = time.monotonic()
                     age = now - received
@@ -452,6 +489,8 @@ class FuturesMarketDataManager:
                         or not isfinite(age) or age < 0 or age > max_age
                     ):
                         self._counts["stale_dropped"] += 1
+                        if feed_key:
+                            self._counts[f"stale_{feed_key}_dropped"] += 1
                         continue
                     self._last_processed_lag_sec = age
                     result = self.on_event(event)
@@ -459,19 +498,19 @@ class FuturesMarketDataManager:
                         result = await result
                     if result is False:
                         self._counts["rejected"] += 1
+                        if feed_key:
+                            self._counts[f"processing_rejected_{feed_key}"] += 1
                         continue
-                    feed_key = (
-                        "order_book" if kind == "ORDER_BOOK"
-                        else "trades" if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}
-                        else ""
-                    )
                     if feed_key:
+                        self._counts[f"processed_{feed_key}"] += 1
                         self._last_event_monotonic[feed_key] = now
                         symbol_health = self._symbol_event_monotonic.get(symbol)
                         if symbol_health is not None:
                             symbol_health[feed_key] = now
                 except Exception as exc:
                     self._counts["rejected"] += 1
+                    if feed_key:
+                        self._counts[f"processing_errors_{feed_key}"] += 1
                     logger.exception("[FUTURES RESEARCH] event rejected (%s)", type(exc).__name__)
                 finally:
                     self.queue.task_done()
@@ -590,6 +629,50 @@ class FuturesMarketDataManager:
         all_symbols_ready = bool(self.symbols) and all(
             item["ready_for_paper"] for item in symbol_health.values()
         )
+
+        def delivery_report(feed_key: str) -> dict[str, Any]:
+            received = self._counts[feed_key]
+            enqueued = self._counts[f"enqueued_{feed_key}"]
+            processed = self._counts[f"processed_{feed_key}"]
+            stale = self._counts[f"stale_{feed_key}_dropped"]
+            session = self._counts[f"session_{feed_key}_dropped"]
+            rejected = self._counts[f"processing_rejected_{feed_key}"]
+            errors = self._counts[f"processing_errors_{feed_key}"]
+            saturated = self._counts[f"queue_saturated_{feed_key}"]
+            replaced = self._counts["coalesced"] if feed_key == "order_book" else 0
+            not_enqueued = max(0, received - enqueued)
+            pending = max(
+                0, enqueued - processed - stale - session - rejected - errors - replaced
+            )
+            loss_events = not_enqueued + stale + session + rejected + errors
+            return {
+                "received": received,
+                "enqueued": enqueued,
+                "processed": processed,
+                "not_enqueued": not_enqueued,
+                "stale_dropped": stale,
+                "session_dropped": session,
+                "processing_rejected": rejected,
+                "processing_errors": errors,
+                "queue_saturated": saturated,
+                "pending": pending,
+                "intentional_snapshot_replacements": replaced,
+                "loss_events": loss_events,
+                "loss_detected": loss_events > 0,
+                "delivery_complete": loss_events == 0 and pending == 0,
+            }
+
+        order_book_delivery = delivery_report("order_book")
+        trades_delivery = delivery_report("trades")
+        has_delivery_data = bool(
+            order_book_delivery["received"] or trades_delivery["received"]
+        )
+        delivery_degraded = (
+            order_book_delivery["loss_detected"]
+            or trades_delivery["loss_detected"]
+            or order_book_delivery["pending"] > 0
+            or trades_delivery["pending"] > 0
+        )
         if self.symbols and (
             self._subscription_generation != self._stream_generation
             or set(self._subscription_expected) != {
@@ -640,6 +723,16 @@ class FuturesMarketDataManager:
             "stream_generation": self._stream_generation,
             "ready_for_paper": not ready_reasons and all_symbols_ready,
             "readiness_reasons": ready_reasons,
+            "delivery_integrity": {
+                "status": (
+                    "NO_DATA" if not has_delivery_data
+                    else "DEGRADED" if delivery_degraded else "CLEAN"
+                ),
+                "order_book": order_book_delivery,
+                "trades": trades_delivery,
+                "source_sequence_gap_detection": "UNAVAILABLE_WITHOUT_PROVIDER_SEQUENCE",
+                "scope": "local WebSocket consumer delivery only; upstream omissions are not observable here",
+            },
             "feed_health": {
                 "order_book": book_health,
                 "trades": trade_health,

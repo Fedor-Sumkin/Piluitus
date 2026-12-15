@@ -976,6 +976,7 @@ class FuturesRuntime:
                 row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
             rows.append({
                 "symbol": spec.symbol,
+                "paper_selected": exact_mapping,
                 "paper_readiness": contract.ready and session.get("status") != "UNKNOWN",
                 "readiness_reasons": list(dict.fromkeys(row_reasons)),
                 "exchange_date": exchange_date.isoformat() if exchange_date else None,
@@ -999,10 +1000,17 @@ class FuturesRuntime:
             market_reasons = list(market_status.get("readiness_reasons") or [])
             if "ready_for_paper" not in market_status and not market_reasons:
                 market_reasons = ["MARKET_DATA_HEALTH_UNAVAILABLE"]
+        selected_rows = [row for row in rows if row.get("paper_selected") is True]
         for row in rows:
             exact_symbol = str(row["symbol"]).strip().upper()
             health = symbol_health.get(exact_symbol) if symbol_health_available else None
             reasons = list(row["readiness_reasons"])
+            if row.get("paper_selected") is not True:
+                reasons.append("CONTRACT_NOT_SELECTED_FOR_PAPER")
+                row["readiness_reasons"] = list(dict.fromkeys(reasons))
+                row["paper_readiness"] = False
+                row["market_data"] = health or {}
+                continue
             if symbol_health_available:
                 if health is None:
                     reasons.append("CONTRACT_MARKET_DATA_NOT_SUBSCRIBED")
@@ -1016,12 +1024,24 @@ class FuturesRuntime:
             self._paper_config, rows, self._session_calendars
         )
         if symbol_health_available:
-            market_ready = bool(rows) and all(
+            market_ready = bool(selected_rows) and all(
                 bool(row.get("market_data", {}).get("ready_for_paper"))
-                and not market_reasons for row in rows
+                and not market_reasons for row in selected_rows
             )
         else:
-            market_ready = bool(rows) and bool(market_status.get("ready_for_paper")) and not market_reasons
+            market_ready = (
+                bool(selected_rows)
+                and bool(market_status.get("ready_for_paper"))
+                and not market_reasons
+            )
+        selected_symbols = {
+            str(row.get("symbol") or "").strip().upper()
+            for row in selected_rows
+        }
+        for contract_row in readiness.get("contracts", []):
+            contract_row["selected_for_paper"] = (
+                str(contract_row.get("symbol") or "").strip().upper() in selected_symbols
+            )
         readiness["market_data_ready"] = market_ready
         readiness["market_data_reasons"] = list(dict.fromkeys(
             market_reasons + [

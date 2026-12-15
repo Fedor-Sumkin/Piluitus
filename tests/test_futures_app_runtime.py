@@ -225,7 +225,12 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
         is_tradable=True, metadata_source="FINAM+MOEX",
     )
-    runtime.registry.replace([spec])
+    unselected_spec = FuturesContractSpec(
+        symbol="SIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=None,
+        is_tradable=False, metadata_source="FINAM_GET_ASSET",
+    )
+    runtime.registry.replace([spec, unselected_spec])
     runtime._connected = True
     runtime.broker = object()
     runtime.market_manager = type("ReadyMarket", (), {
@@ -237,7 +242,13 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     runtime._on_market_event(_valid_book_event(__import__("time").monotonic()))
     readiness = runtime._paper_readiness()
     assert readiness["status"] == "READY_FOR_EXPLICIT_START"
+    assert readiness["ready_contract_count"] == 1
     assert readiness["market_data_ready"] is True
+    selected_row = next(row for row in readiness["contracts"] if row["symbol"] == symbol)
+    unselected_row = next(row for row in readiness["contracts"] if row["symbol"] == "SIH7@RTSX")
+    assert selected_row["selected_for_paper"] is True
+    assert unselected_row["selected_for_paper"] is False
+    assert "CONTRACT_NOT_SELECTED_FOR_PAPER" in unselected_row["reasons"]
 
     # A corrupt ledger must block startup before pending-order recovery
     # or any other recovery write is attempted.

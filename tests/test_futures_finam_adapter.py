@@ -217,6 +217,18 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
     assert diagnostics["moex_iss_lookup"]["iss_attempted"] == 1
     assert diagnostics["moex_iss_lookup"]["iss_resolved"] == 1
     assert diagnostics["moex_iss_lookup"]["reviewed_reference_matched"] == 1
+    counts = diagnostics["verified_spec_counts"]
+    assert counts["price_tick"] == 1
+    assert counts["tick_value"] == 1
+    assert counts["complete_pnl_spec"] == 1
+    assert counts["contract_size"] == 1
+    assert counts["long_initial_margin"] == 1
+    assert counts["short_initial_margin"] == 1
+    assert counts["complete_margin"] == 1
+    assert counts["quantity_step"] == 1
+    assert counts["tradable"] == 1
+    assert counts["price_tick_cross_checked"] == 1
+    assert counts["paper_metadata_ready"] == 1
 
 
 def test_moex_reference_only_contains_explicitly_supported_futures():

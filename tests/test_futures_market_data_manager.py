@@ -1178,3 +1178,110 @@ def test_restart_retires_orphaned_consumer_after_terminal_stream(monkeypatch):
         await manager.stop()
 
     asyncio.run(scenario())
+
+
+
+def test_delivery_integrity_counts_processed_market_events():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        consumer = asyncio.create_task(manager._consume())
+        try:
+            await manager._enqueue({
+                "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+            }, replaceable=True)
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE", "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+            }, replaceable=False)
+            await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+        finally:
+            manager._stop.set()
+            consumer.cancel()
+            try:
+                await consumer
+            except asyncio.CancelledError:
+                pass
+
+    asyncio.run(scenario())
+    integrity = manager.status()["delivery_integrity"]
+    assert integrity["status"] == "CLEAN"
+    assert integrity["order_book"]["received"] == 1
+    assert integrity["order_book"]["enqueued"] == 1
+    assert integrity["order_book"]["processed"] == 1
+    assert integrity["order_book"]["loss_detected"] is False
+    assert integrity["trades"]["received"] == 1
+    assert integrity["trades"]["enqueued"] == 1
+    assert integrity["trades"]["processed"] == 1
+    assert integrity["trades"]["delivery_complete"] is True
+
+
+def test_delivery_integrity_distinguishes_coalesced_book_snapshots_from_trade_loss():
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None, queue_capacity=1,
+    )
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(), "snapshot_id": 1,
+        }, replaceable=True)
+        await manager._enqueue({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(), "snapshot_id": 2,
+        }, replaceable=True)
+        consumer = asyncio.create_task(manager._consume())
+        try:
+            await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+        finally:
+            manager._stop.set()
+            consumer.cancel()
+            try:
+                await consumer
+            except asyncio.CancelledError:
+                pass
+
+    asyncio.run(scenario())
+    book = manager.status()["delivery_integrity"]["order_book"]
+    assert book["received"] == 2
+    assert book["enqueued"] == 2
+    assert book["processed"] == 1
+    assert book["intentional_snapshot_replacements"] == 1
+    assert book["pending"] == 0
+    assert book["loss_detected"] is False
+
+
+def test_trade_queue_saturation_is_reported_as_unenqueued_data():
+    from app.market_data import MarketDataQueueSaturated
+
+    manager = FuturesMarketDataManager(
+        FakeBroker(), lambda event: None,
+        queue_capacity=1, queue_put_timeout_sec=0.01,
+    )
+    manager.symbols = ("RIH7@RTSX",)
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE", "symbol": "RIH7@RTSX",
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
+        try:
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE", "symbol": "RIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+            }, replaceable=False)
+        except MarketDataQueueSaturated:
+            pass
+        else:
+            raise AssertionError("a saturated trade queue must fail closed")
+
+    asyncio.run(scenario())
+    trades = manager.status()["delivery_integrity"]["trades"]
+    assert trades["received"] == 2
+    assert trades["enqueued"] == 1
+    assert trades["not_enqueued"] == 1
+    assert trades["queue_saturated"] == 1
+    assert trades["loss_detected"] is True
