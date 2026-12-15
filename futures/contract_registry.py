@@ -66,11 +66,14 @@ class FuturesContractRegistry:
             if symbol in normalized:
                 raise ValueError(f"duplicate futures contract: {symbol}")
             normalized[symbol] = spec
+        # Prepare every potentially failing value before publishing a new generation.
+        diagnostics_snapshot = deepcopy(discovery_diagnostics or {})
+        updated_at = datetime.now(timezone.utc)
         with self._lock:
             self._specs = normalized
-            self._updated_at = datetime.now(timezone.utc)
+            self._updated_at = updated_at
             self._catalog_complete = catalog_complete
-            self._discovery_diagnostics = deepcopy(discovery_diagnostics or {})
+            self._discovery_diagnostics = diagnostics_snapshot
             return len(normalized)
 
     def get(self, symbol: str) -> FuturesContractSpec | None:
