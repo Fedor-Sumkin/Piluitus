@@ -1043,3 +1043,12 @@ connected to order routing.
 - Перед чтением полей проверяется тип стакана; произвольный mapping/object/string возвращает BOOK_INVALID, а не вызывает AttributeError и не обходит fail-closed gate.
 - Добавлена регрессия на несколько неверных типов book input.
 - Пороги freshness, расчёты PnL/margin, контрактная модель, стратегия, риск, PAPER sizing и LIVE policy не меняются.
+
+
+
+### Stage 91 — атомарная публикация поколения contract registry
+
+- Подготовка нового состояния реестра полностью завершается до публикации: глубокая копия discovery diagnostics и timestamp создаются до изменения активных полей.
+- Если копирование diagnostics завершается ошибкой, прежнее поколение контрактов, catalog completeness, diagnostics и updated_at остаются неизменными.
+- Добавлена регрессия с намеренно некопируемым вложенным объектом.
+- Сохранены блокировки чтения/записи, правила readiness/freshness, контрактные факты, PnL/margin, стратегия, риск, PAPER sizing и LIVE policy.
