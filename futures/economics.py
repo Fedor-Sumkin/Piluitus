@@ -103,6 +103,14 @@ def validate_contract_for_entry(
     no_new_entries_before_expiry_days: int = 5,
 ) -> tuple[bool, str]:
     """Fail closed on non-tradable, incomplete or near-expiry contracts."""
+    if not isinstance(today, date) or isinstance(today, datetime):
+        return False, "INVALID_EXPIRY_VALIDATION_DATE"
+    if (
+        isinstance(no_new_entries_before_expiry_days, bool)
+        or not isinstance(no_new_entries_before_expiry_days, int)
+        or no_new_entries_before_expiry_days < 0
+    ):
+        return False, "INVALID_EXPIRY_BUFFER"
     if spec.currency != PAPER_ACCOUNT_CURRENCY:
         return False, "CONTRACT_CURRENCY_UNSUPPORTED_FOR_RUB_ACCOUNT"
     if not spec.is_tradable:
