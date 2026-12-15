@@ -98,18 +98,35 @@ class FuturesTradeBarBuilder:
     def __init__(
         self, *, bar_seconds: int = 60, history_bars: int = 180,
         min_trades_per_bar: int = 2,
+        trade_id_history: int = 200,
     ) -> None:
-        if bar_seconds < 10 or history_bars < 8 or min_trades_per_bar < 1:
+        if (
+            bar_seconds < 10 or history_bars < 8 or min_trades_per_bar < 1
+            or isinstance(trade_id_history, bool) or trade_id_history < 1
+        ):
             raise ValueError("invalid bar builder configuration")
         self.bar_seconds = int(bar_seconds)
         self.history_bars = int(history_bars)
         self.min_trades_per_bar = int(min_trades_per_bar)
+        self.trade_id_history = int(trade_id_history)
         self._active: dict[str, dict[str, Any]] = {}
         self._closed: dict[str, deque[FuturesBar]] = defaultdict(
             lambda: deque(maxlen=self.history_bars)
         )
         self._last_received: dict[str, float] = {}
         self._last_event_time: dict[str, datetime] = {}
+        self._trade_ids: dict[str, deque[str]] = defaultdict(deque)
+        self._trade_id_sets: dict[str, set[str]] = defaultdict(set)
+
+    def _remember_trade_id(self, symbol: str, trade_id: str | None) -> None:
+        if not trade_id:
+            return
+        ids = self._trade_ids[symbol]
+        known = self._trade_id_sets[symbol]
+        if len(ids) >= self.trade_id_history:
+            known.discard(ids.popleft())
+        ids.append(trade_id)
+        known.add(trade_id)
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesBar | None:
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
@@ -122,6 +139,13 @@ class FuturesTradeBarBuilder:
             raise ValueError("trade price or receive timestamp is invalid") from None
         if not price.is_finite() or price <= 0 or not isfinite(received) or received <= 0:
             raise ValueError("trade price or receive timestamp is invalid")
+        raw_trade_id = event.get("trade_id")
+        if raw_trade_id is not None and not isinstance(raw_trade_id, str):
+            raise ValueError("trade id must be a string")
+        trade_id = raw_trade_id.strip() if isinstance(raw_trade_id, str) else None
+        trade_id = trade_id or None
+        if trade_id is not None and trade_id in self._trade_id_sets[symbol]:
+            raise ValueError("duplicate trade id")
         previous_received = self._last_received.get(symbol)
         if previous_received is not None and received <= previous_received:
             raise ValueError("trade receive timestamps must increase")
@@ -130,18 +154,19 @@ class FuturesTradeBarBuilder:
         if previous_event_time is not None and event_time <= previous_event_time:
             raise ValueError("exchange trade timestamps must strictly increase")
         bucket = floor(event_time.timestamp() / self.bar_seconds)
+        active = self._active.get(symbol)
+        if active is not None and bucket < active["bucket"]:
+            raise ValueError("out-of-order exchange trade timestamp")
         self._last_received[symbol] = received
         self._last_event_time[symbol] = event_time
-        active = self._active.get(symbol)
         if active is None:
             self._active[symbol] = {
                 "bucket": bucket, "open": price, "high": price, "low": price,
                 "close": price, "event_time": event_time, "received": received,
                 "ticks": 1,
             }
+            self._remember_trade_id(symbol, trade_id)
             return None
-        if bucket < active["bucket"]:
-            raise ValueError("out-of-order exchange trade timestamp")
         if bucket == active["bucket"]:
             active["high"] = max(active["high"], price)
             active["low"] = min(active["low"], price)
@@ -149,6 +174,7 @@ class FuturesTradeBarBuilder:
             active["ticks"] += 1
             active["event_time"] = event_time
             active["received"] = received
+            self._remember_trade_id(symbol, trade_id)
             return None
 
         closed: FuturesBar | None = None
@@ -179,6 +205,7 @@ class FuturesTradeBarBuilder:
             "close": price, "event_time": event_time, "received": received,
             "ticks": 1,
         }
+        self._remember_trade_id(symbol, trade_id)
         return closed
 
     def closed_bars(self, symbol: str) -> tuple[FuturesBar, ...]:
@@ -191,6 +218,8 @@ class FuturesTradeBarBuilder:
         self._closed.clear()
         self._last_received.clear()
         self._last_event_time.clear()
+        self._trade_ids.clear()
+        self._trade_id_sets.clear()
 
 
 class FuturesResearchShadow:
@@ -203,14 +232,16 @@ class FuturesResearchShadow:
         bar_seconds: int = 60,
         history_bars: int = 180,
         min_bars: int = 8,
+        trade_window: int = 200,
         structure_policy: MarketStructurePolicy | None = None,
         scenario_policy: ScenarioPolicy | None = None,
     ) -> None:
-        self.order_flow = FinamOrderFlowShadow(units)
+        self.order_flow = FinamOrderFlowShadow(units, trade_window=trade_window)
         self.forward = FuturesForwardEvaluator(units)
         self._configured_symbols = set(self.order_flow.configured_symbols)
         self.bars = FuturesTradeBarBuilder(
-            bar_seconds=bar_seconds, history_bars=history_bars
+            bar_seconds=bar_seconds, history_bars=history_bars,
+            trade_id_history=max(10, int(trade_window)),
         )
         self.structure_policy = structure_policy or MarketStructurePolicy(
             lookback_bars=min(history_bars, 20),

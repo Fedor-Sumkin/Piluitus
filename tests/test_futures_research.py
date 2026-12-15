@@ -54,6 +54,57 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         self.assertIsNone(closed)
         self.assertEqual(builder.closed_bars("Si-3.27@RTSX"), ())
 
+
+    def test_duplicate_trade_id_with_later_timestamp_is_rejected_atomically(self):
+        builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+        first = self.make_event(0, 5, 100, 100.0)
+        first["trade_id"] = "finam-duplicate"
+        builder.ingest(first)
+
+        duplicate = self.make_event(0, 20, 999, 100.5)
+        duplicate["trade_id"] = "finam-duplicate"
+        with self.assertRaisesRegex(ValueError, "duplicate trade id"):
+            builder.ingest(duplicate)
+
+        accepted = self.make_event(0, 40, 101, 101.0)
+        accepted["trade_id"] = "finam-next"
+        builder.ingest(accepted)
+        closed = builder.ingest(self.make_event(1, 2, 102, 102.0))
+        self.assertIsNotNone(closed)
+        self.assertEqual(closed.high, 101)
+        self.assertEqual(closed.close, 101)
+
+    def test_trade_id_deduplication_is_symbol_scoped_bounded_and_resettable(self):
+        builder = FuturesTradeBarBuilder(
+            bar_seconds=60, history_bars=20, trade_id_history=2
+        )
+        first = self.make_event(0, 5, 100, 100.0)
+        first["trade_id"] = "shared-id"
+        builder.ingest(first)
+
+        other_symbol = self.make_event(0, 5, 100, 100.1)
+        other_symbol["ticker"] = "RIH7@RTSX"
+        other_symbol["trade_id"] = "shared-id"
+        builder.ingest(other_symbol)
+
+        next_one = self.make_event(0, 10, 101, 100.2)
+        next_one["trade_id"] = "second-id"
+        builder.ingest(next_one)
+        next_two = self.make_event(0, 15, 102, 100.3)
+        next_two["trade_id"] = "third-id"
+        builder.ingest(next_two)
+
+        # The bounded window evicts the oldest ID without growing forever.
+        evicted = self.make_event(0, 20, 103, 100.4)
+        evicted["trade_id"] = "shared-id"
+        builder.ingest(evicted)
+
+        builder.reset()
+        restarted = self.make_event(0, 5, 100, 200.0)
+        restarted["trade_id"] = "shared-id"
+        builder.ingest(restarted)
+        self.assertEqual(builder.closed_bars("Si-3.27@RTSX"), ())
+
     def test_out_of_order_exchange_trade_is_rejected(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
         builder.ingest(self.make_event(1, 5, 100, 100.0))
