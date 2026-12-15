@@ -232,20 +232,51 @@ class FuturesForwardEvaluator:
         max_records: int = 5000,
         max_horizon_lateness_sec: float = 10.0,
     ) -> None:
-        horizons = tuple(sorted(set(int(x) for x in horizons_seconds)))
-        if (
-            not horizons or horizons[0] <= 0 or max_records < len(horizons)
-            or not isfinite(float(max_horizon_lateness_sec))
-            or float(max_horizon_lateness_sec) < 0
+        if not isinstance(horizons_seconds, (tuple, list)) or not horizons_seconds:
+            raise ValueError("horizons_seconds must be a non-empty sequence")
+        if any(
+            isinstance(value, bool) or not isinstance(value, int) or value <= 0
+            for value in horizons_seconds
         ):
-            raise ValueError("invalid forward evaluator limits")
+            raise ValueError("horizons_seconds must contain positive integers")
+        if len(set(horizons_seconds)) != len(horizons_seconds):
+            raise ValueError("horizons_seconds must not contain duplicates")
+        horizons = tuple(sorted(horizons_seconds))
+
+        if (
+            isinstance(max_records, bool)
+            or not isinstance(max_records, int)
+            or max_records <= 0
+            or max_records < len(horizons)
+        ):
+            raise ValueError("max_records must be a positive integer covering all horizons")
+        if isinstance(max_horizon_lateness_sec, bool):
+            raise ValueError("max_horizon_lateness_sec must be finite and non-negative")
+        try:
+            lateness = float(max_horizon_lateness_sec)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                "max_horizon_lateness_sec must be finite and non-negative"
+            ) from None
+        if not isfinite(lateness) or lateness < 0:
+            raise ValueError("max_horizon_lateness_sec must be finite and non-negative")
+        if not isinstance(economics, Mapping):
+            raise ValueError("economics must be a symbol-to-config mapping")
+
         self.horizons = horizons
         self.max_records = max_records
-        self.max_horizon_lateness_sec = float(max_horizon_lateness_sec)
+        self.max_horizon_lateness_sec = lateness
         self._economics: dict[str, FuturesEconomics] = {}
         self._config_errors: dict[str, str] = {}
         for raw_symbol, config in economics.items():
+            if not isinstance(config, Mapping):
+                symbol = str(raw_symbol).strip().upper()
+                self._config_errors[symbol] = "economics config must be a mapping"
+                continue
             symbol = str(config.get("finam_symbol") or raw_symbol).strip().upper()
+            if not symbol:
+                self._config_errors[str(raw_symbol)] = "economics symbol is empty"
+                continue
             try:
                 self._economics[symbol] = FuturesEconomics.from_mapping(config)
             except (TypeError, ValueError) as exc:
