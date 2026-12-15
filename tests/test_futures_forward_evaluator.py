@@ -177,6 +177,38 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.observe(40, 100, self.ready)
         self.assertEqual(self.engine.diagnostics()["counts"]["scenario_samples_started"], 2)
 
+    def test_equal_exchange_timestamp_with_later_receive_order_updates_markout(self):
+        def observe(seconds, price, received):
+            return self.engine.observe(
+                symbol="Si-3.27@RTSX", scenario=self.ready, price=str(price),
+                timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
+                received_monotonic=received, spread_ticks="2",
+            )
+
+        self.assertEqual(observe(0, 100, 100.0), ())
+        # Distinct exchange prints can share a coarse timestamp; receive
+        # monotonic remains the authoritative sequence tie-breaker.
+        self.assertEqual(observe(0, 105, 100.1), ())
+        outcomes = observe(60, 101, 160.0)
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0].gross_markout_ticks, 1)
+        self.assertEqual(outcomes[0].mfe_ticks, 5)
+
+    def test_older_exchange_timestamp_is_rejected_even_with_newer_receive_clock(self):
+        def observe(seconds, price, received):
+            return self.engine.observe(
+                symbol="Si-3.27@RTSX", scenario=self.ready, price=str(price),
+                timestamp=(self.start + timedelta(seconds=seconds)).isoformat(),
+                received_monotonic=received, spread_ticks="2",
+            )
+
+        observe(0, 100, 100.0)
+        observe(30, 103, 130.0)
+        observe(20, 110, 140.0)
+        outcomes = observe(60, 101, 160.0)
+        self.assertEqual(outcomes[0].mfe_ticks, 3)
+        self.assertEqual(self.engine.diagnostics()["counts"]["out_of_order_mark"], 1)
+
     def test_out_of_order_event_does_not_corrupt_sample(self):
         self.observe(0, 100, self.ready)
         self.observe(30, 103, self.ready)
