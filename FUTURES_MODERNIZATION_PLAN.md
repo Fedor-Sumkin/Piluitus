@@ -936,3 +936,11 @@ connected to order routing.
 - Добавлены регрессии на агрегацию одинаковых timestamp и на сохранение дедупликации при совпадении timestamp.
 - FinamOrderFlowShadow уже допускал равные event timestamps при строгом порядке получения; Research OHLC теперь согласован с этим контрактом.
 - Не менялись freshness/readiness thresholds, торговая логика, риск, PAPER sizing, контрактные метаданные или LIVE policy.
+
+
+### Stage 79 — согласование forward markout с порядком биржевого потока
+
+- Forward evaluator допускает равные exchange timestamps для отдельных последовательно полученных сделок.
+- Строго возрастающий receive-monotonic остаётся обязательным; timestamp, который движется назад, отклоняется.
+- Регрессии проверяют обновление MFE на равной временной метке и отсутствие загрязнения sample более старым событием.
+- Горизонты forward evaluation, комиссии, slippage и правила завершения sample не менялись.
