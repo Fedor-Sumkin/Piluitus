@@ -171,3 +171,25 @@ def test_unverified_price_cost_source_is_preserved_but_not_usable():
     assert spec.has_verified_price_cost is False
     assert spec.has_complete_pnl_spec is False
     assert spec.tick_value_for("92000") is None
+
+
+@pytest.mark.parametrize("buffer", [True, False, -1, 1.5, "5", None])
+def test_entry_validation_rejects_invalid_expiry_buffer_types(buffer):
+    assert validate_contract_for_entry(
+        make_spec(), today=date(2026, 12, 7),
+        no_new_entries_before_expiry_days=buffer,
+    ) == (False, "INVALID_EXPIRY_BUFFER")
+
+
+@pytest.mark.parametrize("today", [datetime(2026, 12, 7), "2026-12-07", None])
+def test_entry_validation_rejects_invalid_today_type(today):
+    assert validate_contract_for_entry(
+        make_spec(), today=today,
+    ) == (False, "INVALID_EXPIRY_VALIDATION_DATE")
+
+
+def test_entry_validation_accepts_zero_expiry_buffer():
+    assert validate_contract_for_entry(
+        make_spec(), today=date(2027, 3, 17),
+        no_new_entries_before_expiry_days=0,
+    ) == (True, "OK")
