@@ -887,3 +887,11 @@ connected to order routing.
 - Размер Finam-сделки проверяется как положительное целое количество до изменения OHLC; это закрывает случай, когда цена попадала в бары при некорректном размере.
 - Параметр trade_id_history теперь принимает только положительное конечное целое значение; добавлены проверки дробных, строковых, bool и нечисловых значений.
 - Изменения не ослабляют readiness/freshness thresholds, не меняют стратегию, риск, PAPER sizing или LIVE policy.
+
+
+### Stage 73 — атомарная проверка optional trade fields
+
+- До изменения OHLC Research проверяет типы optional полей Finam trade: side и trade_id. Это предотвращает ложное принятие malformed print через fallback snapshot уже существующего стакана.
+- Исправлен fallback размера: null/отсутствующий size корректно использует quantity, согласованно с FinamOrderFlowShadow.
+- Добавлены тесты, что некорректные optional поля не меняют OHLC и не обновляют feed freshness, а quantity fallback работает.
+- Не менялись пороги свежести, контрактные единицы, стратегия, риск, PAPER sizing и LIVE policy.

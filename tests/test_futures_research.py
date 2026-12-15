@@ -389,3 +389,56 @@ def test_valid_trade_without_book_is_accepted_for_feed_health():
     }
     assert engine.ingest(event) is None
     assert engine.last_ingest_accepted is True
+
+
+
+def test_research_rejects_malformed_optional_trade_fields_before_ohlc_mutation():
+    engine = FuturesResearchShadow({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    base = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": 100.0,
+    }
+    for invalid in ({"side": 7}, {"trade_id": 123}):
+        assert engine.ingest({**base, **invalid}) is None
+        assert engine.last_ingest_accepted is False
+        assert engine.bars.closed_bars("RIH7@RTSX") == ()
+        assert "RIH7@RTSX" not in engine.bars._active
+
+
+def test_trade_quantity_fallback_uses_quantity_when_size_is_null():
+    engine = FuturesResearchShadow({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": None,
+        "quantity": "2",
+        "side": "BUY",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": 100.0,
+    }
+    assert engine.ingest(event) is None
+    assert engine.last_ingest_accepted is True
+    assert engine.bars._active["RIH7@RTSX"]["ticks"] == 1

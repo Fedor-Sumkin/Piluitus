@@ -1707,3 +1707,35 @@ def test_runtime_close_retries_feed_stop_after_failure():
         assert runtime._close_complete is True
 
     asyncio.run(scenario())
+
+
+
+def test_runtime_rejects_malformed_optional_trade_fields_before_feed_acceptance() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": 7,
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": time.monotonic(),
+    }
+    assert runtime._on_market_event(event) is False
+    counters = runtime.status()["research"]["feed_validation"]
+    assert counters["received"] == 1
+    assert counters["accepted"] == 0
+    assert counters["malformed"] == 1

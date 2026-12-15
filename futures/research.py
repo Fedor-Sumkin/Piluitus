@@ -281,13 +281,24 @@ class FuturesResearchShadow:
                 if snapshot is None:
                     return None
             elif kind == "INSTRUMENT_TRADE":
-                raw_size = event.get("size", event.get("quantity"))
+                raw_size = event.get("size")
+                if raw_size is None:
+                    raw_size = event.get("quantity")
                 quantity = Decimal(str(raw_size))
                 if (
                     not quantity.is_finite() or quantity <= 0
                     or quantity != quantity.to_integral_value()
                 ):
                     raise ValueError("Finam futures trade size must be a positive whole number")
+                raw_side = event.get("side")
+                raw_trade_id = event.get("trade_id")
+                if raw_side is not None and not isinstance(raw_side, str):
+                    raise ValueError("Finam trade side must be a string")
+                if raw_trade_id is not None and not isinstance(raw_trade_id, str):
+                    raise ValueError("Finam trade id must be a string")
+                # Validate all optional typed fields before the OHLC builder
+                # mutates its watermarks. The order-flow fallback may otherwise
+                # hide a malformed print when a previous book snapshot exists.
                 self.bars.ingest(event)
                 self._last_ingest_accepted = True
                 snapshot = self.order_flow.ingest_trade(event)
