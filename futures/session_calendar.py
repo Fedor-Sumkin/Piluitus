@@ -61,9 +61,18 @@ class FuturesSessionCalendar:
             profiles = {}
         if not isinstance(profiles, Mapping):
             raise ValueError("FUTURES_SESSIONS must be an object")
+        seen_symbols: set[str] = set()
         for raw_symbol, raw_profile in profiles.items():
             symbol = str(raw_symbol or "").strip().upper()
-            if not symbol or not isinstance(raw_profile, Mapping):
+            if not symbol:
+                continue
+            if symbol in seen_symbols:
+                self._profiles.pop(symbol, None)
+                self._errors[symbol] = "SESSION_CALENDAR_SYMBOL_DUPLICATE"
+                continue
+            seen_symbols.add(symbol)
+            if not isinstance(raw_profile, Mapping):
+                self._errors[symbol] = "SESSION_CALENDAR_PROFILE_INVALID"
                 continue
             try:
                 self._profiles[symbol] = self._validate_profile(raw_profile)
@@ -93,6 +102,8 @@ class FuturesSessionCalendar:
                 raise ValueError("WEEKDAY_MUST_BE_0_TO_6") from None
             if str(day) != str(raw_day) or day < 0 or day > 6:
                 raise ValueError("WEEKDAY_MUST_BE_0_TO_6")
+            if day in parsed_weekly:
+                raise ValueError("WEEKDAY_DUPLICATE")
             parsed_weekly[day] = _parse_sessions(raw_sessions)
         holidays_raw = raw.get("holidays", [])
         if not isinstance(holidays_raw, list):
@@ -112,6 +123,8 @@ class FuturesSessionCalendar:
                 special_date = date.fromisoformat(str(raw_date))
             except ValueError:
                 raise ValueError("SPECIAL_SESSION_DATE_INVALID") from None
+            if special_date in special:
+                raise ValueError("SPECIAL_SESSION_DATE_DUPLICATE")
             special[special_date] = _parse_sessions(raw_sessions)
         return {
             "timezone_name": timezone_name,
