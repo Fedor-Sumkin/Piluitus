@@ -54,7 +54,7 @@ def build_futures_paper_readiness(
     if not policy.enabled:
         reasons.append("FUTURES_PAPER_DISABLED")
     try:
-        calendar = FuturesSessionCalendar(session_calendars or {})
+        calendar = FuturesSessionCalendar(session_calendars if session_calendars is not None else {})
     except (TypeError, ValueError):
         # A malformed top-level calendar must become a readiness blocker,
         # never an exception that can interrupt status/API reporting.
