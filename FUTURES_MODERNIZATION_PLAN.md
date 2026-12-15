@@ -944,3 +944,13 @@ connected to order routing.
 - Строго возрастающий receive-monotonic остаётся обязательным; timestamp, который движется назад, отклоняется.
 - Регрессии проверяют обновление MFE на равной временной метке и отсутствие загрязнения sample более старым событием.
 - Горизонты forward evaluation, комиссии, slippage и правила завершения sample не менялись.
+
+
+### Stage 80 — fail-closed parsing timestamp forward-evaluator
+
+- Forward evaluator использует ограниченное преобразование Unix epoch: NaN/Infinity и значения за диапазоном datetime отклоняются как контролируемый ValueError, включая платформенные OSError.
+- Protobuf seconds/nanos разбираются через Decimal; nanos должны быть конечным целым числом в диапазоне [0, 1e9). Переполнение и некорректные поля не выходят за границы market-data consumer.
+- Numeric strings поддерживаются наравне с числовыми epoch и ISO timestamp; bool не принимается как epoch.
+- Некорректные входы учитываются как invalid_market_event и не создают/не изменяют forward samples.
+- Добавлены регрессии на числовые строки, ISO, protobuf, NaN/Infinity, экстремальные положительные/отрицательные epoch и некорректные nanos.
+- Порядок событий Stage 79, горизонты, комиссии, slippage, стратегия, риск, PAPER sizing и LIVE policy не менялись.
