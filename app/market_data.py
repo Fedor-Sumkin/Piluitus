@@ -150,7 +150,20 @@ class FuturesMarketDataManager:
         self._disconnect_invalidated = False
         self._drain_queue()
         self._error = None
-        self._counts = {"order_book": 0, "trades": 0, "rejected": 0, "malformed_json": 0, "malformed_envelope": 0, "unsupported_subscription": 0, "invalid_event_type": 0, "coalesced": 0, "stale_dropped": 0, "session_dropped": 0, "unconfigured_symbol": 0, "queue_saturated": 0}
+        self._counts = {
+            "order_book": 0, "trades": 0, "rejected": 0,
+            "malformed_json": 0, "malformed_envelope": 0,
+            "unsupported_subscription": 0, "invalid_event_type": 0,
+            "coalesced": 0, "stale_dropped": 0, "session_dropped": 0,
+            "unconfigured_symbol": 0, "queue_saturated": 0,
+            "enqueued_order_book": 0, "enqueued_trades": 0,
+            "processed_order_book": 0, "processed_trades": 0,
+            "stale_order_book_dropped": 0, "stale_trades_dropped": 0,
+            "session_order_book_dropped": 0, "session_trades_dropped": 0,
+            "processing_rejected_order_book": 0, "processing_rejected_trades": 0,
+            "processing_errors_order_book": 0, "processing_errors_trades": 0,
+            "queue_saturated_order_book": 0, "queue_saturated_trades": 0,
+        }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic = None
         self._last_event_monotonic = {"order_book": None, "trades": None}

@@ -29,6 +29,20 @@ class FakeBroker:
         ]
 
 
+
+
+def _selected_runtime_units():
+    return {
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+
+
 def test_units_require_explicit_mapping() -> None:
     assert load_order_flow_units("") == {}
     assert load_order_flow_units("not-json") == {}
@@ -999,6 +1013,7 @@ def test_unit_map_requires_controlled_evidence_for_every_conversion() -> None:
 def test_paper_readiness_is_blocked_until_live_market_feed_is_healthy() -> None:
     runtime = FuturesRuntime(
         paper_config={"enabled": False},
+        order_flow_units=_selected_runtime_units(),
     )
     runtime.registry.replace([
         FuturesContractSpec(
@@ -1018,6 +1033,7 @@ def test_paper_readiness_uses_configured_market_queue_threshold() -> None:
     def runtime_with_threshold(threshold: int):
         runtime = FuturesRuntime(
             paper_config={"enabled": False},
+            order_flow_units=_selected_runtime_units(),
             market_data_config={"max_queue_depth_for_ready": threshold},
         )
         runtime.registry.replace([
@@ -1049,7 +1065,10 @@ def test_paper_readiness_uses_configured_market_queue_threshold() -> None:
 
 
 def test_paper_readiness_uses_market_manager_feed_health() -> None:
-    runtime = FuturesRuntime(paper_config={"enabled": False})
+    runtime = FuturesRuntime(
+        paper_config={"enabled": False},
+        order_flow_units=_selected_runtime_units(),
+    )
     runtime.registry.replace([
         FuturesContractSpec(
             symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
@@ -1075,7 +1094,10 @@ def test_paper_readiness_uses_market_manager_feed_health() -> None:
 
 
 def test_paper_readiness_looks_up_health_by_exact_market_symbol() -> None:
-    runtime = FuturesRuntime(paper_config={"enabled": False})
+    runtime = FuturesRuntime(
+        paper_config={"enabled": False},
+        order_flow_units=_selected_runtime_units(),
+    )
     runtime.registry.replace([
         FuturesContractSpec(
             symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
