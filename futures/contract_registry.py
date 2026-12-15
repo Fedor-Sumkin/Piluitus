@@ -152,6 +152,7 @@ class FuturesContractRegistry:
                 return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
             now_monotonic = now_value
             max_book_age_sec = max_book_age
+            book_usable = False
             if book is None:
                 reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
             elif not isinstance(book, OrderBookState):
@@ -167,19 +168,13 @@ class FuturesContractRegistry:
                 reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
             else:
                 try:
-                    valid_book = book.valid
+                    book_usable = bool(book.valid)
                 except (AttributeError, IndexError, TypeError, ValueError):
-                    valid_book = False
-                if not valid_book:
+                    book_usable = False
+                if not book_usable:
                     reasons.append("BOOK_INVALID")
-            if not reasons or (
-                reasons[-1] != "BOOK_INVALID"
-                and isinstance(book, OrderBookState)
-                and isinstance(book.symbol, str)
-                and book.symbol.strip().upper() == expected_symbol
-                and book.quantity_unit == "CONTRACTS"
-                and book.is_snapshot is True
-            ):
+
+            if book_usable:
                 try:
                     if isinstance(book.received_monotonic, bool):
                         raise ValueError("boolean receive clock is invalid")
