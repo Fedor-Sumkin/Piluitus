@@ -390,5 +390,23 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(diagnostics["active_samples"], 0)
 
 
+    def test_diagnostics_expose_active_samples_by_symbol_and_pending_horizon(self):
+        self.observe(0, 100, self.ready)
+        self.observe(1, 100, self.ready)
+        diagnostics = self.engine.diagnostics()
+        self.assertEqual(diagnostics["active_samples_by_symbol"], {"SI-3.27@RTSX": 1})
+        self.assertEqual(diagnostics["pending_horizons_by_seconds"], {"60": 1, "180": 1})
+
+        self.observe(61, 101, self.ready)
+        diagnostics = self.engine.diagnostics()
+        self.assertEqual(diagnostics["active_samples_by_symbol"], {"SI-3.27@RTSX": 1})
+        self.assertEqual(diagnostics["pending_horizons_by_seconds"], {"60": 0, "180": 1})
+
+        self.observe(181, 102, self.ready)
+        diagnostics = self.engine.diagnostics()
+        self.assertEqual(diagnostics["active_samples"], 0)
+        self.assertEqual(diagnostics["active_samples_by_symbol"], {})
+        self.assertEqual(diagnostics["pending_horizons_by_seconds"], {"60": 0, "180": 0})
+
 if __name__ == "__main__":
     unittest.main()
