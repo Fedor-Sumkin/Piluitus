@@ -268,6 +268,7 @@ class FuturesForwardEvaluator:
         self.max_horizon_lateness_sec = lateness
         self._economics: dict[str, FuturesEconomics] = {}
         self._config_errors: dict[str, str] = {}
+        seen_symbols: set[str] = set()
         for raw_symbol, config in economics.items():
             if not isinstance(config, Mapping):
                 symbol = str(raw_symbol).strip().upper()
@@ -277,6 +278,11 @@ class FuturesForwardEvaluator:
             if not symbol:
                 self._config_errors[str(raw_symbol)] = "economics symbol is empty"
                 continue
+            if symbol in seen_symbols:
+                self._economics.pop(symbol, None)
+                self._config_errors[symbol] = "duplicate economics symbol"
+                continue
+            seen_symbols.add(symbol)
             try:
                 self._economics[symbol] = FuturesEconomics.from_mapping(config)
             except (TypeError, ValueError) as exc:
