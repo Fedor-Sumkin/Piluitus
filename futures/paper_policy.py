@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING
+from types import MappingProxyType
 from typing import Mapping
 
 from futures.contracts import FuturesContractSpec
@@ -91,6 +92,11 @@ class FuturesPaperRiskConfig:
     max_consecutive_losses: int | None
     max_open_positions: int | None
     fees: Mapping[str, FuturesPaperFeeSchedule]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.fees, Mapping):
+            raise FuturesPaperPolicyError("PAPER fee schedules must be a mapping")
+        object.__setattr__(self, "fees", MappingProxyType(dict(self.fees)))
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, object]) -> "FuturesPaperRiskConfig":
