@@ -89,6 +89,11 @@ class FuturesContractRegistry:
             return FuturesContractReadiness(key, False, ("CONTRACT_METADATA_MISSING",))
 
         reasons: list[str] = []
+        valid_today = today is None or (
+            isinstance(today, date) and not isinstance(today, datetime)
+        )
+        if not valid_today:
+            reasons.append("INVALID_EXPIRY_VALIDATION_DATE")
         with self._lock:
             catalog_complete = self._catalog_complete
         if not catalog_complete:
@@ -106,7 +111,7 @@ class FuturesContractRegistry:
             reasons.append("CONTRACT_EXPIRATION_DATE_UNCONFIRMED")
         if not spec.is_perpetual and spec.last_trade_date is None:
             reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
-        elif today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
+        elif valid_today and today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
             reasons.append("CONTRACT_EXPIRED")
         if spec.metadata_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
@@ -127,6 +132,8 @@ class FuturesContractRegistry:
         spec = self.get(key)
         expected_symbol = spec.symbol if spec is not None else key
         try:
+            if isinstance(now_monotonic, bool) or isinstance(max_book_age_sec, bool):
+                raise ValueError("boolean freshness values are invalid")
             now_value = float(now_monotonic)
             max_book_age = float(max_book_age_sec)
         except (TypeError, ValueError, OverflowError):
@@ -150,6 +157,8 @@ class FuturesContractRegistry:
             reasons.append("BOOK_INVALID")
         else:
             try:
+                if isinstance(book.received_monotonic, bool):
+                    raise ValueError("boolean receive clock is invalid")
                 book_received = float(book.received_monotonic)
             except (TypeError, ValueError, OverflowError):
                 book_received = float("nan")
