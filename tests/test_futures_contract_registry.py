@@ -391,3 +391,34 @@ def test_registry_rejects_boolean_book_receive_clock():
     )
     assert not result.ready
     assert "BOOK_RECEIVE_TIMESTAMP_INVALID" in result.reasons
+
+
+
+def test_registry_discovery_diagnostics_are_isolated_from_callers():
+    registry = FuturesContractRegistry()
+    discovery = {
+        "status": "PARTIAL_CATALOG",
+        "reasons": ["PAGE_LIMIT_REACHED"],
+        "pagination": {"pages": [1, 2]},
+    }
+    registry.replace([_spec()], discovery_diagnostics=discovery)
+
+    # Mutating the caller-owned input must not mutate registry state.
+    discovery["reasons"].append("CALLER_MUTATION")
+    discovery["pagination"]["pages"].append(3)
+    first = registry.diagnostics()
+    assert first["discovery"] == {
+        "status": "PARTIAL_CATALOG",
+        "reasons": ["PAGE_LIMIT_REACHED"],
+        "pagination": {"pages": [1, 2]},
+    }
+
+    # Nor may a returned diagnostics snapshot expose nested internal objects.
+    first["discovery"]["reasons"].append("OUTPUT_MUTATION")
+    first["discovery"]["pagination"]["pages"].append(4)
+    second = registry.diagnostics()
+    assert second["discovery"] == {
+        "status": "PARTIAL_CATALOG",
+        "reasons": ["PAGE_LIMIT_REACHED"],
+        "pagination": {"pages": [1, 2]},
+    }
