@@ -1,7 +1,7 @@
 """Deterministic futures price, PnL and margin calculations."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 from typing import Literal
 
