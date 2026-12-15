@@ -275,7 +275,7 @@ class FuturesForwardEvaluator:
         for active_key, active in list(self._active.items()):
             if active.symbol != symbol_key or not is_trade or mark is None:
                 continue
-            if received <= active.last_monotonic or event_at <= active.last_event_time:
+            if received <= active.last_monotonic or event_at < active.last_event_time:
                 self._counts["out_of_order_mark"] += 1
                 continue
             mark_tick = active.economics.price_tick_for(mark)
