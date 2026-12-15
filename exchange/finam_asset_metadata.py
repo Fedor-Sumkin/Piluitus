@@ -185,13 +185,13 @@ class FinamAssetMetadataMixin:
                     response = await client.get(
                         url,
                         headers={
-                                "Authorization": f"Bearer {request_jwt}",
-                                "Accept": "application/json",
-                            },
-                            params=params,
-                        )
-                        response.raise_for_status()
-                        payload = response.json()
+                            "Authorization": f"Bearer {request_jwt}",
+                            "Accept": "application/json",
+                        },
+                        params=params,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
                     if self.jwt_token != request_jwt:
                         scan_diagnostics.update(
                             stop_reason="SESSION_CHANGED",
