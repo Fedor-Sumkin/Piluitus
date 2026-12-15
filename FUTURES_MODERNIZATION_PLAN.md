@@ -1018,3 +1018,12 @@ connected to order routing.
 - Исправлен пропущенный импорт `datetime` в `futures/economics.py`: проверка типа даты экспирации теперь выполняется без `NameError`.
 - Ошибка проявлялась во всех путях PAPER readiness/entry, использующих `validate_contract_for_entry`; связанные падения сквозных тестов были каскадными.
 - Повторный запуск полного CI обязателен перед продолжением модернизации.
+
+
+### Stage 88 — строгая типизация contract registry readiness
+
+- FuturesContractRegistry.readiness больше не сравнивает дату последней торговли с datetime, строкой или числом: невалидный тип возвращает INVALID_EXPIRY_VALIDATION_DATE без исключения и без ложного CONTRACT_EXPIRED.
+- Проверка freshness стакана больше не принимает bool как числовые monotonic clock или max age; bool в receive timestamp также блокируется как BOOK_RECEIVE_TIMESTAMP_INVALID.
+- Сохранена совместимость с корректными датами и существующими числовыми строками для freshness-параметров.
+- Добавлены регрессии на ошибочные типы expiry date, bool freshness policy и bool receive clock.
+- Не меняются фактические пороги freshness, расчёты PnL/margin, стратегия, риск, PAPER sizing и LIVE policy.
