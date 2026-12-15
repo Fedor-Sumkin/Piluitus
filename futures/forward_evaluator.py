@@ -135,7 +135,8 @@ class FuturesEconomics:
         price_cost_source = str(value.get("price_cost_source") or "unknown").strip()
         verified_price_cost = (
             price_cost is not None
-            and price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+            and price_cost_source.lower()
+            not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
         )
         tick_value = (
             _decimal(value["tick_value"], "tick_value", positive=True)
@@ -159,7 +160,8 @@ class FuturesEconomics:
     def has_verified_price_cost(self) -> bool:
         return (
             self.price_cost is not None
-            and self.price_cost_source.lower() not in {"", "unknown", "unconfirmed"}
+            and self.price_cost_source.lower()
+            not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
         )
 
     def price_tick_for(self, price: Decimal) -> Decimal | None:
