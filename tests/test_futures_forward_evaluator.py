@@ -334,5 +334,26 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         )
 
 
+    def test_constructor_rejects_duplicate_normalized_economics_symbols(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27": {
+                "finam_symbol": "Si-3.27@RTSX",
+                "price_tick": "1", "tick_value": "1",
+                "fee_round_trip": "2", "slippage_ticks_per_side": "0.5",
+            },
+            "SI-3.27@RTSX": {
+                "price_tick": "2", "tick_value": "2",
+                "fee_round_trip": "4", "slippage_ticks_per_side": "1",
+            },
+        })
+        diagnostics = engine.diagnostics()
+        self.assertNotIn("SI-3.27@RTSX", diagnostics["configured_symbols"])
+        self.assertEqual(
+            diagnostics["economics_config_errors"]["SI-3.27@RTSX"],
+            "duplicate economics symbol",
+        )
+        self.assertEqual(diagnostics["active_samples"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
