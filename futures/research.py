@@ -163,8 +163,12 @@ class FuturesTradeBarBuilder:
             raise ValueError("trade receive timestamps must increase")
         event_time = _event_datetime(event.get("timestamp"))
         previous_event_time = self._last_event_time.get(symbol)
-        if previous_event_time is not None and event_time <= previous_event_time:
-            raise ValueError("exchange trade timestamps must strictly increase")
+        # Exchange feeds may timestamp multiple distinct prints at the same
+        # clock resolution. Receive-monotonic ordering and trade_id deduplication
+        # provide the sequence guards; only a genuinely older exchange time is
+        # rejected here.
+        if previous_event_time is not None and event_time < previous_event_time:
+            raise ValueError("exchange trade timestamps must not move backwards")
         bucket = floor(event_time.timestamp() / self.bar_seconds)
         active = self._active.get(symbol)
         if active is not None and bucket < active["bucket"]:
