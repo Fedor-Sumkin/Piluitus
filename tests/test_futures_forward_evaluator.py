@@ -280,5 +280,59 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(self.engine.diagnostics()["counts"]["out_of_order_mark"], 1)
 
 
+    def test_constructor_rejects_lossy_or_ambiguous_horizons(self):
+        for horizons in (
+            (), [], (0,), (-1,), (True,), (60.5,), ("60",), (60, 60),
+        ):
+            with self.subTest(horizons=horizons):
+                with self.assertRaises(ValueError):
+                    FuturesForwardEvaluator({}, horizons_seconds=horizons)
+
+    def test_constructor_sorts_valid_horizons_without_changing_values(self):
+        engine = FuturesForwardEvaluator(
+            {}, horizons_seconds=(180, 60), max_records=2,
+        )
+        self.assertEqual(engine.horizons, (60, 180))
+
+    def test_constructor_requires_positive_integer_record_capacity(self):
+        for capacity in (True, False, 0, -1, 2.5, "20", None):
+            with self.subTest(capacity=capacity):
+                with self.assertRaises(ValueError):
+                    FuturesForwardEvaluator(
+                        {}, horizons_seconds=(60, 180), max_records=capacity,
+                    )
+        with self.assertRaises(ValueError):
+            FuturesForwardEvaluator({}, horizons_seconds=(60, 180), max_records=1)
+
+    def test_constructor_requires_finite_nonnegative_lateness(self):
+        for lateness in (True, False, -0.1, float("nan"), float("inf"), "bad", None):
+            with self.subTest(lateness=lateness):
+                with self.assertRaises(ValueError):
+                    FuturesForwardEvaluator({}, max_horizon_lateness_sec=lateness)
+        self.assertEqual(
+            FuturesForwardEvaluator(
+                {}, max_horizon_lateness_sec="2.5",
+            ).max_horizon_lateness_sec,
+            2.5,
+        )
+
+    def test_constructor_handles_malformed_economics_entries_fail_closed(self):
+        with self.assertRaises(ValueError):
+            FuturesForwardEvaluator([])
+        engine = FuturesForwardEvaluator({
+            "BROKEN@RTSX": None,
+            "Si-3.27@RTSX": {
+                "price_tick": "1", "tick_value": "1",
+                "fee_round_trip": "2", "slippage_ticks_per_side": "0.5",
+            },
+        })
+        diagnostics = engine.diagnostics()
+        self.assertEqual(diagnostics["configured_symbols"], ["SI-3.27@RTSX"])
+        self.assertEqual(
+            diagnostics["economics_config_errors"]["BROKEN@RTSX"],
+            "economics config must be a mapping",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
