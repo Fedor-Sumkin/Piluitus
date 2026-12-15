@@ -467,9 +467,19 @@ class FuturesForwardEvaluator:
         self._counts["invalidated_pending_setups"] += 1
 
     def diagnostics(self) -> dict[str, Any]:
+        active_by_symbol: dict[str, int] = defaultdict(int)
+        pending_by_horizon: dict[str, int] = {str(horizon): 0 for horizon in self.horizons}
+        for active in self._active.values():
+            active_by_symbol[active.symbol] += 1
+            completed = active.completed_horizons or set()
+            for horizon in self.horizons:
+                if horizon not in completed:
+                    pending_by_horizon[str(horizon)] += 1
         return {
             "counts": dict(self._counts),
             "active_samples": len(self._active),
+            "active_samples_by_symbol": dict(sorted(active_by_symbol.items())),
+            "pending_horizons_by_seconds": pending_by_horizon,
             "pending_setups": len(self._pending),
             "configured_symbols": sorted(self._economics),
             "economics_config_errors": dict(self._config_errors),
