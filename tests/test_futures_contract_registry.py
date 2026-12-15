@@ -2,6 +2,8 @@ from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from futures.contracts import FuturesContractSpec, PriceTickBand
 from futures.contract_registry import FuturesContractRegistry
 from futures.order_flow import BookLevel, OrderBookState
