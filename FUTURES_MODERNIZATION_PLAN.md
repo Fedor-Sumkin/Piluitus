@@ -1090,3 +1090,10 @@ connected to order routing.
 - Дубликаты weekday после нормализации ключей и дубликаты special-session date отклоняются (`WEEKDAY_DUPLICATE`, `SPECIAL_SESSION_DATE_DUPLICATE`).
 - Добавлены регрессии на коллизии регистра/пробелов символа, смешанные int/string ключи дня недели, эквивалентные date/string даты и не-Mapping профиль.
 - Корректные расписания и правила выбора праздничных/специальных сессий не меняются; неоднозначный календарь остаётся fail-closed.
+### Stage 95 — укрепление PAPER execution и immutable fee policy
+
+- PAPER execution теперь проверяет `FuturesContractSpec` до чтения полей и отклоняет повреждённые контейнеры bids/asks и элементы глубины контролируемой ошибкой, а не случайным `AttributeError`.
+- Bool больше не принимается как monotonic clock или max-book-age (Python считает bool подклассом int); это закрывает обход freshness-проверки через `True`/`False`.
+- `FuturesPaperRiskConfig` копирует fee mapping и публикует его как read-only snapshot; внешняя мутация исходного словаря и запись через конфигурацию не меняют комиссии активной PAPER-сессии.
+- Добавлены регрессии на bool timestamps/age, повреждённые уровни стакана, неверный contract spec и неизменяемость fee schedules.
+- Формулы fill/slippage/fees, sizing, риск-пороги, торговые сигналы, контрактные факты и LIVE routing policy не менялись.
