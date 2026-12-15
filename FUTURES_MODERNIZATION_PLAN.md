@@ -1027,3 +1027,11 @@ connected to order routing.
 - Сохранена совместимость с корректными датами и существующими числовыми строками для freshness-параметров.
 - Добавлены регрессии на ошибочные типы expiry date, bool freshness policy и bool receive clock.
 - Не меняются фактические пороги freshness, расчёты PnL/margin, стратегия, риск, PAPER sizing и LIVE policy.
+
+
+### Stage 89 — изоляция discovery diagnostics contract registry
+
+- Реестр делает глубокую копию входных discovery diagnostics при refresh: последующая мутация исходного mapping/вложенных списков вызывающей стороной не меняет состояние реестра.
+- diagnostics() возвращает независимый глубокий snapshot; потребитель UI/API/логирования не может изменить внутренние данные через вложенные объекты ответа.
+- Добавлена регрессия на мутации обеих границ (вход и выход) для вложенных dict/list.
+- Контрактные факты, полнота каталога, readiness, freshness, PnL/margin, стратегия, риск, PAPER sizing и LIVE policy не меняются.
