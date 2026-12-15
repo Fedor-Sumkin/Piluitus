@@ -1058,3 +1058,11 @@ connected to order routing.
 
 - Исправлен тест атомарности refresh: добавлен отсутствовавший импорт `pytest`, необходимый для проверки ожидаемого исключения при deepcopy diagnostics.
 - Ошибка была только в тестовом файле; production-проверка Stage 91 прошла отдельно. Повторный полный CI обязателен.
+
+
+### Stage 92 — согласованность readiness и валидация структуры стакана
+
+- Обычный readiness теперь удерживает registry lock на всём чтении спецификации и catalog completeness; результат не может смешивать поколения refresh.
+- PAPER book gate проверяет тип/значение symbol и строгий boolean snapshot; malformed внутренние уровни стакана отклоняются как BOOK_INVALID вместо AttributeError/IndexError.
+- Добавлены регрессии на согласованность состояния и повреждённые поля OrderBookState.
+- Торговые пороги, контрактные факты, PnL/margin, стратегия, риск, PAPER sizing и LIVE policy не менялись.
