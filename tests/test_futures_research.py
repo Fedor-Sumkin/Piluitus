@@ -370,7 +370,9 @@ def test_research_forward_adapter_preserves_boolean_receive_timestamp_for_reject
     )
     assert outcomes == ()
     diagnostics = engine.diagnostics()
-    assert diagnostics["counts"]["forward_observation_rejected"] == 1
+    # The adapter does not treat a normal evaluator rejection as an exception;
+    # the evaluator owns validation diagnostics for malformed market events.
+    assert diagnostics["counts"].get("forward_observation_rejected", 0) == 0
     assert diagnostics["forward_evaluator"]["counts"]["invalid_market_event"] == 1
     assert diagnostics["forward_evaluator"]["active_samples"] == 0
 
