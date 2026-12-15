@@ -982,6 +982,13 @@ connected to order routing.
 - Добавлен интеграционный тест адаптера Research → Forward Evaluator: проверяются счётчик `invalid_market_event` самого evaluator, отсутствие активных образцов и отсутствие скрытого преобразования bool. Обычный отказ валидатора возвращается пустым результатом, а не исключением, поэтому счётчик исключений Research adapter не увеличивается.
 - Изменение не затрагивает OHLC, order-flow, торговые сигналы, PAPER pipeline и execution policy.
 
+### Stage 85 — единая проверка источника price_cost
+
+- Согласована fail-closed проверка `price_cost_source` в Forward Evaluator с контрактной моделью: `none`, `null`, `n/a` и их варианты с пробелами/регистром больше не считаются подтверждённым источником.
+- Переменная tick ladder не загружается в forward economics, если `price_cost` сопровождается placeholder-источником; контракт остаётся вне списка активной экономики с диагностикой config error.
+- Добавлены регрессии на все placeholder-источники и на корректный регистр/пробелы у реального идентификатора источника.
+- Не менялись формулы PnL, spread/slippage/fee, торговая логика, риск, PAPER sizing, contract metadata и LIVE policy.
+
 ### Stage 84 — защита от коллизий economics symbol normalization
 
 - Устранён last-write-wins при совпадении нормализованных Finam symbols из разных ключей economics mapping.
