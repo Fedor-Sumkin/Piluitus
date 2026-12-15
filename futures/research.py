@@ -385,7 +385,7 @@ class FuturesResearchShadow:
                 scenario=scenario,
                 price=event.get("price"),
                 timestamp=(event.get("timestamp") or event.get("order_book_timestamp")),
-                received_monotonic=float(event.get("received_monotonic") or 0.0),
+                received_monotonic=event.get("received_monotonic") or 0.0,
                 spread_ticks=snapshot.spread_ticks,
                 spread=snapshot.spread,
                 is_trade=(kind == "INSTRUMENT_TRADE"),
