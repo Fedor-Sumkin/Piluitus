@@ -604,15 +604,21 @@ class FuturesRuntime:
         if self._active_market_symbols and symbol not in self._active_market_symbols:
             self._feed_validation["unexpected_symbol"] += 1
             return False
-        self._feed_validation["accepted"] += 1
-        # Raw observations are independent from normalized Research units.
-        self.volume_diagnostics.record(event)
-        if self.research is None:
-            return True
         research_event = event
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
-        observation = self.research.ingest(research_event)
+        observation = None
+        if self.research is not None:
+            observation = self.research.ingest(research_event)
+            if not self.research.last_ingest_accepted:
+                self._feed_validation["malformed"] += 1
+                return False
+        self._feed_validation["accepted"] += 1
+        # Raw observations are recorded only after normalized Research accepts
+        # the event, so invalid payloads cannot refresh diagnostics or feed health.
+        self.volume_diagnostics.record(event)
+        if self.research is None:
+            return True
         if observation is not None:
             self.diagnostics.record(observation)
             if self.paper_worker.status()["running"]:

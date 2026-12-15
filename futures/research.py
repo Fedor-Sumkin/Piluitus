@@ -100,15 +100,22 @@ class FuturesTradeBarBuilder:
         min_trades_per_bar: int = 2,
         trade_id_history: int = 200,
     ) -> None:
+        try:
+            raw_trade_id_history = Decimal(str(trade_id_history))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("invalid bar builder configuration") from None
         if (
             bar_seconds < 10 or history_bars < 8 or min_trades_per_bar < 1
-            or isinstance(trade_id_history, bool) or trade_id_history < 1
+            or isinstance(trade_id_history, bool)
+            or not raw_trade_id_history.is_finite()
+            or raw_trade_id_history <= 0
+            or raw_trade_id_history != raw_trade_id_history.to_integral_value()
         ):
             raise ValueError("invalid bar builder configuration")
         self.bar_seconds = int(bar_seconds)
         self.history_bars = int(history_bars)
         self.min_trades_per_bar = int(min_trades_per_bar)
-        self.trade_id_history = int(trade_id_history)
+        self.trade_id_history = int(raw_trade_id_history)
         self._active: dict[str, dict[str, Any]] = {}
         self._closed: dict[str, deque[FuturesBar]] = defaultdict(
             lambda: deque(maxlen=self.history_bars)
@@ -251,8 +258,15 @@ class FuturesResearchShadow:
         self.scenario_policy = scenario_policy or ScenarioPolicy()
         self._latest_structure: dict[str, MarketStructureResult] = {}
         self._counts: dict[str, int] = defaultdict(int)
+        self._last_ingest_accepted = False
+
+    @property
+    def last_ingest_accepted(self) -> bool:
+        """Whether the most recent event passed Research data validation."""
+        return self._last_ingest_accepted
 
     def ingest(self, event: Mapping[str, Any]) -> FuturesResearchObservation | None:
+        self._last_ingest_accepted = False
         kind = str(event.get("event_type") or "").strip().upper()
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         if not symbol:
@@ -264,8 +278,18 @@ class FuturesResearchShadow:
         try:
             if kind == "ORDER_BOOK":
                 snapshot = self.order_flow.ingest_order_book(event)
+                if snapshot is None:
+                    return None
             elif kind == "INSTRUMENT_TRADE":
+                raw_size = event.get("size", event.get("quantity"))
+                quantity = Decimal(str(raw_size))
+                if (
+                    not quantity.is_finite() or quantity <= 0
+                    or quantity != quantity.to_integral_value()
+                ):
+                    raise ValueError("Finam futures trade size must be a positive whole number")
                 self.bars.ingest(event)
+                self._last_ingest_accepted = True
                 snapshot = self.order_flow.ingest_trade(event)
                 if snapshot is None:
                     # Trade price/time may still build OHLC bars when trade-size
@@ -299,6 +323,7 @@ class FuturesResearchShadow:
             self.forward.invalidate(symbol)
             self._counts["unconfigured_or_incomplete"] += 1
             return None
+        self._last_ingest_accepted = True
         structure = self._latest_structure.get(symbol)
         if structure is None:
             self._counts["waiting_for_closed_bars"] += 1

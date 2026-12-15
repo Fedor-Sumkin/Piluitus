@@ -682,6 +682,37 @@ def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
     }
 
 
+def test_research_rejected_trade_does_not_count_as_accepted_feed_event() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1.5",
+        "side": "BUY",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": time.monotonic(),
+    }
+    assert runtime._on_market_event(event) is False
+    counters = runtime.status()["research"]["feed_validation"]
+    assert counters["received"] == 1
+    assert counters["accepted"] == 0
+    assert counters["malformed"] == 1
+
+
 def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
     import time
 

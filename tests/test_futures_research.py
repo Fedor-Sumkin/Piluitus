@@ -326,3 +326,66 @@ def test_research_trade_timestamp_preserves_valid_protobuf_fraction():
 
     parsed = _event_datetime({"seconds": 1_800_000_000, "nanos": 500_000_000})
     assert parsed == datetime.fromtimestamp(1_800_000_000.5, tz=timezone.utc)
+
+
+
+def test_trade_id_history_requires_a_positive_finite_integer():
+    for value in (0, -1, 2.5, "2.5", float("nan"), float("inf"), True, "bad"):
+        try:
+            FuturesTradeBarBuilder(trade_id_history=value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid trade_id_history accepted: {value!r}")
+
+    builder = FuturesTradeBarBuilder(trade_id_history="12")
+    assert builder.trade_id_history == 12
+
+
+def test_research_rejects_malformed_trade_without_marking_it_accepted():
+    engine = FuturesResearchShadow({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1.5",
+        "side": "BUY",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": 100.0,
+    }
+    assert engine.ingest(event) is None
+    assert engine.last_ingest_accepted is False
+    assert engine.bars.closed_bars("RIH7@RTSX") == ()
+
+
+def test_valid_trade_without_book_is_accepted_for_feed_health():
+    engine = FuturesResearchShadow({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": "BUY",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "received_monotonic": 100.0,
+    }
+    assert engine.ingest(event) is None
+    assert engine.last_ingest_accepted is True
