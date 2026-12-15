@@ -463,3 +463,44 @@ def test_registry_refresh_is_atomic_when_discovery_diagnostics_cannot_be_copied(
     assert after == before
     assert registry.get(original.symbol) == original
     assert registry.get("RI-3.27@RTSX") is None
+
+
+
+def test_registry_readiness_uses_one_generation_during_concurrent_refresh():
+    registry = FuturesContractRegistry()
+    old_spec = _spec()
+    new_spec = _spec(symbol="RI-3.27@RTSX")
+    registry.replace([old_spec], catalog_complete=True)
+
+    # A readiness call must never combine an old spec with a new catalog flag.
+    original_specs = registry._specs
+    original_complete = registry._catalog_complete
+    try:
+        with registry._lock:
+            registry._specs = {old_spec.symbol: old_spec}
+            registry._catalog_complete = False
+            result = registry.readiness(old_spec.symbol)
+            assert "CONTRACT_CATALOG_INCOMPLETE" in result.reasons
+            assert result.ready is False
+    finally:
+        with registry._lock:
+            registry._specs = original_specs
+            registry._catalog_complete = original_complete
+
+
+def test_registry_readiness_with_book_rejects_malformed_order_book_fields():
+    from dataclasses import replace as dataclass_replace
+
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    malformed = (
+        dataclass_replace(_book(), symbol=None),
+        dataclass_replace(_book(), is_snapshot="yes"),
+        dataclass_replace(_book(), bids=(object(),)),
+    )
+    for book in malformed:
+        result = registry.readiness_with_book(
+            "SI-3.27@RTSX", book, now_monotonic=100.5,
+        )
+        assert not result.ready
+        assert "BOOK_INVALID" in result.reasons
