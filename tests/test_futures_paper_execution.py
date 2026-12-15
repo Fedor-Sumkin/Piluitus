@@ -288,3 +288,38 @@ def test_market_execution_rounds_fractional_slippage_up_to_a_whole_tick():
     )
     assert result.average_price == Decimal("101")
     assert result.slippage_ticks == Decimal("1")
+
+@pytest.mark.parametrize(
+    ("book_changes", "now", "max_age"),
+    [
+        ({"received_monotonic": True}, 10.1, 1.5),
+        ({}, True, 1.5),
+        ({}, 10.1, True),
+    ],
+)
+def test_execution_rejects_boolean_snapshot_clock_values(book_changes, now, max_age):
+    with pytest.raises(FuturesPaperExecutionError, match="clock values must be numeric"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(**book_changes), side="BUY",
+            quantity=1, fee_per_contract="0", now_monotonic=now,
+            max_book_age_sec=max_age,
+        )
+
+
+@pytest.mark.parametrize("bad_levels", [None, "bad", (object(),)])
+def test_execution_rejects_malformed_book_level_collections(bad_levels):
+    book = make_book(bids=bad_levels)
+    with pytest.raises(FuturesPaperExecutionError):
+        simulate_futures_market_order(
+            spec=make_spec(), book=book, side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
+
+
+def test_execution_rejects_invalid_contract_spec_without_attribute_error():
+    with pytest.raises(FuturesPaperExecutionError, match="validated FuturesContractSpec"):
+        simulate_futures_market_order(
+            spec=None, book=make_book(), side="BUY", quantity=1,
+            fee_per_contract="0", now_monotonic=10.1,
+        )
+
