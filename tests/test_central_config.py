@@ -104,3 +104,10 @@ def test_futures_catalog_metadata_refresh_is_separate_from_frequent_session_refr
     assert market["metadata_refresh_interval_sec"] >= 21_600
     assert market["session_refresh_interval_sec"] == 300
 
+def test_futures_settings_do_not_require_redis_or_unused_reload_switches():
+    values = json.loads(
+        (Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8")
+    )
+    assert not any(key.startswith("REDIS_") for key in values)
+    assert "APP_RELOAD" not in values
+
