@@ -385,7 +385,7 @@ class FuturesRuntime:
         self._automatic_subscribe_enabled = config_bool("auto_subscribe", True)
         self._automatic_max_symbols = config_positive_integer("auto_subscribe_max_symbols", 15)
         self._automatic_refresh_interval_sec = max(
-            60, config_positive_integer("metadata_refresh_interval_sec", 900)
+            300, config_positive_integer("metadata_refresh_interval_sec", 21_600)
         )
         self._automatic_session_refresh_interval_sec = max(
             30, config_positive_integer("session_refresh_interval_sec", 300)

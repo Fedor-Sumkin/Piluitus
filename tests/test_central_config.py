@@ -95,3 +95,12 @@ def test_futures_env_example_requires_only_finam_token():
     assert keys == ["FINAM_TOKEN"]
     assert "FINAM_PASSWORD" not in example
     assert "REDIS_PASSWORD" not in example
+
+def test_futures_catalog_metadata_refresh_is_separate_from_frequent_session_refresh():
+    values = json.loads(
+        (Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8")
+    )
+    market = values["FUTURES_MARKET_DATA"]
+    assert market["metadata_refresh_interval_sec"] >= 21_600
+    assert market["session_refresh_interval_sec"] == 300
+

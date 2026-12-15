@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from math import isfinite
+import re
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -30,6 +31,8 @@ def _finam_schedule_datetime(value: object) -> datetime:
             or nanos < 0 or nanos >= 1_000_000_000
         ):
             raise ValueError("FINAM_SCHEDULE_TIMESTAMP_INVALID")
+        if nanos % 1_000:
+            raise ValueError("FINAM_SCHEDULE_SUBMICROSECOND_PRECISION_UNSUPPORTED")
         parsed = datetime.fromtimestamp(seconds, timezone.utc).replace(
             microsecond=nanos // 1000
         )
@@ -37,6 +40,11 @@ def _finam_schedule_datetime(value: object) -> datetime:
         raw = value.strip()
         if not raw:
             raise ValueError("FINAM_SCHEDULE_TIMESTAMP_MISSING")
+        fraction = re.search(r"(?:T| )\\d{2}:\\d{2}:\\d{2}\\.(\\d+)", raw)
+        if fraction:
+            digits = fraction.group(1)
+            if len(digits) > 6 and any(char != "0" for char in digits[6:]):
+                raise ValueError("FINAM_SCHEDULE_SUBMICROSECOND_PRECISION_UNSUPPORTED")
         try:
             parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         except ValueError:
@@ -75,14 +83,12 @@ def finam_schedule_to_calendar_profile(
         end = _finam_schedule_datetime(interval.get("end_time")).astimezone(zone)
         if end <= start:
             raise ValueError("FINAM_SCHEDULE_INTERVAL_ORDER_INVALID")
-        if any((start.second, start.microsecond, end.second, end.microsecond)):
-            raise ValueError("FINAM_SCHEDULE_MINUTE_PRECISION_REQUIRED")
         day_offset = (end.date() - start.date()).days
         if day_offset not in (0, 1):
             raise ValueError("FINAM_SCHEDULE_INTERVAL_TOO_LONG")
         dated_sessions.setdefault(start.date().isoformat(), []).append({
-            "start": start.strftime("%H:%M"),
-            "end": end.strftime("%H:%M"),
+            "start": start.time().isoformat(),
+            "end": end.time().isoformat(),
             "end_day_offset": day_offset,
         })
 
@@ -100,14 +106,21 @@ def finam_schedule_to_calendar_profile(
 
 def _parse_clock(value: object, field: str) -> time:
     if not isinstance(value, str):
-        raise ValueError(f"{field} must be HH:MM")
+        raise ValueError(f"{field} must be HH:MM[:SS[.ffffff]]")
     try:
         parsed = time.fromisoformat(value)
     except ValueError:
-        raise ValueError(f"{field} must be HH:MM") from None
-    if parsed.second or parsed.microsecond or parsed.tzinfo is not None:
-        raise ValueError(f"{field} must use minute precision without timezone")
+        raise ValueError(f"{field} must be HH:MM[:SS[.ffffff]]") from None
+    if parsed.tzinfo is not None:
+        raise ValueError(f"{field} must not include a timezone")
     return parsed
+
+
+def _clock_microseconds(value: time) -> int:
+    return (
+        ((value.hour * 60 + value.minute) * 60 + value.second) * 1_000_000
+        + value.microsecond
+    )
 
 
 def _parse_sessions(raw: object) -> tuple[tuple[time, time, int], ...]:
@@ -122,9 +135,12 @@ def _parse_sessions(raw: object) -> tuple[tuple[time, time, int], ...]:
         offset = item.get("end_day_offset", 0)
         if isinstance(offset, bool) or offset not in (0, 1):
             raise ValueError("end_day_offset must be 0 or 1")
-        start_min = start.hour * 60 + start.minute
-        end_min = end.hour * 60 + end.minute
-        if (offset == 0 and end_min <= start_min) or (offset == 1 and end_min >= start_min):
+        start_time = _clock_microseconds(start)
+        end_time = _clock_microseconds(end)
+        if (
+            (offset == 0 and end_time <= start_time)
+            or (offset == 1 and end_time >= start_time)
+        ):
             raise ValueError("session end and end_day_offset are inconsistent")
         result.append((start, end, int(offset)))
     return tuple(result)

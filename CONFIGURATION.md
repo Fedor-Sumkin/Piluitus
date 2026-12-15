@@ -51,6 +51,11 @@ through per-contract REST calls. Finam's official guide uses `SBERF@RTSX` as
 its futures-symbol example. Expanding the MIC allowlist requires a separate
 review of the exchange metadata, contract economics and fee model.
 
+The contract metadata catalog is refreshed automatically every six hours
+(`FUTURES_MARKET_DATA.metadata_refresh_interval_sec`). Live market data remains
+connected between refreshes; the exact contract session calendars are refreshed
+separately every five minutes.
+
 ## Futures PAPER risk policy
 
 В `config/settings.json` добавлен отдельный объект `FUTURES_PAPER`. Он

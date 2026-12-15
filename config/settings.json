@@ -46,7 +46,7 @@
     "auto_subscribe": true,
     "auto_subscribe_max_symbols": 15,
     "connection_retry_interval_sec": 10,
-    "metadata_refresh_interval_sec": 900,
+    "metadata_refresh_interval_sec": 21600,
     "session_refresh_interval_sec": 300,
     "automation_poll_interval_sec": 5
   },

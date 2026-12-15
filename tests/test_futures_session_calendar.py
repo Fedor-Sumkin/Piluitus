@@ -264,3 +264,84 @@ def test_finam_schedule_rejects_timezone_naive_timestamps():
         assert str(exc) == "FINAM_SCHEDULE_TIMEZONE_MISSING"
     else:
         raise AssertionError("timezone-naive Finam schedule must be blocked")
+
+def test_finam_schedule_profile_preserves_second_and_microsecond_boundaries():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    profile = finam_schedule_to_calendar_profile({
+        "symbol": "RIH7@RTSX",
+        "sessions": [{
+            "interval": {
+                "start_time": "2026-12-15T10:00:15.125+03:00",
+                "end_time": "2026-12-15T10:00:16.250+03:00",
+            },
+        }],
+    })
+    window = profile["special_sessions"]["2026-12-15"][0]
+    assert window["start"] == "10:00:15.125"
+    assert window["end"] == "10:00:16.250"
+
+    calendar = FuturesSessionCalendar({"RIH7@RTSX": profile})
+    before = calendar.resolve(
+        "RIH7@RTSX",
+        datetime(2026, 12, 15, 7, 0, 15, 124000, tzinfo=timezone.utc),
+    )
+    active = calendar.resolve(
+        "RIH7@RTSX",
+        datetime(2026, 12, 15, 7, 0, 15, 125000, tzinfo=timezone.utc),
+    )
+    at_end = calendar.resolve(
+        "RIH7@RTSX",
+        datetime(2026, 12, 15, 7, 0, 16, 250000, tzinfo=timezone.utc),
+    )
+    assert before["status"] == "CLOSED"
+    assert active["status"] == "OPEN"
+    assert at_end["status"] == "CLOSED"
+
+
+def test_finam_schedule_profile_preserves_protobuf_timestamp_nanos_to_microseconds():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    profile = finam_schedule_to_calendar_profile({
+        "sessions": [{
+            "interval": {
+                "start_time": {"seconds": 1797325215, "nanos": 123000000},
+                "end_time": {"seconds": 1797325216, "nanos": 456000000},
+            },
+        }],
+    })
+    windows = next(iter(profile["special_sessions"].values()))
+    assert windows[0]["start"].endswith(":15.123")
+    assert windows[0]["end"].endswith(":16.456")
+
+
+def test_finam_schedule_rejects_unrepresentable_submicrosecond_timestamp():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    with pytest.raises(ValueError) as exc:
+        finam_schedule_to_calendar_profile({
+            "sessions": [{
+                "interval": {
+                    "start_time": {"seconds": 1797325215, "nanos": 1},
+                    "end_time": {"seconds": 1797325216, "nanos": 0},
+                },
+            }],
+        })
+    assert str(exc.value) == "FINAM_SCHEDULE_SUBMICROSECOND_PRECISION_UNSUPPORTED"
+
+
+def test_manual_calendar_profiles_accept_seconds_without_rounding():
+    calendar = FuturesSessionCalendar({
+        "RIH7@RTSX": _profile(
+            weekly_sessions={
+                "0": [{"start": "10:00:15", "end": "10:00:16"}],
+            },
+        ),
+    })
+    result = calendar.resolve(
+        "RIH7@RTSX",
+        datetime(2026, 12, 7, 7, 0, 15, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "OPEN"
+    assert result["session_start"] == "2026-12-07T10:00:15+03:00"
+
