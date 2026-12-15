@@ -504,3 +504,13 @@ def test_registry_readiness_with_book_rejects_malformed_order_book_fields():
         )
         assert not result.ready
         assert "BOOK_INVALID" in result.reasons
+
+
+def test_registry_reports_book_missing_even_when_contract_is_blocked():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()], catalog_complete=False)
+    result = registry.readiness_with_book(
+        "SI-3.27@RTSX", None, now_monotonic=100.5,
+    )
+    assert "CONTRACT_CATALOG_INCOMPLETE" in result.reasons
+    assert "FRESH_CONTRACTS_BOOK_MISSING" in result.reasons
