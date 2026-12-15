@@ -1,6 +1,7 @@
 """Validated futures contract registry and fail-closed PAPER readiness checks."""
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -69,7 +70,7 @@ class FuturesContractRegistry:
             self._specs = normalized
             self._updated_at = datetime.now(timezone.utc)
             self._catalog_complete = catalog_complete
-            self._discovery_diagnostics = dict(discovery_diagnostics or {})
+            self._discovery_diagnostics = deepcopy(discovery_diagnostics or {})
             return len(normalized)
 
     def get(self, symbol: str) -> FuturesContractSpec | None:
@@ -226,6 +227,6 @@ class FuturesContractRegistry:
                 "readiness_reason_counts": dict(sorted(reason_counts.items())),
                 "updated_at": updated_at.isoformat() if updated_at else None,
                 "catalog_complete": catalog_complete,
-                "discovery": dict(self._discovery_diagnostics),
+                "discovery": deepcopy(self._discovery_diagnostics),
                 "contracts": contracts,
             }
