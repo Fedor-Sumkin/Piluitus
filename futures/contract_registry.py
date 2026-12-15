@@ -88,38 +88,37 @@ class FuturesContractRegistry:
         self, symbol: str, *, today: date | None = None
     ) -> FuturesContractReadiness:
         key = str(symbol or "").strip().upper()
-        spec = self.get(key)
-        if spec is None:
-            return FuturesContractReadiness(key, False, ("CONTRACT_METADATA_MISSING",))
-
-        reasons: list[str] = []
-        valid_today = today is None or (
-            isinstance(today, date) and not isinstance(today, datetime)
-        )
-        if not valid_today:
-            reasons.append("INVALID_EXPIRY_VALIDATION_DATE")
         with self._lock:
-            catalog_complete = self._catalog_complete
-        if not catalog_complete:
-            reasons.append("CONTRACT_CATALOG_INCOMPLETE")
-        if not spec.is_tradable:
-            reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
-        reasons.extend(spec.metadata_conflicts)
-        if spec.price_tick_bands and not spec.has_verified_price_cost:
-            reasons.append("VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED")
-        elif not spec.has_complete_pnl_spec:
-            reasons.append("CONTRACT_TICK_VALUE_UNCONFIRMED")
-        if spec.initial_margin_long is None or spec.initial_margin_short is None:
-            reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
-        if not spec.is_perpetual and spec.expiration_date is None:
-            reasons.append("CONTRACT_EXPIRATION_DATE_UNCONFIRMED")
-        if not spec.is_perpetual and spec.last_trade_date is None:
-            reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
-        elif valid_today and today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
-            reasons.append("CONTRACT_EXPIRED")
-        if spec.metadata_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
-            reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
-        return FuturesContractReadiness(key, not reasons, tuple(reasons))
+            spec = self._specs.get(key)
+            if spec is None:
+                return FuturesContractReadiness(key, False, ("CONTRACT_METADATA_MISSING",))
+
+            reasons: list[str] = []
+            valid_today = today is None or (
+                isinstance(today, date) and not isinstance(today, datetime)
+            )
+            if not valid_today:
+                reasons.append("INVALID_EXPIRY_VALIDATION_DATE")
+            if not self._catalog_complete:
+                reasons.append("CONTRACT_CATALOG_INCOMPLETE")
+            if not spec.is_tradable:
+                reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
+            reasons.extend(spec.metadata_conflicts)
+            if spec.price_tick_bands and not spec.has_verified_price_cost:
+                reasons.append("VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED")
+            elif not spec.has_complete_pnl_spec:
+                reasons.append("CONTRACT_TICK_VALUE_UNCONFIRMED")
+            if spec.initial_margin_long is None or spec.initial_margin_short is None:
+                reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
+            if not spec.is_perpetual and spec.expiration_date is None:
+                reasons.append("CONTRACT_EXPIRATION_DATE_UNCONFIRMED")
+            if not spec.is_perpetual and spec.last_trade_date is None:
+                reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
+            elif valid_today and today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
+                reasons.append("CONTRACT_EXPIRED")
+            if spec.metadata_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
+                reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
+            return FuturesContractReadiness(key, not reasons, tuple(reasons))
 
     def readiness_with_book(
         self,
@@ -157,13 +156,30 @@ class FuturesContractRegistry:
                 reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
             elif not isinstance(book, OrderBookState):
                 reasons.append("BOOK_INVALID")
+            elif (
+                not isinstance(book.symbol, str) or not book.symbol.strip()
+                or not isinstance(book.is_snapshot, bool) or book.is_snapshot is not True
+            ):
+                reasons.append("BOOK_INVALID")
             elif book.symbol.strip().upper() != expected_symbol:
                 reasons.append("BOOK_SYMBOL_MISMATCH")
             elif book.quantity_unit != "CONTRACTS":
                 reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
-            elif not book.is_snapshot or not book.valid:
-                reasons.append("BOOK_INVALID")
             else:
+                try:
+                    valid_book = book.valid
+                except (AttributeError, IndexError, TypeError, ValueError):
+                    valid_book = False
+                if not valid_book:
+                    reasons.append("BOOK_INVALID")
+            if not reasons or (
+                reasons[-1] != "BOOK_INVALID"
+                and isinstance(book, OrderBookState)
+                and isinstance(book.symbol, str)
+                and book.symbol.strip().upper() == expected_symbol
+                and book.quantity_unit == "CONTRACTS"
+                and book.is_snapshot is True
+            ):
                 try:
                     if isinstance(book.received_monotonic, bool):
                         raise ValueError("boolean receive clock is invalid")
