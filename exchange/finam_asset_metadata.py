@@ -164,34 +164,12 @@ class FinamAssetMetadataMixin:
         }
         self._finam_all_assets_diagnostics = scan_diagnostics
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
-            for page_number in range(page_limit):
-                # A pagination cursor belongs to the scan that produced it. Never
-                # continue a catalog with a rotated JWT, even if the new session
-                # can access the same endpoint.
-                if self.jwt_token != request_jwt:
-                    scan_diagnostics.update(
-                        stop_reason="SESSION_CHANGED",
-                        error_kind="JWT_ROTATED_DURING_PAGINATION",
-                        next_cursor_pending=bool(cursor),
-                    )
-                    break
-                params: dict[str, str] = {}
-                if only_active:
-                    params["only_active"] = "true"
-                if cursor:
-                    params["cursor"] = cursor
-                try:
-                    response = await client.get(
-                        url,
-                        headers={
-                            "Authorization": f"Bearer {request_jwt}",
-                            "Accept": "application/json",
-                        },
-                        params=params,
-                    )
-                    response.raise_for_status()
-                    payload = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
+                for page_number in range(page_limit):
+                    # A pagination cursor belongs to the scan that produced it. Never
+                    # continue a catalog with a rotated JWT, even if the new session
+                    # can access the same endpoint.
                     if self.jwt_token != request_jwt:
                         scan_diagnostics.update(
                             stop_reason="SESSION_CHANGED",
@@ -199,99 +177,131 @@ class FinamAssetMetadataMixin:
                             next_cursor_pending=bool(cursor),
                         )
                         break
-                    if not isinstance(payload, dict):
-                        scan_diagnostics.update(
-                            stop_reason="INVALID_RESPONSE",
-                            error_kind="NON_OBJECT_PAYLOAD",
+                    params: dict[str, str] = {}
+                    if only_active:
+                        params["only_active"] = "true"
+                    if cursor:
+                        params["cursor"] = cursor
+                    try:
+                        response = await client.get(
+                            url,
+                            headers={
+                                "Authorization": f"Bearer {request_jwt}",
+                                "Accept": "application/json",
+                            },
+                            params=params,
                         )
-                        logger.warning("Finam AllAssets returned a non-object response.")
-                        break
-                    rows = payload.get("assets", [])
-                    scan_diagnostics["pages_scanned"] += 1
-                    if not isinstance(rows, list):
+                        response.raise_for_status()
+                        payload = response.json()
+                        if self.jwt_token != request_jwt:
+                            scan_diagnostics.update(
+                                stop_reason="SESSION_CHANGED",
+                                error_kind="JWT_ROTATED_DURING_PAGINATION",
+                                next_cursor_pending=bool(cursor),
+                            )
+                            break
+                        if not isinstance(payload, dict):
+                            scan_diagnostics.update(
+                                stop_reason="INVALID_RESPONSE",
+                                error_kind="NON_OBJECT_PAYLOAD",
+                            )
+                            logger.warning("Finam AllAssets returned a non-object response.")
+                            break
+                        rows = payload.get("assets", [])
+                        scan_diagnostics["pages_scanned"] += 1
+                        if not isinstance(rows, list):
+                            scan_diagnostics.update(
+                                stop_reason="INVALID_RESPONSE",
+                                error_kind="INVALID_ASSETS_COLLECTION",
+                            )
+                            logger.warning("Finam AllAssets returned an invalid assets collection.")
+                            break
+                        for item in rows:
+                            if not isinstance(item, dict):
+                                continue
+                            ticker = str(item.get("ticker") or "").strip().upper()
+                            mic = str(item.get("mic") or "").strip().upper()
+                            symbol = str(item.get("symbol") or "").strip().upper()
+                            if not symbol and ticker and mic:
+                                symbol = f"{ticker}@{mic}"
+                            identity = symbol or str(item.get("id") or "").strip()
+                            if identity and identity not in seen_symbols:
+                                seen_symbols.add(identity)
+                                assets.append(dict(item))
+                        scan_diagnostics["asset_count"] = len(assets)
+                        next_cursor = str(payload.get("next_cursor") or "").strip()
+                        if not next_cursor or next_cursor == "0":
+                            scan_diagnostics.update(
+                                complete=True, stop_reason="END_OF_CATALOG",
+                                next_cursor_pending=False,
+                            )
+                            break
+                        scan_diagnostics["next_cursor_pending"] = True
+                        if next_cursor == cursor or next_cursor in seen_cursors:
+                            scan_diagnostics.update(
+                                stop_reason="REPEATED_CURSOR",
+                                error_kind="PAGINATION_CURSOR_LOOP",
+                            )
+                            logger.warning(
+                                "Finam AllAssets pagination stopped: repeated cursor detected."
+                            )
+                            break
+                        seen_cursors.add(next_cursor)
+                        cursor = next_cursor
+                    except httpx.HTTPStatusError as exc:
+                        if self.jwt_token != request_jwt:
+                            scan_diagnostics.update(
+                                stop_reason="SESSION_CHANGED",
+                                error_kind="JWT_ROTATED_DURING_PAGINATION",
+                                next_cursor_pending=bool(cursor),
+                            )
+                            break
+                        if exc.response.status_code == 401 and page_number == 0:
+                            if await self._refresh_auth_if_unchanged(request_jwt):
+                                request_jwt = self.jwt_token
+                                continue
                         scan_diagnostics.update(
-                            stop_reason="INVALID_RESPONSE",
-                            error_kind="INVALID_ASSETS_COLLECTION",
-                        )
-                        logger.warning("Finam AllAssets returned an invalid assets collection.")
-                        break
-                    for item in rows:
-                        if not isinstance(item, dict):
-                            continue
-                        ticker = str(item.get("ticker") or "").strip().upper()
-                        mic = str(item.get("mic") or "").strip().upper()
-                        symbol = str(item.get("symbol") or "").strip().upper()
-                        if not symbol and ticker and mic:
-                            symbol = f"{ticker}@{mic}"
-                        identity = symbol or str(item.get("id") or "").strip()
-                        if identity and identity not in seen_symbols:
-                            seen_symbols.add(identity)
-                            assets.append(dict(item))
-                    scan_diagnostics["asset_count"] = len(assets)
-                    next_cursor = str(payload.get("next_cursor") or "").strip()
-                    if not next_cursor or next_cursor == "0":
-                        scan_diagnostics.update(
-                            complete=True, stop_reason="END_OF_CATALOG",
-                            next_cursor_pending=False,
-                        )
-                        break
-                    scan_diagnostics["next_cursor_pending"] = True
-                    if next_cursor == cursor or next_cursor in seen_cursors:
-                        scan_diagnostics.update(
-                            stop_reason="REPEATED_CURSOR",
-                            error_kind="PAGINATION_CURSOR_LOOP",
+                            stop_reason="HTTP_ERROR",
+                            error_kind=f"HTTP_{exc.response.status_code}",
                         )
                         logger.warning(
-                            "Finam AllAssets pagination stopped: repeated cursor detected."
+                            "Finam AllAssets unavailable: HTTP %s; available asset catalog remains the fallback.",
+                            exc.response.status_code,
                         )
                         break
-                    seen_cursors.add(next_cursor)
-                    cursor = next_cursor
-                except httpx.HTTPStatusError as exc:
-                    if self.jwt_token != request_jwt:
+                    except (httpx.RequestError, ValueError, TypeError) as exc:
                         scan_diagnostics.update(
-                            stop_reason="SESSION_CHANGED",
-                            error_kind="JWT_ROTATED_DURING_PAGINATION",
-                            next_cursor_pending=bool(cursor),
+                            stop_reason="REQUEST_ERROR",
+                            error_kind=type(exc).__name__,
+                        )
+                        logger.warning(
+                            "Finam AllAssets request failed (%s); available asset catalog remains the fallback.",
+                            type(exc).__name__,
                         )
                         break
-                    if exc.response.status_code == 401 and page_number == 0:
-                        if await self._refresh_auth_if_unchanged(request_jwt):
-                            request_jwt = self.jwt_token
-                            continue
+                else:
                     scan_diagnostics.update(
-                        stop_reason="HTTP_ERROR",
-                        error_kind=f"HTTP_{exc.response.status_code}",
+                        pagination_truncated=True,
+                        stop_reason="PAGE_LIMIT_REACHED",
+                        next_cursor_pending=True,
                     )
-                    logger.warning(
-                        "Finam AllAssets unavailable: HTTP %s; available asset catalog remains the fallback.",
-                        exc.response.status_code,
+                    scan_diagnostics["asset_count"] = len(assets)
+                    logger.info(
+                        "Finam AllAssets scan stopped at configured page limit=%d; "
+                        "assets=%d; additional pages may remain.",
+                        page_limit,
+                        len(assets),
                     )
-                    break
-                except (httpx.RequestError, ValueError, TypeError) as exc:
-                    scan_diagnostics.update(
-                        stop_reason="REQUEST_ERROR",
-                        error_kind=type(exc).__name__,
-                    )
-                    logger.warning(
-                        "Finam AllAssets request failed (%s); available asset catalog remains the fallback.",
-                        type(exc).__name__,
-                    )
-                    break
-            else:
-                scan_diagnostics.update(
-                    pagination_truncated=True,
-                    stop_reason="PAGE_LIMIT_REACHED",
-                    next_cursor_pending=True,
-                )
-                scan_diagnostics["asset_count"] = len(assets)
-                logger.info(
-                    "Finam AllAssets scan stopped at configured page limit=%d; "
-                    "assets=%d; additional pages may remain.",
-                    page_limit,
-                    len(assets),
-                )
-    
+        
+        except (httpx.RequestError, ValueError, TypeError) as exc:
+            scan_diagnostics.update(
+                stop_reason="REQUEST_ERROR",
+                error_kind=type(exc).__name__,
+            )
+            logger.warning(
+                "Finam AllAssets client lifecycle failed (%s).",
+                type(exc).__name__,
+            )
         if not scan_diagnostics["complete"] and scan_diagnostics["stop_reason"] == "NOT_STARTED":
             scan_diagnostics["stop_reason"] = "SCAN_INCOMPLETE"
         scan_diagnostics["pagination_truncated"] = not scan_diagnostics["complete"]

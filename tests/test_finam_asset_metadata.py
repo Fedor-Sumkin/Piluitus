@@ -305,5 +305,29 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertTrue(client._finam_all_assets_diagnostics["next_cursor_pending"])
 
 
+    def test_get_all_assets_handles_http_client_startup_failure_fail_closed(self):
+        import httpx
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                raise httpx.ConnectError("connection pool unavailable")
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient):
+            assets = asyncio.run(client.get_all_assets(max_pages=2))
+
+        self.assertEqual(assets, [])
+        self.assertFalse(client._finam_all_assets_diagnostics["complete"])
+        self.assertEqual(client._finam_all_assets_diagnostics["stop_reason"], "REQUEST_ERROR")
+        self.assertEqual(client._finam_all_assets_diagnostics["error_kind"], "ConnectError")
+
+
 if __name__ == "__main__":
     unittest.main()
