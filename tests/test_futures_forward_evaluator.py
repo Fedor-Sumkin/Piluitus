@@ -84,6 +84,41 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         self.assertEqual(result.net_markout_ticks, -4)
         self.assertEqual(result.net_markout_value, -20)
 
+    def test_placeholder_price_cost_sources_are_not_verified(self):
+        for source in ("", "unknown", "unconfirmed", "none", "null", "n/a", " N/A "):
+            with self.subTest(source=source):
+                engine = FuturesForwardEvaluator({
+                    "Si-3.27@RTSX": {
+                        "price_tick": "1",
+                        "price_tick_bands": [
+                            {"min_price": "100", "max_price": None, "tick": "0.5"},
+                        ],
+                        "price_cost": "10",
+                        "price_cost_source": source,
+                        "fee_round_trip": "5",
+                        "slippage_ticks_per_side": "0.5",
+                    }
+                }, horizons_seconds=(60,), max_records=20)
+                diagnostics = engine.diagnostics()
+                self.assertNotIn("SI-3.27@RTSX", diagnostics["configured_symbols"])
+                self.assertIn("SI-3.27@RTSX", diagnostics["economics_config_errors"])
+                self.assertEqual(diagnostics["active_samples"], 0)
+
+    def test_verified_price_cost_source_is_case_insensitive(self):
+        engine = FuturesForwardEvaluator({
+            "Si-3.27@RTSX": {
+                "price_tick": "1",
+                "price_tick_bands": [
+                    {"min_price": "100", "max_price": None, "tick": "0.5"},
+                ],
+                "price_cost": "10",
+                "price_cost_source": " FINAM_GET_ASSET_PRICE_COST ",
+                "fee_round_trip": "5",
+                "slippage_ticks_per_side": "0.5",
+            }
+        }, horizons_seconds=(60,), max_records=20)
+        self.assertIn("SI-3.27@RTSX", engine.diagnostics()["configured_symbols"])
+
     def test_unverified_variable_price_cost_does_not_start_forward_sample(self):
         engine = FuturesForwardEvaluator({
             "Si-3.27@RTSX": {
