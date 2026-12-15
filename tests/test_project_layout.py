@@ -99,3 +99,35 @@ def test_futures_configuration_has_no_equity_or_vllm_runtime_surface():
     source = (PROJECT_ROOT / "config.py").read_text(encoding="utf-8")
     for legacy_name in ("TICKERS_TO_TRADE", "LOT_SIZES", "RSS_FEEDS", "VLLM_ENDPOINT", "TRADE_DEPOSIT"):
         assert legacy_name not in source
+
+def test_futures_runtime_does_not_import_dormant_telegram_or_legacy_redis_storage():
+    code = (
+        "import sys; "
+        "import app.runtime; "
+        "assert 'interface.tg_bot' not in sys.modules; "
+        "assert 'interface.telegram_runtime' not in sys.modules; "
+        "assert 'storage.db_manager' not in sys.modules"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_stock_strategy_and_seeded_equity_runtime_artifacts_are_absent():
+    assert not (PROJECT_ROOT / "SCALPING_STRATEGY_V1.md").exists()
+    assert not (PROJECT_ROOT / "piluitus_fallback_aof.jsonl").exists()
+    assert not (PROJECT_ROOT / "trading_journal.json").exists()
+
+
+def test_legacy_runtime_artifacts_are_git_ignored():
+    ignore = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "/piluitus_fallback_aof.jsonl" in ignore
+    assert "/trading_journal.json" in ignore
+

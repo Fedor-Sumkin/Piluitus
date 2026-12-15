@@ -23,3 +23,6 @@ data/historical_ticks/
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
+# Legacy equity/RAG runtime data must stay local and out of the Futures branch.
+/piluitus_fallback_aof.jsonl
+/trading_journal.json

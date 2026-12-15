@@ -19,7 +19,6 @@ logger = logging.getLogger("Piluitus.FinamGateway")
 # Finam event timestamps occasionally step backwards by a few milliseconds
 # across sequential WebSocket DATA frames. Material reversals remain rejected.
 _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
-JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 

@@ -1,160 +1,64 @@
 # Futures-only architecture audit
 
-Audit date: 2026-12-08  
+Audit date: 2026-12-15  
 Audited branch: `futures`  
-Audited head: `265538cb9433306d66ebb6aa6225e20a9c8c0606`
+Audited head before cleanup: `b61024ddd2b2e46121c5085c2d78e9d4342ab83a`
 
-## Objective
+## Scope
 
-Reduce the application to one futures-scalping agent and one-page web UI while preserving Finam authentication, JWT refresh, market-data transport, contract metadata, Futures research, risk controls and the local PAPER simulator. Telegram code is retained but must not be required for startup or trading while it is deferred.
+Reviewed the tracked repository tree, application entry points and lifecycle, Futures runtime imports, FastAPI routes, market-data manager, Finam client/component boundaries, configuration and environment template, PAPER portfolio ledger, tests, workflow, and legacy compatibility/storage surfaces.
 
-No LIVE trading or broker order submission is part of this cleanup.
+## Confirmed architecture
 
-## Findings
+- `futures_main.py` creates the dedicated FastAPI Futures application.
+- `app.factory` owns the app lifecycle; `app.runtime` orchestrates Finam auth, catalog/session refresh, read-only market feed, research and manually armed PAPER.
+- `app.market_data.FuturesMarketDataManager` owns the Futures WebSocket connection and bounded event queue.
+- The Futures market-data manager uses exact Finam `SYMBOL@MIC` identities; it does not depend on the equity screener.
+- The PAPER ledger is a separate durable SQLite implementation in `futures/portfolio_state.py`. It does not submit broker orders.
+- The Finam account context is read-only for contract metadata. LIVE routing remains disabled.
+- The root `main.py` and `finam_client.py` are small compatibility launch/import aliases, not the old stock application.
+- Telegram modules and their Redis compatibility storage remain dormant for the future Telegram integration. The Futures runtime must not import or start them.
 
-### 1. Application entry point is still the old equity application
+## Cleanup applied in this audit
 
-- `main.py` is approximately 5,373 lines and imports both the equity pipeline and the newer `futures/*` pipeline.
-- Equity-only imports include the legacy screener, equity scalping strategy, equity execution engine, equity risk manager, equity candidate recovery, equity BBO replay/reconciliation, news and Telegram runtime.
-- The same module owns both `equities` and `futures` runtime flags, the equity `MarketWorker`, the Finam bridge, all HTTP routes and the WebSocket dashboard.
-- `process_market_event` sends Finam events into Futures Research, then also routes trade/book/quote events through the equity screener whenever the equities runtime is enabled.
-- `lifespan` constructs the legacy equity worker and starts shared background services. Telegram polling is currently started automatically when a bot is configured.
+- Removed the obsolete stock scalping strategy specification `SCALPING_STRATEGY_V1.md`.
+- Removed the committed legacy AOF seed containing old equity/RAG scalping rules.
+- Removed the empty, unused `trading_journal.json` runtime artifact.
+- Removed unused `JOURNAL_FILE` constants from the Finam client and legacy stream module.
+- Added ignore rules so these runtime artifacts cannot be accidentally recommitted.
+- Added tests proving the Futures runtime import path does not load Telegram or legacy Redis storage, and that stock-only artifacts remain absent.
+- Kept the Telegram source and Redis compatibility storage intentionally dormant; removing them would break the deferred Telegram subsystem and is not required by the Futures runtime.
 
-**Conclusion:** the central monolith is the main source of architectural coupling. The Futures code is not yet the actual application core.
+## Findings and residual technical debt
 
-### 2. Futures market-data activation is coupled to an equity-shaped subscription path
+### 1. Legacy Finam stream mixin
 
-- Finam connection/JWT and WebSocket reconnect logic live in `exchange/finam_client.py` and `exchange/finam_market_stream.py`; these are worth preserving.
-- Initial subscriptions are assembled from the equity `TICKERS_TO_TRADE` plus the Futures order-flow unit map.
-- Bare subscription symbols are normalized to `@MISX`, which is appropriate only for the old equity universe and must not be used to infer a futures MIC.
-- Futures subscriptions are added separately only when exact Finam symbols are present in `PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON`. Research itself also remains disabled without verified per-contract unit mappings.
-- The stream's dynamic Top-N selection and several subscription-retention rules are tied to the equity screener.
+`exchange/finam_market_stream.py` still contains the historical `FinamMarketStreamMixin.start_market_data_stream` orchestration and equity-shaped subscription settings. The current Futures runtime does not call that orchestration: it uses `app.market_data.FuturesMarketDataManager` and imports only shared transport/parser helpers. The mixin remains attached to `FinamBrokerClient` for compatibility and parser functionality. A complete extraction into a parser-only component is a separate high-risk refactor; it should be done with dedicated behavior-parity tests rather than deleting the mixin wholesale.
 
-**Conclusion:** preserve the transport/parser/reconnect/resync machinery, but replace equity Top-N subscription ownership with a Futures contract-universe/subscription manager that uses exact Finam symbols and explicit unit metadata.
+### 2. Dormant Telegram / Redis compatibility
 
-### 3. Web UI is still two applications
+`interface/tg_bot.py`, `interface/telegram_runtime.py`, `storage/db_manager.py`, and the root `db_manager.py` alias remain for the explicitly deferred Telegram feature. They are not imported by the Futures runtime. Redis is therefore not a runtime requirement for starting the Futures agent, although the dependency remains available for the dormant adapter and its tests.
 
-- `/` serves `interface/templates/index.html`, the old equity dashboard with equities/futures runtime controls and a link to Futures.
-- `/futures` serves `interface/templates/futures.html`, a separate Futures diagnostics page.
-- `/maintenance` serves an equity-oriented PAPER maintenance page.
-- The Futures page already contains useful contract discovery, readiness, Research, Finam read-only account, broker audit and PAPER controls, but it is a separate page and currently exposes diagnostic JSON rather than a concise operator dashboard.
+### 3. Finam delivery observability
 
-**Conclusion:** make the Futures page the only page at `/`. Consolidate only Futures status and operator controls there. Remove equity dashboard and equity PAPER maintenance routes after their dependencies are replaced or proven unused.
+The local consumer can prove delivery integrity from WebSocket ingress to the Futures event consumer. Without provider sequence numbers, it cannot prove that the provider omitted no upstream events before the client received them. Do not describe zero local drops as proof of upstream completeness.
 
-### 4. Futures domain modules form a separable core
+### 4. Runtime acceptance still requires live observation
 
-Keep and audit as the Futures domain:
-- contract models, registry and metadata adapters;
-- MOEX ISS and reviewed exchange references;
-- session calendar and contract readiness;
-- order-book/trade normalization and order-flow features;
-- market structure, scenarios, Research and forward outcomes;
-- Futures economics, position sizing, risk and PAPER gates;
-- depth-based PAPER execution, durable ledger, portfolio state and reconciliation;
-- Futures PAPER operator control, worker, exit manager and diagnostics.
+CI validates deterministic behavior, not provider availability. The deployed agent still requires a real Finam run confirming successful exact-symbol session-calendar loads, fresh book/trade data, and a stable feed. PAPER must remain disabled until verified contract economics, fee profiles, session calendars, selected-contract readiness and execution/exit policy are all present.
 
-These modules must remain isolated from equity lots, equity price/volume assumptions and the old equity execution engine.
+## Safety invariants
 
-### 5. Shared services to preserve, but decouple
+- PAPER is disabled by default and starts only by explicit operator action.
+- PAPER execution is local simulation only; no Finam order endpoint is used for fills.
+- Unknown fees, contract multipliers, tick values, margin or session data fail closed.
+- The Futures runtime does not require Telegram credentials or Redis.
+- Do not infer contract MIC, lot size, volume multiplier, fee schedule or tick value from stock defaults.
 
-- Finam authentication, JWT/session details, account-context resolution, REST client, WebSocket lifecycle, event parsing, BBO/depth reconstruction and asset metadata.
-- Central configuration loading, secret handling, logging, diagnostics and persistent storage where Futures still uses them.
-- AI/LLM infrastructure only if the Futures strategy actually calls it; deterministic Futures scenario analysis must remain usable without Telegram or the equity AI candidate pipeline.
-- Telegram source files and settings may remain in the repository, but no Telegram import, polling task or credential should be required to start the Futures agent.
+## Verification baseline before this audit cleanup
 
-### 6. Equity-only legacy areas requiring dependency proof before deletion
+- Branch head: `b61024ddd2b2e46121c5085c2d78e9d4342ab83a`
+- GitHub Actions run `49582915073`: success
+- `1107 passed, 1 warning, 91 subtests passed`
 
-Likely removable after import/reference and test checks:
-- equity screener/funnel, stock ticker and lot-size universe;
-- equity signal guards, equity scalping strategy and equity candidate recovery;
-- equity market worker, equity execution and equity risk path;
-- equity dashboard, equity maintenance page and equity-only endpoints;
-- stock-specific news/RAG candidate pipeline and stock-only replay/calibration code;
-- tests that exclusively assert removed equity behavior.
-
-Do not delete shared Finam transport, generic logging/config/storage or Telegram source merely because those files were originally introduced for the equity application.
-
-### 7. Repository integration risk
-
-The `futures` branch is substantially divergent from `master` (2,208 commits ahead and 35 behind at audit time). The comparison also includes a large amount of virtual-environment file removal noise. Do not merge `master` as part of this cleanup. Keep the work based on the audited `futures` head and preserve its history.
-
-## Target architecture
-
-```text
-main.py                         # tiny compatibility launcher
-app/
-  factory.py                    # FastAPI app and lifecycle
-  lifespan.py                   # explicit start/stop of Futures services
-  routes.py                     # Futures-only API
-  runtime.py                    # Futures runtime orchestration
-interface/
-  templates/
-    index.html                  # one-page Futures operator dashboard
-exchange/
-  finam_client.py               # auth, JWT, REST, WebSocket, market data
-  finam_market_stream.py        # transport only; no equity screener policy
-  finam_order_book.py           # provider payload normalization
-  finam_asset_metadata.py       # catalog and contract metadata
-futures/                        # Futures domain, Research, risk and PAPER
-config/
-  settings.json                 # non-secret Futures/runtime configuration
-  settings.local.json           # local overrides, ignored by Git
-.env                            # credentials/tokens only
-telegram/ or existing interface Telegram modules
-                                # retained, dormant until explicitly enabled
-tests/
-  test_futures_*.py
-  test_finam_*.py
-  test_app_*.py
-```
-
-The exact package boundaries may be adjusted to existing stable imports; the behavioral boundary is mandatory.
-
-## Implementation sequence
-
-### Stage 1 — Isolate a Futures application without deleting domain logic
-- Create a dedicated Futures app factory and lifecycle.
-- Make `python main.py` launch the new app for compatibility.
-- Start only Finam auth/market-data and Futures Research services.
-- Remove equity runtime flags and the equity MarketWorker from the new runtime path.
-- Keep Telegram code installed but dormant; no polling at startup.
-- Route `/` to the single Futures dashboard.
-
-### Stage 2 — Replace equity-shaped market-data orchestration
-- Build subscriptions from the Futures contract registry / explicitly configured Finam contract IDs.
-- Never append `@MISX` to an unqualified Futures symbol.
-- Keep exact MIC and contract identity on every event.
-- Separate Futures order-book and trade subscriptions from equity Top-N logic.
-- Add tests for futures-only subscriptions, reconnect, BBO resync and unit conversion.
-
-### Stage 3 — Reduce UI and API to Futures
-- Consolidate Research, contract discovery/readiness, Finam connection, PAPER state, positions, diagnostics and logs on one page.
-- Keep controls explicit and fail-closed.
-- Remove equity routes, websocket messages and maintenance controls.
-- Do not expose a LIVE order path.
-
-### Stage 4 — Remove proven equity-only code and settings
-- Use import graph, route references and test coverage to identify unreachable stock modules.
-- Delete only code with no Futures/shared dependency.
-- Remove stock tickers, equity lot tables and equity-only configuration.
-- Keep Finam connection, generic logging/storage and Telegram source dormant.
-
-### Stage 5 — Verification
-- Run the full test suite after each stage.
-- Add a clean-start smoke test with no Telegram token and no equity settings.
-- Verify JWT acquisition, Finam WebSocket handshake/reconnect, futures-only subscriptions and contract refresh.
-- Verify dashboard and API endpoints.
-- Verify PAPER remains DISARMED by default and cannot start without verified contract metadata, fees, execution/exit profiles, sessions and fresh books.
-- Verify no code path submits/cancels broker orders.
-- Do not begin PAPER statistics collection until the above checks pass.
-
-## Acceptance criteria
-
-1. One page at `/`; no equity dashboard or equity runtime controls.
-2. App starts without Telegram credentials and does not start Telegram polling.
-3. Finam authentication/JWT and market-data connection remain operational.
-4. Only explicit Futures contracts are subscribed; no default `@MISX` inference.
-5. Futures Research and diagnostics run independently of the equity screener.
-6. Futures PAPER stays safely disarmed and fail-closed until all contract/economics/session inputs are verified.
-7. No equity scalping strategy, equity execution or stock-specific signal pipeline is imported by the application runtime.
-8. Tests and clean-start smoke checks pass.
+The cleanup commit and its CI result are recorded in the subsequent audit update.
