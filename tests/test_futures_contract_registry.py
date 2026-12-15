@@ -422,3 +422,14 @@ def test_registry_discovery_diagnostics_are_isolated_from_callers():
         "reasons": ["PAGE_LIMIT_REACHED"],
         "pagination": {"pages": [1, 2]},
     }
+
+
+def test_registry_readiness_with_book_rejects_non_order_book_objects():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    for invalid_book in ({}, object(), "not-a-book"):
+        result = registry.readiness_with_book(
+            "SI-3.27@RTSX", invalid_book, now_monotonic=100.5,
+        )
+        assert not result.ready
+        assert "BOOK_INVALID" in result.reasons
