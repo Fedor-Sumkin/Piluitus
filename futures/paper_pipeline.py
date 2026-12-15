@@ -80,6 +80,12 @@ class FuturesPaperPipeline:
         gate_policy: FuturesPaperGatePolicy = FuturesPaperGatePolicy(),
         portfolio_policy: FuturesPortfolioRiskPolicy = FuturesPortfolioRiskPolicy(),
     ) -> None:
+        if not isinstance(store, FuturesPaperStateStore):
+            raise FuturesPaperPipelineError("store must be FuturesPaperStateStore")
+        if not isinstance(gate_policy, FuturesPaperGatePolicy):
+            raise FuturesPaperPipelineError("gate_policy must be FuturesPaperGatePolicy")
+        if not isinstance(portfolio_policy, FuturesPortfolioRiskPolicy):
+            raise FuturesPaperPipelineError("portfolio_policy must be FuturesPortfolioRiskPolicy")
         self.store = store
         self.gate_policy = gate_policy
         self.portfolio_policy = portfolio_policy
@@ -108,16 +114,30 @@ class FuturesPaperPipeline:
         """
         if not isinstance(candidate, FuturesPaperCandidate):
             raise FuturesPaperPipelineError("candidate must be FuturesPaperCandidate")
-        if not candidate.candidate_id.strip():
+        if not isinstance(candidate.candidate_id, str) or not candidate.candidate_id.strip():
             raise FuturesPaperPipelineError("candidate_id is required")
-        if candidate.signal_time.tzinfo is None:
-            raise FuturesPaperPipelineError("signal_time must be timezone-aware")
+        if not isinstance(candidate.signal_time, datetime) or candidate.signal_time.tzinfo is None:
+            raise FuturesPaperPipelineError("signal_time must be a timezone-aware datetime")
+        if not isinstance(candidate.contract, FuturesContractSpec):
+            raise FuturesPaperPipelineError("candidate contract is invalid")
+        if not isinstance(candidate.scenario, FuturesScenario):
+            raise FuturesPaperPipelineError("candidate scenario is invalid")
+        if not isinstance(session_start, datetime) or not isinstance(session_end, datetime):
+            raise FuturesPaperPipelineError("session boundaries must be datetimes")
         if session_start.tzinfo is None or session_end.tzinfo is None:
             raise FuturesPaperPipelineError("session boundaries must be timezone-aware")
+        if not isinstance(today, date) or isinstance(today, datetime):
+            raise FuturesPaperPipelineError("today must be a date")
+        if not isinstance(books, Mapping) or not isinstance(contracts, Mapping):
+            raise FuturesPaperPipelineError("books and contracts must be mappings")
+        if not isinstance(exit_fee_per_contract, Mapping):
+            raise FuturesPaperPipelineError("exit_fee_per_contract must be a mapping")
         if session_end <= session_start:
             raise FuturesPaperPipelineError("session_end must be after session_start")
         if not isinstance(session_open, bool):
             raise FuturesPaperPipelineError("session_open must be boolean")
+        if isinstance(now_monotonic, bool) or isinstance(max_book_age_sec, bool):
+            raise FuturesPaperPipelineError("monotonic time or max_book_age_sec is invalid")
         try:
             now_monotonic = float(now_monotonic)
             max_book_age_sec = float(max_book_age_sec)
@@ -206,12 +226,21 @@ class FuturesPaperPipeline:
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("CANDIDATE_ORDER_BOOK_MISSING",), None, None, None, None
             )
+        if not isinstance(book, OrderBookState):
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("CANDIDATE_BOOK_INVALID_OR_STALE",), None, None, None, None
+            )
         if (
-            book.symbol.strip().upper() != symbol.strip().upper()
+            not isinstance(book.symbol, str)
+            or book.symbol.strip().upper() != symbol.strip().upper()
             or book.quantity_unit != "CONTRACTS"
         ):
             return FuturesPaperPipelineResult(
                 "BLOCKED", ("CANDIDATE_BOOK_SYMBOL_OR_UNIT_INVALID",), None, None, None, None
+            )
+        if isinstance(book.received_monotonic, bool):
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("CANDIDATE_BOOK_INVALID_OR_STALE",), None, None, None, None
             )
         try:
             book_received = float(book.received_monotonic)

@@ -59,3 +59,14 @@ def test_arm_requires_non_empty_operator_timestamp(changed_at):
     with pytest.raises(ValueError, match="TIMESTAMP_REQUIRED"):
         control.arm(ready(), changed_at=changed_at)
     assert control.status()["armed"] is False
+
+
+
+@pytest.mark.parametrize("changed_at", [None, "", "   ", 1])
+def test_disarm_requires_non_empty_operator_timestamp_without_state_change(changed_at):
+    control = FuturesPaperOperatorControl()
+    control.arm(ready(), changed_at="2026-12-08T10:00:00+00:00")
+    with pytest.raises(ValueError, match="TIMESTAMP_REQUIRED"):
+        control.disarm(changed_at=changed_at)
+    assert control.status()["armed"] is True
+    assert control.status()["changed_at"] == "2026-12-08T10:00:00+00:00"

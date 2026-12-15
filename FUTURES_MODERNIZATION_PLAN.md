@@ -1097,3 +1097,14 @@ connected to order routing.
 - `FuturesPaperRiskConfig` копирует fee mapping и публикует его как read-only snapshot; внешняя мутация исходного словаря и запись через конфигурацию не меняют комиссии активной PAPER-сессии.
 - Добавлены регрессии на bool timestamps/age, повреждённые уровни стакана, неверный contract spec и неизменяемость fee schedules.
 - Формулы fill/slippage/fees, sizing, риск-пороги, торговые сигналы, контрактные факты и LIVE routing policy не менялись.
+
+
+### Stage 96 — строгая валидация границы PAPER pipeline и operator control
+
+- PAPER pipeline проверяет типы candidate ID, signal timestamp, contract, scenario, торговой даты и контейнеров до чтения вложенных полей.
+- Bool больше не преобразуется в числовые monotonic clock / max-book-age; bool receive clock стакана блокируется до float-преобразования.
+- Тип стакана проверяется до доступа к symbol/flags; некорректный объект получает безопасный blocker без создания ордера.
+- Конфигурационные политики и durable store валидируются при создании pipeline.
+- disarm требует непустую временную метку до изменения latch; ошибочный вызов не меняет armed state.
+- Добавлены регрессии на bool clock, malformed candidate и атомарность невалидного disarm.
+- Формулы исполнения, комиссии, slippage, sizing, риск-пороги, торговые сигналы, контрактные данные и LIVE routing policy не менялись.

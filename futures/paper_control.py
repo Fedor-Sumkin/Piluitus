@@ -31,7 +31,9 @@ class FuturesPaperOperatorControl:
             return self.status()
 
     def disarm(self, *, changed_at: str) -> dict[str, Any]:
+        if not isinstance(changed_at, str) or not changed_at.strip():
+            raise ValueError("PAPER_OPERATOR_TIMESTAMP_REQUIRED")
         with self._lock:
             self._armed = False
-            self._changed_at = changed_at
+            self._changed_at = changed_at.strip()
             return self.status()

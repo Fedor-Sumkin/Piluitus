@@ -346,3 +346,40 @@ def test_pipeline_blocks_non_shadow_scenario_without_order(tmp_path):
 
     assert result.status == "BLOCKED"
     assert store.list_orders() == ()
+
+
+
+def test_pipeline_rejects_boolean_monotonic_inputs_before_any_ledger_mutation(tmp_path):
+    import pytest
+    from futures.paper_pipeline import FuturesPaperPipelineError
+    for field in ("now_monotonic", "max_book_age_sec"):
+        store = FuturesPaperStateStore(tmp_path / f"bool-{field}.sqlite")
+        pipeline = FuturesPaperPipeline(store=store)
+        candidate = make_candidate()
+        kwargs = dict(candidate=candidate, books={candidate.contract.symbol: make_book()}, contracts={candidate.contract.symbol: candidate.contract}, exit_fee_per_contract={"SI-3.27@RTSX": "2"}, starting_equity="100000", session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc), session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc), today=date(2026, 12, 8), session_open=True, now_monotonic=100.5)
+        kwargs[field] = True
+        with pytest.raises(FuturesPaperPipelineError, match="monotonic time"):
+            pipeline.process_candidate(**kwargs)
+        assert store.list_orders() == ()
+        assert store.list_positions() == ()
+
+
+def test_pipeline_rejects_boolean_book_receive_clock(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    result = run(pipeline, candidate, make_book(received=True))
+    assert result.status == "BLOCKED"
+    assert result.reasons == ("CANDIDATE_BOOK_INVALID_OR_STALE",)
+    assert store.list_orders() == ()
+
+
+def test_pipeline_rejects_malformed_candidate_fields_before_access(tmp_path):
+    import pytest
+    from dataclasses import replace
+    from futures.paper_pipeline import FuturesPaperPipelineError
+    pipeline = FuturesPaperPipeline(store=FuturesPaperStateStore(tmp_path / "paper.sqlite"))
+    candidate = make_candidate()
+    for malformed in (replace(candidate, signal_time="2026-12-08T10:00:00+00:00"), replace(candidate, contract=None), replace(candidate, scenario=None), replace(candidate, candidate_id=None)):
+        with pytest.raises(FuturesPaperPipelineError):
+            run(pipeline, malformed, make_book())
