@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import pytest
 
 from futures.session_calendar import FuturesSessionCalendar
@@ -148,3 +148,59 @@ def test_unknown_symbol_and_naive_time_never_open():
     assert calendar.resolve("BR-3.27@RTSX", datetime.now(timezone.utc))["status"] == "UNKNOWN"
     with pytest.raises(ValueError):
         calendar.resolve("SI-3.27@RTSX", datetime(2026, 12, 8, 12))
+
+def test_duplicate_normalized_symbol_profiles_fail_closed():
+    profile = _profile()
+    calendar = FuturesSessionCalendar({
+        "SI-3.27@RTSX": profile,
+        " si-3.27@rtsx ": _profile(verified=False),
+    })
+
+    status = calendar.profile_status("SI-3.27@RTSX")
+
+    assert status["ready"] is False
+    assert status["reason"] == "SESSION_CALENDAR_INVALID"
+    assert status["detail"] == "SESSION_CALENDAR_SYMBOL_DUPLICATE"
+
+
+def test_duplicate_normalized_weekday_keys_fail_closed():
+    profile = _profile(
+        weekly_sessions={
+            0: [{"start": "10:00", "end": "18:50"}],
+            "0": [{"start": "11:00", "end": "18:50"}],
+        }
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+
+    status = calendar.profile_status("SI-3.27@RTSX")
+
+    assert status["ready"] is False
+    assert status["reason"] == "SESSION_CALENDAR_INVALID"
+    assert status["detail"] == "WEEKDAY_DUPLICATE"
+
+
+def test_duplicate_normalized_special_session_dates_fail_closed():
+    profile = _profile(
+        special_sessions={
+            "2026-12-08": [{"start": "10:00", "end": "12:00"}],
+            date(2026, 12, 8): [{"start": "13:00", "end": "15:00"}],
+        }
+    )
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": profile})
+
+    status = calendar.profile_status("SI-3.27@RTSX")
+
+    assert status["ready"] is False
+    assert status["reason"] == "SESSION_CALENDAR_INVALID"
+    assert status["detail"] == "SPECIAL_SESSION_DATE_DUPLICATE"
+
+
+def test_non_mapping_symbol_profile_is_reported_as_invalid_not_missing():
+    calendar = FuturesSessionCalendar({"SI-3.27@RTSX": []})
+
+    status = calendar.profile_status("SI-3.27@RTSX")
+
+    assert status["ready"] is False
+    assert status["reason"] == "SESSION_CALENDAR_INVALID"
+    assert status["detail"] == "SESSION_CALENDAR_PROFILE_INVALID"
+
