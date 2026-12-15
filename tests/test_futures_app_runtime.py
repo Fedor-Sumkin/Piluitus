@@ -572,6 +572,95 @@ def test_paper_readiness_rejects_stale_book_and_disconnect_clears_snapshot() -> 
     assert "FRESH_CONTRACTS_BOOK_MISSING" in disconnected
 
 
+
+def test_runtime_research_and_feed_recover_as_one_disconnect_lifecycle() -> None:
+    import asyncio
+    from datetime import datetime, timezone
+    from app.market_data import FuturesMarketDataManager
+
+    symbol = "RIH7@RTSX"
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": symbol,
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    })
+    runtime.broker = FakeBroker(token="test-token", is_demo=True)
+    runtime.broker.jwt_token = "fake-jwt"
+    runtime._connected = True
+    runtime._active_market_symbols = frozenset({symbol})
+    manager = FuturesMarketDataManager(
+        runtime.broker,
+        runtime._on_market_event,
+        on_disconnect=runtime._on_market_data_disconnect,
+    )
+    manager.symbols = (symbol,)
+    manager._symbol_event_monotonic = {symbol: {"order_book": None, "trades": None}}
+    manager._connected = True
+    manager._disconnect_callback_active = True
+    manager._status = "RUNNING"
+    runtime.market_manager = manager
+
+    assert runtime._on_market_event(_valid_book_event(time.monotonic())) is True
+    assert runtime.research.latest_book(symbol) is not None
+
+    async def scenario() -> None:
+        await manager._enqueue(_valid_book_event(time.monotonic()), replaceable=True)
+        assert manager.queue.qsize() == 1
+        await manager._notify_disconnect()
+        disconnected = manager.status()
+        assert disconnected["connected"] is False
+        assert disconnected["ready_for_paper"] is False
+        assert disconnected["counts"]["session_dropped"] == 1
+        assert manager.queue.empty()
+        assert runtime.research.latest_book(symbol) is None
+        assert runtime.paper_worker.status()["running"] is False
+        assert runtime.paper_control.status()["armed"] is False
+
+        manager._connected = True
+        manager._disconnect_invalidated = False
+        manager._disconnect_callback_active = True
+        manager._status = "RUNNING"
+        manager._reset_subscription_diagnostics()
+        for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+            manager._subscription_requested[kind].add(symbol)
+        assert manager.status()["ready_for_paper"] is False
+
+        manager._stop = asyncio.Event()
+        consumer = asyncio.create_task(manager._consume())
+        await manager._enqueue(_valid_book_event(time.monotonic()), replaceable=True)
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "ticker": "RIH7",
+            "symbol": symbol,
+            "price": "100",
+            "size": "1",
+            "side": "BUY",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "received_monotonic": time.monotonic(),
+        }, replaceable=False)
+        await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+        recovered = manager.status()
+        assert recovered["ready_for_paper"] is True
+        assert recovered["symbol_health"][symbol]["ready_for_paper"] is True
+        assert runtime.research.latest_book(symbol) is not None
+        assert runtime.paper_worker.status()["running"] is False
+        assert runtime.paper_control.status()["armed"] is False
+
+        manager._stop.set()
+        consumer.cancel()
+        try:
+            await consumer
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+
 def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
     import time
 

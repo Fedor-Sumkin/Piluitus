@@ -862,3 +862,11 @@ connected to order routing.
 - Сквозной тест реального reconnect теперь проверяет увеличение поколения, актуальность subscription ledger именно нового поколения и полный повторный SUBSCRIBE по обоим потокам для каждого контракта.
 - Проверяется, что диагностический REQUESTED не выдаётся за broker ACK; `broker_acknowledged` остаётся false.
 - Не менялись алгоритмы reconnect/backoff, freshness-пороги, стратегия, риск, PAPER-модель и LIVE-политика.
+
+
+### Stage 70 — сквозная регрессия lifecycle disconnect/reconnect
+
+- Добавлен интеграционный тест, связывающий реальный FuturesMarketDataManager с runtime callback и Research: disconnect инвалидирует поколение, очищает очередь и Research snapshot, а старые данные не восстанавливают feed health.
+- После моделируемого handshake новая subscription ledger привязана к новому поколению; только свежие события стакана и сделок возвращают readiness.
+- Проверяется, что восстановление потока и readiness не запускают и не вооружают PAPER без отдельной команды оператора.
+- Производственная логика, пороги freshness, reconnect/backoff, стратегия, риск, PAPER-исполнение и LIVE policy не менялись.
