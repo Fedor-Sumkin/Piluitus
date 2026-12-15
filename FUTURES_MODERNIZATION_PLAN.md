@@ -895,3 +895,11 @@ connected to order routing.
 - Исправлен fallback размера: null/отсутствующий size корректно использует quantity, согласованно с FinamOrderFlowShadow.
 - Добавлены тесты, что некорректные optional поля не меняют OHLC и не обновляют feed freshness, а quantity fallback работает.
 - Не менялись пороги свежести, контрактные единицы, стратегия, риск, PAPER sizing и LIVE policy.
+
+
+### Stage 74 — согласованность fallback quantity и acceptance marker
+
+- FinamOrderFlowShadow теперь использует quantity, если size отсутствует **или равен null**; это согласует order-flow с Research и не теряет валидную сделку в аналитике потока.
+- При ожидаемой ошибке нормализованной обработки Research явно сбрасывает last_ingest_accepted, исключая остаточный признак успеха.
+- Добавлены регрессии на null-size fallback и сброс acceptance marker при ошибке order-flow.
+- Не менялись дедупликация, freshness-пороги, стратегия, риск, PAPER sizing, контрактные метаданные или LIVE policy.

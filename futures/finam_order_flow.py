@@ -291,7 +291,10 @@ class FinamOrderFlowShadow:
             return None
         try:
             event_time = self._event_time(event.get("timestamp"))
-            raw_quantity = Decimal(str(event.get("size", event.get("quantity"))))
+            raw_size = event.get("size")
+            if raw_size is None:
+                raw_size = event.get("quantity")
+            raw_quantity = Decimal(str(raw_size))
             if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
                 raise ValueError("Finam futures trade size must be a positive whole number")
             quantity = raw_quantity * spec["trade_size_multiplier"]

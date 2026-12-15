@@ -327,6 +327,9 @@ class FuturesResearchShadow:
                     self._latest_structure.pop(symbol, None)
                     self._counts["structure_rejected"] += 1
         except (ValueError, TypeError, ArithmeticError):
+            # A failure anywhere in normalized ingestion must never leave a
+            # stale success marker from an earlier stage of this event.
+            self._last_ingest_accepted = False
             self._counts["malformed_event"] += 1
             return None
 

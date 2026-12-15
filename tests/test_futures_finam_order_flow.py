@@ -424,3 +424,38 @@ def test_duplicate_trade_id_remains_rejected_after_tape_buffer_reset():
     assert shadow.diagnostics()["buffered_trades"] == 0
     assert shadow.ingest_trade({**first, "received_monotonic": 10.3}) is None
     assert shadow.diagnostics()["buffered_trades"] == 0
+
+
+
+def test_trade_size_none_falls_back_to_quantity():
+    shadow = FinamOrderFlowShadow({
+        "SI-3.27@RTSX": {
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "1",
+        }
+    })
+    stamp = datetime.now(timezone.utc).isoformat()
+    book = {
+        "symbol": "SI-3.27@RTSX",
+        "bid_levels": [[100, 10]],
+        "ask_levels": [[101, 10]],
+        "book_valid": True,
+        "order_book_timestamp": stamp,
+        "received_monotonic": 100.0,
+    }
+    assert shadow.ingest_order_book(book) is not None
+    trade = {
+        "symbol": "SI-3.27@RTSX",
+        "price": "101",
+        "size": None,
+        "quantity": "2",
+        "side": "BUY",
+        "timestamp": stamp,
+        "received_monotonic": 100.1,
+    }
+    result = shadow.ingest_trade(trade)
+    assert result is not None
+    assert result.buy_aggressor_quantity == 2
+    assert shadow.diagnostics()["buffered_trades"] == 1
