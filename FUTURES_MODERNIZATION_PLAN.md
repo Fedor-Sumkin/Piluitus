@@ -927,3 +927,12 @@ connected to order routing.
 - NaN/Infinity and epochs outside the platform datetime range are normalized to a controlled ValueError; malformed events cannot leak OverflowError/OSError into the market-data consumer.
 - Added regression coverage for non-finite values, extreme positive/negative epochs, numeric strings, ISO timestamps and protobuf seconds.
 - No freshness thresholds, event ordering rules, strategy, risk, PAPER sizing, contract metadata or LIVE policy changed.
+
+
+### Stage 78 — совместимость OHLC с одинаковыми exchange timestamps
+
+- FuturesTradeBarBuilder принимает несколько различных сделок с одинаковой биржевой временной меткой, если receive-monotonic строго возрастает.
+- Защита от действительно более старых биржевых событий сохранена; повтор trade_id по-прежнему отклоняется до изменения OHLC и watermark.
+- Добавлены регрессии на агрегацию одинаковых timestamp и на сохранение дедупликации при совпадении timestamp.
+- FinamOrderFlowShadow уже допускал равные event timestamps при строгом порядке получения; Research OHLC теперь согласован с этим контрактом.
+- Не менялись freshness/readiness thresholds, торговая логика, риск, PAPER sizing, контрактные метаданные или LIVE policy.
