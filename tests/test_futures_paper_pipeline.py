@@ -382,4 +382,15 @@ def test_pipeline_rejects_malformed_candidate_fields_before_access(tmp_path):
     candidate = make_candidate()
     for malformed in (replace(candidate, signal_time="2026-12-08T10:00:00+00:00"), replace(candidate, contract=None), replace(candidate, scenario=None), replace(candidate, candidate_id=None)):
         with pytest.raises(FuturesPaperPipelineError):
-            run(pipeline, malformed, make_book())
+            pipeline.process_candidate(
+                candidate=malformed,
+                books={candidate.contract.symbol: make_book()},
+                contracts={candidate.contract.symbol: candidate.contract},
+                exit_fee_per_contract={"SI-3.27@RTSX": "2"},
+                starting_equity="100000",
+                session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
+                session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
+                today=date(2026, 12, 8),
+                session_open=True,
+                now_monotonic=100.5,
+            )
