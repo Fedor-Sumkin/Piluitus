@@ -12,7 +12,7 @@ from math import isfinite
 from typing import Literal
 
 from futures.contracts import FuturesContractSpec
-from futures.order_flow import OrderBookState
+from futures.order_flow import BookLevel, OrderBookState
 
 
 class FuturesPaperExecutionError(ValueError):
@@ -68,6 +68,8 @@ def _validate_request(
 ) -> tuple[Decimal, Decimal, Decimal]:
     if side not in {"BUY", "SELL"}:
         raise FuturesPaperExecutionError("side must be BUY or SELL")
+    if not isinstance(spec, FuturesContractSpec):
+        raise FuturesPaperExecutionError("spec must be a validated FuturesContractSpec")
     if not isinstance(book, OrderBookState):
         raise FuturesPaperExecutionError("book must be a reconstructed OrderBookState")
     if not isinstance(book.is_snapshot, bool):
@@ -83,8 +85,16 @@ def _validate_request(
         raise FuturesPaperExecutionError("book quantity unit must be CONTRACTS; convert lots explicitly upstream")
     if not book.is_snapshot:
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
-    if not book.bids or not book.asks:
+    if (
+        not isinstance(book.bids, (tuple, list))
+        or not isinstance(book.asks, (tuple, list))
+        or not book.bids or not book.asks
+    ):
         raise FuturesPaperExecutionError("a valid reconstructed book snapshot is required")
+    if any(not isinstance(level, BookLevel) for level in (*book.bids, *book.asks)):
+        raise FuturesPaperExecutionError("book depth contains an invalid level")
+    if any(isinstance(value, bool) for value in (now_monotonic, max_book_age_sec, book.received_monotonic)):
+        raise FuturesPaperExecutionError("book snapshot clock values must be numeric, not boolean")
     normalized_levels: list[tuple[Decimal, Decimal]] = []
     try:
         now_value = float(now_monotonic)
