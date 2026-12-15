@@ -110,6 +110,25 @@ class FuturesMarketDataManager:
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
             return self.status()
+        # A terminal stream task can leave its consumer waiting on an empty
+        # queue. Retire that previous session before replacing task handles.
+        previous_stream = self._stream_task
+        previous_consumer = self._consumer_task
+        for task in (previous_stream, previous_consumer):
+            if task is not None and not task.done():
+                task.cancel()
+        for task in (previous_stream, previous_consumer):
+            if task is None:
+                continue
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                # The terminal stream error is already reflected in status;
+                # a deliberate restart is allowed to recover the transport.
+                pass
+        self._stream_task = self._consumer_task = None
         self.symbols = validate_finam_symbols(symbols)
         if not str(getattr(self.broker, "jwt_token", "") or "").strip():
             raise RuntimeError("Finam JWT is not available")

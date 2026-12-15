@@ -1141,3 +1141,40 @@ def test_subscription_diagnostics_preserve_partial_send_without_claiming_ack():
         assert diagnostics["ORDER_BOOK"]["broker_acknowledged"] is False
 
     asyncio.run(scenario())
+
+
+
+def test_restart_retires_orphaned_consumer_after_terminal_stream(monkeypatch):
+    broker = FakeBroker()
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+    old_consumer_cancelled = asyncio.Event()
+
+    async def old_consumer():
+        try:
+            await asyncio.Future()
+        finally:
+            old_consumer_cancelled.set()
+
+    async def completed_stream():
+        return None
+
+    async def waiting_stream():
+        await asyncio.Future()
+
+    async def scenario():
+        old_consumer_task = asyncio.create_task(old_consumer())
+        old_stream_task = asyncio.create_task(completed_stream())
+        await old_stream_task
+        manager._consumer_task = old_consumer_task
+        manager._stream_task = old_stream_task
+        manager._run_stream = waiting_stream
+
+        started = await manager.start(["RIH7@RTSX"])
+        assert started["status"] == "STARTING"
+        assert old_consumer_task.done()
+        assert old_consumer_cancelled.is_set()
+        assert manager._consumer_task is not old_consumer_task
+        assert manager._stream_task is not old_stream_task
+        await manager.stop()
+
+    asyncio.run(scenario())

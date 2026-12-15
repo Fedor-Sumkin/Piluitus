@@ -903,3 +903,11 @@ connected to order routing.
 - При ожидаемой ошибке нормализованной обработки Research явно сбрасывает last_ingest_accepted, исключая остаточный признак успеха.
 - Добавлены регрессии на null-size fallback и сброс acceptance marker при ошибке order-flow.
 - Не менялись дедупликация, freshness-пороги, стратегия, риск, PAPER sizing, контрактные метаданные или LIVE policy.
+
+
+### Stage 75 — безопасный повторный запуск MarketDataManager
+
+- При повторном start после завершившейся WS-задачи менеджер теперь отменяет и дожидается старого consumer/stream task до создания новой сессии.
+- Это исключает оставшийся в ожидании старый consumer и конкурирующую обработку очереди после восстановления менеджера.
+- Добавлен регрессионный тест terminal stream + orphan consumer + restart.
+- Не менялись подписки, freshness-пороги, торговая логика, риск, PAPER sizing и LIVE policy.
