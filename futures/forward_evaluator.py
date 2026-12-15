@@ -21,23 +21,55 @@ def _decimal(value: Any, field: str, *, positive: bool = False) -> Decimal:
     return result
 
 
+def _epoch_datetime(epoch: float) -> datetime:
+    if not isfinite(epoch):
+        raise ValueError("event timestamp is not finite")
+    if epoch >= 1e18:
+        epoch /= 1e9
+    elif epoch >= 1e15:
+        epoch /= 1e6
+    elif epoch >= 1e12:
+        epoch /= 1e3
+    try:
+        return datetime.fromtimestamp(epoch, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        raise ValueError("event timestamp is outside supported range") from None
+
+
 def _event_time(value: Any) -> datetime:
     if isinstance(value, datetime):
         result = value
     elif isinstance(value, Mapping) and value.get("seconds") is not None:
-        epoch = float(value["seconds"]) + float(value.get("nanos", 0) or 0) / 1e9
-        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        try:
+            seconds = Decimal(str(value["seconds"]))
+            nanos = Decimal(str(value.get("nanos", 0) or 0))
+            if (
+                not seconds.is_finite()
+                or not nanos.is_finite()
+                or nanos != nanos.to_integral_value()
+                or nanos < 0
+                or nanos >= Decimal("1000000000")
+            ):
+                raise ValueError("invalid protobuf timestamp")
+            result = _epoch_datetime(float(seconds + nanos / Decimal("1000000000")))
+        except (ArithmeticError, TypeError, ValueError, OverflowError, OSError):
+            raise ValueError("invalid protobuf timestamp") from None
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        epoch = float(value)
-        if epoch >= 1e18:
-            epoch /= 1e9
-        elif epoch >= 1e15:
-            epoch /= 1e6
-        elif epoch >= 1e12:
-            epoch /= 1e3
-        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        try:
+            result = _epoch_datetime(float(value))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("invalid event timestamp") from None
     elif isinstance(value, str) and value.strip():
-        result = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        raw = value.strip()
+        try:
+            epoch = float(raw)
+        except ValueError:
+            try:
+                result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("invalid event timestamp") from None
+        else:
+            result = _epoch_datetime(epoch)
     else:
         raise ValueError("event timestamp is missing")
     if result.tzinfo is None:
