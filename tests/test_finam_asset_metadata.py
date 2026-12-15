@@ -229,5 +229,81 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(requested, [])
 
 
+    def test_get_all_assets_reuses_one_http_client_for_all_pages(self):
+        import httpx
+
+        calls = []
+        instances = []
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                instances.append(self)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, url, *, headers, params):
+                calls.append(dict(params))
+                page = len(calls)
+                payload = (
+                    {"assets": [{"ticker": "RIH7", "mic": "RTSX"}], "next_cursor": "page-2"}
+                    if page == 1
+                    else {"assets": [{"ticker": "SIH7", "mic": "RTSX"}], "next_cursor": ""}
+                )
+                return httpx.Response(
+                    200,
+                    json=payload,
+                    request=httpx.Request("GET", url),
+                )
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient):
+            assets = asyncio.run(client.get_all_assets(max_pages=5))
+
+        self.assertEqual(len(instances), 1)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], {"only_active": "true"})
+        self.assertEqual(calls[1], {"only_active": "true", "cursor": "page-2"})
+        self.assertEqual(len(assets), 2)
+        self.assertTrue(client._finam_all_assets_diagnostics["complete"])
+        self.assertFalse(client._finam_all_assets_diagnostics["pagination_truncated"])
+        self.assertEqual(client._finam_all_assets_diagnostics["pages_scanned"], 2)
+
+    def test_get_all_assets_reports_page_limit_as_incomplete(self):
+        import httpx
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, url, *, headers, params):
+                return httpx.Response(
+                    200,
+                    json={"assets": [{"ticker": "RIH7", "mic": "RTSX"}], "next_cursor": "next"},
+                    request=httpx.Request("GET", url),
+                )
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient):
+            assets = asyncio.run(client.get_all_assets(max_pages=1))
+
+        self.assertEqual(len(assets), 1)
+        self.assertFalse(client._finam_all_assets_diagnostics["complete"])
+        self.assertTrue(client._finam_all_assets_diagnostics["pagination_truncated"])
+        self.assertEqual(client._finam_all_assets_diagnostics["stop_reason"], "PAGE_LIMIT_REACHED")
+        self.assertTrue(client._finam_all_assets_diagnostics["next_cursor_pending"])
+
+
 if __name__ == "__main__":
     unittest.main()
