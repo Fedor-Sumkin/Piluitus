@@ -919,3 +919,11 @@ connected to order routing.
 - Явный ноль и пустая строка в приоритетном поле размера больше не маскируются вторичным полем и отклоняются как некорректная сделка.
 - Добавлены регрессии на zero/empty masking и допустимый fallback при null/отсутствии size.
 - Не менялись timestamps/freshness, стратегия, риск, PAPER sizing, контрактные метаданные и LIVE policy.
+
+
+### Stage 77 — fail-closed parsing of exchange timestamps
+
+- Numeric, numeric-string and protobuf timestamps now share a bounded epoch conversion path.
+- NaN/Infinity and epochs outside the platform datetime range are normalized to a controlled ValueError; malformed events cannot leak OverflowError/OSError into the market-data consumer.
+- Added regression coverage for non-finite values, extreme positive/negative epochs, numeric strings, ISO timestamps and protobuf seconds.
+- No freshness thresholds, event ordering rules, strategy, risk, PAPER sizing, contract metadata or LIVE policy changed.

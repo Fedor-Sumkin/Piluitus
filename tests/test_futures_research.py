@@ -3,8 +3,27 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from futures.research import FuturesResearchShadow, FuturesTradeBarBuilder
+from futures.research import FuturesResearchShadow, FuturesTradeBarBuilder, _event_datetime
 from futures.market_structure import MarketStructurePolicy
+
+
+
+class FuturesEventTimestampTests(unittest.TestCase):
+    def test_rejects_non_finite_and_out_of_range_numeric_timestamps(self):
+        for value in (float("nan"), float("inf"), float("-inf"), 1e300, -1e300, "1e999", "-1e999"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _event_datetime(value)
+
+    def test_preserves_supported_epoch_and_iso_timestamp_formats(self):
+        expected = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(_event_datetime(expected.timestamp()), expected)
+        self.assertEqual(_event_datetime(str(expected.timestamp())), expected)
+        self.assertEqual(_event_datetime(expected.isoformat()), expected)
+
+    def test_rejects_out_of_range_protobuf_timestamp(self):
+        with self.assertRaises(ValueError):
+            _event_datetime({"seconds": "1e300", "nanos": 0})
 
 
 class FuturesTradeBarBuilderTests(unittest.TestCase):

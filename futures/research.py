@@ -28,6 +28,22 @@ from futures.scenarios import (
 )
 
 
+def _epoch_datetime(epoch: float) -> datetime:
+    """Convert a normalized Unix epoch and reject non-finite/out-of-range values."""
+    if not isfinite(epoch):
+        raise ValueError("trade timestamp is not finite")
+    if epoch >= 1e18:
+        epoch /= 1e9
+    elif epoch >= 1e15:
+        epoch /= 1e6
+    elif epoch >= 1e12:
+        epoch /= 1e3
+    try:
+        return datetime.fromtimestamp(epoch, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        raise ValueError("trade timestamp is outside supported range") from None
+
+
 def _event_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         result = value
@@ -43,36 +59,25 @@ def _event_datetime(value: Any) -> datetime:
                 or nanos >= Decimal("1000000000")
             ):
                 raise ValueError("trade timestamp protobuf fields are invalid")
-            epoch = float(seconds + nanos / Decimal("1000000000"))
-            if not isfinite(epoch):
-                raise ValueError("trade timestamp is not finite")
-            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+            result = _epoch_datetime(float(seconds + nanos / Decimal("1000000000")))
         except (ArithmeticError, TypeError, ValueError, OverflowError, OSError):
             raise ValueError("trade timestamp protobuf fields are invalid") from None
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        epoch = float(value)
-        if not isfinite(epoch):
-            raise ValueError("trade timestamp is not finite")
-        if epoch >= 1e18:
-            epoch /= 1e9
-        elif epoch >= 1e15:
-            epoch /= 1e6
-        elif epoch >= 1e12:
-            epoch /= 1e3
-        result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        try:
+            result = _epoch_datetime(float(value))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("trade timestamp is invalid") from None
     elif isinstance(value, str) and value.strip():
         raw = value.strip()
         try:
             epoch = float(raw)
-            if epoch >= 1e18:
-                epoch /= 1e9
-            elif epoch >= 1e15:
-                epoch /= 1e6
-            elif epoch >= 1e12:
-                epoch /= 1e3
-            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
         except ValueError:
-            result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            try:
+                result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("trade timestamp is invalid") from None
+        else:
+            result = _epoch_datetime(epoch)
     else:
         raise ValueError("trade timestamp is missing")
     if result.tzinfo is None:
