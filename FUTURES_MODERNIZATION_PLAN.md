@@ -1066,3 +1066,12 @@ connected to order routing.
 - PAPER book gate проверяет тип/значение symbol и строгий boolean snapshot; malformed внутренние уровни стакана отклоняются как BOOK_INVALID вместо AttributeError/IndexError.
 - Добавлены регрессии на согласованность состояния и повреждённые поля OrderBookState.
 - Торговые пороги, контрактные факты, PnL/margin, стратегия, риск, PAPER sizing и LIVE policy не менялись.
+
+
+
+### Stage 93 — fail-closed верхний вход session calendar
+
+- Некорректный top-level session calendar (не Mapping) больше не выбрасывает исключение при построении PAPER readiness: возвращается явный blocker `SESSION_CALENDAR_INPUT_INVALID`, а контракты остаются неготовыми.
+- Внутренний пустой календарь используется только для безопасной диагностики; он не подменяет расписание и не разрешает запуск.
+- Добавлены регрессии на list/string/integer вместо calendar mapping и проверка сохранения `execution_started=False` / `execution_routed=False`.
+- Не менялись расписания биржи, контрактные данные, пороги freshness, комиссии, PnL/margin, стратегия, риск, PAPER sizing и LIVE policy.
