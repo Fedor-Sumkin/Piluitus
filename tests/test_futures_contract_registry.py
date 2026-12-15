@@ -349,3 +349,45 @@ def test_registry_diagnostics_report_catalog_blocker_for_every_contract():
     assert diagnostics["readiness_reason_counts"] == {
         "CONTRACT_CATALOG_INCOMPLETE": 1,
     }
+
+
+
+def test_registry_readiness_rejects_datetime_and_invalid_expiry_dates():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    for invalid_today in (datetime(2027, 3, 17), "2027-03-17", 1):
+        result = registry.readiness("SI-3.27@RTSX", today=invalid_today)
+        assert not result.ready
+        assert "INVALID_EXPIRY_VALIDATION_DATE" in result.reasons
+        assert "CONTRACT_EXPIRED" not in result.reasons
+
+
+def test_registry_readiness_accepts_date_and_none_expiry_date():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    assert registry.readiness(
+        "SI-3.27@RTSX", today=date(2027, 3, 17)
+    ).ready
+    assert registry.readiness("SI-3.27@RTSX").ready
+
+
+def test_registry_rejects_boolean_freshness_policy_values():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    for now_value, max_age in ((True, 1.5), (100.5, True), (False, False)):
+        result = registry.readiness_with_book(
+            "SI-3.27@RTSX", _book(), now_monotonic=now_value,
+            max_book_age_sec=max_age,
+        )
+        assert not result.ready
+        assert "BOOK_FRESHNESS_POLICY_INVALID" in result.reasons
+
+
+def test_registry_rejects_boolean_book_receive_clock():
+    registry = FuturesContractRegistry()
+    registry.replace([_spec()])
+    result = registry.readiness_with_book(
+        "SI-3.27@RTSX", _book(received=True), now_monotonic=100.5,
+    )
+    assert not result.ready
+    assert "BOOK_RECEIVE_TIMESTAMP_INVALID" in result.reasons
