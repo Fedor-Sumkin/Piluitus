@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
-from futures.forward_evaluator import FuturesForwardEvaluator
+from futures.forward_evaluator import FuturesForwardEvaluator, _event_time
 
 
 class FuturesForwardEvaluatorTests(unittest.TestCase):
@@ -212,6 +212,45 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
         outcomes = observe(61, 101, 161.0)
         self.assertEqual(outcomes[0].mfe_ticks, 3)
         self.assertEqual(self.engine.diagnostics()["counts"]["out_of_order_mark"], 1)
+
+    def test_event_time_accepts_numeric_strings_and_valid_protobuf(self):
+        expected = self.start
+        self.assertEqual(_event_time(expected.timestamp()), expected)
+        self.assertEqual(_event_time(str(expected.timestamp())), expected)
+        self.assertEqual(
+            _event_time({"seconds": int(expected.timestamp()), "nanos": 0}),
+            expected,
+        )
+        self.assertEqual(_event_time(expected.isoformat()), expected)
+
+    def test_event_time_rejects_non_finite_and_out_of_range_epochs(self):
+        for value in (float("nan"), float("inf"), float("-inf"), 1e100, -1e100):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _event_time(value)
+
+    def test_event_time_rejects_invalid_protobuf_components(self):
+        for value in (
+            {"seconds": "NaN", "nanos": 0},
+            {"seconds": 1, "nanos": -1},
+            {"seconds": 1, "nanos": 1_000_000_000},
+            {"seconds": 1, "nanos": 1.5},
+            {"seconds": 1e100, "nanos": 0},
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _event_time(value)
+
+    def test_invalid_extreme_timestamp_is_counted_not_propagated(self):
+        for timestamp in (float("nan"), float("inf"), 1e100, {"seconds": 1, "nanos": -1}):
+            self.engine.observe(
+                symbol="Si-3.27@RTSX", scenario=self.ready, price="100",
+                timestamp=timestamp, received_monotonic=100, spread_ticks="2",
+            )
+        self.assertEqual(
+            self.engine.diagnostics()["counts"]["invalid_market_event"], 4,
+        )
+        self.assertEqual(self.engine.diagnostics()["active_samples"], 0)
 
     def test_out_of_order_event_does_not_corrupt_sample(self):
         self.observe(0, 100, self.ready)
