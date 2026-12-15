@@ -40,7 +40,7 @@ def _finam_schedule_datetime(value: object) -> datetime:
         raw = value.strip()
         if not raw:
             raise ValueError("FINAM_SCHEDULE_TIMESTAMP_MISSING")
-        fraction = re.search(r"(?:T| )\\d{2}:\\d{2}:\\d{2}\\.(\\d+)", raw)
+        fraction = re.search(r"(?:T| )\d{2}:\d{2}:\d{2}\.(\d+)", raw)
         if fraction:
             digits = fraction.group(1)
             if len(digits) > 6 and any(char != "0" for char in digits[6:]):

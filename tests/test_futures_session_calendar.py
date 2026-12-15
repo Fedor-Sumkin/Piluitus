@@ -278,8 +278,8 @@ def test_finam_schedule_profile_preserves_second_and_microsecond_boundaries():
         }],
     })
     window = profile["special_sessions"]["2026-12-15"][0]
-    assert window["start"] == "10:00:15.125"
-    assert window["end"] == "10:00:16.250"
+    assert window["start"] == "10:00:15.125000"
+    assert window["end"] == "10:00:16.250000"
 
     calendar = FuturesSessionCalendar({"RIH7@RTSX": profile})
     before = calendar.resolve(
@@ -311,8 +311,8 @@ def test_finam_schedule_profile_preserves_protobuf_timestamp_nanos_to_microsecon
         }],
     })
     windows = next(iter(profile["special_sessions"].values()))
-    assert windows[0]["start"].endswith(":15.123")
-    assert windows[0]["end"].endswith(":16.456")
+    assert windows[0]["start"].endswith(":15.123000")
+    assert windows[0]["end"].endswith(":16.456000")
 
 
 def test_finam_schedule_rejects_unrepresentable_submicrosecond_timestamp():
