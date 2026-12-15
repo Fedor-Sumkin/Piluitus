@@ -858,6 +858,30 @@ def test_tick_value_sources_do_not_compare_fixed_values_to_variable_tick_ladders
 
 
 
+def test_tick_value_sources_ignore_only_insignificant_decimal_representation_noise():
+    from futures.finam_adapter import tick_value_sources_conflict
+
+    finam_rounding_noise = Decimal("1.0000000000000002")
+    reference_value = Decimal("1")
+
+    assert not tick_value_sources_conflict(
+        finam_rounding_noise, None, reference_value
+    )
+    assert not tick_value_sources_conflict(
+        None, finam_rounding_noise, reference_value
+    )
+    assert not tick_value_sources_conflict(
+        finam_rounding_noise, reference_value, reference_value
+    )
+    assert tick_value_sources_conflict(
+        Decimal("1.0000000001"), None, reference_value
+    )
+    assert tick_value_sources_conflict(
+        None, Decimal("1.0000000001"), reference_value
+    )
+
+
+
 def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_reference():
     from futures.contracts import FuturesContractSpec
     from futures.contract_registry import FuturesContractRegistry

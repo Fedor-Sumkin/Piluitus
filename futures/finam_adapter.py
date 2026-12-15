@@ -123,6 +123,19 @@ def _price_tick_and_bands(
 
 
 
+def _same_monetary_value(left: Any, right: Any) -> bool:
+    """Compare provider decimals while ignoring insignificant representation noise."""
+    left_value = _finite_decimal(left)
+    right_value = _finite_decimal(right)
+    if left_value is None or right_value is None:
+        return False
+    tolerance = max(
+        Decimal("1e-14"),
+        max(abs(left_value), abs(right_value)) * Decimal("1e-14"),
+    )
+    return abs(left_value - right_value) <= tolerance
+
+
 def tick_value_sources_conflict(
     finam_tick_value: Decimal | None,
     iss_tick_value: Decimal | None,
@@ -130,19 +143,21 @@ def tick_value_sources_conflict(
     *,
     variable_tick: bool = False,
 ) -> bool:
-    """Detect disagreement between independently published monetary tick values."""
+    """Detect material disagreement between independent monetary tick values."""
     if variable_tick:
         return False
     authoritative = [
         value for value in (iss_tick_value, reference_tick_value)
         if value is not None
     ]
-    if len(authoritative) == 2 and authoritative[0] != authoritative[1]:
+    if len(authoritative) == 2 and not _same_monetary_value(
+        authoritative[0], authoritative[1]
+    ):
         return True
     return bool(
         finam_tick_value is not None
         and authoritative
-        and finam_tick_value != authoritative[0]
+        and not _same_monetary_value(finam_tick_value, authoritative[0])
     )
 
 def parse_finam_futures_contract(

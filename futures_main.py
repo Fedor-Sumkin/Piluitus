@@ -17,6 +17,10 @@ def _configure_futures_logging() -> None:
 
     root = logging.getLogger()
     root.setLevel(logging.INFO)
+    # Keep routine HTTP polling and every successful metadata request out of
+    # the operator console; application-level summaries and real failures remain.
+    for logger_name in ("httpx", "httpcore", "uvicorn.access"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
     if any(getattr(handler, "_piluitus_futures_handler", False) for handler in root.handlers):
         return
 

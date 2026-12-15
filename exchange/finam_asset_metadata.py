@@ -748,6 +748,8 @@ class FinamAssetMetadataMixin:
             "iss_symbol_unresolved": 0,
             "perpetual_iss_skipped": 0,
             "reviewed_reference_matched": 0,
+            "tick_value_external_reference_missing": 0,
+            "tick_value_external_reference_symbols": [],
         }
 
         async def enrich(symbol: str, catalog_item: dict[str, Any]):
@@ -793,9 +795,12 @@ class FinamAssetMetadataMixin:
                 if moex is not None:
                     moex_lookup_metrics["iss_resolved"] += 1
             if moex is None and reference is None:
-                logger.info(
-                    "No reviewed MOEX tick-value reference for %s; metadata is retained for inspection, "
-                    "but PAPER entry remains blocked until its tick value is verified.",
+                moex_lookup_metrics["tick_value_external_reference_missing"] += 1
+                if len(moex_lookup_metrics["tick_value_external_reference_symbols"]) < 20:
+                    moex_lookup_metrics["tick_value_external_reference_symbols"].append(symbol)
+                logger.debug(
+                    "No reviewed MOEX tick-value reference for %s; the contract remains subject to "
+                    "the normal PAPER readiness checks.",
                     symbol,
                 )
                 return spec, None
@@ -925,8 +930,45 @@ class FinamAssetMetadataMixin:
                 )
             return spec, None
 
+        total_candidates = len(futures)
+        processed_candidates = 0
+        progress_lock = asyncio.Lock()
+        diagnostics["metadata_enrichment"] = {
+            "total_candidates": total_candidates,
+            "processed_candidates": 0,
+            "remaining_candidates": total_candidates,
+            "progress_pct": 0,
+        }
+        logger.info(
+            "[FUTURES DISCOVERY] metadata enrichment started candidates=%d concurrency=4.",
+            total_candidates,
+        )
+
+        async def enrich_with_progress(symbol: str, item: dict[str, Any]):
+            nonlocal processed_candidates
+            try:
+                return await enrich(symbol, item)
+            finally:
+                async with progress_lock:
+                    processed_candidates += 1
+                    progress_pct = int(processed_candidates * 100 / max(1, total_candidates))
+                    diagnostics["metadata_enrichment"].update(
+                        processed_candidates=processed_candidates,
+                        remaining_candidates=total_candidates - processed_candidates,
+                        progress_pct=progress_pct,
+                    )
+                    if (
+                        processed_candidates == 1
+                        or processed_candidates % 25 == 0
+                        or processed_candidates == total_candidates
+                    ):
+                        logger.info(
+                            "[FUTURES DISCOVERY] metadata enrichment progress=%d/%d (%d%%).",
+                            processed_candidates, total_candidates, progress_pct,
+                        )
+
         results = await asyncio.gather(
-            *(enrich(symbol, item) for symbol, item in futures),
+            *(enrich_with_progress(symbol, item) for symbol, item in futures),
             return_exceptions=True,
         )
         specs: list[Any] = []
@@ -1034,10 +1076,14 @@ class FinamAssetMetadataMixin:
         )
         logger.info(
             "Finam futures discovery complete: catalog=%d source=%s futures=%d "
-            "target_mic=%s excluded=%d normalized=%d skipped=%s.",
+            "target_mic=%s excluded=%d normalized=%d skipped=%s "
+            "external_tick_value_reference_missing=%d metadata_conflicts=%d paper_metadata_ready=%d.",
             len(catalog), catalog_source, len(futures),
             ",".join(sorted(target_mics)),
             diagnostics["excluded_future_count"], len(specs), skipped,
+            moex_lookup_metrics["tick_value_external_reference_missing"],
+            len(conflicted_specs),
+            diagnostics["verified_spec_counts"]["paper_metadata_ready"],
         )
         return specs
 
