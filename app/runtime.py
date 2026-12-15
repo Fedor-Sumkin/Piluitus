@@ -32,6 +32,7 @@ from futures.paper_runtime import FuturesPaperRuntime
 from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_service import FuturesPaperExecutionService
 from futures.paper_policy import FuturesPaperRiskConfig, FuturesPaperPolicyError
+from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
@@ -248,6 +249,15 @@ class FuturesRuntime:
         self._max_queue_depth_for_ready = positive_config_integer("max_queue_depth_for_ready", 100)
         if self._max_queue_depth_for_ready > self._market_data_queue_capacity:
             raise ValueError("max_queue_depth_for_ready cannot exceed queue_capacity")
+        self._paper_soak_monitor = FuturesPaperSoakMonitor(
+            duration_sec=self._market_data_config.get("paper_soak_duration_sec", 7200),
+            sample_interval_sec=self._market_data_config.get("paper_soak_sample_interval_sec", 5),
+            max_sample_gap_sec=self._market_data_config.get("paper_soak_max_sample_gap_sec", 15),
+            min_contracts=positive_config_integer("paper_soak_min_contracts", 2),
+            max_queue_depth=self._max_queue_depth_for_ready,
+        )
+        self._paper_soak_task: asyncio.Task | None = None
+        self._paper_soak_last_audit_monotonic = 0.0
         try:
             self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
         except (TypeError, ValueError, OverflowError):
@@ -942,7 +952,117 @@ class FuturesRuntime:
                 list(self.paper_state.reconciliation_history(limit=10))
                 if self.paper_state else []
             ),
+            "soak_test": self._paper_soak_monitor.status(),
         }
+
+    def _paper_soak_activity(self) -> dict[str, Any]:
+        if self.paper_state is None:
+            return {}
+        totals = self.paper_state.portfolio_totals()
+        orders = self.paper_state.list_orders()
+        positions = self.paper_state.list_positions()
+        worker_counts = self.paper_worker.status().get("counts", {})
+        exit_status = (
+            self._paper_exit_manager.status()
+            if self._paper_exit_manager is not None else {}
+        )
+        exit_counts = exit_status.get("counts", {}) if isinstance(exit_status, Mapping) else {}
+        return {
+            "orders_total": len(orders),
+            "orders_filled": sum(order.status == "FILLED" for order in orders),
+            "orders_partial_or_cancelled": sum(
+                order.status in {"CANCELLED", "PARTIAL"} for order in orders
+            ),
+            "entry_fills": int(worker_counts.get("paper_filled", 0)),
+            "exit_fills": int(exit_counts.get("exit_fills", 0)),
+            "open_positions": len(positions),
+            "realized_pnl": str(totals["realized_pnl"]),
+            "fees_total": str(totals["fees_total"]),
+            "margin_reserved": str(totals["margin_reserved"]),
+            "execution_routed": False,
+        }
+
+    def _sample_paper_soak(self) -> dict[str, Any]:
+        if self._paper_soak_monitor.status()["status"] != "RUNNING":
+            return self._paper_soak_monitor.status()
+        now_monotonic = time.monotonic()
+        if now_monotonic - self._paper_soak_last_audit_monotonic >= 60:
+            self._refresh_paper_ledger_audit()
+            self._paper_soak_last_audit_monotonic = now_monotonic
+        try:
+            market_status = self.market_manager.status() if self.market_manager else {}
+            paper_status = self._paper_status()
+            return self._paper_soak_monitor.observe(
+                market_status=market_status,
+                paper_status=paper_status,
+                ledger_audit=self._paper_ledger_audit,
+                paper_activity=self._paper_soak_activity(),
+                now=now_monotonic,
+                observed_at=datetime.now(timezone.utc),
+            )
+        except Exception as exc:
+            logger.exception("Futures PAPER soak sample failed (%s)", type(exc).__name__)
+            return self._paper_soak_monitor.fail(
+                f"SOAK_SAMPLE_EXCEPTION:{type(exc).__name__}",
+                finished_at=datetime.now(timezone.utc),
+            )
+
+    async def _run_paper_soak(self) -> None:
+        try:
+            while self._paper_soak_monitor.status()["status"] == "RUNNING":
+                await asyncio.sleep(self._paper_soak_monitor.sample_interval_sec)
+                self._sample_paper_soak()
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self._paper_soak_task is asyncio.current_task():
+                self._paper_soak_task = None
+
+    async def start_paper_soak(self) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("FUTURES_RUNTIME_CLOSED")
+        if not self.paper_worker.status().get("running"):
+            raise RuntimeError("PAPER_SOAK_REQUIRES_RUNNING_PAPER_WORKER")
+        if self.market_manager is None:
+            raise RuntimeError("PAPER_SOAK_MARKET_DATA_NOT_RUNNING")
+        market_status = self.market_manager.status()
+        if market_status.get("status") != "RUNNING" or market_status.get("connected") is not True:
+            raise RuntimeError("PAPER_SOAK_MARKET_DATA_NOT_RUNNING")
+        readiness = self._paper_readiness()
+        symbols = [
+            str(row.get("symbol") or "").strip().upper()
+            for row in readiness.get("contracts", [])
+            if isinstance(row, Mapping)
+            and row.get("ready") is True
+            and row.get("selected_for_paper") is True
+        ]
+        if len(symbols) < self._paper_soak_monitor.min_contracts:
+            raise RuntimeError("PAPER_SOAK_MINIMUM_CONTRACTS_NOT_MET")
+        self._refresh_paper_ledger_audit()
+        if not self._paper_ledger_audit.get("consistent", False):
+            raise RuntimeError("PAPER_SOAK_LEDGER_INCONSISTENT")
+        self._paper_soak_monitor.start(
+            symbols=symbols,
+            now=time.monotonic(),
+            started_at=datetime.now(timezone.utc),
+        )
+        self._paper_soak_last_audit_monotonic = time.monotonic()
+        self._sample_paper_soak()
+        if self._paper_soak_monitor.status()["status"] == "RUNNING":
+            self._paper_soak_task = asyncio.create_task(self._run_paper_soak())
+        return self._paper_soak_monitor.status()
+
+    async def stop_paper_soak(self) -> dict[str, Any]:
+        task = self._paper_soak_task
+        result = self._paper_soak_monitor.stop(finished_at=datetime.now(timezone.utc))
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self._paper_soak_task = None
+        return result
 
     def _paper_readiness(self) -> dict[str, Any]:
         rows = []
@@ -1106,6 +1226,18 @@ class FuturesRuntime:
             if self._close_complete:
                 return
             self._closed = True
+            if self._paper_soak_monitor.status()["status"] == "RUNNING":
+                self._paper_soak_monitor.fail(
+                    "SOAK_RUNTIME_SHUTDOWN", finished_at=datetime.now(timezone.utc)
+                )
+            soak_task = self._paper_soak_task
+            if soak_task is not None and not soak_task.done():
+                soak_task.cancel()
+                try:
+                    await soak_task
+                except asyncio.CancelledError:
+                    pass
+            self._paper_soak_task = None
             self.stop_paper()
             try:
                 await self.stop_market_data()

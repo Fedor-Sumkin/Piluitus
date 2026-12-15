@@ -1119,3 +1119,16 @@ connected to order routing.
 - The delivery report is scoped to the local WebSocket consumer. Without provider sequence numbers the client cannot prove there were no omissions upstream before arrival.
 - CI tests cover local delivery accounting, safe snapshot coalescing, trade queue saturation and full selected-contract PAPER lifecycle. They cannot substitute for a continuous 2–3 hour Finam JWT/data-feed soak in the deployed environment.
 - No contract facts, strategy, risk thresholds, fill/PnL/commission formulas or execution routing were changed. LIVE remains disabled; PAPER is still a local simulator only.
+
+
+### Stage 98 — непрерывный acceptance soak для реального Finam → PAPER контура
+
+- Добавлен отдельный `FuturesPaperSoakMonitor`: запуск требует минимум два уникальных точных `SYMBOL@MIC`, работающий PAPER worker, активный Finam market-data feed и согласованный финансовый журнал.
+- Runtime запускает фоновый sampler с настраиваемыми длительностью (по умолчанию 2 часа), периодом выборки (5 секунд), максимально допустимым разрывом (15 секунд), минимальным числом контрактов (2) и пределом очереди.
+- На каждой выборке проверяются оба свежих потока каждого выбранного контракта, подключение WebSocket, локальная delivery integrity, нулевые потери/отбрасывания/ошибки/переполнение/ожидающие события, монотонность счётчиков, отсутствие разрыва наблюдения, активный PAPER worker, отсутствие worker/position-management ошибок и согласованность SQLite ledger.
+- Любое нарушение завершает прогон как FAILED с конкретной причиной; ручная остановка до истечения периода имеет статус STOPPED и никогда не считается успешной. PASSED возможен только после полного времени и достаточного числа чистых выборок.
+- Отчёт фиксирует число выборок, максимальную глубину очереди, delivery-счётчики, PAPER orders/fills proxy через order status, открытые позиции, комиссии, реализованный PnL и резерв ГО. Сам монитор не создаёт/не отменяет ордера и не меняет торговую политику.
+- Добавлены API start/stop и кнопки в Futures console. Контроль запускается отдельно после ручного запуска PAPER; закрытие приложения прерывает прогон как FAILED, автоматический старт PAPER не добавлен.
+- Добавлены unit-тесты на минимальный набор контрактов, чистое завершение, потерю событий, stale feed, ошибки worker/ledger, counter reset, пропуск sampling interval и ручную остановку.
+- Ограничение протокола сохранено: отсутствие provider sequence numbers не позволяет доказать upstream gaplessness; отчёт проверяет локальную доставку от WebSocket ingress до consumer.
+- Никакие торговые сигналы, размеры позиции, риск-пороги, комиссии, PnL/fill формулы, contract metadata и LIVE policy не изменялись. `execution_routed=false`, PAPER остаётся локальным симулятором.

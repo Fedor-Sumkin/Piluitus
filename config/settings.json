@@ -37,7 +37,11 @@
     "diagnostic_symbols": [],
     "diagnostics_storage_path": "data/futures/volume_diagnostics.sqlite3",
     "max_diagnostic_contract_rows": 100,
-    "paper_state_database_path": "data/futures/paper_state.sqlite3"
+    "paper_state_database_path": "data/futures/paper_state.sqlite3",
+    "paper_soak_duration_sec": 7200,
+    "paper_soak_sample_interval_sec": 5,
+    "paper_soak_max_sample_gap_sec": 15,
+    "paper_soak_min_contracts": 2
   },
   "FUTURES_ORDER_FLOW_UNITS": {}
 }

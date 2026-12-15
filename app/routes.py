@@ -69,6 +69,19 @@ async def futures_paper_stop(request: Request) -> dict[str, Any]:
     return _runtime(request).stop_paper()
 
 
+@router.post("/api/v1/futures/paper/soak/start")
+async def futures_paper_soak_start(request: Request) -> dict[str, Any]:
+    try:
+        return await _runtime(request).start_paper_soak()
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/v1/futures/paper/soak/stop")
+async def futures_paper_soak_stop(request: Request) -> dict[str, Any]:
+    return await _runtime(request).stop_paper_soak()
+
+
 @router.post("/api/v1/futures/market-data/start")
 async def futures_market_data_start(request: Request) -> dict[str, Any]:
     try:

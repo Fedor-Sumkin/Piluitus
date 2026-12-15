@@ -76,3 +76,20 @@ def test_futures_console_does_not_unconditionally_reenable_paper_controls():
     assert "finally{b.disabled=false" not in template
     assert "p.readiness?.status!=='READY_FOR_EXPLICIT_START'" in template
     assert "p.readiness?.market_data_ready!==true" in template
+
+
+
+def test_futures_console_exposes_explicit_paper_soak_controls():
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "interface"
+        / "templates"
+        / "futures_console.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'id="startSoak"' in template
+    assert 'id="stopSoak"' in template
+    assert "/api/v1/futures/paper/soak/start" in template
+    assert "/api/v1/futures/paper/soak/stop" in template
+    assert "soak.status==='RUNNING'" in template
+    assert "p.readiness?.ready_contract_count<2" in template

@@ -145,3 +145,28 @@ diagnostics; these warnings do not fabricate fills or send broker orders.
 
 
 Каждая запись в `FUTURES_PAPER.fees` обязана явно содержать `currency: "RUB"`. Комиссии без валюты или в иной валюте блокируют конфигурацию: суммы комиссий участвуют в рублёвом риск-бюджете и не конвертируются автоматически.
+
+
+## Futures PAPER continuous soak acceptance test
+
+The Futures console exposes a separate **Start 2-hour control** action after
+the operator has manually started PAPER. The default parameters are stored in
+`FUTURES_MARKET_DATA`:
+
+- `paper_soak_duration_sec`: continuous run duration, default `7200`.
+- `paper_soak_sample_interval_sec`: background sampling period, default `5`.
+- `paper_soak_max_sample_gap_sec`: maximum permitted gap between health samples, default `15`.
+- `paper_soak_min_contracts`: minimum number of exact selected contracts, default `2`.
+
+The soak monitor does not start PAPER and does not submit orders. It requires a
+running PAPER worker, connected Finam market-data feed, at least two ready
+selected contracts, and a consistent local ledger. It fails on stale contract
+feeds, local event-delivery loss/rejection/backlog, queue saturation, counter
+reset, sampling gap, worker errors, or ledger inconsistency. Manual early stop is
+reported as `STOPPED`, never `PASSED`. The report includes observed market
+delivery counters and local PAPER activity (orders, fees, realized PnL,
+reserved margin and open positions).
+
+This acceptance test validates local WebSocket consumer delivery only.
+Provider-side sequence gaps cannot be proven unless Finam exposes sequence
+numbers or another authoritative gap-detection field.
