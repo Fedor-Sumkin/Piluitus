@@ -241,6 +241,27 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _event_time(value)
 
+    def test_invalid_receive_clock_and_trade_flag_types_are_rejected(self):
+        base = {
+            "symbol": "Si-3.27@RTSX", "scenario": self.ready, "price": "100",
+            "timestamp": self.start.isoformat(), "spread_ticks": "2",
+        }
+        for overrides in (
+            {"received_monotonic": True},
+            {"received_monotonic": False},
+            {"received_monotonic": float("inf")},
+            {"received_monotonic": 0},
+            {"received_monotonic": 100, "is_trade": "false"},
+            {"received_monotonic": 100, "is_trade": 1},
+        ):
+            with self.subTest(overrides=overrides):
+                args = {**base, "received_monotonic": 100, **overrides}
+                self.engine.observe(**args)
+        self.assertEqual(
+            self.engine.diagnostics()["counts"]["invalid_market_event"], 6,
+        )
+        self.assertEqual(self.engine.diagnostics()["active_samples"], 0)
+
     def test_invalid_extreme_timestamp_is_counted_not_propagated(self):
         for timestamp in (float("nan"), float("inf"), 1e100, {"seconds": 1, "nanos": -1}):
             self.engine.observe(
