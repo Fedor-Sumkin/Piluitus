@@ -127,54 +127,58 @@ class FuturesContractRegistry:
         max_book_age_sec: float = 1.5,
         today: date | None = None,
     ) -> FuturesContractReadiness:
-        base = self.readiness(symbol, today=today)
-        reasons = list(base.reasons)
-        key = str(symbol or "").strip().upper()
-        spec = self.get(key)
-        expected_symbol = spec.symbol if spec is not None else key
-        try:
-            if isinstance(now_monotonic, bool) or isinstance(max_book_age_sec, bool):
-                raise ValueError("boolean freshness values are invalid")
-            now_value = float(now_monotonic)
-            max_book_age = float(max_book_age_sec)
-        except (TypeError, ValueError, OverflowError):
-            now_value = float("nan")
-            max_book_age = float("nan")
-        if (
-            not isfinite(now_value) or now_value < 0
-            or not isfinite(max_book_age) or max_book_age <= 0
-        ):
-            reasons.append("BOOK_FRESHNESS_POLICY_INVALID")
-            return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
-        now_monotonic = now_value
-        max_book_age_sec = max_book_age
-        if book is None:
-            reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
-        elif book.symbol.strip().upper() != expected_symbol:
-            reasons.append("BOOK_SYMBOL_MISMATCH")
-        elif book.quantity_unit != "CONTRACTS":
-            reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
-        elif not book.is_snapshot or not book.valid:
-            reasons.append("BOOK_INVALID")
-        else:
+        # Keep the contract metadata and catalog state from one registry generation.
+        with self._lock:
+            base = self.readiness(symbol, today=today)
+            reasons = list(base.reasons)
+            key = str(symbol or "").strip().upper()
+            spec = self.get(key)
+            expected_symbol = spec.symbol if spec is not None else key
             try:
-                if isinstance(book.received_monotonic, bool):
-                    raise ValueError("boolean receive clock is invalid")
-                book_received = float(book.received_monotonic)
+                if isinstance(now_monotonic, bool) or isinstance(max_book_age_sec, bool):
+                    raise ValueError("boolean freshness values are invalid")
+                now_value = float(now_monotonic)
+                max_book_age = float(max_book_age_sec)
             except (TypeError, ValueError, OverflowError):
-                book_received = float("nan")
-            if not isfinite(book_received) or book_received <= 0:
-                reasons.append("BOOK_RECEIVE_TIMESTAMP_INVALID")
+                now_value = float("nan")
+                max_book_age = float("nan")
+            if (
+                not isfinite(now_value) or now_value < 0
+                or not isfinite(max_book_age) or max_book_age <= 0
+            ):
+                reasons.append("BOOK_FRESHNESS_POLICY_INVALID")
+                return FuturesContractReadiness(key, False, tuple(dict.fromkeys(reasons)))
+            now_monotonic = now_value
+            max_book_age_sec = max_book_age
+            if book is None:
+                reasons.append("FRESH_CONTRACTS_BOOK_MISSING")
+            elif not isinstance(book, OrderBookState):
+                reasons.append("BOOK_INVALID")
+            elif book.symbol.strip().upper() != expected_symbol:
+                reasons.append("BOOK_SYMBOL_MISMATCH")
+            elif book.quantity_unit != "CONTRACTS":
+                reasons.append("BOOK_QUANTITY_UNIT_NOT_CONTRACTS")
+            elif not book.is_snapshot or not book.valid:
+                reasons.append("BOOK_INVALID")
             else:
-                book_age = now_monotonic - book_received
-                if not isfinite(book_age):
+                try:
+                    if isinstance(book.received_monotonic, bool):
+                        raise ValueError("boolean receive clock is invalid")
+                    book_received = float(book.received_monotonic)
+                except (TypeError, ValueError, OverflowError):
+                    book_received = float("nan")
+                if not isfinite(book_received) or book_received <= 0:
                     reasons.append("BOOK_RECEIVE_TIMESTAMP_INVALID")
-                elif book_age < 0:
-                    reasons.append("BOOK_RECEIVE_TIMESTAMP_IN_FUTURE")
-                elif book_age > max_book_age_sec:
-                    reasons.append("BOOK_STALE")
-        return FuturesContractReadiness(key, not reasons, tuple(dict.fromkeys(reasons)))
-
+                else:
+                    book_age = now_monotonic - book_received
+                    if not isfinite(book_age):
+                        reasons.append("BOOK_RECEIVE_TIMESTAMP_INVALID")
+                    elif book_age < 0:
+                        reasons.append("BOOK_RECEIVE_TIMESTAMP_IN_FUTURE")
+                    elif book_age > max_book_age_sec:
+                        reasons.append("BOOK_STALE")
+            return FuturesContractReadiness(key, not reasons, tuple(dict.fromkeys(reasons)))
+    
     def all_specs(self) -> tuple[FuturesContractSpec, ...]:
         """Return an immutable snapshot of verified contract metadata."""
         with self._lock:
