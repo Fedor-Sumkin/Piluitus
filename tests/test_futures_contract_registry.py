@@ -433,3 +433,31 @@ def test_registry_readiness_with_book_rejects_non_order_book_objects():
         )
         assert not result.ready
         assert "BOOK_INVALID" in result.reasons
+
+
+
+def test_registry_refresh_is_atomic_when_discovery_diagnostics_cannot_be_copied():
+    registry = FuturesContractRegistry()
+    original = _spec()
+    registry.replace(
+        [original],
+        catalog_complete=True,
+        discovery_diagnostics={"generation": "original"},
+    )
+    before = registry.diagnostics()
+
+    class Uncopyable:
+        def __deepcopy__(self, memo):
+            raise RuntimeError("diagnostics copy failed")
+
+    with pytest.raises(RuntimeError, match="diagnostics copy failed"):
+        registry.replace(
+            [_spec(symbol="RI-3.27@RTSX")],
+            catalog_complete=False,
+            discovery_diagnostics={"nested": Uncopyable()},
+        )
+
+    after = registry.diagnostics()
+    assert after == before
+    assert registry.get(original.symbol) == original
+    assert registry.get("RI-3.27@RTSX") is None
