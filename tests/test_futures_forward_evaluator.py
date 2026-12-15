@@ -186,10 +186,12 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
             )
 
         self.assertEqual(observe(0, 100, 100.0), ())
+        # The next print confirms the setup and becomes the sample entry.
+        self.assertEqual(observe(1, 100, 101.0), ())
         # Distinct exchange prints can share a coarse timestamp; receive
         # monotonic remains the authoritative sequence tie-breaker.
-        self.assertEqual(observe(0, 105, 100.1), ())
-        outcomes = observe(60, 101, 160.0)
+        self.assertEqual(observe(1, 105, 101.1), ())
+        outcomes = observe(61, 101, 161.0)
         self.assertEqual(len(outcomes), 1)
         self.assertEqual(outcomes[0].gross_markout_ticks, 1)
         self.assertEqual(outcomes[0].mfe_ticks, 5)
@@ -203,9 +205,11 @@ class FuturesForwardEvaluatorTests(unittest.TestCase):
             )
 
         observe(0, 100, 100.0)
-        observe(30, 103, 130.0)
-        observe(20, 110, 140.0)
-        outcomes = observe(60, 101, 160.0)
+        # Confirm the setup and start the sample one second after the latch.
+        observe(1, 100, 101.0)
+        observe(31, 103, 131.0)
+        observe(21, 110, 141.0)
+        outcomes = observe(61, 101, 161.0)
         self.assertEqual(outcomes[0].mfe_ticks, 3)
         self.assertEqual(self.engine.diagnostics()["counts"]["out_of_order_mark"], 1)
 
