@@ -297,3 +297,17 @@ def test_non_sequence_contract_input_fails_closed():
     assert result["status"] == "BLOCKED"
     assert result["ready_contract_count"] == 0
     assert "CONTRACT_READINESS_INPUT_INVALID" in result["reasons"]
+
+
+
+@pytest.mark.parametrize("bad_calendars", [[], "not-a-calendar", 42])
+def test_malformed_top_level_session_calendar_fails_closed_without_raising(bad_calendars):
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    result = build_futures_paper_readiness(_config(), rows, bad_calendars)
+
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "SESSION_CALENDAR_INPUT_INVALID" in result["reasons"]
+    assert "SESSION_CALENDAR_MISSING" in result["contracts"][0]["reasons"]
+    assert result["execution_started"] is False
+    assert result["execution_routed"] is False
