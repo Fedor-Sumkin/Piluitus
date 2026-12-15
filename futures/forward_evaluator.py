@@ -286,6 +286,8 @@ class FuturesForwardEvaluator:
             if spread_ticks_value is None and spread_price is None:
                 raise ValueError("spread or spread_ticks is required")
             event_at = _event_time(timestamp)
+            if isinstance(received_monotonic, bool) or not isinstance(is_trade, bool):
+                raise ValueError("market event flags/timestamps have invalid types")
             received = float(received_monotonic)
             if not isfinite(received) or received <= 0:
                 raise ValueError("receive monotonic timestamp is invalid")
