@@ -1,19 +1,216 @@
 <!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b1220">
-<title>PILUITUS · Futures</title>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220"><title>PILUITUS Futures</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1220;--panel:#121c2c;--line:#26364d;--text:#e5edf7;--muted:#9aabc0;--green:#32c48d;--amber:#eab45b;--red:#f07878}*{box-sizing:border-box}body{margin:0;padding:clamp(14px,3vw,30px);background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}.wrap{max-width:1100px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}h1{font-size:clamp(22px,3vw,30px);margin:0}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}.wide{grid-column:1/-1}h2{font-size:16px;margin:0 0 10px}.btn{border:1px solid #3269a6;border-radius:8px;padding:10px 14px;background:#1d4778;color:white;font-weight:650;cursor:pointer}.btn:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1726;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:380px;overflow:auto;color:#cbd8e8}.state{display:inline-block;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--amber);font-size:12px}.notice{margin-top:12px;padding:12px;border-radius:8px;background:#1a293d;color:#c5d5e8}.volume-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.volume-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0d1726}.volume-card h3{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.volume-status{display:inline-block;margin-bottom:8px;padding:3px 8px;border-radius:20px;background:#29384b;color:#e5edf7;font-size:12px}.volume-status.ready{background:#183c32;color:#8ce0bb}.volume-status.wait{background:#493b24;color:#f1ce87}.volume-status.insufficient{background:#493b24;color:#f1ce87}.volume-card p{margin:5px 0;color:var(--muted);overflow-wrap:anywhere}.volume-card strong{color:var(--text)}.volume-card ul{margin:6px 0;padding-left:18px;color:var(--muted)}.market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.market-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0d1726}.market-card h3{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere}.market-status{display:inline-block;margin-bottom:8px;padding:3px 8px;border-radius:20px;background:#493b24;color:#f1ce87;font-size:12px}.market-status.ready{background:#183c32;color:#8ce0bb}.market-status.stale{background:#492b2b;color:#ffaaaa}.market-card p{margin:5px 0;color:var(--muted);overflow-wrap:anywhere}.market-card ul{margin:6px 0;padding-left:18px;color:var(--muted)}.market-summary{margin-top:8px;color:var(--muted)}details{margin-top:12px}summary{cursor:pointer;color:#a9c8ec}@media(max-width:700px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.volume-grid{grid-template-columns:1fr}header .btn{width:100%}}
+:root{color-scheme:dark;--bg:#0b1220;--surface:#121c2c;--line:#26364d;--text:#e5edf7;--muted:#91a3ba;--green:#43c99a;--amber:#eab45b;--red:#ee7777;--blue:#6ca9ee}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.shell{max-width:1180px;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:26px}
+.brand{font-size:21px;font-weight:750;letter-spacing:.04em}.brand span{color:var(--blue)}.subtitle{color:var(--muted);font-size:13px;margin-top:3px}
+.indicators{display:flex;gap:10px;flex-wrap:wrap}.indicator{display:flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amber)}.indicator[data-state=good] .dot{background:var(--green)}.indicator[data-state=bad] .dot{background:var(--red)}
+main{border:1px solid var(--line);border-radius:16px;background:var(--surface);overflow:hidden}
+.hero{padding:24px;background:linear-gradient(120deg,#14243a,#111b2b);display:flex;align-items:center;justify-content:space-between;gap:22px}
+.hero-status{font-size:12px;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}h1{font-size:26px;line-height:1.2;margin:0 0 7px}h2{font-size:18px;margin:0}.hero p{color:#bdcadd;margin:0}
+button{border:1px solid #3269a6;border-radius:9px;padding:10px 15px;background:#1d4778;color:white;font:inherit;font-weight:650;cursor:pointer}
+button.secondary{border-color:var(--line);background:#172337;color:var(--text)}button.warn{border-color:#805a29;background:#49351e}button:disabled{opacity:.42;cursor:not-allowed}
+.metrics{display:flex;flex-wrap:wrap;gap:0;padding:14px 20px;border-bottom:1px solid var(--line)}
+.metric{padding:3px 22px 3px 0;margin-right:22px;border-right:1px solid var(--line)}.metric:last-child{border:0}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
+.content{padding:22px 24px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
+.muted{color:var(--muted)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
+.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#24344a;color:#c5d5e8;font-size:12px}.pill.good{background:#183c32;color:#8ce0bb}.pill.bad{background:#492b2b;color:#ffaaaa}.pill.wait{background:#493b24;color:#f1ce87}
+.paper{display:flex;justify-content:space-between;align-items:center;gap:18px;border-top:1px solid var(--line);padding:19px 24px}.paper-meta{color:var(--muted);font-size:13px;margin-top:3px}.paper-actions{display:flex;gap:8px;flex-wrap:wrap}
+.readiness{padding:0 24px 12px;color:var(--muted);font-size:13px}.readiness ul{margin:5px 0 0;padding-left:18px;color:#e3bd83}
+.soak{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 24px;border-top:1px solid var(--line)}.soak p{color:var(--muted);font-size:13px;margin:3px 0 0}
+details{border-top:1px solid var(--line);padding:13px 24px}summary{cursor:pointer;color:#afc7e4;font-size:13px}.diagnostics{margin-top:10px;color:var(--muted);font-size:13px}.diagnostics p{margin:5px 0}
+footer{padding:13px 2px;color:var(--muted);font-size:12px}
+@media(max-width:760px){.shell{padding:14px}.hero{align-items:flex-start;flex-direction:column}.metrics{gap:10px}.metric{padding-right:10px;margin-right:10px}.content{padding:17px 14px}.paper,.soak{align-items:flex-start;flex-direction:column;padding-left:14px;padding-right:14px}.readiness{padding-left:14px;padding-right:14px}details{padding-left:14px;padding-right:14px}.table-wrap{overflow-x:auto}table{font-size:13px}th,td{padding:8px 6px}header{align-items:flex-start;flex-direction:column}}
 </style></head>
-<body><div class="wrap"><header><div><h1>PILUITUS · Futures</h1><div class="muted">Изолированный контур фьючерсов · Finam · Research Shadow</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="muted" id="updatedAt" role="status" aria-live="polite">Ожидается обновление статуса</span><button class="btn" id="connect">Подключить Finam / получить JWT</button><button class="btn" id="refreshContracts">Обновить контракты</button><button class="btn" id="reconcileAccount">Проверить счёт Finam · read-only</button><button class="btn" id="startFeed">Запустить данные</button><button class="btn" id="stopFeed">Остановить данные</button></div></header>
-<main class="grid"><section class="panel"><h2>Состояние Finam <span class="state" id="finamState">НЕ ПОДКЛЮЧЕН</span></h2><p class="muted">Сверка сравнивает внешний счёт с локальным PAPER-журналом только для диагностики. Она не переносит позиции, не исправляет журнал и не отправляет/отменяет ордера.</p><pre id="finam">JWT ещё не запрашивался. Подключение выполняется только по нажатию кнопки.</pre></section>
-<section class="panel"><h2>Futures Research Shadow <span class="state" id="researchState">ОЖИДАНИЕ</span></h2><pre id="research">Инициализация…</pre></section>
-<section class="panel"><h2>PAPER <span class="state" id="paperState">DISARMED</span></h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn" id="startPaper" disabled>Запустить PAPER</button><button class="btn" id="stopPaper" disabled>Остановить PAPER</button><button class="btn" id="startSoak" disabled>Начать контроль 2 часа</button><button class="btn" id="stopSoak" disabled>Остановить контроль</button></div><pre id="paper">Загрузка диагностики готовности…</pre><div class="notice">PAPER работает только в локальном симуляторе. Старт требует ручного подтверждения, свежего потока, проверенных комиссий, execution/exit-профилей и торгового календаря. Контроль 2-часового прогона запускается отдельно и требует не менее двух готовых выбранных контрактов; потеря событий, разрыв мониторинга или ошибка журнала завершают проверку статусом FAILED.</div></section>
-<section class="panel wide"><h2>Рыночные данные · по контрактам</h2><div id="marketSummary" class="market-summary" role="status" aria-live="polite">Ожидается состояние WebSocket и свежесть потоков.</div><div id="marketContracts" class="market-grid"></div><details><summary>Полная диагностика потока</summary><pre id="market">NOT_STARTED
-Обновите каталог контрактов, затем запустите поток. Подписки используют точные SYMBOL@MIC.</pre></details></section>
-<section class="panel wide"><h2>Сырые объёмы Finam · сверка единиц</h2><button class="btn" id="refreshVolume">Обновить наблюдения</button><div id="volumeSummary" class="muted" aria-live="polite">Загрузка отчёта сверки…</div><div id="volumeReport" class="volume-grid"></div><details><summary>Технические данные и исходные наблюдения</summary><pre id="volume">Пока нет наблюдений.</pre></details><div class="notice">Время указано по локальному приёму события в UTC, а не по биржевому времени. Значения сохраняются без пересчёта и не поступают в Research/PAPER. Статус «готово к ручной сверке» не подтверждает единицы измерения.</div></section>
-<section class="panel wide"><h2>Диагностика приложения</h2><pre id="diagnostics">Загрузка…</pre><div class="notice">Поток Futures использует только ORDER_BOOK и INSTRUMENT_TRADES. Подписки выполняются по точным идентификаторам Finam; акционные Top-N и @MISX fallback не используются. PAPER остаётся DISARMED.</div></section></main></div>
+<body><div class="shell">
+<header>
+<div><div class="brand">PILUITUS <span>FUTURES</span></div><div class="subtitle">Finam · автоматические данные · локальный PAPER</div></div>
+<div class="indicators">
+<div class="indicator" id="finamIndicator" data-state="wait"><i class="dot"></i><span>Finam</span><strong id="finamStatus">Подключение</strong></div>
+<div class="indicator" id="feedIndicator" data-state="wait"><i class="dot"></i><span>Рынок</span><strong id="feedStatus">Ожидание</strong></div>
+<div class="indicator" id="paperIndicator" data-state="wait"><i class="dot"></i><span>PAPER</span><strong id="paperStatus">Выключен</strong></div>
+</div></header>
+<main>
+<section class="hero"><div><div class="hero-status">АВТОМАТИЧЕСКАЯ ИНИЦИАЛИЗАЦИЯ</div><h1>Рыночные данные</h1><p id="systemMessage">Подключаемся к Finam и загружаем данные.</p></div></section>
+<section class="metrics">
+<div class="metric"><small>Контрактов в каталоге</small><strong id="contractCount">—</strong></div>
+<div class="metric"><small>Подписок RTSX</small><strong id="subscribedCount">—</strong></div>
+<div class="metric"><small>Стаканов обработано</small><strong id="bookCount">0</strong></div>
+<div class="metric"><small>Сделок обработано</small><strong id="tradeCount">0</strong></div>
+<div class="metric"><small>Очередь событий</small><strong id="queueDepth">0</strong></div>
+</section>
+<section class="content">
+<div class="section-title"><div><h2>Контракты</h2><div class="muted" id="marketSummary">Потоки запускаются автоматически.</div></div><span class="pill" id="updatedAt">Ожидаем статус</span></div>
+<div class="table-wrap"><table><thead><tr><th>Тикер</th><th>Стакан</th><th>Сделки</th><th>Качество</th></tr></thead><tbody id="contractsTable"><tr><td colspan="4" class="muted">Ожидаем данные Finam…</td></tr></tbody></table></div>
+</section>
+<section class="paper">
+<div><h2>Paper-тестирование</h2><div class="paper-meta">50 000 ₽ · только локальный симулятор · реальные заявки отключены</div></div>
+<div class="paper-actions"><button id="startPaper" disabled>Запустить PAPER</button><button id="stopPaper" class="secondary" disabled>Остановить</button></div>
+</section>
+<section class="readiness" id="readinessSummary">Проверяем готовность PAPER…<ul id="readinessReasons"></ul></section>
+<section class="soak">
+<div><strong>Контроль качества — 2 часа</strong><p id="soakMessage">Доступен после запуска PAPER и готовности минимум двух контрактов.</p></div>
+<div class="paper-actions"><button id="startSoak" class="secondary" disabled>Начать контроль</button><button id="stopSoak" class="warn" disabled>Остановить контроль</button><span class="pill wait" id="soakStatus">Не запущен</span></div>
+</section>
+<details><summary>Техническая информация и файлы для анализа</summary><div class="diagnostics">
+<p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
+<p>Журнал: <strong>data/futures/futures.log</strong></p><p>Объёмы: <strong>data/futures/volume_diagnostics.sqlite3</strong></p>
+</div></details>
+</main>
+<footer>Для анализа пришлите futures.log и, при необходимости, volume_diagnostics.sqlite3. Не отправляйте .env или FINAM_TOKEN.</footer>
+</div>
 <script>
-(()=>{const $=id=>document.getElementById(id);const pretty=x=>JSON.stringify(x,null,2);const label=s=>({WAITING_FOR_BOTH_FEEDS:'Ожидаются оба потока',INSUFFICIENT_OBSERVATIONS:'Недостаточно наблюдений',MANUAL_REVIEW_AVAILABLE:'Можно проводить ручную сверку'}[s]||'Нет данных');const actionBusy=new Set();let refreshInFlight=false;function setBusy(id,busy){const button=$(id);if(button)button.disabled=busy;}function renderVolume(d){$('volume').textContent=pretty(d);const rows=Array.isArray(d.reconciliation)?d.reconciliation:[];$('volumeSummary').textContent=rows.length?('Контрактов: '+rows.length+' · автоматическое определение единиц отключено'):'Пока нет данных сверки. Добавьте точные символы в FUTURES_MARKET_DATA.diagnostic_symbols и запустите поток.';const root=$('volumeReport');root.replaceChildren();for(const row of rows){const card=document.createElement('article');card.className='volume-card';const title=document.createElement('h3');title.textContent=row.symbol||'Неизвестный контракт';card.append(title);const status=document.createElement('span');status.className='volume-status '+(row.status==='MANUAL_REVIEW_AVAILABLE'?'ready':row.status==='INSUFFICIENT_OBSERVATIONS'?'insufficient':'wait');status.textContent=label(row.status);card.append(status);const feeds=document.createElement('p');feeds.textContent='Стакан: '+(row.book_quantity_count||0)+' наблюдений · Сделки: '+(row.trade_quantity_count||0)+' наблюдений';card.append(feeds);const ranges=document.createElement('p');const fmt=x=>x?String(x.min??'—')+' … '+String(x.max??'—'):'нет данных';ranges.textContent='Сырые диапазоны — стакан: '+fmt(row.book_raw_range)+' · сделки: '+fmt(row.trade_raw_range);card.append(ranges);const unit=document.createElement('p');unit.textContent='Единицы: '+(row.unit_assignment||'UNVERIFIED')+' · Автовывод: запрещён';card.append(unit);if(Array.isArray(row.blockers)&&row.blockers.length){const list=document.createElement('ul');for(const reason of row.blockers){const item=document.createElement('li');item.textContent=reason;list.append(item);}card.append(list);}root.append(card);}}function ageLabel(feed){if(feed?.age_sec===null||feed?.age_sec===undefined)return 'ожидание данных';return feed.state+' · '+feed.age_sec.toFixed(2)+' с';}function renderMarket(d){const root=$('marketContracts');root.replaceChildren();const symbols=Object.entries(d.symbol_health||{}).sort(([a],[b])=>a.localeCompare(b));const subs=d.subscription_diagnostics||{};const current=Object.keys(subs).length>0&&Object.values(subs).every(item=>item.current===true);$('marketSummary').textContent='Поток: '+(d.connected?'CONNECTED':'DISCONNECTED')+' · поколение '+(d.stream_generation??'—')+' · очередь '+(d.queue_depth??0)+' · подписки '+(current?'текущие':'неактуальны / не подтверждены');if(!symbols.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Контракты не выбраны или диагностика ещё не получена.';root.append(empty);}for(const [symbol,health] of symbols){const card=document.createElement('article');card.className='market-card';const title=document.createElement('h3');title.textContent=symbol;card.append(title);const status=document.createElement('span');status.className='market-status '+(health.ready_for_paper?'ready':(!d.connected?'stale':''));status.textContent=health.ready_for_paper?'ГОТОВ ПО MARKET DATA':'НЕ ГОТОВ · PAPER ЗАКРЫТ';card.append(status);const book=document.createElement('p');book.textContent='Стакан: '+ageLabel(health.order_book);card.append(book);const trades=document.createElement('p');trades.textContent='Сделки: '+ageLabel(health.trades);card.append(trades);for(const [kind,label] of [['ORDER_BOOK','SUBSCRIBE стакана'],['INSTRUMENT_TRADES','SUBSCRIBE сделок']]){const sub=subs[kind]||{};const missing=Array.isArray(sub.missing_requests)&&sub.missing_requests.includes(symbol);const line=document.createElement('p');line.textContent=label+': '+(!sub.current?'неактуален (другое поколение)':missing?'не отправлен':'отправлен клиентом')+' · '+(sub.requested??0)+'/'+(sub.expected??0)+' по типу';card.append(line);}const reasons=Array.isArray(health.readiness_reasons)?health.readiness_reasons:[];if(reasons.length){const list=document.createElement('ul');for(const reason of reasons){const item=document.createElement('li');item.textContent=reason;list.append(item);}card.append(list);}root.append(card);}const subNotes=Object.entries(subs).map(([kind,item])=>kind+': '+(item.state||'UNKNOWN')+', поколение '+(item.stream_generation??'—')+', broker ACK: '+(item.broker_acknowledged===true?'да':'не подтверждён'));if(subNotes.length){const note=document.createElement('p');note.className='market-summary';note.textContent=subNotes.join(' · ');root.append(note);}}async function refreshVolume(){const r=await fetch('/api/v1/futures/diagnostics/volume',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);renderVolume(await r.json());}async function refresh(){if(refreshInFlight||actionBusy.size||document.visibilityState!=='visible')return;refreshInFlight=true;try{const r=await fetch('/api/v1/futures/status',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();$('finamState').textContent=d.finam.status;$('finam').textContent=pretty(d.finam);$('researchState').textContent=d.research.enabled?'SHADOW ГОТОВ':'НЕТ КОНФИГУРАЦИИ';$('research').textContent=pretty(d.research);$('market').textContent=pretty(d.market_data);renderMarket(d.market_data||{});const p=d.paper||{};$('paperState').textContent=p.status||'DISARMED';$('paper').textContent=pretty(p);$('startPaper').disabled=actionBusy.has('startPaper')||Boolean(p.worker_started)||p.readiness?.status!=='READY_FOR_EXPLICIT_START'||p.readiness?.market_data_ready!==true;$('stopPaper').disabled=actionBusy.has('stopPaper')||!p.worker_started;const soak=p.soak_test||{};$('startSoak').disabled=actionBusy.has('startSoak')||!p.worker_started||soak.status==='RUNNING'||p.readiness?.ready_contract_count<2;$('stopSoak').disabled=actionBusy.has('stopSoak')||soak.status!=='RUNNING';for(const id of ['connect','refreshContracts','reconcileAccount','startFeed','stopFeed','refreshVolume'])setBusy(id,actionBusy.has(id));renderVolume(d.research.raw_volume_observations||{});$('diagnostics').textContent=pretty({application:d.application,contracts:d.contracts,paper:d.paper});$('updatedAt').textContent='Статус обновлён: '+new Date().toLocaleTimeString();}catch(e){$('updatedAt').textContent='Ошибка обновления: '+String(e);}finally{refreshInFlight=false;}}async function runAction(id,path){if(actionBusy.has(id))return;actionBusy.add(id);setBusy(id,true);try{const r=await fetch(path,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||('HTTP '+r.status));$('diagnostics').textContent=pretty(d);}catch(e){$('diagnostics').textContent=String(e);}finally{actionBusy.delete(id);setBusy(id,false);await refresh();}}$('connect').addEventListener('click',()=>runAction('connect','/api/v1/futures/connect'));$('startPaper').addEventListener('click',()=>runAction('startPaper','/api/v1/futures/paper/start'));$('stopPaper').addEventListener('click',()=>runAction('stopPaper','/api/v1/futures/paper/stop'));$('startSoak').addEventListener('click',()=>runAction('startSoak','/api/v1/futures/paper/soak/start'));$('stopSoak').addEventListener('click',()=>runAction('stopSoak','/api/v1/futures/paper/soak/stop'));$('refreshContracts').addEventListener('click',()=>runAction('refreshContracts','/api/v1/futures/contracts/refresh'));$('reconcileAccount').addEventListener('click',()=>runAction('reconcileAccount','/api/v1/futures/account/reconcile'));$('startFeed').addEventListener('click',()=>runAction('startFeed','/api/v1/futures/market-data/start'));$('stopFeed').addEventListener('click',()=>runAction('stopFeed','/api/v1/futures/market-data/stop'));$('refreshVolume').addEventListener('click',async()=>{if(actionBusy.has('refreshVolume'))return;actionBusy.add('refreshVolume');setBusy('refreshVolume',true);try{await refreshVolume();}catch(e){$('volumeSummary').textContent=String(e);}finally{actionBusy.delete('refreshVolume');setBusy('refreshVolume',false);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});window.setInterval(()=>{if(document.visibilityState==='visible')refresh();},3000);refresh();})();;
-</script></body></html>
+(() => {
+  const $ = id => document.getElementById(id);
+  let refreshBusy = false;
+  const actionsBusy = new Set();
+
+  function indicator(id, statusId, state, label) {
+    $(id).dataset.state = state;
+    $(statusId).textContent = label;
+  }
+  function age(feed) {
+    return feed && Number.isFinite(Number(feed.age_sec))
+      ? Number(feed.age_sec).toFixed(2) + " с" : "ожидание";
+  }
+  function addCell(row, value) {
+    const td = document.createElement("td");
+    td.textContent = value;
+    row.appendChild(td);
+  }
+  function renderContracts(market, automation) {
+    const body = $("contractsTable");
+    body.replaceChildren();
+    const health = market.symbol_health || {};
+    const symbols = [...new Set([...(market.symbols || []), ...(automation.selected_market_symbols || [])])].sort();
+    if (!symbols.length) {
+      const row = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "muted";
+      td.textContent = "Пока нет подтверждённых торгуемых контрактов для подписки.";
+      row.appendChild(td);
+      body.appendChild(row);
+      return;
+    }
+    for (const symbol of symbols) {
+      const data = health[symbol] || {};
+      const book = data.order_book || {};
+      const trades = data.trades || {};
+      const fresh = book.fresh === true && trades.fresh === true;
+      const row = document.createElement("tr");
+      addCell(row, symbol);
+      addCell(row, age(book));
+      addCell(row, age(trades));
+      const td = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill " + (fresh ? "good" : "wait");
+      pill.textContent = fresh ? "Свежие данные" : "Сбор / ожидание";
+      td.appendChild(pill);
+      row.appendChild(td);
+      body.appendChild(row);
+    }
+  }
+  function render(data) {
+    const finam = data.finam || {};
+    const market = data.market_data || {};
+    const contracts = data.contracts || {};
+    const paper = data.paper || {};
+    const readiness = paper.readiness || {};
+    const automation = data.automation || {};
+    const counts = market.counts || {};
+    const finamOk = finam.jwt_available === true;
+    const feedOk = market.connected === true;
+    const paperOk = paper.worker_started === true;
+
+    indicator("finamIndicator","finamStatus",finamOk ? "good" : (finam.status === "NOT_CONFIGURED" ? "bad" : "wait"),
+      finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : "Подключение"));
+    indicator("feedIndicator","feedStatus",feedOk ? "good" : "wait",
+      feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : "Ожидание"));
+    indicator("paperIndicator","paperStatus",paperOk ? "good" : (readiness.status === "READY_FOR_EXPLICIT_START" ? "good" : "wait"),
+      paperOk ? "Работает" : "Выключен");
+
+    $("systemMessage").textContent = automation.message || "Автоматическая инициализация выполняется.";
+    $("contractCount").textContent = String(contracts.count ?? 0);
+    $("subscribedCount").textContent = String((market.symbols || []).length);
+    $("bookCount").textContent = String(counts.processed_order_book ?? 0);
+    $("tradeCount").textContent = String(counts.processed_trades ?? 0);
+    $("queueDepth").textContent = String(market.queue_depth ?? 0);
+    $("marketSummary").textContent = feedOk
+      ? "Finam WebSocket подключён · каталог " + (contracts.catalog_complete ? "полный" : "неполный")
+      : "Ожидается поток Finam.";
+    $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
+    renderContracts(market, automation);
+
+    const ready = readiness.status === "READY_FOR_EXPLICIT_START" && readiness.market_data_ready === true;
+    $("startPaper").disabled = actionsBusy.has("startPaper") || paperOk || !ready;
+    $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
+    $("readinessSummary").firstChild.textContent = ready
+      ? "PAPER готов к ручному запуску."
+      : "PAPER заблокирован проверками безопасности: " + String(readiness.status || "NOT_READY");
+    const reasons = $("readinessReasons");
+    reasons.replaceChildren();
+    const allReasons = [...(readiness.reasons || [])];
+    for (const contract of (readiness.contracts || [])) {
+      for (const reason of (contract.reasons || [])) allReasons.push(contract.symbol + ": " + reason);
+    }
+    for (const reason of [...new Set(allReasons)].slice(0,8)) {
+      const li = document.createElement("li");
+      li.textContent = String(reason);
+      reasons.appendChild(li);
+    }
+    const soak = paper.soak_test || {};
+    const soakRunning = soak.status === "RUNNING";
+    $("soakStatus").textContent = soak.status === "PASSED" ? "Пройден" :
+      (soakRunning ? "Идёт" : (soak.status || "Не запущен"));
+    $("soakStatus").className = "pill " + (soak.status === "PASSED" ? "good" : (soak.status === "FAILED" ? "bad" : "wait"));
+    $("soakMessage").textContent = soak.reason ? "Причина: " + String(soak.reason) :
+      (soakRunning ? "Непрерывная проверка каналов и PAPER-журнала." : "После запуска PAPER и готовности двух контрактов.");
+    $("startSoak").disabled = actionsBusy.has("startSoak") || !paperOk || soakRunning || Number(readiness.ready_contract_count || 0) < 2;
+    $("stopSoak").disabled = actionsBusy.has("stopSoak") || !soakRunning;
+
+    $("automationDiagnostic").textContent = "Автоматизация: " + String(automation.status || "UNKNOWN") +
+      (automation.last_error ? " · ошибка: " + String(automation.last_error) : "") +
+      " · календарей Finam: " + String(automation.session_profiles_loaded ?? 0) +
+      " · без расписания: " + String(automation.session_profiles_blocked ?? 0);
+    $("feedDiagnostic").textContent = "Поток: " + String(market.status || "NOT_STARTED") +
+      " · обработано: " + String(counts.processed_order_book ?? 0) + " стаканов / " +
+      String(counts.processed_trades ?? 0) + " сделок · отклонено: " + String(counts.rejected ?? 0);
+    $("paperDiagnostic").textContent = "Режим: " + String(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
+      " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус");
+  }
+  async function refresh() {
+    if (refreshBusy || actionsBusy.size || document.visibilityState !== "visible") return;
+    refreshBusy = true;
+    try {
+      const response = await fetch("/api/v1/futures/status",{cache:"no-store"});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      render(await response.json());
+    } catch (error) {
+      $("systemMessage").textContent = "Не удалось обновить статус: " + String(error);
+    } finally { refreshBusy = false; }
+  }
+  async function action(id, endpoint) {
+    if (actionsBusy.has(id)) return;
+    actionsBusy.add(id); $(id).disabled = true;
+    try {
+      const response = await fetch(endpoint,{method:"POST"});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || ("HTTP " + response.status));
+    } catch (error) {
+      $("systemMessage").textContent = "Действие не выполнено: " + String(error);
+    } finally { actionsBusy.delete(id); await refresh(); }
+  }
+  $("startPaper").addEventListener("click",()=>action("startPaper","/api/v1/futures/paper/start"));
+  $("stopPaper").addEventListener("click",()=>action("stopPaper","/api/v1/futures/paper/stop"));
+  $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
+  $("stopSoak").addEventListener("click",()=>action("stopSoak","/api/v1/futures/paper/soak/stop"));
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refresh()});
+  window.setInterval(refresh,5000); refresh();
+})();
+</script>
+</body></html>

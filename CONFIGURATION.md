@@ -170,3 +170,26 @@ reserved margin and open positions).
 This acceptance test validates local WebSocket consumer delivery only.
 Provider-side sequence gaps cannot be proven unless Finam exposes sequence
 numbers or another authoritative gap-detection field.
+
+
+## Автоматическое подключение Finam и сбор данных
+
+Для запуска изолированного Futures-приложения нужен только `FINAM_TOKEN`
+в `.env`. Пароль от личного кабинета Finam не требуется. `REDIS_PASSWORD`
+не требуется для работы Futures; Redis-параметры оставлены только как
+необязательная совместимость старых компонентов репозитория.
+
+При запуске приложение автоматически подключается к Finam, получает JWT,
+обновляет каталог и спецификации контрактов через Finam и MOEX ISS и запускает
+read-only потоки `ORDER_BOOK` и `INSTRUMENT_TRADES` для максимум 15
+подтверждённых торгуемых RTSX-контрактов (ближайший активный срок по каждому
+базовому инструменту). Спецификации обновляются раз в 15 минут; точное
+расписание Finam — раз в 5 минут; WebSocket и авторизация переподключаются
+автоматически.
+
+PAPER не запускается автоматически. Неизвестная стоимость тика, единицы
+объёма, комиссии или профили исполнения/выхода не подменяются предположениями
+и продолжают блокировать PAPER. Журнал `data/futures/futures.log` хранится
+ротационно (15 MiB на файл); дополнительные данные объёма — в
+`data/futures/volume_diagnostics.sqlite3`. Для анализа отправляйте эти файлы,
+но никогда не отправляйте `.env` или токен.

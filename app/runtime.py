@@ -18,7 +18,7 @@ from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
-from futures.session_calendar import FuturesSessionCalendar
+from futures.session_calendar import FuturesSessionCalendar, finam_schedule_to_calendar_profile
 from futures.finam_account import fetch_finam_account_snapshot
 from futures.reconciliation import reconcile_futures_account
 from decimal import Decimal
@@ -361,6 +361,369 @@ class FuturesRuntime:
         self._paper_runtime: FuturesPaperRuntime | None = None
         self._paper_exit_manager: FuturesPaperExitManager | None = None
 
+        def config_positive_integer(name: str, default: int) -> int:
+            value = self._market_data_config.get(name, default)
+            if isinstance(value, bool):
+                raise ValueError(f"{name} must be a positive integer")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"{name} must be a positive integer") from None
+            if not isfinite(parsed) or parsed <= 0 or not parsed.is_integer():
+                raise ValueError(f"{name} must be a positive integer")
+            return int(parsed)
+
+        def config_bool(name: str, default: bool) -> bool:
+            value = self._market_data_config.get(name, default)
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, str):
+                return value.strip().lower() in {"1", "true", "yes", "on"}
+            return default
+
+        self._automatic_start_enabled = config_bool("automatic_start", True)
+        self._automatic_subscribe_enabled = config_bool("auto_subscribe", True)
+        self._automatic_max_symbols = config_positive_integer("auto_subscribe_max_symbols", 15)
+        self._automatic_refresh_interval_sec = max(
+            60, config_positive_integer("metadata_refresh_interval_sec", 900)
+        )
+        self._automatic_session_refresh_interval_sec = max(
+            30, config_positive_integer("session_refresh_interval_sec", 300)
+        )
+        self._automatic_retry_interval_sec = max(
+            3, config_positive_integer("connection_retry_interval_sec", 10)
+        )
+        self._automatic_poll_interval_sec = min(
+            30, max(2, config_positive_integer("automation_poll_interval_sec", 5))
+        )
+        self._automatic_data_task: asyncio.Task | None = None
+        self._automatic_data_state: dict[str, Any] = {
+            "enabled": self._automatic_start_enabled,
+            "status": "WAITING_FOR_STARTUP" if self._automatic_start_enabled else "DISABLED",
+            "message": (
+                "Автоматическое подключение ожидает запуска приложения."
+                if self._automatic_start_enabled
+                else "Автоматический сбор отключён настройкой."
+            ),
+            "last_attempt_at": None,
+            "last_catalog_refresh_at": None,
+            "last_session_refresh_at": None,
+            "last_error": None,
+            "session_profiles_loaded": 0,
+            "session_profiles_blocked": 0,
+        }
+
+    async def startup(self) -> dict[str, Any]:
+        """Start automatic Finam connection, metadata refresh and market-data collection."""
+        if self._closed:
+            raise RuntimeError("FUTURES_RUNTIME_CLOSED")
+        if not self._automatic_start_enabled:
+            self._automatic_data_state.update({
+                "enabled": False,
+                "status": "DISABLED",
+                "message": "Автоматический сбор рыночных данных отключён.",
+            })
+            return self.status()
+        task = self._automatic_data_task
+        if task is None or task.done():
+            self._automatic_data_task = asyncio.create_task(
+                self._automatic_data_loop(),
+                name="futures-automatic-market-data",
+            )
+            logger.info(
+                "[FUTURES AUTO] startup scheduled; PAPER remains disarmed; "
+                "Finam token configured=%s; live order routing disabled.",
+                bool(self._finam_token),
+            )
+        return self.status()
+
+    def _set_automatic_data_state(
+        self, status: str, message: str, *, error: str | None = None
+    ) -> None:
+        self._automatic_data_state.update({
+            "enabled": self._automatic_start_enabled,
+            "status": status,
+            "message": message,
+            "last_attempt_at": datetime.now(timezone.utc).isoformat(),
+            "last_error": error,
+        })
+
+    async def _refresh_finam_session_calendars(
+        self, symbols: tuple[str, ...] | None = None
+    ) -> dict[str, Any]:
+        """Load exact futures trading schedules from Finam; failures never invent hours."""
+        if self.broker is None or not self._connected:
+            return {"loaded": 0, "blocked": len(symbols or ()), "reason": "FINAM_NOT_CONNECTED"}
+        requested = symbols or tuple(sorted(
+            set(self.subscription_symbols()) | set(self.diagnostic_subscription_symbols())
+        ))
+        requested = tuple(dict.fromkeys(
+            str(symbol or "").strip().upper()
+            for symbol in requested
+            if str(symbol or "").strip()
+        ))
+        if not requested:
+            return {"loaded": 0, "blocked": 0, "reason": "NO_SELECTED_CONTRACTS"}
+
+        get_schedule = getattr(self.broker, "get_asset_schedule", None)
+        if not callable(get_schedule):
+            result = {
+                "loaded": 0,
+                "blocked": len(requested),
+                "reason": "FINAM_SCHEDULE_API_UNAVAILABLE",
+            }
+            self._automatic_data_state.update({
+                "session_profiles_loaded": 0,
+                "session_profiles_blocked": len(requested),
+            })
+            logger.warning(
+                "[FUTURES AUTO SESSIONS] Finam schedule API unavailable; "
+                "session readiness remains blocked."
+            )
+            return result
+
+        semaphore = asyncio.Semaphore(4)
+
+        async def fetch_one(symbol: str):
+            async with semaphore:
+                payload = await get_schedule(symbol)
+            if not isinstance(payload, Mapping):
+                return symbol, None, "FINAM_SCHEDULE_UNAVAILABLE"
+            reported_symbol = str(payload.get("symbol") or "").strip().upper()
+            if reported_symbol != symbol:
+                return symbol, None, "FINAM_SCHEDULE_SYMBOL_MISMATCH"
+            try:
+                profile = finam_schedule_to_calendar_profile(payload)
+            except (TypeError, ValueError, OverflowError) as exc:
+                return symbol, None, str(exc) or "FINAM_SCHEDULE_INVALID"
+            return symbol, profile, None
+
+        outcomes = await asyncio.gather(
+            *(fetch_one(symbol) for symbol in requested),
+            return_exceptions=True,
+        )
+        profiles = dict(self._session_calendars)
+        loaded = 0
+        blocked: list[dict[str, str]] = []
+        for symbol, outcome in zip(requested, outcomes):
+            if isinstance(outcome, BaseException):
+                blocked.append({"symbol": symbol, "reason": type(outcome).__name__})
+                continue
+            result_symbol, profile, reason = outcome
+            if profile is not None:
+                profiles[result_symbol] = profile
+                loaded += 1
+            else:
+                blocked.append({
+                    "symbol": result_symbol,
+                    "reason": str(reason or "FINAM_SCHEDULE_UNAVAILABLE"),
+                })
+                existing = profiles.get(result_symbol)
+                if isinstance(existing, Mapping) and existing.get("source") == "FINAM_ASSET_SCHEDULE":
+                    profiles.pop(result_symbol, None)
+
+        self._session_calendars = profiles
+        self._session_calendar = FuturesSessionCalendar(profiles)
+        self._automatic_data_state.update({
+            "session_profiles_loaded": loaded,
+            "session_profiles_blocked": len(blocked),
+            "last_session_refresh_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info(
+            "[FUTURES AUTO SESSIONS] requested=%d loaded=%d blocked=%d symbols=%s",
+            len(requested), loaded, len(blocked),
+            ",".join(requested[:20]) or "NONE",
+        )
+        for item in blocked[:20]:
+            logger.warning(
+                "[FUTURES AUTO SESSIONS] schedule unavailable symbol=%s reason=%s",
+                item["symbol"], item["reason"],
+            )
+        return {
+            "loaded": loaded,
+            "blocked": len(blocked),
+            "blocked_symbols": blocked,
+            "requested": len(requested),
+        }
+
+    async def _automatic_data_loop(self) -> None:
+        """Reconnect, refresh contract/session metadata and keep the diagnostic feed alive."""
+        next_refresh = 0.0
+        next_session_refresh = 0.0
+        next_summary_log = 0.0
+        missing_token_logged = False
+
+        while not self._closed:
+            try:
+                if not self._finam_token:
+                    self._set_automatic_data_state(
+                        "WAITING_FOR_FINAM_TOKEN",
+                        "Добавьте FINAM_TOKEN в .env и перезапустите приложение.",
+                        error="FINAM_TOKEN_NOT_CONFIGURED",
+                    )
+                    if not missing_token_logged:
+                        logger.error(
+                            "[FUTURES AUTO] FINAM_TOKEN is not configured; "
+                            "automatic connection and market data are waiting."
+                        )
+                        missing_token_logged = True
+                    await asyncio.sleep(max(15, self._automatic_retry_interval_sec))
+                    continue
+
+                if not self._connected:
+                    self._set_automatic_data_state(
+                        "CONNECTING",
+                        "Автоматическое подключение к Finam и получение JWT.",
+                    )
+                    connection = await self.connect_finam()
+                    finam = connection.get("finam", {}) if isinstance(connection, Mapping) else {}
+                    if not bool(finam.get("jwt_available")):
+                        error = str(finam.get("error") or "FINAM_AUTHENTICATION_FAILED")
+                        self._set_automatic_data_state(
+                            "CONNECTION_RETRY",
+                            "Не удалось подключиться к Finam. Повторная попытка выполняется автоматически.",
+                            error=error,
+                        )
+                        await asyncio.sleep(self._automatic_retry_interval_sec)
+                        continue
+                    logger.info("[FUTURES AUTO] Finam authenticated; JWT is available.")
+
+                now = time.monotonic()
+                if now >= next_refresh:
+                    if (
+                        self.paper_worker.status().get("running")
+                        or self.paper_control.status().get("armed")
+                    ):
+                        self._set_automatic_data_state(
+                            "PAPER_ACTIVE_REFRESH_DEFERRED",
+                            "Обновление спецификаций отложено до остановки PAPER.",
+                        )
+                        next_refresh = now + 60.0
+                    else:
+                        market = self.market_manager.status() if self.market_manager else {}
+                        if market.get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
+                            await self.stop_market_data()
+                        self._set_automatic_data_state(
+                            "REFRESHING_CONTRACTS",
+                            "Finam: автоматическое обновление каталога и спецификаций фьючерсов.",
+                        )
+                        result = await self.refresh_contracts()
+                        next_refresh = time.monotonic() + self._automatic_refresh_interval_sec
+                        next_session_refresh = 0.0
+                        self._automatic_data_state["last_catalog_refresh_at"] = (
+                            datetime.now(timezone.utc).isoformat()
+                        )
+                        selected = tuple(sorted(
+                            set(self.subscription_symbols())
+                            | set(self.diagnostic_subscription_symbols())
+                        ))
+                        logger.info(
+                            "[FUTURES AUTO] catalog refreshed discovered=%d registered=%d "
+                            "catalog_complete=%s ready=%d auto_feed_symbols=%d symbols=%s",
+                            int(result.get("discovered", 0) or 0),
+                            int(result.get("registered", 0) or 0),
+                            bool(result.get("catalog_complete")),
+                            int(self._contract_summary().get("ready_count", 0) or 0),
+                            len(selected),
+                            ",".join(selected[:20]) or "NONE",
+                        )
+
+                now = time.monotonic()
+                if (
+                    now >= next_session_refresh
+                    and not self.paper_worker.status().get("running")
+                    and not self.paper_control.status().get("armed")
+                ):
+                    session_symbols = tuple(sorted(
+                        set(self.subscription_symbols())
+                        | set(self.diagnostic_subscription_symbols())
+                    ))
+                    if session_symbols:
+                        await self._refresh_finam_session_calendars(session_symbols)
+                    next_session_refresh = (
+                        time.monotonic() + self._automatic_session_refresh_interval_sec
+                    )
+
+                market = self.market_manager.status() if self.market_manager else {}
+                market_state = str(market.get("status") or "NOT_STARTED").upper()
+                if market_state in {"NOT_STARTED", "STOPPED", "FAILED"}:
+                    symbols = tuple(sorted(
+                        set(self.subscription_symbols())
+                        | set(self.diagnostic_subscription_symbols())
+                    ))
+                    if not symbols:
+                        self._set_automatic_data_state(
+                            "WAITING_FOR_ELIGIBLE_CONTRACTS",
+                            "Каталог обновлён; пока нет подтверждённых торгуемых RTSX-контрактов для сбора данных.",
+                            error="NO_ELIGIBLE_MARKET_DATA_SYMBOLS",
+                        )
+                    else:
+                        self._set_automatic_data_state(
+                            "STARTING_MARKET_DATA",
+                            f"Запуск потока стаканов и сделок по {len(symbols)} контрактам.",
+                        )
+                        feed = await self.start_market_data()
+                        market_state = str(feed.get("status") or "STARTING").upper()
+                        logger.info(
+                            "[FUTURES AUTO] market feed started status=%s symbols=%d "
+                            "subscription_types=ORDER_BOOK,INSTRUMENT_TRADES",
+                            market_state, len(symbols),
+                        )
+
+                if market_state == "RECONNECTING":
+                    self._set_automatic_data_state(
+                        "RECONNECTING_MARKET_DATA",
+                        "Поток Finam переподключается автоматически.",
+                        error=str(market.get("error") or "") or None,
+                    )
+                elif market_state in {"RUNNING", "STARTING"}:
+                    self._set_automatic_data_state(
+                        "COLLECTING_MARKET_DATA",
+                        "Автоматически собираются стаканы и лента сделок. PAPER не запущен.",
+                    )
+                elif market_state in {"NOT_STARTED", "STOPPED", "FAILED"}:
+                    if self._automatic_data_state.get("status") != "WAITING_FOR_ELIGIBLE_CONTRACTS":
+                        self._set_automatic_data_state(
+                            "WAITING_FOR_MARKET_DATA",
+                            "Ожидается запуск рыночного потока.",
+                        )
+
+                now = time.monotonic()
+                if now >= next_summary_log:
+                    latest = self.market_manager.status() if self.market_manager else {}
+                    counts = latest.get("counts", {}) if isinstance(latest, Mapping) else {}
+                    logger.info(
+                        "[FUTURES AUTO FEED] state=%s connected=%s symbols=%d queue=%d "
+                        "book_processed=%d trades_processed=%d rejected=%d stale_dropped=%d "
+                        "session_profiles_loaded=%d session_profiles_blocked=%d",
+                        latest.get("status", "NOT_STARTED"),
+                        bool(latest.get("connected")),
+                        len(latest.get("symbols", [])),
+                        int(latest.get("queue_depth", 0) or 0),
+                        int(counts.get("processed_order_book", 0) or 0),
+                        int(counts.get("processed_trades", 0) or 0),
+                        int(counts.get("rejected", 0) or 0),
+                        int(counts.get("stale_dropped", 0) or 0),
+                        int(self._automatic_data_state.get("session_profiles_loaded", 0)),
+                        int(self._automatic_data_state.get("session_profiles_blocked", 0)),
+                    )
+                    next_summary_log = now + 60.0
+
+                await asyncio.sleep(self._automatic_poll_interval_sec)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._set_automatic_data_state(
+                    "AUTOMATIC_RETRY",
+                    "Ошибка фонового обновления. Приложение повторит попытку автоматически.",
+                    error=type(exc).__name__,
+                )
+                logger.exception(
+                    "[FUTURES AUTO] background data cycle failed (%s)",
+                    type(exc).__name__,
+                )
+                await asyncio.sleep(self._automatic_retry_interval_sec)
+
     @_serialize_finam_control_plane
     async def connect_finam(self) -> dict[str, Any]:
         if self._closed:
@@ -637,27 +1000,71 @@ class FuturesRuntime:
         return True
 
     def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
-        """Return explicitly allowlisted catalog symbols for raw-unit observation only."""
+        """Return configured symbols or a bounded, verified read-only market-data universe."""
         configured = self._market_data_config.get("diagnostic_symbols", ())
-        if not isinstance(configured, (list, tuple)):
+        if isinstance(configured, (list, tuple)) and configured:
+            catalog = {
+                spec.symbol.upper(): spec
+                for spec in self.registry.all_specs()
+                if spec.exchange.upper() in self._allowed_mics
+            }
+            accepted = []
+            for raw in configured:
+                symbol = str(raw or "").strip().upper()
+                if symbol.count("@") != 1 or any(ch.isspace() for ch in symbol):
+                    continue
+                root, mic = symbol.split("@", 1)
+                if not root or mic not in self._allowed_mics or symbol not in catalog:
+                    continue
+                if catalog[symbol].exchange.upper() != mic:
+                    continue
+                accepted.append(symbol)
+            return tuple(sorted(set(accepted)))
+
+        if not self._automatic_subscribe_enabled:
             return ()
-        catalog = {
-            spec.symbol.upper(): spec
-            for spec in self.registry.all_specs()
-            if spec.exchange.upper() in self._allowed_mics
-        }
-        accepted = []
-        for raw in configured:
-            symbol = str(raw or "").strip().upper()
-            if symbol.count("@") != 1 or any(ch.isspace() for ch in symbol):
+
+        today = datetime.now(timezone.utc).date()
+
+        def underlying_root(symbol: str) -> str:
+            ticker = symbol.split('@', 1)[0].upper()
+            if '-' in ticker:
+                prefix, suffix = ticker.rsplit('-', 1)
+                compact = suffix.replace('.', '')
+                if prefix and compact.isdigit() and len(compact) in {3, 4}:
+                    return prefix
+            month_codes = 'FGHJKMNQUVXZ'
+            for index in range(len(ticker) - 2, 0, -1):
+                suffix = ticker[index:]
+                if (
+                    ticker[index] in month_codes
+                    and suffix[1:].isdigit()
+                    and len(suffix[1:]) in {1, 2}
+                ):
+                    return ticker[:index]
+            return ticker
+
+        nearest_by_root: dict[str, tuple[date, str]] = {}
+        for spec in self.registry.all_specs():
+            symbol = str(spec.symbol or '').strip().upper()
+            if (
+                spec.exchange.upper() not in self._allowed_mics
+                or symbol.count('@') != 1
+                or not spec.is_tradable
+                or spec.metadata_conflicts
+                or spec.price_tick <= 0
+            ):
                 continue
-            root, mic = symbol.split("@", 1)
-            if not root or mic not in self._allowed_mics or symbol not in catalog:
+            expiry = spec.last_trade_date or spec.expiration_date
+            if expiry is not None and expiry < today:
                 continue
-            if catalog[symbol].exchange.upper() != mic:
-                continue
-            accepted.append(symbol)
-        return tuple(sorted(set(accepted)))
+            root = underlying_root(symbol)
+            previous = nearest_by_root.get(root)
+            if previous is None or ((expiry or date.max), symbol) < previous:
+                nearest_by_root[root] = (expiry or date.max, symbol)
+
+        candidates = sorted(nearest_by_root.values(), key=lambda item: (item[0], item[1]))
+        return tuple(symbol for _, symbol in candidates[:self._automatic_max_symbols])
 
     @_serialize_finam_control_plane
     async def start_market_data(self) -> dict[str, Any]:
@@ -1217,6 +1624,13 @@ class FuturesRuntime:
             },
             "paper": self._paper_status(),
             "market_data": market_status,
+            "automation": {
+                **self._automatic_data_state,
+                "selected_market_symbols": list(sorted(
+                    set(self.subscription_symbols())
+                    | set(self.diagnostic_subscription_symbols())
+                )),
+            },
         }
 
     async def close(self) -> None:
@@ -1226,6 +1640,14 @@ class FuturesRuntime:
             if self._close_complete:
                 return
             self._closed = True
+            automatic_task = self._automatic_data_task
+            if automatic_task is not None and not automatic_task.done():
+                automatic_task.cancel()
+                try:
+                    await automatic_task
+                except asyncio.CancelledError:
+                    pass
+            self._automatic_data_task = None
             if self._paper_soak_monitor.status()["status"] == "RUNNING":
                 self._paper_soak_monitor.fail(
                     "SOAK_RUNTIME_SHUTDOWN", finished_at=datetime.now(timezone.utc)

@@ -24,6 +24,9 @@ def create_app(
         runtime = factory()
         app.state.futures_runtime = runtime
         try:
+            startup = getattr(runtime, "startup", None)
+            if callable(startup):
+                await startup()
             yield
         finally:
             await runtime.close()

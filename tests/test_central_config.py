@@ -80,3 +80,18 @@ def test_futures_paper_is_disarmed_and_legacy_ai_settings_are_absent():
     assert "VLLM_ENDPOINT" not in values
     assert "PILUITUS_AI_WORKERS" not in values
     assert "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO" not in values
+
+
+
+def test_futures_env_example_requires_only_finam_token():
+    example = (
+        Path(config.BASE_DIR) / ".env.example"
+    ).read_text(encoding="utf-8")
+    keys = [
+        line.split("=", 1)[0].strip()
+        for line in example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line
+    ]
+    assert keys == ["FINAM_TOKEN"]
+    assert "FINAM_PASSWORD" not in example
+    assert "REDIS_PASSWORD" not in example

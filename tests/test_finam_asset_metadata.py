@@ -161,3 +161,30 @@ class FinamAssetMetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_get_asset_schedule_preserves_exact_futures_mic(self):
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        captured = {}
+
+        async def _request(url, jwt_token):
+            captured["url"] = url
+            captured["jwt"] = jwt_token
+            return {
+                "symbol": "RIH7@RTSX",
+                "sessions": [{
+                    "type": "TRADE",
+                    "interval": {
+                        "start_time": "2026-12-15T10:00:00+03:00",
+                        "end_time": "2026-12-15T18:50:00+03:00",
+                    },
+                }],
+            }
+
+        client._request_asset_schedule = _request
+        payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
+
+        self.assertEqual(captured["url"], "https://api.finam.ru/v1/assets/RIH7@RTSX/schedule")
+        self.assertEqual(captured["jwt"], "test-jwt")
+        self.assertEqual(payload["symbol"], "RIH7@RTSX")

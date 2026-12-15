@@ -3,6 +3,46 @@
 Run with: python futures_main.py
 The legacy combined application remains untouched until the migration is verified.
 """
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+
+def _configure_futures_logging() -> None:
+    log_dir = Path(__file__).resolve().parent / "data" / "futures"
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        log_dir = None
+
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    if any(getattr(handler, "_piluitus_futures_handler", False) for handler in root.handlers):
+        return
+
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    stream = logging.StreamHandler()
+    stream.setFormatter(formatter)
+    stream._piluitus_futures_handler = True
+    root.addHandler(stream)
+
+    if log_dir is not None:
+        try:
+            rotating = RotatingFileHandler(
+                log_dir / "futures.log",
+                maxBytes=15 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+            )
+            rotating.setFormatter(formatter)
+            rotating._piluitus_futures_handler = True
+            root.addHandler(rotating)
+        except OSError:
+            root.warning("Futures rotating log file is unavailable; console logging remains active.")
+
+
+_configure_futures_logging()
+
 from app.factory import create_app
 from config import (
     Settings, get_setting, get_futures_paper_config,

@@ -19,6 +19,85 @@ class FuturesSessionWindow:
     end: datetime
 
 
+def _finam_schedule_datetime(value: object) -> datetime:
+    """Parse a Finam REST Timestamp without guessing a timezone."""
+    if isinstance(value, Mapping):
+        seconds = value.get("seconds")
+        nanos = value.get("nanos", 0)
+        if (
+            isinstance(seconds, bool) or isinstance(nanos, bool)
+            or not isinstance(seconds, int) or not isinstance(nanos, int)
+            or nanos < 0 or nanos >= 1_000_000_000
+        ):
+            raise ValueError("FINAM_SCHEDULE_TIMESTAMP_INVALID")
+        parsed = datetime.fromtimestamp(seconds, timezone.utc).replace(
+            microsecond=nanos // 1000
+        )
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            raise ValueError("FINAM_SCHEDULE_TIMESTAMP_MISSING")
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("FINAM_SCHEDULE_TIMESTAMP_INVALID") from None
+    else:
+        raise ValueError("FINAM_SCHEDULE_TIMESTAMP_INVALID")
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("FINAM_SCHEDULE_TIMEZONE_MISSING")
+    return parsed
+
+
+def finam_schedule_to_calendar_profile(
+    payload: Mapping[str, Any],
+    *,
+    timezone_name: str = "Europe/Moscow",
+) -> dict[str, Any]:
+    """Convert authenticated Finam intervals into an exact, dated calendar."""
+    if not isinstance(payload, Mapping):
+        raise ValueError("FINAM_SCHEDULE_PAYLOAD_INVALID")
+    sessions = payload.get("sessions")
+    if not isinstance(sessions, list) or not sessions:
+        raise ValueError("FINAM_SCHEDULE_EMPTY")
+    try:
+        zone = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        raise ValueError("FINAM_SCHEDULE_TIMEZONE_INVALID") from None
+
+    dated_sessions: dict[str, list[dict[str, Any]]] = {}
+    for item in sessions:
+        if not isinstance(item, Mapping):
+            raise ValueError("FINAM_SCHEDULE_SESSION_INVALID")
+        interval = item.get("interval")
+        if not isinstance(interval, Mapping):
+            raise ValueError("FINAM_SCHEDULE_INTERVAL_INVALID")
+        start = _finam_schedule_datetime(interval.get("start_time")).astimezone(zone)
+        end = _finam_schedule_datetime(interval.get("end_time")).astimezone(zone)
+        if end <= start:
+            raise ValueError("FINAM_SCHEDULE_INTERVAL_ORDER_INVALID")
+        if any((start.second, start.microsecond, end.second, end.microsecond)):
+            raise ValueError("FINAM_SCHEDULE_MINUTE_PRECISION_REQUIRED")
+        day_offset = (end.date() - start.date()).days
+        if day_offset not in (0, 1):
+            raise ValueError("FINAM_SCHEDULE_INTERVAL_TOO_LONG")
+        dated_sessions.setdefault(start.date().isoformat(), []).append({
+            "start": start.strftime("%H:%M"),
+            "end": end.strftime("%H:%M"),
+            "end_day_offset": day_offset,
+        })
+
+    if not dated_sessions:
+        raise ValueError("FINAM_SCHEDULE_EMPTY")
+    return {
+        "timezone": timezone_name,
+        "source": "FINAM_ASSET_SCHEDULE",
+        "verified": True,
+        "weekly_sessions": {},
+        "holidays": [],
+        "special_sessions": dated_sessions,
+    }
+
+
 def _parse_clock(value: object, field: str) -> time:
     if not isinstance(value, str):
         raise ValueError(f"{field} must be HH:MM")

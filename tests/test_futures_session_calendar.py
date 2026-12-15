@@ -204,3 +204,63 @@ def test_non_mapping_symbol_profile_is_reported_as_invalid_not_missing():
     assert status["reason"] == "SESSION_CALENDAR_INVALID"
     assert status["detail"] == "SESSION_CALENDAR_PROFILE_INVALID"
 
+
+
+
+def test_finam_schedule_profile_uses_exact_absolute_intervals():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    profile = finam_schedule_to_calendar_profile({
+        "symbol": "RIH7@RTSX",
+        "sessions": [{
+            "type": "TRADE",
+            "interval": {
+                "start_time": "2026-12-15T10:00:00+03:00",
+                "end_time": "2026-12-15T18:50:00+03:00",
+            },
+        }],
+    })
+    calendar = FuturesSessionCalendar({"RIH7@RTSX": profile})
+    result = calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
+    )
+    assert result["status"] == "OPEN"
+    assert result["source"] == "FINAM_ASSET_SCHEDULE"
+
+
+def test_finam_schedule_profile_handles_overnight_protobuf_timestamps():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    start = datetime(2026, 12, 15, 16, 0, tzinfo=timezone.utc)
+    end = datetime(2026, 12, 16, 0, 50, tzinfo=timezone.utc)
+
+    def proto(value):
+        return {"seconds": int(value.timestamp()), "nanos": 0}
+
+    profile = finam_schedule_to_calendar_profile({
+        "sessions": [{
+            "interval": {"start_time": proto(start), "end_time": proto(end)}
+        }]
+    })
+    result = FuturesSessionCalendar({"RIH7@RTSX": profile}).resolve(
+        "RIH7@RTSX", datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
+    )
+    assert result["status"] == "OPEN"
+    assert result["session_date"] == "2026-12-15"
+
+
+def test_finam_schedule_rejects_timezone_naive_timestamps():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    payload = {"sessions": [{
+        "interval": {
+            "start_time": "2026-12-15T10:00:00",
+            "end_time": "2026-12-15T18:00:00",
+        }
+    }]}
+    try:
+        finam_schedule_to_calendar_profile(payload)
+    except ValueError as exc:
+        assert str(exc) == "FINAM_SCHEDULE_TIMEZONE_MISSING"
+    else:
+        raise AssertionError("timezone-naive Finam schedule must be blocked")

@@ -1042,7 +1042,7 @@ class FinamAssetMetadataMixin:
         return specs
 
     async def get_asset_schedule(self, ticker: str) -> dict[str, Any] | None:
-        """Return the authenticated Finam schedule for one MOEX instrument.
+        """Return an authenticated Finam schedule for an exact instrument symbol.
 
         The API returns explicit session intervals (including exceptional sessions).
         Cache only for the current Moscow calendar date; a failed lookup is cached
@@ -1051,10 +1051,19 @@ class FinamAssetMetadataMixin:
         if not self.jwt_token:
             return None
 
-        normalized_ticker = str(ticker or "").strip().upper().split("@", 1)[0]
-        if not normalized_ticker:
+        raw_symbol = str(ticker or "").strip().upper()
+        if not raw_symbol:
             return None
-        symbol = f"{normalized_ticker}@MISX"
+        if raw_symbol.count("@") == 1:
+            symbol, mic = raw_symbol.split("@", 1)
+            if not normalized_ticker or not mic or any(ch.isspace() for ch in raw_symbol):
+                return None
+            symbol = f"{normalized_ticker}@{mic}"
+        elif "@" not in raw_symbol and not any(ch.isspace() for ch in raw_symbol):
+            normalized_ticker = raw_symbol
+            symbol = f"{normalized_ticker}@MISX"
+        else:
+            return None
         moscow_day = datetime.now(_MOSCOW_TZ).date().isoformat()
         cache_key = f"{symbol}|{moscow_day}"
         try:
@@ -1092,7 +1101,7 @@ class FinamAssetMetadataMixin:
                     logger.warning(
                         "Finam отклонил REST JWT для расписания %s (HTTP 401); "
                         "обновляем сессию и повторяем запрос один раз.",
-                        normalized_ticker,
+                        symbol,
                     )
                     if not await self._refresh_auth_if_unchanged(request_jwt):
                         raise
@@ -1102,7 +1111,7 @@ class FinamAssetMetadataMixin:
                     self._asset_schedule_cache[cache_key] = (time.monotonic(), None)
                     logger.warning(
                         "Finam вернул неизвестный формат расписания для %s; новые входы будут заблокированы.",
-                        normalized_ticker,
+                        symbol,
                     )
                     return None
                 self._asset_schedule_cache[cache_key] = (time.monotonic(), payload)
@@ -1119,7 +1128,7 @@ class FinamAssetMetadataMixin:
                     }
                 logger.info(
                     "📅 Finam schedule загружено: %s, интервалов=%d, кэш=%.0fs.",
-                    normalized_ticker, len(payload["sessions"]), cache_ttl,
+                    symbol, len(payload["sessions"]), cache_ttl,
                 )
                 return payload
             except httpx.HTTPStatusError as exc:
@@ -1156,7 +1165,7 @@ class FinamAssetMetadataMixin:
                 logger.warning(
                     "Не удалось получить расписание Finam для %s: HTTP %s %s; "
                     "request_id=%s; content_type=%s; response=%s; новые входы заблокированы.",
-                    normalized_ticker,
+                    symbol,
                     response.status_code,
                     response.reason_phrase,
                     request_id,
@@ -1168,14 +1177,14 @@ class FinamAssetMetadataMixin:
                 self._asset_schedule_cache[cache_key] = (time.monotonic(), None)
                 logger.warning(
                     "Сетевая ошибка при получении расписания Finam для %s (%s); новые входы заблокированы.",
-                    normalized_ticker, type(exc).__name__,
+                    symbol, type(exc).__name__,
                 )
                 return None
             except Exception as exc:
                 self._asset_schedule_cache[cache_key] = (time.monotonic(), None)
                 logger.warning(
                     "Неожиданная ошибка при получении расписания Finam для %s (%s); новые входы заблокированы.",
-                    normalized_ticker, type(exc).__name__,
+                    symbol, type(exc).__name__,
                 )
                 return None
 
