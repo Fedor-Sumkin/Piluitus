@@ -911,3 +911,11 @@ connected to order routing.
 - Это исключает оставшийся в ожидании старый consumer и конкурирующую обработку очереди после восстановления менеджера.
 - Добавлен регрессионный тест terminal stream + orphan consumer + restart.
 - Не менялись подписки, freshness-пороги, торговая логика, риск, PAPER sizing и LIVE policy.
+
+
+### Stage 76 — атомарный fallback размера Finam trade
+
+- В extractor INSTRUMENT_TRADES fallback на quantity/tradeSize/volume выполняется только при отсутствующем или null предыдущем поле.
+- Явный ноль и пустая строка в приоритетном поле размера больше не маскируются вторичным полем и отклоняются как некорректная сделка.
+- Добавлены регрессии на zero/empty masking и допустимый fallback при null/отсутствии size.
+- Не менялись timestamps/freshness, стратегия, риск, PAPER sizing, контрактные метаданные и LIVE policy.

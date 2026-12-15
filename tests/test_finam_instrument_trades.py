@@ -54,6 +54,35 @@ class FinamInstrumentTradesTests(unittest.TestCase):
         self.assertEqual(trades[0]["symbol"], "RIH7")
 
 
+    def test_zero_preferred_size_is_not_masked_by_quantity_or_volume(self):
+        for row in (
+            {"price": 100, "size": 0, "quantity": 5},
+            {"price": 100, "size": "", "quantity": 5},
+            {"price": 100, "size": 0, "volume": 5},
+        ):
+            envelope = {
+                "type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
+                "payload": {"symbol": "RIH7@RTSX", "trades": [row]},
+            }
+            with self.subTest(row=row):
+                self.assertEqual(
+                    FinamBrokerClient._extract_instrument_trades(envelope), []
+                )
+
+    def test_quantity_fallback_is_used_only_when_size_is_null_or_absent(self):
+        for row in (
+            {"price": 100, "quantity": 5},
+            {"price": 100, "size": None, "quantity": 5},
+        ):
+            envelope = {
+                "type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
+                "payload": {"symbol": "RIH7@RTSX", "trades": [row]},
+            }
+            with self.subTest(row=row):
+                trades = FinamBrokerClient._extract_instrument_trades(envelope)
+                self.assertEqual(len(trades), 1)
+                self.assertEqual(trades[0]["size"], 5.0)
+
     def test_rejects_invalid_trade_rows_without_fabricating_values(self):
         envelope = {"type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
             "payload": {"symbol": "SBER@MISX", "trades": [

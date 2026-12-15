@@ -346,12 +346,16 @@ class FinamOrderBookMixin:
             raw_price = item.get("price")
             if raw_price is None:
                 raw_price = item.get("tradePrice")
-            raw_size = (
-                item.get("size")
-                or item.get("quantity")
-                or item.get("volume")
-                or item.get("tradeSize")
-            )
+            # Fall back only when a preferred field is absent/null. A
+            # reported zero/empty size is malformed and must not be masked
+            # by a secondary field.
+            raw_size = item.get("size")
+            if raw_size is None:
+                raw_size = item.get("quantity")
+            if raw_size is None:
+                raw_size = item.get("tradeSize")
+            if raw_size is None:
+                raw_size = item.get("volume")
             price = cls._decimal(raw_price)
             size = cls._decimal(raw_size)
             if price <= 0.0 or size <= 0.0:
