@@ -198,3 +198,35 @@ def test_fee_schedule_requires_explicit_rub_currency():
         _config(fees=fees)
     fees["SI-3.27@RTSX"]["currency"] = "RUB"
     assert _config(fees=fees).fee_for("SI-3.27@RTSX").currency == "RUB"
+
+def test_fee_schedule_mapping_is_immutable_and_detached_from_constructor_input():
+    raw_fees = {"SI-3.27@RTSX": _config().fee_for("SI-3.27@RTSX")}
+    config = FuturesPaperRiskConfig(
+        enabled=True,
+        starting_equity=Decimal("1000000"),
+        risk_per_trade_pct=Decimal("0.005"),
+        max_daily_loss_pct=Decimal("0.015"),
+        max_margin_utilization_pct=Decimal("0.25"),
+        max_consecutive_losses=5,
+        max_open_positions=2,
+        fees=raw_fees,
+    )
+    raw_fees.clear()
+    assert config.fee_for("SI-3.27@RTSX").currency == "RUB"
+    with pytest.raises(TypeError):
+        config.fees["SI-3.27@RTSX"] = _config().fee_for("SI-3.27@RTSX")
+
+
+def test_fee_schedule_mapping_rejects_non_mapping_constructor_input():
+    with pytest.raises(FuturesPaperPolicyError, match="fee schedules must be a mapping"):
+        FuturesPaperRiskConfig(
+            enabled=False,
+            starting_equity=None,
+            risk_per_trade_pct=None,
+            max_daily_loss_pct=None,
+            max_margin_utilization_pct=None,
+            max_consecutive_losses=None,
+            max_open_positions=None,
+            fees=None,
+        )
+
