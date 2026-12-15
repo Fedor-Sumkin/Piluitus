@@ -55,6 +55,38 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         self.assertTrue(closed.is_closed)
         self.assertEqual(len(builder.closed_bars("Si-3.27@RTSX")), 1)
 
+    def test_distinct_trades_with_equal_exchange_timestamp_are_aggregated(self):
+        builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+        first = self.make_event(0, 5, 100, 100.0)
+        first["trade_id"] = "print-1"
+        same_exchange_time = self.make_event(0, 5, 102, 100.1)
+        same_exchange_time["trade_id"] = "print-2"
+        self.assertIsNone(builder.ingest(first))
+        self.assertIsNone(builder.ingest(same_exchange_time))
+
+        closed = builder.ingest(self.make_event(1, 2, 101, 100.2))
+        self.assertIsNotNone(closed)
+        self.assertEqual((closed.open, closed.high, closed.low, closed.close), (100, 102, 100, 102))
+
+    def test_equal_exchange_timestamp_does_not_bypass_trade_id_deduplication(self):
+        builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+        first = self.make_event(0, 5, 100, 100.0)
+        first["trade_id"] = "same-print"
+        builder.ingest(first)
+
+        duplicate = self.make_event(0, 5, 999, 100.1)
+        duplicate["trade_id"] = "same-print"
+        with self.assertRaisesRegex(ValueError, "duplicate trade id"):
+            builder.ingest(duplicate)
+
+        next_print = self.make_event(0, 5, 101, 100.2)
+        next_print["trade_id"] = "next-print"
+        builder.ingest(next_print)
+        closed = builder.ingest(self.make_event(1, 2, 102, 100.3))
+        self.assertIsNotNone(closed)
+        self.assertEqual(closed.high, 101)
+        self.assertEqual(closed.close, 101)
+
     def test_missing_minute_resets_contiguous_structure_history(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
         builder.ingest(self.make_event(0, 5, 100, 100.0))
