@@ -1437,8 +1437,10 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
     # Windows CI clocks can expose coarse wall/monotonic resolution. Keep
     # both feed sequence watermarks deterministic while preserving realistic age.
-    event_received = time.monotonic()
-    event_time = datetime.now(timezone.utc)
+    # Keep the first synthetic event slightly behind the wall/monotonic
+    # clocks: readiness correctly rejects future-dated feed observations.
+    event_received = time.monotonic() - 0.1
+    event_time = datetime.now(timezone.utc) - timedelta(milliseconds=100)
     event_index = 0
 
     def book_event(bids, asks):
