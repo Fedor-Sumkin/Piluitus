@@ -349,6 +349,32 @@ class FuturesResearchShadowTests(unittest.TestCase):
         self.assertEqual(engine.diagnostics()["counts"]["unconfigured_symbol"], 1)
 
 
+def test_research_forward_adapter_preserves_boolean_receive_timestamp_for_rejection():
+    from types import SimpleNamespace
+    from decimal import Decimal
+
+    engine = FuturesResearchShadow({})
+    snapshot = SimpleNamespace(
+        valid=True, spread=Decimal("1"), spread_ticks=Decimal("1"),
+    )
+    outcomes = engine._observe_forward(
+        {
+            "price": "100",
+            "timestamp": "2026-12-15T10:00:00+00:00",
+            "received_monotonic": True,
+        },
+        "RIH7@RTSX",
+        None,
+        snapshot,
+        "INSTRUMENT_TRADE",
+    )
+    assert outcomes == ()
+    diagnostics = engine.diagnostics()
+    assert diagnostics["counts"]["forward_observation_rejected"] == 1
+    assert diagnostics["forward_evaluator"]["counts"]["invalid_market_event"] == 1
+    assert diagnostics["forward_evaluator"]["active_samples"] == 0
+
+
 if __name__ == "__main__":
     unittest.main()
 
