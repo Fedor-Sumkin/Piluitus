@@ -954,3 +954,12 @@ connected to order routing.
 - Некорректные входы учитываются как invalid_market_event и не создают/не изменяют forward samples.
 - Добавлены регрессии на числовые строки, ISO, protobuf, NaN/Infinity, экстремальные положительные/отрицательные epoch и некорректные nanos.
 - Порядок событий Stage 79, горизонты, комиссии, slippage, стратегия, риск, PAPER sizing и LIVE policy не менялись.
+
+
+### Stage 81 — строгая типизация входных флагов forward evaluator
+
+- received_monotonic больше не принимает bool как числовые 0/1; сохраняется проверка конечности и положительного значения.
+- is_trade должен быть настоящим bool: строковые и числовые псевдофлаги отклоняются, а не трактуются по truthiness.
+- Некорректные типы учитываются через invalid_market_event до изменения состояния sample.
+- Добавлены регрессии на bool receive clock, нулевой/бесконечный clock и неboolean trade flags.
+- Fail-closed timestamp parsing Stage 80, event ordering, readiness, стратегия, риск, PAPER sizing и LIVE policy не менялись.
