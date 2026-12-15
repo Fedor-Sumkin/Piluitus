@@ -1221,6 +1221,7 @@ def test_delivery_integrity_counts_processed_market_events():
 def test_delivery_integrity_distinguishes_coalesced_book_snapshots_from_trade_loss():
     manager = FuturesMarketDataManager(
         FakeBroker(), lambda event: None, queue_capacity=1,
+        max_queue_depth_for_ready=1,
     )
     manager.symbols = ("RIH7@RTSX",)
 
@@ -1259,7 +1260,7 @@ def test_trade_queue_saturation_is_reported_as_unenqueued_data():
 
     manager = FuturesMarketDataManager(
         FakeBroker(), lambda event: None,
-        queue_capacity=1, queue_put_timeout_sec=0.01,
+        queue_capacity=1, max_queue_depth_for_ready=1, queue_put_timeout_sec=0.01,
     )
     manager.symbols = ("RIH7@RTSX",)
 
