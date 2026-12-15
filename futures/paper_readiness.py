@@ -53,7 +53,13 @@ def build_futures_paper_readiness(
 
     if not policy.enabled:
         reasons.append("FUTURES_PAPER_DISABLED")
-    calendar = FuturesSessionCalendar(session_calendars or {})
+    try:
+        calendar = FuturesSessionCalendar(session_calendars or {})
+    except (TypeError, ValueError):
+        # A malformed top-level calendar must become a readiness blocker,
+        # never an exception that can interrupt status/API reporting.
+        calendar = FuturesSessionCalendar()
+        reasons.append("SESSION_CALENDAR_INPUT_INVALID")
     contract_rows: list[dict[str, Any]] = []
     ready_count = 0
     if not isinstance(contracts, Sequence) or isinstance(contracts, (str, bytes)):
