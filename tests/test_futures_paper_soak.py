@@ -6,7 +6,7 @@ from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 
 
 START = datetime(2026, 12, 15, 10, tzinfo=timezone.utc)
-SYMBOLS = ("RIH7@RTSX", "SiH7@RTSX")
+SYMBOLS = ("RIH7@RTSX", "SIH7@RTSX")
 
 
 def monitor(**kwargs):
@@ -64,7 +64,7 @@ def test_soak_requires_multiple_exact_contracts_and_timezone_aware_start():
     with pytest.raises(FuturesPaperSoakError, match="timezone-aware"):
         target.start(symbols=SYMBOLS, now=100, started_at=datetime(2026, 12, 15, 10))
     with pytest.raises(FuturesPaperSoakError, match="exact SYMBOL"):
-        target.start(symbols=("RIH7", "SiH7@RTSX"), now=100, started_at=START)
+        target.start(symbols=("RIH7", "SIH7@RTSX"), now=100, started_at=START)
 
 
 def test_soak_passes_only_after_full_duration_and_enough_clean_samples():

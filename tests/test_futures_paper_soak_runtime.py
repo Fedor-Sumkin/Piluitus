@@ -3,7 +3,7 @@ import asyncio
 from app.runtime import FuturesRuntime
 
 
-SYMBOLS = ("RIH7@RTSX", "SiH7@RTSX")
+SYMBOLS = ("RIH7@RTSX", "SIH7@RTSX")
 
 
 class _MarketManager:
