@@ -230,3 +230,65 @@ def test_fee_schedule_mapping_rejects_non_mapping_constructor_input():
             fees=None,
         )
 
+
+
+
+def test_strateg_broker_commission_is_percentage_of_verified_turnover():
+    raw = {
+        "enabled": True,
+        "starting_equity": "1000000",
+        "risk_per_trade_pct": "0.005",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "broker_commission": {
+            "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
+        },
+        "fees": {"SI-3.27@RTSX": {
+            "currency": "RUB", "round_trip_per_contract": "5",
+            "execution_per_contract": "2.5", "exit_per_contract": "2.5",
+            "source": "MOEX_EXCHANGE_FEE_TEST", "verified": True,
+        }},
+    }
+    config = FuturesPaperRiskConfig.from_mapping(raw)
+    contract = _contract(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST")
+    assert config.broker_commission_rate == Decimal("0.0001")
+    assert config.broker_commission_for(contract, "100", 2) == Decimal("0.20")
+    assert config.round_trip_fee_estimate(
+        contract=contract, entry_price="100", direction="BUY",
+        stop_distance_ticks=10, slippage_ticks_per_side="0",
+    ) == Decimal("5.21")
+
+
+def test_broker_turnover_commission_requires_price_cost_for_sizing():
+    tariff = {
+        "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+        "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
+    }
+    config = FuturesPaperRiskConfig.from_mapping({
+        "enabled": True, "starting_equity": "1000000",
+        "risk_per_trade_pct": "0.005", "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 5,
+        "max_open_positions": 2, "broker_commission": tariff,
+        "fees": {"SI-3.27@RTSX": {
+            "currency": "RUB", "round_trip_per_contract": "5",
+            "execution_per_contract": "2.5", "exit_per_contract": "2.5",
+            "source": "MOEX_TEST", "verified": True,
+        }},
+    })
+    with pytest.raises(FuturesPaperPolicyError, match="price_cost"):
+        calculate_futures_paper_position_size(
+            config=config, contract=_contract(), direction="BUY",
+            stop_distance_ticks=10, slippage_ticks_per_side="0",
+            available_margin="200000", entry_price="100",
+        )
+
+
+def test_broker_turnover_commission_rejects_unverified_tariff():
+    with pytest.raises(FuturesPaperPolicyError, match="verified RUB TURNOVER_RATE"):
+        _config(broker_commission={
+            "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+            "source": "", "verified": False,
+        })

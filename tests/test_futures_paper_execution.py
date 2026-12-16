@@ -323,3 +323,27 @@ def test_execution_rejects_invalid_contract_spec_without_attribute_error():
             fee_per_contract="0", now_monotonic=10.1,
         )
 
+
+
+
+def test_market_execution_charges_strateg_broker_rate_on_each_actual_fill():
+    spec = make_spec(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST")
+    result = simulate_futures_market_order(
+        spec=spec, book=make_book(), side="BUY", quantity=3,
+        fee_per_contract="2", broker_commission_rate="0.0001",
+        now_monotonic=10.1,
+    )
+    assert result.status == "FILLED"
+    assert [fill.fee for fill in result.fills] == [
+        Decimal("2.1"), Decimal("4.202"),
+    ]
+    assert result.total_fee == Decimal("6.302")
+
+
+def test_turnover_commission_requires_verified_price_cost():
+    with pytest.raises(FuturesPaperExecutionError, match="price_cost"):
+        simulate_futures_market_order(
+            spec=make_spec(), book=make_book(), side="BUY", quantity=1,
+            fee_per_contract="0", broker_commission_rate="0.0001",
+            now_monotonic=10.1,
+        )

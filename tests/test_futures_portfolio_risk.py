@@ -221,3 +221,22 @@ def test_portfolio_risk_rejects_non_integer_count_limits(tmp_path, field, value)
             consecutive_losses=0,
             policy=policy,
         )
+
+
+
+def test_mark_to_market_includes_broker_turnover_fee_at_executable_exit_price(tmp_path):
+    spec = make_spec(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST")
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.apply_fill(
+        spec=spec, fill_id="fill-1", order_id="order-1",
+        side="BUY", quantity=1, price="100", fee="2",
+    )
+    result = snapshot(
+        store,
+        contracts={spec.symbol: spec},
+        books={spec.symbol: make_book(bid="105", ask="106")},
+        broker_commission_rate="0.0001",
+    )
+    position = result.positions[0]
+    assert position.estimated_exit_fee == Decimal("1.105")
+    assert position.net_unrealized_pnl == Decimal("46.895")
