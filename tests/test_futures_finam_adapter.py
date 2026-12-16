@@ -962,3 +962,13 @@ def test_futures_discovery_diagnostics_report_partial_enrichment_and_conflicts(m
         "reasons": ["PRICE_TICK_SOURCE_CONFLICT"],
     }]
     assert diagnostics["metadata_source_counts"]
+
+def test_futures_finam_client_does_not_inherit_legacy_equity_stream_mixin():
+    from exchange.finam_client import FinamBrokerClient
+    from exchange.finam_market_stream import FinamMarketStreamMixin
+
+    assert not issubclass(FinamBrokerClient, FinamMarketStreamMixin)
+    assert not hasattr(FinamBrokerClient, "start_market_data_stream")
+    assert hasattr(FinamBrokerClient, "_extract_order_book_updates")
+    assert hasattr(FinamBrokerClient, "_extract_instrument_trades")
+

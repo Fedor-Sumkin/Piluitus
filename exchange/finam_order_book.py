@@ -22,7 +22,7 @@ JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
-from exchange.finam_market_stream import _event_timestamp_to_monotonic
+from exchange.finam_stream_utils import _event_timestamp_to_monotonic
 
 class FinamOrderBookMixin:
     @staticmethod

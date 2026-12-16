@@ -8,7 +8,7 @@ from math import isfinite
 import time
 from typing import Any, Callable, Iterable
 import websockets
-from exchange.finam_market_stream import (
+from exchange.finam_stream_utils import (
     _coalesce_queued_market_event, _order_book_state_key_for_symbol,
     _websocket_keepalive_settings,
 )

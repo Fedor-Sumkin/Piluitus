@@ -22,19 +22,15 @@ _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
-from exchange.finam_market_stream import (
-    FinamMarketStreamMixin,
-    _coalesce_queued_market_event,
-    _event_timestamp_to_monotonic,
-    _should_resync_position_order_book,
-    _websocket_close_code,
-    _websocket_disconnect_log_level,
-    _websocket_keepalive_settings,
+from exchange.finam_stream_utils import (
+    _coalesce_queued_market_event, _event_timestamp_to_monotonic,
+    _should_resync_position_order_book, _websocket_close_code,
+    _websocket_disconnect_log_level, _websocket_keepalive_settings,
 )
 from exchange.finam_order_book import FinamOrderBookMixin
 from exchange.finam_asset_metadata import FinamAssetMetadataMixin
 
-class FinamBrokerClient(FinamAssetMetadataMixin, FinamMarketStreamMixin, FinamOrderBookMixin):
+class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
     def __init__(self, token: str, is_demo: bool = True):
         self.token = token
         # Единый промышленный хост REST v2 шлюзов Финам
