@@ -281,7 +281,6 @@ class FuturesRuntime:
             flush_interval_sec=self._market_data_config.get("research_journal_flush_interval_sec", 1.0),
             retention_days=positive_config_integer("research_journal_retention_days", 30),
         )
-        self.research_journal.start()
         self._system_metrics_interval_sec = max(5.0, float(self._market_data_config.get("system_metrics_interval_sec", 15)))
         self._last_system_metrics_monotonic = 0.0
         volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
@@ -430,6 +429,7 @@ class FuturesRuntime:
         """Start automatic Finam connection, metadata refresh and market-data collection."""
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
+        self.research_journal.start()
         if not self._automatic_start_enabled:
             self._automatic_data_state.update({
                 "enabled": False,
