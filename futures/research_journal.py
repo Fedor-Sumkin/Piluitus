@@ -101,6 +101,7 @@ class FuturesResearchJournal:
         self._lock = threading.Lock()
         self._counts: Counter[str] = Counter()
         self._latencies_ms: deque[float] = deque(maxlen=10000)
+        self._event_latencies_ms: deque[float] = deque(maxlen=10000)
         self._last_error: str | None = None
         self._last_write_at: str | None = None
         self._started = False
@@ -141,6 +142,14 @@ class FuturesResearchJournal:
         if not isinstance(event, Mapping):
             return False
         payload = _json_safe(dict(event))
+        raw_latency = event.get("_processing_latency_ms")
+        try:
+            latency = float(raw_latency)
+            if math.isfinite(latency) and latency >= 0:
+                with self._lock:
+                    self._event_latencies_ms.append(latency)
+        except (TypeError, ValueError, OverflowError):
+            pass
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").upper()
         kind = str(event.get("event_type") or "UNKNOWN").upper()
         event_at = event.get("timestamp") or event.get("datetime") or event.get("time")
@@ -291,17 +300,19 @@ class FuturesResearchJournal:
     def status(self) -> dict[str, Any]:
         with self._lock:
             samples = sorted(self._latencies_ms)
-            def percentile(p: float) -> float | None:
-                if not samples:
+            event_samples = sorted(self._event_latencies_ms)
+            def percentile(values: list[float], p: float) -> float | None:
+                if not values:
                     return None
-                return round(samples[min(len(samples) - 1, int(math.ceil(p * len(samples)) - 1))], 3)
+                return round(values[min(len(values) - 1, int(math.ceil(p * len(values)) - 1))], 3)
             return {
                 "running": bool(self._started and self._thread and self._thread.is_alive()),
                 "database": str(self.path),
                 "queue_depth": self.queue.qsize(),
                 "queue_capacity": self.queue.maxsize,
                 "counts": dict(self._counts),
-                "write_batch_ms": {"p50": percentile(.50), "p95": percentile(.95), "p99": percentile(.99)},
+                "write_batch_ms": {"p50": percentile(samples, .50), "p95": percentile(samples, .95), "p99": percentile(samples, .99)},
+                "event_processing_ms": {"p50": percentile(event_samples, .50), "p95": percentile(event_samples, .95), "p99": percentile(event_samples, .99)},
                 "last_write_at": self._last_write_at,
                 "last_error": self._last_error,
             }
