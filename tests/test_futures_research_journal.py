@@ -35,7 +35,7 @@ def test_research_journal_persists_all_research_streams_and_redacts_secrets(tmp_
     assert status["counts"]["written"] >= 4
     assert status["event_processing_ms"]["p50"] == 1.25
 
-    with sqlite3.connect(path) as connection:
+    with sqlite3.connect(journal._shard_path(1)) as connection:
         market = connection.execute(
             "SELECT symbol,event_type,outcome,payload_json FROM market_events"
         ).fetchone()
@@ -61,3 +61,93 @@ def test_research_journal_reports_bounded_queue_overflow(tmp_path):
     assert status["counts"]["queue_dropped"] == 1
     journal._stopping.set()
     journal._started = False
+
+
+def test_research_journal_rotates_each_sqlite_file_below_size_limit(tmp_path):
+    path = tmp_path / "logs" / "futures" / "research.sqlite3"
+    max_bytes = 128 * 1024
+    journal = FuturesResearchJournal(
+        path, queue_capacity=5000, batch_size=50,
+        flush_interval_sec=0.01, max_file_bytes=max_bytes,
+    )
+    journal.start()
+    for number in range(600):
+        journal.record_market_event({
+            "event_type": "ORDER_BOOK",
+            "symbol": "RIH7@RTSX",
+            "timestamp": "2026-12-16T07:00:00Z",
+            "bid_levels": [[100 - level, number + level] for level in range(20)],
+            "ask_levels": [[101 + level, number + level] for level in range(20)],
+        }, "ACCEPTED")
+
+    status = journal.close(timeout_sec=10)
+    shards = journal._list_shards()
+    assert len(shards) > 1
+    assert status["counts"]["written"] == 600
+    assert status["shard_count"] == len(shards)
+    total_rows = 0
+    for _, shard in shards:
+        assert shard.stat().st_size <= max_bytes
+        with sqlite3.connect(shard) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            total_rows += connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0]
+    assert total_rows == 600
+
+
+def test_research_journal_migrates_existing_unsplit_database(tmp_path):
+    path = tmp_path / "logs" / "futures" / "research.sqlite3"
+    path.parent.mkdir(parents=True)
+    source = sqlite3.connect(path)
+    for statement in FuturesResearchJournal.TABLES.values():
+        source.execute(statement)
+    for statement in FuturesResearchJournal.INDEXES:
+        source.execute(statement)
+    payload = json.dumps({"bid_levels": [[100, 1]] * 40})
+    source.executemany(
+        "INSERT INTO market_events(recorded_at,event_at,symbol,event_type,outcome,payload_json) "
+        "VALUES(?,?,?,?,?,?)",
+        [
+            (f"2026-12-16T08:{index // 60:02d}:{index % 60:02d}.000Z",
+             None, "RIH7@RTSX", "ORDER_BOOK", "ACCEPTED", payload)
+            for index in range(500)
+        ],
+    )
+    source.commit()
+    source.close()
+
+    journal = FuturesResearchJournal(
+        path, batch_size=25, flush_interval_sec=0.01,
+        max_file_bytes=128 * 1024,
+    )
+    journal.start()
+    status = journal.close(timeout_sec=10)
+
+    assert not path.exists()
+    shards = journal._list_shards()
+    assert len(shards) > 1
+    assert status["counts"]["legacy_rows_migrated"] == 500
+    total_rows = 0
+    for _, shard in shards:
+        assert shard.stat().st_size <= 128 * 1024
+        with sqlite3.connect(shard) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            total_rows += connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0]
+    assert total_rows == 500
+
+
+def test_research_journal_records_order_book_exchange_timestamp(tmp_path):
+    path = tmp_path / "logs" / "futures" / "research.sqlite3"
+    journal = FuturesResearchJournal(path, flush_interval_sec=0.01)
+    journal.start()
+    journal.record_market_event({
+        "event_type": "ORDER_BOOK",
+        "symbol": "RIH7@RTSX",
+        "order_book_timestamp": 1797408688.2230523,
+    })
+    journal.close(timeout_sec=5)
+
+    with sqlite3.connect(journal._shard_path(1)) as connection:
+        recorded = connection.execute(
+            "SELECT event_at FROM market_events"
+        ).fetchone()[0]
+    assert recorded == "2026-12-16T08:11:28.223Z"
