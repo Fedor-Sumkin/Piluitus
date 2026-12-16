@@ -36,15 +36,39 @@ share the same schema; inspect them in numeric filename order. Queue overflow is
 exposed in the dashboard's diagnostic status. Logging is best-effort and must never block
 the market-data event loop.
 
+## Market-event freshness checks
+
+Receive-time freshness (monotonic age from WebSocket ingress to consumer) and exchange-event
+freshness are tracked separately. The production configuration enables exchange-time checks:
+
+- order-book event time: maximum age 5 seconds;
+- individual trade event time: maximum age 30 seconds;
+- future-clock tolerance: 2 seconds.
+
+Events with absent or invalid exchange timestamps, excessive age, or future timestamps beyond
+the tolerance are rejected before Research state or PAPER can be mutated. Rejections are
+persisted in `market_events` with their outcome; the dashboard/API exposes counters under
+`research.exchange_time_validation`. These initial limits reflect the stale timestamps seen
+in the December 16 diagnostic capture and should be re-evaluated from a fresh live capture.
+
 ## Collection and interpretation
 
-1. Run the agent normally; the journal starts automatically. PAPER remains manually armed
-   and disabled by default.
-2. Allow a representative period of real market data to accumulate before starting PAPER.
-3. Stop the agent cleanly before packaging `logs/futures/`.
-4. Include the dashboard diagnostic status and the exact test interval with the archive.
-5. A zero local-drop count only describes events received by this client; it cannot prove
+1. Run the agent normally; the journal and market-data acquisition start automatically.
+2. PAPER auto-start is enabled as a feature, but remains blocked while the PAPER policy,
+   verified per-contract fees, execution/exit profiles, contract units or market readiness
+   are incomplete. After those checks pass, it starts automatically once at least one selected
+   contract has accumulated eight closed strategy bars (configurable).
+3. The stop button halts PAPER and pauses automatic restart for the remainder of that process.
+   A market-data disconnect disarms PAPER; after reconnect and a fresh strategy warm-up it may
+   auto-start again.
+4. Stop the agent cleanly before packaging `logs/futures/`.
+5. Include the dashboard diagnostic status and the exact test interval with the archive.
+6. A zero local-drop count only describes events received by this client; it cannot prove
    that the provider omitted no upstream events.
+
+The portfolio headline balance is starting equity plus PnL from fully completed trade cycles.
+Open-position mark-to-market and partial close fills do not change the headline balance/PnL;
+open positions and completed trades are displayed in separate dashboard tables.
 
 The journal redacts fields whose names indicate tokens, passwords, secrets, authorization
 headers, API keys or private keys. It does not record broker credentials or send orders.

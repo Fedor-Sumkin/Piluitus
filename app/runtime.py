@@ -1359,8 +1359,8 @@ class FuturesRuntime:
         self.research_journal.record_runtime_event("WARNING", "MARKET_DATA_DISCONNECTED", {
             "paper_was_running": self.paper_worker.status().get("running", False),
         })
-        # Without a fresh feed, PAPER cannot protect open positions. Disarm it
-        # immediately; operator must explicitly start it after feed recovery.
+        # Without a fresh feed, PAPER cannot protect open positions. Disarm immediately;
+        # auto-start may re-arm only after feed recovery and a fresh strategy warm-up.
         if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
             self.stop_paper(automatic_pause=False)
         if self.research is not None:
