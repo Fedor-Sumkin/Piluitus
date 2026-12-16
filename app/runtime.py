@@ -978,10 +978,13 @@ class FuturesRuntime:
     def _on_market_event(self, event: dict[str, Any]) -> bool:
         """Validate one transport event and persist its outcome asynchronously."""
         self._feed_validation["received"] += 1
+        processing_started = time.perf_counter()
 
         def finish(outcome: str) -> bool:
             if isinstance(event, Mapping):
-                self.research_journal.record_market_event(event, outcome)
+                journal_event = dict(event)
+                journal_event["_processing_latency_ms"] = (time.perf_counter() - processing_started) * 1000.0
+                self.research_journal.record_market_event(journal_event, outcome)
             else:
                 self.research_journal.record_runtime_event(
                     "WARNING", "MALFORMED_MARKET_EVENT", {"event_type": type(event).__name__}
