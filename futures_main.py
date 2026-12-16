@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def _configure_futures_logging() -> None:
-    log_dir = Path(__file__).resolve().parent / "data" / "futures"
+    log_dir = Path(__file__).resolve().parent / "logs" / "futures"
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
