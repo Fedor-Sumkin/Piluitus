@@ -10,7 +10,7 @@ trading_logs/
 live_market_logs/
 # Session logs are runtime artifacts and must not be committed.
 *.log
-/test-logs/**
+/logs/\n/test-logs/**
 !/test-logs/.gitkeep
 test-logs/piluitus_session_*.txt
 /import_knowledge/
