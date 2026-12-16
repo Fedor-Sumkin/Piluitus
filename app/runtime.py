@@ -1840,6 +1840,9 @@ class FuturesRuntime:
                 "symbol": spec.symbol,
                 "paper_selected": exact_mapping,
                 "paper_readiness": contract.ready and session.get("status") != "UNKNOWN",
+                "price_cost_verified": bool(
+                    spec.has_verified_price_cost and spec.price_cost is not None and spec.price_cost > 0
+                ),
                 "readiness_reasons": list(dict.fromkeys(row_reasons)),
                 "exchange_date": exchange_date.isoformat() if exchange_date else None,
                 "session_status": session.get("status"),

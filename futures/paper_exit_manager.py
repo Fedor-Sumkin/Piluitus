@@ -615,7 +615,14 @@ class FuturesPaperExitManager:
         favorable_ticks = favorable_price / entry_tick
         adverse_ticks = adverse_price / entry_tick
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
-        exit_fee_per_contract = self.paper_policy.fee_for(spec.symbol).exit_per_contract
+        fee_schedule = self.paper_policy.fee_for(spec.symbol)
+        exit_fee_per_contract = fee_schedule.exit_per_contract
+        broker_rate = self.paper_policy.broker_commission_rate
+        if broker_rate:
+            if not spec.has_verified_price_cost or spec.price_cost is None:
+                return self._blocked(key, "EXIT_BROKER_TURNOVER_PRICE_COST_UNVERIFIED")
+            executable_exit_mark = paper_book.bids[0].price if position.side == "BUY" else paper_book.asks[0].price
+            exit_fee_per_contract += executable_exit_mark * spec.price_cost * broker_rate
         # Monetary MFE is only published when its conversion is verified.
         best_mfe_net = None
         if spec.has_verified_price_cost:
@@ -873,6 +880,7 @@ class FuturesPaperExitManager:
                 spec=spec, book=book, side=close_side, quantity=quantity,
                 fee_per_contract=fee, now_monotonic=now_monotonic,
                 max_book_age_sec=self.max_book_age_sec,
+                broker_commission_rate=self.paper_policy.broker_commission_rate,
             )
             committed = self.execution.commit_report(spec=spec, order_id=order_id, report=report)
         except Exception as exc:

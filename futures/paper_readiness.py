@@ -121,6 +121,11 @@ def build_futures_paper_readiness(
                 row_reasons.append("VERIFIED_FEE_SCHEDULE_MISSING")
         else:
             row_reasons.append("PAPER_POLICY_DISABLED")
+        if (
+            policy.enabled and policy.broker_commission_rate > 0
+            and raw.get("price_cost_verified") is not True
+        ):
+            row_reasons.append("BROKER_TURNOVER_PRICE_COST_UNVERIFIED")
         execution_profiles = config.get("execution_profiles", {})
         execution_profile = execution_profiles.get(symbol) if isinstance(execution_profiles, Mapping) else None
         execution_verified = False
