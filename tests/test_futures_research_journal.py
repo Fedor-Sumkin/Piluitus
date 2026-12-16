@@ -83,7 +83,7 @@ def test_research_journal_rotates_each_sqlite_file_below_size_limit(tmp_path):
     status = journal.close(timeout_sec=10)
     shards = journal._list_shards()
     assert len(shards) > 1
-    assert status["counts"]["written"] == 600
+    assert status["counts"]["written"] == 601  # includes JOURNAL_STARTED
     assert status["shard_count"] == len(shards)
     total_rows = 0
     for _, shard in shards:
