@@ -259,10 +259,29 @@ class FuturesResearchJournal:
             json.dumps(safe, ensure_ascii=False, separators=(",", ":")),
         ))
 
-    @staticmethod
-    def _insert(connection: sqlite3.Connection, table: str, rows: list[tuple[Any, ...]]) -> None:
-        placeholders = ",".join("?" for _ in rows[0])
-        connection.executemany(f'INSERT INTO "{table}" VALUES ({placeholders})', rows)
+    COLUMN_NAMES = {
+        "market_events": ("id", "recorded_at", "event_at", "symbol", "event_type", "outcome", "payload_json"),
+        "strategy_decisions": ("id", "recorded_at", "symbol", "status", "reason", "payload_json"),
+        "paper_events": ("id", "recorded_at", "symbol", "event_type", "payload_json"),
+        "system_metrics": ("id", "recorded_at", "component", "payload_json"),
+        "runtime_events": ("id", "recorded_at", "level", "event_type", "payload_json"),
+    }
+
+    @classmethod
+    def _insert(cls, connection: sqlite3.Connection, table: str, rows: list[tuple[Any, ...]]) -> None:
+        columns = cls.COLUMN_NAMES[table]
+        value_count = len(rows[0])
+        if value_count == len(columns) - 1:
+            # Live records omit the AUTOINCREMENT primary key.
+            columns = columns[1:]
+        elif value_count != len(columns):
+            raise ValueError(f"Invalid {table} journal row width: {value_count}")
+        column_sql = ",".join(f'"{column}"' for column in columns)
+        placeholders = ",".join("?" for _ in columns)
+        connection.executemany(
+            f'INSERT INTO "{table}" ({column_sql}) VALUES ({placeholders})',
+            rows,
+        )
 
     def _open_shard(self, index: int, *, create: bool) -> sqlite3.Connection:
         path = self._shard_path(index)
