@@ -61,6 +61,19 @@ def get_setting(name: str, default: object = None) -> str | object:
     return _get_config_value(name, default)
 
 
+def get_futures_finam_demo() -> bool:
+    """Select the account context for Futures read-only metadata discovery."""
+    value = _get_config_value("FUTURES_FINAM_DEMO", False)
+    if isinstance(value, bool):
+        return value
+    normalized = str(value).strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off", ""}:
+        return False
+    raise RuntimeError("FUTURES_FINAM_DEMO must be a boolean")
+
+
 def get_futures_paper_config() -> dict[str, object]:
     value = _SETTINGS_VALUES.get("FUTURES_PAPER", {})
     if not isinstance(value, dict):

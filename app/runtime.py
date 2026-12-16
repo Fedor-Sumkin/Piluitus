@@ -33,15 +33,20 @@ from futures.research_paper_bridge import FuturesResearchPaperBridge
 from futures.paper_runtime import FuturesPaperRuntime
 from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_service import FuturesPaperExecutionService
-from futures.paper_policy import FuturesPaperRiskConfig, FuturesPaperPolicyError
+from futures.paper_policy import (
+    FuturesPaperRiskConfig, FuturesPaperPolicyError,
+    exchange_fee_schedule_for_contract,
+)
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
 def validate_order_flow_units(
     raw: str | Mapping[str, Any] | None,
+    *,
+    allow_provisional: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """Accept only explicit, internally consistent contract-unit mappings."""
+    """Validate exact-symbol unit mappings, including opt-in provisional PAPER assumptions."""
     if isinstance(raw, Mapping):
         value: Any = dict(raw)
     elif isinstance(raw, str) and raw.strip():
@@ -101,8 +106,12 @@ def validate_order_flow_units(
         if book_multiplier is None:
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_INTEGER_REQUIRED")
         book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
-        if book_evidence != "CONTROLLED_RECONCILIATION":
-            reasons.append("BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED")
+        book_evidence_valid = book_evidence == "CONTROLLED_RECONCILIATION" or (
+            allow_provisional
+            and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+        )
+        if not book_evidence_valid:
+            reasons.append("BOOK_LOT_SIZE_EVIDENCE_NOT_ACCEPTED")
 
         try:
             price_tick = Decimal(str(raw_spec.get("price_tick")))
@@ -157,8 +166,12 @@ def validate_order_flow_units(
             trade_multiplier = positive_integer("trade_size_multiplier")
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
-            if trade_evidence != "CONTROLLED_RECONCILIATION":
-                reasons.append("TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED")
+            trade_evidence_valid = trade_evidence == "CONTROLLED_RECONCILIATION" or (
+                allow_provisional
+                and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+            )
+            if not trade_evidence_valid:
+                reasons.append("TRADE_SIZE_MULTIPLIER_EVIDENCE_NOT_ACCEPTED")
         elif trade_evidence:
             reasons.append("TRADE_SIZE_EVIDENCE_WITHOUT_MULTIPLIER")
 
@@ -172,6 +185,11 @@ def validate_order_flow_units(
             "book_lot_size": book_multiplier,
             "book_lot_size_evidence": book_evidence,
             "price_tick": str(price_tick),
+            "unit_mapping_status": (
+                "PROVISIONAL"
+                if "PROVISIONAL_" in book_evidence or "PROVISIONAL_" in trade_evidence
+                else "VERIFIED"
+            ),
         })
         if normalized_bands:
             normalized["price_tick_bands"] = normalized_bands
@@ -188,9 +206,11 @@ def validate_order_flow_units(
     return accepted, rejected
 
 
-def load_order_flow_units(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
-    """Return only explicit mappings safe for normalized Futures research."""
-    accepted, rejected = validate_order_flow_units(raw)
+def load_order_flow_units(
+    raw: str | Mapping[str, Any] | None, *, allow_provisional: bool = False,
+) -> dict[str, Any]:
+    """Return only validated mappings safe for normalized Futures research."""
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional=allow_provisional)
     for item in rejected:
         logger.error(
             "Futures unit mapping rejected symbol=%s reasons=%s",
@@ -232,9 +252,28 @@ class FuturesRuntime:
         self._broker_factory = broker_factory
         self._allowed_mics = frozenset(str(x).strip().upper() for x in allowed_mics if str(x).strip())
         self._paper_config = dict(paper_config or {"enabled": False})
+        configured_fees = self._paper_config.get("fees", {})
+        self._configured_paper_fees = (
+            dict(configured_fees) if isinstance(configured_fees, Mapping) else {}
+        )
         self._session_calendars = dict(session_calendars or {})
         self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
+        self._allow_provisional_contract_units = (
+            self._market_data_config.get("allow_provisional_contract_units") is True
+        )
+        if isinstance(order_flow_units, Mapping):
+            self._configured_order_flow_units = dict(order_flow_units)
+        elif isinstance(order_flow_units, str) and order_flow_units.strip():
+            try:
+                parsed_units = json.loads(order_flow_units)
+                self._configured_order_flow_units = (
+                    parsed_units if isinstance(parsed_units, dict) else {}
+                )
+            except (TypeError, ValueError):
+                self._configured_order_flow_units = {}
+        else:
+            self._configured_order_flow_units = {}
         raw_exchange_time_validation = self._market_data_config.get(
             "validate_exchange_timestamps", False
         )
@@ -312,7 +351,16 @@ class FuturesRuntime:
             self._max_trade_age_sec = 0.0
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
-        self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
+        self.units, self._invalid_unit_mappings = validate_order_flow_units(
+            order_flow_units,
+            allow_provisional=self._allow_provisional_contract_units,
+        )
+        self._provisional_unit_symbols = {
+            str(item.get("finam_symbol") or "").strip().upper()
+            for item in self.units.values()
+            if isinstance(item, Mapping)
+            and item.get("unit_mapping_status") == "PROVISIONAL"
+        }
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
         journal_path = str(self._market_data_config.get("research_journal_path", "logs/futures/research.sqlite3") or "").strip()
@@ -905,11 +953,84 @@ class FuturesRuntime:
             catalog_complete=catalog_complete,
             discovery_diagnostics=discovery,
         )
+
+        # A provisional 1:1 conversion is allowed only for exact RTSX symbols
+        # with explicit PAPER entry/exit profiles. It is not a verified Finam
+        # WebSocket quantity contract and must be calibrated before strategy use.
+        raw_units = dict(self._configured_order_flow_units)
+        execution_profiles = self._paper_config.get("execution_profiles", {})
+        exit_profiles = self._paper_config.get("exit_profiles", {})
+        if (
+            self._allow_provisional_contract_units
+            and isinstance(execution_profiles, Mapping)
+            and isinstance(exit_profiles, Mapping)
+        ):
+            for spec in filtered:
+                symbol = spec.symbol.strip().upper()
+                root = symbol.split("@", 1)[0]
+                if (
+                    symbol not in execution_profiles
+                    or symbol not in exit_profiles
+                    or root in raw_units
+                    or spec.exchange.upper() != "RTSX"
+                    or not spec.is_tradable
+                    or spec.metadata_conflicts
+                    or not spec.has_complete_pnl_spec
+                    or not spec.has_margin_spec
+                    or not spec.has_verified_price_cost
+                    or spec.currency != "RUB"
+                    or spec.quantity_step != 1
+                    or spec.minimum_quantity != 1
+                ):
+                    continue
+                evidence = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+                raw_units[root] = {
+                    "finam_symbol": symbol,
+                    "quantity_unit": "CONTRACTS",
+                    "book_lot_size": 1,
+                    "book_lot_size_evidence": evidence,
+                    "trade_size_multiplier": 1,
+                    "trade_size_multiplier_evidence": evidence,
+                    "price_tick": str(spec.price_tick),
+                    "price_tick_bands": [
+                        {
+                            "min_price": str(band.min_price) if band.min_price is not None else None,
+                            "max_price": str(band.max_price) if band.max_price is not None else None,
+                            "tick": str(band.tick),
+                        }
+                        for band in spec.price_tick_bands
+                    ],
+                    "source": evidence,
+                }
+
+        self.units, self._invalid_unit_mappings = validate_order_flow_units(
+            raw_units,
+            allow_provisional=self._allow_provisional_contract_units,
+        )
+        self._provisional_unit_symbols = {
+            str(item.get("finam_symbol") or "").strip().upper()
+            for item in self.units.values()
+            if isinstance(item, Mapping)
+            and item.get("unit_mapping_status") == "PROVISIONAL"
+        }
+        self.research = FuturesResearchShadow(self.units) if self.units else None
+
+        refreshed_fees = dict(self._configured_paper_fees)
+        dynamic_fee_symbols: list[str] = []
+        for spec in filtered:
+            fee_schedule = exchange_fee_schedule_for_contract(spec)
+            if fee_schedule is not None:
+                refreshed_fees[spec.symbol.strip().upper()] = fee_schedule
+                dynamic_fee_symbols.append(spec.symbol.strip().upper())
+        self._paper_config["fees"] = refreshed_fees
         return {
             "discovered": len(specs), "registered": count,
             "catalog_complete": catalog_complete,
             "discovery": discovery,
             "allowed_mics": sorted(self._allowed_mics),
+            "paper_fee_symbols_from_moex_iss": sorted(dynamic_fee_symbols),
+            "provisional_market_data_unit_symbols": sorted(self._provisional_unit_symbols),
+            "invalid_unit_mappings": list(self._invalid_unit_mappings),
             "registry": self._contract_summary(),
         }
 
@@ -1843,6 +1964,7 @@ class FuturesRuntime:
                 "price_cost_verified": bool(
                     spec.has_verified_price_cost and spec.price_cost is not None and spec.price_cost > 0
                 ),
+                "provisional_market_data_units": spec.symbol in self._provisional_unit_symbols,
                 "readiness_reasons": list(dict.fromkeys(row_reasons)),
                 "exchange_date": exchange_date.isoformat() if exchange_date else None,
                 "session_status": session.get("status"),
@@ -1969,6 +2091,7 @@ class FuturesRuntime:
                 "configured_symbols": sorted(self.units),
                 "unit_mapping": {
                     "valid_symbols": sorted(self.units),
+                    "provisional_symbols": sorted(self._provisional_unit_symbols),
                     "invalid": list(self._invalid_unit_mappings),
                     "trade_size_unconfigured": sorted(
                         root for root, spec in self.units.items()

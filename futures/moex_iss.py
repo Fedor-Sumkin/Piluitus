@@ -95,6 +95,16 @@ def parse_moex_futures_security(
         except (InvalidOperation, TypeError, ValueError, OverflowError):
             pass
 
+        def optional_nonnegative_fee(name: str) -> Decimal | None:
+            raw_fee = record.get(name)
+            if raw_fee in (None, ""):
+                return None
+            try:
+                value = Decimal(str(raw_fee))
+            except (InvalidOperation, TypeError, ValueError, OverflowError):
+                return None
+            return value if value.is_finite() and value >= 0 else None
+
         return {
             "symbol": secid,
             "board": board,
@@ -102,6 +112,10 @@ def parse_moex_futures_security(
             "tick_value": tick_value,
             "lot_volume": lot_volume,
             "initial_margin": initial_margin,
+            "buy_sell_fee": optional_nonnegative_fee("BUYSELLFEE"),
+            "scalper_fee": optional_nonnegative_fee("SCALPERFEE"),
+            "negotiated_fee": optional_nonnegative_fee("NEGOTIATEDFEE"),
+            "exercise_fee": optional_nonnegative_fee("EXERCISEFEE"),
             "decimals": decimals,
             "last_trade_date": last_trade_date,
             "expiration_date": str(record.get("LASTDELDATE") or "").strip() or None,
@@ -129,7 +143,8 @@ async def fetch_moex_futures_security(
         "iss.only": "securities",
         "securities.columns": (
             "SECID,BOARDID,SHORTNAME,SECNAME,DECIMALS,MINSTEP,STEPPRICE,"
-            "LOTVOLUME,INITIALMARGIN,LASTTRADEDATE,LASTDELDATE"
+            "LOTVOLUME,INITIALMARGIN,LASTTRADEDATE,LASTDELDATE,"
+            "BUYSELLFEE,SCALPERFEE,NEGOTIATEDFEE,EXERCISEFEE"
         ),
     }
     try:

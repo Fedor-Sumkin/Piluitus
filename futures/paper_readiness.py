@@ -47,6 +47,7 @@ def build_futures_paper_readiness(
         return {
             "status": "INVALID_CONFIGURATION", "enabled": False,
             "execution_started": False, "execution_routed": False,
+            "warnings": [],
             "reasons": ["FUTURES_PAPER_POLICY_INVALID"],
             "configuration_error": str(exc), "ready_contract_count": 0, "contracts": [],
         }
@@ -129,6 +130,8 @@ def build_futures_paper_readiness(
         execution_profiles = config.get("execution_profiles", {})
         execution_profile = execution_profiles.get(symbol) if isinstance(execution_profiles, Mapping) else None
         execution_verified = False
+        execution_provisional = False
+        execution_accepted = False
         if isinstance(execution_profile, Mapping):
             stop_ticks = execution_profile.get("stop_distance_ticks")
             slippage_ticks = execution_profile.get("slippage_ticks_per_side")
@@ -151,16 +154,29 @@ def build_futures_paper_readiness(
                 adverse_value is not None
                 and adverse_value == adverse_value.to_integral_value()
             )
+            execution_inputs_valid = (
+                stop_valid and slippage_valid and latency_valid and adverse_valid
+            )
+            source_valid = _verified_source(execution_profile.get("source"))
             execution_verified = (
                 execution_profile.get("verified") is True
-                and _verified_source(execution_profile.get("source"))
-                and stop_valid and slippage_valid and latency_valid and adverse_valid
+                and execution_profile.get("provisional") is not True
+                and source_valid and execution_inputs_valid
             )
-        if not execution_verified:
+            execution_provisional = (
+                policy.allow_provisional_profiles
+                and execution_profile.get("verified") is False
+                and execution_profile.get("provisional") is True
+                and source_valid and execution_inputs_valid
+            )
+            execution_accepted = execution_verified or execution_provisional
+        if not execution_accepted:
             row_reasons.append("VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID")
         exit_profiles = config.get("exit_profiles", {})
         exit_profile = exit_profiles.get(symbol) if isinstance(exit_profiles, Mapping) else None
         exit_verified = False
+        exit_provisional = False
+        exit_accepted = False
         if isinstance(exit_profile, Mapping):
             try:
                 stop_exit = exit_profile.get("stop_distance_ticks")
@@ -177,15 +193,26 @@ def build_futures_paper_readiness(
                 fraction = _configured_decimal(exit_profile.get("partial_profit_fraction"))
                 buffer_ticks = exit_profile.get("breakeven_buffer_ticks")
                 adaptive = FuturesAdaptiveExitPolicy.from_mapping(exit_profile.get("adaptive"))
-                exit_verified = (
-                    exit_profile.get("verified") is True
-                    and _verified_source(exit_profile.get("source"))
-                    and isinstance(stop_exit, int) and not isinstance(stop_exit, bool)
+                exit_inputs_valid = (
+                    isinstance(stop_exit, int) and not isinstance(stop_exit, bool)
                     and stop_exit > 0 and stop_exit == stop_entry
                     and isinstance(buffer_ticks, int) and not isinstance(buffer_ticks, bool) and buffer_ticks >= 0
                     and fraction is not None and fraction < 1 and numeric_valid
                     and (not adaptive.enabled or adaptive.verified)
                 )
+                source_valid = _verified_source(exit_profile.get("source"))
+                exit_verified = (
+                    exit_profile.get("verified") is True
+                    and exit_profile.get("provisional") is not True
+                    and source_valid and exit_inputs_valid
+                )
+                exit_provisional = (
+                    policy.allow_provisional_profiles
+                    and exit_profile.get("verified") is False
+                    and exit_profile.get("provisional") is True
+                    and source_valid and exit_inputs_valid
+                )
+                exit_accepted = exit_verified or exit_provisional
             except (TypeError, ValueError, OverflowError, FuturesAdaptiveExitError):
                 exit_verified = False
         if not exit_verified:
@@ -197,7 +224,7 @@ def build_futures_paper_readiness(
             policy.enabled and contract_book_ready
             and symbol_counts.get(symbol, 0) == 1
             and fee_verified and session_status.get("ready") is True
-            and execution_verified and exit_verified
+            and execution_accepted and exit_accepted
             and not row_reasons
         )
         if contract_ready:
@@ -209,7 +236,12 @@ def build_futures_paper_readiness(
             "verified_fees": fee_verified,
             "verified_session_calendar": session_status.get("ready") is True,
             "verified_execution_profile": execution_verified,
+            "provisional_execution_profile": execution_provisional,
+            "execution_profile_accepted": execution_accepted,
             "verified_exit_profile": exit_verified,
+            "provisional_exit_profile": exit_provisional,
+            "exit_profile_accepted": exit_accepted,
+            "provisional_market_data_units": raw.get("provisional_market_data_units") is True,
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),
             "exchange_date": raw.get("exchange_date"),
@@ -225,9 +257,23 @@ def build_futures_paper_readiness(
     status = "READY_FOR_EXPLICIT_START" if policy.enabled and ready_count else (
         "DISABLED" if not policy.enabled else "BLOCKED"
     )
+    provisional_used = any(
+        row.get("ready") is True and (
+            row.get("provisional_execution_profile") is True
+            or row.get("provisional_exit_profile") is True
+            or row.get("provisional_market_data_units") is True
+        )
+        for row in contract_rows
+    )
+    warnings = (
+        ["PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY"]
+        if provisional_used else []
+    )
     return {
         "status": status, "enabled": policy.enabled,
+        "profile_mode": "PROVISIONAL_CALIBRATION" if provisional_used else "VERIFIED",
         "execution_started": False, "execution_routed": False,
+        "warnings": warnings,
         "ready_contract_count": ready_count, "contract_count": len(contract_rows),
         "risk_limits": {
             "starting_equity": str(policy.starting_equity) if policy.starting_equity is not None else None,

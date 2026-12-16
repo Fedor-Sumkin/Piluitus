@@ -80,15 +80,25 @@ class FuturesPaperExitProfile:
     retry_interval_sec: Decimal
     source: str
     verified: bool
+    provisional: bool
     adaptive_policy: FuturesAdaptiveExitPolicy
 
     @classmethod
-    def from_mapping(cls, symbol: str, raw: Mapping[str, Any]) -> "FuturesPaperExitProfile":
+    def from_mapping(
+        cls, symbol: str, raw: Mapping[str, Any], *, allow_provisional: bool = False,
+    ) -> "FuturesPaperExitProfile":
         if not isinstance(raw, Mapping):
             raise FuturesPaperExitError(f"{symbol}: exit profile must be an object")
         source = str(raw.get("source") or "").strip()
-        if not source or source.lower() in {"unknown", "unconfirmed"} or raw.get("verified") is not True:
-            raise FuturesPaperExitError(f"{symbol}: exit profile is not verified")
+        source_valid = bool(source) and source.lower() not in {"unknown", "unconfirmed"}
+        verified = raw.get("verified") is True and raw.get("provisional") is not True
+        provisional = (
+            allow_provisional
+            and raw.get("verified") is False
+            and raw.get("provisional") is True
+        )
+        if not source_valid or not (verified or provisional):
+            raise FuturesPaperExitError(f"{symbol}: exit profile is neither verified nor explicitly provisional")
         stop_ticks = _positive_int(raw.get("stop_distance_ticks"), "stop_distance_ticks")
         buffer_ticks = raw.get("breakeven_buffer_ticks")
         if isinstance(buffer_ticks, bool) or not isinstance(buffer_ticks, int) or buffer_ticks < 0:
@@ -108,7 +118,8 @@ class FuturesPaperExitProfile:
             partial_profit_fraction=fraction,
             retry_interval_sec=_decimal(raw.get("retry_interval_sec"), "retry_interval_sec", positive=True),
             source=source,
-            verified=True,
+            verified=verified,
+            provisional=provisional,
             adaptive_policy=FuturesAdaptiveExitPolicy.from_mapping(raw.get("adaptive")),
         )
 
@@ -312,7 +323,10 @@ class FuturesPaperExitManager:
         self.states = FuturesPaperExitStateStore(store.database_path)
         self.profiles: dict[str, FuturesPaperExitProfile] = {}
         for symbol, raw in exit_profiles.items():
-            profile = FuturesPaperExitProfile.from_mapping(symbol, raw)
+            profile = FuturesPaperExitProfile.from_mapping(
+                symbol, raw,
+                allow_provisional=paper_policy.allow_provisional_profiles,
+            )
             self.profiles[profile.symbol] = profile
         self._counts = {"positions_checked": 0, "exit_attempts": 0, "exit_fills": 0, "blocked": 0, "errors": 0}
         self._last_result: dict[str, Any] | None = None

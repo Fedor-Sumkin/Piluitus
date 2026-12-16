@@ -10,7 +10,7 @@
   "APP_HOST": "0.0.0.0",
   "APP_PORT": "5813",
   "FUTURES_PAPER": {
-    "enabled": false,
+    "enabled": true,
     "starting_equity": 50000,
     "risk_per_trade_pct": 0.0025,
     "max_daily_loss_pct": 0.01,
@@ -25,11 +25,60 @@
       "verified": true
     },
     "fees": {},
-    "execution_profiles": {},
-    "exit_profiles": {},
+    "execution_profiles": {
+      "SIH7@RTSX": {
+        "stop_distance_ticks": 12,
+        "slippage_ticks_per_side": "1",
+        "latency_ms": "250",
+        "adverse_selection_ticks": 1,
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION_2026-12-16",
+        "verified": false,
+        "provisional": true
+      },
+      "CRH7@RTSX": {
+        "stop_distance_ticks": 12,
+        "slippage_ticks_per_side": "1",
+        "latency_ms": "250",
+        "adverse_selection_ticks": 1,
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION_2026-12-16",
+        "verified": false,
+        "provisional": true
+      }
+    },
+    "exit_profiles": {
+      "SIH7@RTSX": {
+        "stop_distance_ticks": 12,
+        "take_profit_r": "2",
+        "breakeven_arm_r": "1",
+        "breakeven_buffer_ticks": 1,
+        "trailing_arm_r": "1.5",
+        "trailing_distance_r": "1",
+        "partial_profit_arm_r": "1.5",
+        "partial_profit_fraction": "0.5",
+        "retry_interval_sec": "1",
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION_2026-12-16",
+        "verified": false,
+        "provisional": true
+      },
+      "CRH7@RTSX": {
+        "stop_distance_ticks": 12,
+        "take_profit_r": "2",
+        "breakeven_arm_r": "1",
+        "breakeven_buffer_ticks": 1,
+        "trailing_arm_r": "1.5",
+        "trailing_distance_r": "1",
+        "partial_profit_arm_r": "1.5",
+        "partial_profit_fraction": "0.5",
+        "retry_interval_sec": "1",
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION_2026-12-16",
+        "verified": false,
+        "provisional": true
+      }
+    },
     "allowed_mics": [
       "RTSX"
-    ]
+    ],
+    "allow_provisional_profiles": true
   },
   "FUTURES_SESSIONS": {},
   "FUTURES_MARKET_DATA": {
@@ -41,12 +90,15 @@
     "max_exchange_future_skew_sec": 2,
     "queue_capacity": 5000,
     "max_queue_depth_for_ready": 100,
-    "diagnostic_symbols": [],
+    "diagnostic_symbols": [
+      "SIH7@RTSX",
+      "CRH7@RTSX"
+    ],
     "diagnostics_storage_path": "",
     "research_journal_path": "logs/futures/research.sqlite3",
     "research_journal_queue_capacity": 20000,
     "research_journal_batch_size": 250,
-    "research_journal_flush_interval_sec": 1.0,
+    "research_journal_flush_interval_sec": 1,
     "research_journal_retention_days": 30,
     "research_journal_max_file_bytes": 15728640,
     "system_metrics_interval_sec": 15,
@@ -57,14 +109,16 @@
     "paper_soak_max_sample_gap_sec": 15,
     "paper_soak_min_contracts": 2,
     "automatic_start": true,
-    "auto_start_paper": true,
+    "auto_start_paper": false,
     "auto_start_min_strategy_contracts": 1,
     "auto_subscribe": true,
     "auto_subscribe_max_symbols": 15,
     "connection_retry_interval_sec": 10,
     "metadata_refresh_interval_sec": 21600,
     "session_refresh_interval_sec": 300,
-    "automation_poll_interval_sec": 5
+    "automation_poll_interval_sec": 5,
+    "allow_provisional_contract_units": true
   },
-  "FUTURES_ORDER_FLOW_UNITS": {}
+  "FUTURES_ORDER_FLOW_UNITS": {},
+  "FUTURES_FINAM_DEMO": false
 }

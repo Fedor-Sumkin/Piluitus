@@ -85,6 +85,11 @@ class FuturesContractSpec:
     price_cost: Decimal | None = None
     price_cost_source: str = "unknown"
     metadata_conflicts: tuple[str, ...] = ()
+    exchange_buy_sell_fee: Decimal | None = None
+    exchange_scalper_fee: Decimal | None = None
+    exchange_negotiated_fee: Decimal | None = None
+    exchange_exercise_fee: Decimal | None = None
+    exchange_fee_source: str = "unknown"
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -135,6 +140,23 @@ class FuturesContractSpec:
             value = getattr(self, name)
             if value is not None:
                 object.__setattr__(self, name, as_decimal(value, field_name=name))
+        for name in (
+            "exchange_buy_sell_fee", "exchange_scalper_fee",
+            "exchange_negotiated_fee", "exchange_exercise_fee",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                try:
+                    parsed_fee = Decimal(str(value))
+                except (InvalidOperation, TypeError, ValueError):
+                    raise ValueError(f"{name} must be a decimal number") from None
+                if not parsed_fee.is_finite() or parsed_fee < 0:
+                    raise ValueError(f"{name} must be finite and non-negative")
+                object.__setattr__(self, name, parsed_fee)
+        object.__setattr__(
+            self, "exchange_fee_source",
+            str(self.exchange_fee_source or "unknown").strip(),
+        )
 
         bands = tuple(self.price_tick_bands or ())
         if any(not isinstance(band, PriceTickBand) for band in bands):
@@ -192,6 +214,15 @@ class FuturesContractSpec:
     @property
     def has_margin_spec(self) -> bool:
         return self.initial_margin_long is not None and self.initial_margin_short is not None
+
+    @property
+    def has_verified_exchange_fees(self) -> bool:
+        source = self.exchange_fee_source.lower()
+        return (
+            self.exchange_buy_sell_fee is not None
+            and self.exchange_scalper_fee is not None
+            and source not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
+        )
 
     def price_tick_for(self, price: Decimal | int | str) -> Decimal | None:
         """Return the verified tick for a price, or None outside configured bands."""

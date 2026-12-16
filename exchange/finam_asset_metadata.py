@@ -945,6 +945,21 @@ class FinamAssetMetadataMixin:
                     "MOEX futures specification invalid for %s; entry validation will fail closed.",
                     symbol,
                 )
+            if moex is not None:
+                try:
+                    spec = replace(
+                        spec,
+                        exchange_buy_sell_fee=moex.get("buy_sell_fee"),
+                        exchange_scalper_fee=moex.get("scalper_fee"),
+                        exchange_negotiated_fee=moex.get("negotiated_fee"),
+                        exchange_exercise_fee=moex.get("exercise_fee"),
+                        exchange_fee_source="MOEX_ISS_FORTS_RFUD",
+                    )
+                except (TypeError, ValueError):
+                    logger.warning(
+                        "MOEX exchange-fee metadata invalid for %s; PAPER fee readiness remains blocked.",
+                        symbol,
+                    )
             return spec, None
 
         total_candidates = len(futures)

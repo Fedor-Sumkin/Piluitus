@@ -16,6 +16,27 @@ from futures.contracts import FuturesContractSpec
 PAPER_FEE_CURRENCY = "RUB"
 
 
+def exchange_fee_schedule_for_contract(
+    contract: FuturesContractSpec,
+) -> dict[str, object] | None:
+    """Build conservative per-fill exchange fees from the exact MOEX ISS row."""
+    if not isinstance(contract, FuturesContractSpec) or not contract.has_verified_exchange_fees:
+        return None
+    buy_sell = contract.exchange_buy_sell_fee
+    scalper = contract.exchange_scalper_fee
+    if buy_sell is None or scalper is None:
+        return None
+    per_execution = max(buy_sell, scalper)
+    return {
+        "currency": PAPER_FEE_CURRENCY,
+        "round_trip_per_contract": str(per_execution * Decimal("2")),
+        "execution_per_contract": str(per_execution),
+        "exit_per_contract": str(per_execution),
+        "source": "MOEX_ISS_FORTS_RFUD_BUYSELLFEE_SCALPERFEE_UPPER_BOUND",
+        "verified": True,
+    }
+
+
 class FuturesPaperPolicyError(ValueError):
     """Raised when futures PAPER policy is missing, unsafe or malformed."""
 
@@ -95,6 +116,7 @@ class FuturesPaperRiskConfig:
     broker_commission_rate: Decimal = Decimal("0")
     broker_commission_source: str = ""
     broker_commission_verified: bool = False
+    allow_provisional_profiles: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.fees, Mapping):
@@ -121,6 +143,9 @@ class FuturesPaperRiskConfig:
         broker_source = str(broker_raw.get("source", "")).strip()
         broker_currency = str(broker_raw.get("currency", "")).strip().upper()
         broker_verified = broker_raw.get("verified") is True
+        allow_provisional_profiles = raw.get("allow_provisional_profiles", False)
+        if not isinstance(allow_provisional_profiles, bool):
+            raise FuturesPaperPolicyError("allow_provisional_profiles must be boolean")
         if broker_rate > 0 and (
             broker_mode != "TURNOVER_RATE"
             or broker_currency != PAPER_FEE_CURRENCY
@@ -136,6 +161,7 @@ class FuturesPaperRiskConfig:
             return cls(
                 False, None, None, None, None, None, None, {},
                 broker_rate, broker_source, broker_verified,
+                allow_provisional_profiles,
             )
 
         required = (
@@ -168,6 +194,7 @@ class FuturesPaperRiskConfig:
             broker_commission_rate=broker_rate,
             broker_commission_source=broker_source,
             broker_commission_verified=broker_verified,
+            allow_provisional_profiles=allow_provisional_profiles,
         )
 
     def fee_for(self, symbol: str) -> FuturesPaperFeeSchedule:
