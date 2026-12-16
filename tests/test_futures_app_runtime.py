@@ -1784,3 +1784,52 @@ def test_runtime_rejects_malformed_optional_trade_fields_before_feed_acceptance(
     assert counters["received"] == 1
     assert counters["accepted"] == 0
     assert counters["malformed"] == 1
+
+def test_failed_finam_schedule_refresh_invalidates_stale_verified_profile():
+    from futures.session_calendar import FuturesSessionCalendar
+
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol):
+            if symbol == "RIH7@RTSX":
+                raise TimeoutError("Finam schedule timeout")
+            return {
+                "symbol": symbol,
+                "sessions": [{
+                    "type": "TRADE",
+                    "interval": {
+                        "start_time": "2026-12-15T10:00:00+03:00",
+                        "end_time": "2026-12-15T18:50:00+03:00",
+                    },
+                }],
+            }
+
+    runtime = FuturesRuntime()
+    runtime.broker = ScheduleBroker()
+    runtime._connected = True
+    stale = {
+        "timezone": "Europe/Moscow",
+        "source": "FINAM_ASSET_SCHEDULE",
+        "verified": True,
+        "weekly_sessions": {},
+        "holidays": [],
+        "special_sessions": {
+            "2026-12-15": [{"start": "10:00", "end": "18:50"}],
+        },
+    }
+    runtime._session_calendars = {
+        "RIH7@RTSX": stale,
+        "SIH7@RTSX": stale,
+    }
+
+    result = asyncio.run(runtime._refresh_finam_session_calendars(
+        ("RIH7@RTSX", "SIH7@RTSX")
+    ))
+
+    assert result["loaded"] == 1
+    assert result["blocked"] == 1
+    assert "RIH7@RTSX" not in runtime._session_calendars
+    assert "SIH7@RTSX" in runtime._session_calendars
+    assert FuturesSessionCalendar(runtime._session_calendars).profile_status(
+        "RIH7@RTSX"
+    )["reason"] == "SESSION_CALENDAR_MISSING"
+

@@ -508,6 +508,9 @@ class FuturesRuntime:
         for symbol, outcome in zip(requested, outcomes):
             if isinstance(outcome, BaseException):
                 blocked.append({"symbol": symbol, "reason": type(outcome).__name__})
+                existing = profiles.get(symbol)
+                if isinstance(existing, Mapping) and existing.get("source") == "FINAM_ASSET_SCHEDULE":
+                    profiles.pop(symbol, None)
                 continue
             result_symbol, profile, reason = outcome
             if profile is not None:
