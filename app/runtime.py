@@ -6,6 +6,7 @@ import json
 import logging
 import time
 import threading
+from dataclasses import asdict, is_dataclass
 from functools import wraps
 from math import isfinite
 from typing import Any, Callable, Mapping
@@ -1029,9 +1030,11 @@ class FuturesRuntime:
                 self.research_journal.record_paper_event("RESEARCH_OBSERVATION", {
                     "symbol": symbol,
                     "observation_status": observation.status,
-                    "paper_result": result if isinstance(result, Mapping) else (
-                        {"status": getattr(result, "status", None),
-                         "reasons": list(getattr(result, "reasons", ()) or ())}
+                    "paper_result": (
+                        asdict(result) if is_dataclass(result)
+                        else dict(result) if isinstance(result, Mapping)
+                        else {"status": getattr(result, "status", None),
+                              "reasons": list(getattr(result, "reasons", ()) or ())}
                         if result is not None else None
                     ),
                     "worker_status": self.paper_worker.status(),
