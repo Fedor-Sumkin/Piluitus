@@ -37,6 +37,7 @@
     "research_journal_batch_size": 250,
     "research_journal_flush_interval_sec": 1.0,
     "research_journal_retention_days": 30,
+    "research_journal_max_file_bytes": 15728640,
     "system_metrics_interval_sec": 15,
     "max_diagnostic_contract_rows": 100,
     "paper_state_database_path": "data/futures/paper_state.sqlite3",
