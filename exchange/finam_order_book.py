@@ -378,6 +378,70 @@ class FinamOrderBookMixin:
             })
         return result
 
+    async def refresh_order_book_snapshot(self, ticker: str, queue: asyncio.Queue) -> bool:
+        """Fetch a coherent control snapshot; REST sizes remain informational only."""
+        symbol = str(ticker or "").strip().upper().split("@")[0]
+        if not symbol:
+            return False
+        book = await self.get_ticker_order_book(symbol)
+        if not isinstance(book, dict):
+            return False
+
+        def _levels(raw: object) -> list[dict[str, float]]:
+            result: list[dict[str, float]] = []
+            if not isinstance(raw, list):
+                return result
+            for row in raw:
+                if not isinstance(row, dict):
+                    continue
+                price = self._decimal(row.get("price"))
+                size = self._decimal(row.get("size", row.get("quantity", row.get("volume"))))
+                if price > 0.0 and size > 0.0:
+                    result.append({"price": price, "size": size})
+            return result
+
+        bids = _levels(book.get("bids"))
+        asks = _levels(book.get("asks"))
+        if not bids or not asks:
+            logger.warning("Finam REST snapshot %s: нет обеих сторон BBO; старое состояние не заменяем.", symbol)
+            return False
+        best_bid = max(row["price"] for row in bids)
+        best_ask = min(row["price"] for row in asks)
+        if best_bid <= 0.0 or best_ask < best_bid:
+            logger.warning(
+                "Finam REST snapshot %s отклонён: некогерентный BBO Bid=%.6f Ask=%.6f.",
+                symbol, best_bid, best_ask,
+            )
+            return False
+
+        # REST does not expose a trustworthy exchange-event timestamp in this
+        # adapter. Its receive time must never be promoted to a fresh WS event:
+        # doing so would mutate the delta chain and could manufacture an
+        # executable BBO. Keep this snapshot strictly diagnostic.
+        mid = (best_bid + best_ask) / 2.0
+        spread_pct = ((best_ask - best_bid) / mid * 100.0) if mid > 0.0 else math.inf
+        state = self._order_book_state.get(symbol, {})
+        ws_bids = state.get("bids", {}) if isinstance(state, dict) else {}
+        ws_asks = state.get("asks", {}) if isinstance(state, dict) else {}
+        ws_bid = max(ws_bids) if isinstance(ws_bids, dict) and ws_bids else 0.0
+        ws_ask = min(ws_asks) if isinstance(ws_asks, dict) and ws_asks else 0.0
+        if ws_bid > 0.0 and ws_ask >= ws_bid and ws_ask > 0.0:
+            bid_delta_pct = (best_bid - ws_bid) / ws_bid * 100.0
+            ask_delta_pct = (best_ask - ws_ask) / ws_ask * 100.0
+            ws_text = (
+                f"WS Bid={ws_bid:.6f} Ask={ws_ask:.6f}; "
+                f"REST-vs-WS delta Bid={bid_delta_pct:+.3f}% Ask={ask_delta_pct:+.3f}%"
+            )
+        else:
+            ws_text = "WS BBO=нет"
+        logger.warning(
+            "📚 [ORDER_BOOK REST CONTROL] %s: REST Bid=%.6f Ask=%.6f spread=%.3f%%; %s; "
+            "снимок только диагностический: не помещён в торговую очередь, "
+            "не изменяет WS delta-chain, подтверждения BBO или таймеры свежести.",
+            symbol, best_bid, best_ask, spread_pct, ws_text,
+        )
+        return True
+
     def _extract_order_book_updates(self, envelope: dict) -> list[dict[str, Any]]:
         """Apply Finam ORDER_BOOK level updates and return current top-of-book states.
 
