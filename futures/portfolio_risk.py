@@ -97,9 +97,13 @@ def mark_to_market_portfolio(
     starting_equity: Decimal | str | int | float,
     now_monotonic: float,
     max_book_age_sec: float = 1.5,
+    broker_commission_rate: Decimal | str | int | float = Decimal("0"),
 ) -> FuturesPortfolioSnapshot:
     """Value longs at best bid and shorts at best ask; never use mid-price."""
     capital = _decimal(starting_equity, "starting_equity", positive=True)
+    broker_rate = _decimal(broker_commission_rate, "broker_commission_rate")
+    if broker_rate > 1:
+        raise FuturesPortfolioRiskError("broker_commission_rate must be in [0, 1]")
     if not isfinite(float(now_monotonic)) or not isfinite(float(max_book_age_sec)) or max_book_age_sec <= 0:
         raise FuturesPortfolioRiskError("monotonic time and max_book_age_sec must be finite and valid")
 
@@ -135,9 +139,20 @@ def mark_to_market_portfolio(
                 spec, position.average_entry_price, mark, position.quantity, position.side
             )
             fee_per_contract = _decimal(exit_fee_per_contract[symbol], f"{symbol}.exit_fee_per_contract")
+            broker_exit_fee = Decimal(0)
+            if broker_rate:
+                if (
+                    spec.currency != PAPER_ACCOUNT_CURRENCY
+                    or not spec.has_verified_price_cost
+                    or spec.price_cost is None or spec.price_cost <= 0
+                ):
+                    raise FuturesPortfolioRiskError(
+                        f"{symbol}: verified RUB price_cost is required for broker turnover commission"
+                    )
+                broker_exit_fee = mark * spec.price_cost * Decimal(position.quantity) * broker_rate
         except KeyError:
             raise FuturesPortfolioRiskError(f"{symbol}: explicit exit fee is missing") from None
-        exit_fee = fee_per_contract * position.quantity
+        exit_fee = fee_per_contract * position.quantity + broker_exit_fee
         net = gross - position.entry_fees_remaining - exit_fee
         marks.append(FuturesPositionMark(
             symbol=symbol, side=position.side, quantity=position.quantity,

@@ -92,6 +92,9 @@ class FuturesPaperRiskConfig:
     max_consecutive_losses: int | None
     max_open_positions: int | None
     fees: Mapping[str, FuturesPaperFeeSchedule]
+    broker_commission_rate: Decimal = Decimal("0")
+    broker_commission_source: str = ""
+    broker_commission_verified: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.fees, Mapping):
@@ -106,9 +109,34 @@ class FuturesPaperRiskConfig:
         if not isinstance(enabled, bool):
             raise FuturesPaperPolicyError("FUTURES_PAPER.enabled must be boolean")
 
+        broker_raw = raw.get("broker_commission", {})
+        if broker_raw is None:
+            broker_raw = {}
+        if not isinstance(broker_raw, Mapping):
+            raise FuturesPaperPolicyError("FUTURES_PAPER.broker_commission must be an object")
+        broker_rate = _decimal(broker_raw.get("rate", "0"), "broker_commission.rate")
+        if broker_rate > 1:
+            raise FuturesPaperPolicyError("broker_commission.rate must be a fraction in [0, 1]")
+        broker_mode = str(broker_raw.get("mode", "TURNOVER_RATE")).strip().upper()
+        broker_source = str(broker_raw.get("source", "")).strip()
+        broker_currency = str(broker_raw.get("currency", "")).strip().upper()
+        broker_verified = broker_raw.get("verified") is True
+        if broker_rate > 0 and (
+            broker_mode != "TURNOVER_RATE"
+            or broker_currency != PAPER_FEE_CURRENCY
+            or broker_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
+            or not broker_verified
+        ):
+            raise FuturesPaperPolicyError(
+                "broker turnover commission requires a verified RUB TURNOVER_RATE source"
+            )
+
         # A disabled configuration can be safely loaded before operator setup.
         if not enabled:
-            return cls(False, None, None, None, None, None, None, {})
+            return cls(
+                False, None, None, None, None, None, None, {},
+                broker_rate, broker_source, broker_verified,
+            )
 
         required = (
             "starting_equity", "risk_per_trade_pct", "max_daily_loss_pct",
@@ -137,6 +165,9 @@ class FuturesPaperRiskConfig:
             max_consecutive_losses=_positive_int(raw["max_consecutive_losses"], "max_consecutive_losses"),
             max_open_positions=_positive_int(raw["max_open_positions"], "max_open_positions"),
             fees=fees,
+            broker_commission_rate=broker_rate,
+            broker_commission_source=broker_source,
+            broker_commission_verified=broker_verified,
         )
 
     def fee_for(self, symbol: str) -> FuturesPaperFeeSchedule:
@@ -144,8 +175,59 @@ class FuturesPaperRiskConfig:
             raise FuturesPaperPolicyError("futures PAPER is disabled")
         fee = self.fees.get(str(symbol).strip().upper())
         if fee is None or not fee.verified or fee.currency != PAPER_FEE_CURRENCY:
-            raise FuturesPaperPolicyError(f"{symbol}: verified RUB fee schedule is missing")
+            raise FuturesPaperPolicyError(f"{symbol}: verified RUB exchange-fee schedule is missing")
         return fee
+
+    def broker_commission_for(
+        self, contract: FuturesContractSpec, price: Decimal | str | int | float,
+        quantity: int = 1,
+    ) -> Decimal:
+        """Calculate the verified tariff rate on actual RUB contract turnover."""
+        if self.broker_commission_rate == 0:
+            return Decimal(0)
+        if not self.broker_commission_verified or not self.broker_commission_source:
+            raise FuturesPaperPolicyError("broker turnover commission is not verified")
+        if not isinstance(contract, FuturesContractSpec) or contract.currency != PAPER_FEE_CURRENCY:
+            raise FuturesPaperPolicyError("broker turnover calculation requires a RUB contract")
+        if not contract.has_verified_price_cost or contract.price_cost is None or contract.price_cost <= 0:
+            raise FuturesPaperPolicyError(
+                f"{contract.symbol}: verified price_cost is required for turnover commission"
+            )
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+            raise FuturesPaperPolicyError("broker commission quantity must be a positive integer")
+        trade_price = _decimal(price, f"{contract.symbol}.turnover_price", positive=True)
+        return trade_price * contract.price_cost * Decimal(quantity) * self.broker_commission_rate
+
+    def round_trip_fee_estimate(
+        self, *, contract: FuturesContractSpec, entry_price: Decimal | str | int | float,
+        direction: str, stop_distance_ticks: int,
+        slippage_ticks_per_side: Decimal | str | int | float,
+    ) -> Decimal:
+        """Combine fixed exchange fees with a conservative entry/stop broker estimate."""
+        schedule = self.fee_for(contract.symbol)
+        estimate = schedule.round_trip_per_contract
+        if self.broker_commission_rate == 0:
+            return estimate
+        if (
+            not contract.has_verified_price_cost or contract.price_cost is None
+            or contract.price_cost <= 0 or contract.currency != PAPER_FEE_CURRENCY
+        ):
+            raise FuturesPaperPolicyError(
+                f"{contract.symbol}: verified RUB price_cost is required for turnover commission"
+            )
+        if direction not in {"BUY", "SELL"}:
+            raise FuturesPaperPolicyError("direction must be BUY or SELL")
+        if isinstance(stop_distance_ticks, bool) or not isinstance(stop_distance_ticks, int) or stop_distance_ticks <= 0:
+            raise FuturesPaperPolicyError("stop_distance_ticks must be a positive integer")
+        price = _decimal(entry_price, f"{contract.symbol}.entry_price", positive=True)
+        slippage = _decimal(slippage_ticks_per_side, "slippage_ticks_per_side")
+        max_tick = max((contract.price_tick, *(band.tick for band in contract.price_tick_bands)))
+        conservative_turnover_price_sum = (
+            Decimal(2) * price
+            + Decimal(stop_distance_ticks + 2 * int(slippage.to_integral_value(rounding=ROUND_CEILING))) * max_tick
+        )
+        estimate += conservative_turnover_price_sum * contract.price_cost * self.broker_commission_rate
+        return estimate
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +238,7 @@ class FuturesPaperSizingResult:
     estimated_total_risk: Decimal
     margin_per_contract: Decimal
     estimated_total_margin: Decimal
+    estimated_round_trip_fee_per_contract: Decimal
 
 
 def calculate_futures_paper_position_size(
@@ -180,6 +263,8 @@ def calculate_futures_paper_position_size(
     if not isinstance(contract, FuturesContractSpec):
         raise FuturesPaperPolicyError("contract must be a validated FuturesContractSpec")
     fees = config.fee_for(contract.symbol)
+    if config.broker_commission_rate and entry_price is None:
+        raise FuturesPaperPolicyError("entry_price is required for percentage turnover commission")
     if entry_price is None and contract.price_tick_bands:
         raise FuturesPaperPolicyError("entry_price is required for variable tick bands")
     entry_tick_value = contract.tick_value_for(entry_price if entry_price is not None else "1")
@@ -200,9 +285,16 @@ def calculate_futures_paper_position_size(
     if margin is None:
         raise FuturesPaperPolicyError("verified side-specific initial margin is required")
     available = _decimal(available_margin, "available_margin")
+    estimated_round_trip_fee = config.round_trip_fee_estimate(
+        contract=contract,
+        entry_price=entry_price if entry_price is not None else "1",
+        direction=direction,
+        stop_distance_ticks=stop_distance_ticks,
+        slippage_ticks_per_side=slippage,
+    )
     per_contract_risk = (
         Decimal(stop_distance_ticks) * entry_tick_value
-        + fees.round_trip_per_contract
+        + estimated_round_trip_fee
         + Decimal(2) * slippage * entry_tick_value
     )
     if per_contract_risk <= 0:
@@ -225,4 +317,5 @@ def calculate_futures_paper_position_size(
         estimated_total_risk=per_contract_risk * quantity,
         margin_per_contract=margin,
         estimated_total_margin=margin * quantity,
+        estimated_round_trip_fee_per_contract=estimated_round_trip_fee,
     )

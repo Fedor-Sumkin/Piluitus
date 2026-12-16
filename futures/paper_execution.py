@@ -184,10 +184,19 @@ def simulate_futures_market_order(
     adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
     slippage_ticks: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
+    broker_commission_rate: Decimal | str | int | float = Decimal("0"),
 ) -> FuturesPaperExecutionReport:
-    """Sweep depth; round fractional slippage up to a tradable whole tick."""
+    """Sweep depth; apply fixed exchange fees and broker rate to each actual fill."""
     latency, adverse, slippage = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, slippage_ticks, now_monotonic, max_book_age_sec)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
+    broker_rate = _decimal(broker_commission_rate, "broker_commission_rate", non_negative=True)
+    if broker_rate > 1:
+        raise FuturesPaperExecutionError("broker_commission_rate must be in [0, 1]")
+    if broker_rate and (
+        spec.currency != "RUB" or not spec.has_verified_price_cost
+        or spec.price_cost is None or spec.price_cost <= 0
+    ):
+        raise FuturesPaperExecutionError("verified RUB price_cost is required for broker turnover commission")
     levels = book.asks if side == "BUY" else book.bids
     remaining = quantity
     fills: list[FuturesPaperFill] = []
@@ -207,7 +216,10 @@ def simulate_futures_market_order(
         final_tick = spec.price_tick_for(adjusted_price)
         if adjusted_price <= 0 or final_tick is None or adjusted_price % final_tick != 0:
             raise FuturesPaperExecutionError("execution-adjusted fill price is invalid for its price band")
-        fills.append(FuturesPaperFill(take, adjusted_price, fee * take, "BOOK_DEPTH_WITH_EXECUTION_COSTS"))
+        fill_fee = fee * take
+        if broker_rate:
+            fill_fee += adjusted_price * spec.price_cost * Decimal(take) * broker_rate
+        fills.append(FuturesPaperFill(take, adjusted_price, fill_fee, "BOOK_DEPTH_WITH_EXECUTION_COSTS"))
         remaining -= take
     reason = "DEPTH_EXHAUSTED" if remaining else "DEPTH_FILLED"
     return _report(spec, side, quantity, fills, latency, adverse, slippage, reason)
@@ -226,6 +238,7 @@ def simulate_futures_passive_limit_fill(
     now_monotonic: float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
+    broker_commission_rate: Decimal | str | int | float = Decimal("0"),
 ) -> FuturesPaperExecutionReport:
     """Fill a resting limit only from observed prints beyond explicit queue ahead.
 
@@ -236,6 +249,14 @@ def simulate_futures_passive_limit_fill(
     queue = _decimal(queue_ahead, "queue_ahead", non_negative=True)
     traded = _decimal(traded_volume_at_price, "traded_volume_at_price", non_negative=True)
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
+    broker_rate = _decimal(broker_commission_rate, "broker_commission_rate", non_negative=True)
+    if broker_rate > 1:
+        raise FuturesPaperExecutionError("broker_commission_rate must be in [0, 1]")
+    if broker_rate and (
+        spec.currency != "RUB" or not spec.has_verified_price_cost
+        or spec.price_cost is None or spec.price_cost <= 0
+    ):
+        raise FuturesPaperExecutionError("verified RUB price_cost is required for broker turnover commission")
     limit_tick = spec.price_tick_for(limit)
     if limit_tick is None:
         raise FuturesPaperExecutionError("limit_price is outside verified price tick bands")
@@ -251,6 +272,9 @@ def simulate_futures_passive_limit_fill(
         raise FuturesPaperExecutionError("queue and traded volume must be whole contract quantities")
     fillable = max(Decimal(0), traded - queue)
     filled = min(quantity, int(fillable))
-    fills = [FuturesPaperFill(filled, limit, fee * filled, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
+    total_fill_fee = fee * filled
+    if filled and broker_rate:
+        total_fill_fee += limit * spec.price_cost * Decimal(filled) * broker_rate
+    fills = [FuturesPaperFill(filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"
     return _report(spec, side, quantity, fills, latency, Decimal(0), Decimal(0), reason)
