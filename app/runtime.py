@@ -16,6 +16,7 @@ from exchange.finam_client import FinamBrokerClient
 from futures.contract_registry import FuturesContractRegistry
 from futures.research import FuturesResearchShadow
 from futures.research_diagnostics import FuturesResearchDiagnostics
+from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.session_calendar import FuturesSessionCalendar, finam_schedule_to_calendar_profile
@@ -271,7 +272,18 @@ class FuturesRuntime:
         self.units, self._invalid_unit_mappings = validate_order_flow_units(order_flow_units)
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
-        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
+        journal_path = str(self._market_data_config.get("research_journal_path", "logs/futures/research.sqlite3") or "").strip()
+        self.research_journal = FuturesResearchJournal(
+            journal_path or "logs/futures/research.sqlite3",
+            queue_capacity=positive_config_integer("research_journal_queue_capacity", 20000),
+            batch_size=positive_config_integer("research_journal_batch_size", 250),
+            flush_interval_sec=self._market_data_config.get("research_journal_flush_interval_sec", 1.0),
+            retention_days=positive_config_integer("research_journal_retention_days", 30),
+        )
+        self.research_journal.start()
+        self._system_metrics_interval_sec = max(5.0, float(self._market_data_config.get("system_metrics_interval_sec", 15)))
+        self._last_system_metrics_monotonic = 0.0
+        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "logs/futures/volume_diagnostics.sqlite3") or "").strip()
         try:
             max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
         except (TypeError, ValueError, OverflowError):
