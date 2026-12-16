@@ -283,7 +283,7 @@ class FuturesRuntime:
         self.research_journal.start()
         self._system_metrics_interval_sec = max(5.0, float(self._market_data_config.get("system_metrics_interval_sec", 15)))
         self._last_system_metrics_monotonic = 0.0
-        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "logs/futures/volume_diagnostics.sqlite3") or "").strip()
+        volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
         try:
             max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
         except (TypeError, ValueError, OverflowError):
