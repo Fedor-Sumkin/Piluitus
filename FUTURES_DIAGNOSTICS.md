@@ -10,9 +10,6 @@ archive for analysis. Do not copy `.env`, JWTs, account credentials, or other se
   Rotation: 15 MiB per file, three backups.
 - `research.sqlite3` — durable research journal written by a dedicated background thread
   using bounded queueing and batched SQLite WAL transactions.
-- `volume_diagnostics.sqlite3` — reserved for older volume summaries. New raw book/trade
-  evidence is persisted in `research.sqlite3`; synchronous volume-diagnostic persistence
-  is disabled on the market-data hot path.
 - SQLite WAL/SHM sidecars may exist while the process is running. Stop the agent cleanly
   before copying the database so the writer can flush and close.
 
