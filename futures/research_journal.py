@@ -1,18 +1,16 @@
-"""Durable, non-blocking research journal for the isolated Futures runtime.
-
-The market-data path only performs a bounded queue put. SQLite serialization and
-writes happen on a dedicated worker thread in batched transactions.
-"""
+"""Bounded asynchronous SQLite research journal with 15 MiB rotating shards."""
 from __future__ import annotations
 
 from collections import Counter, deque
 from datetime import datetime, timezone
+import heapq
 import json
 import logging
 import math
 import os
 from pathlib import Path
 import queue
+import re
 import sqlite3
 import threading
 import time
@@ -20,6 +18,8 @@ from typing import Any, Mapping
 
 logger = logging.getLogger("Piluitus.FuturesDiagnostics")
 _SECRET_PARTS = ("token", "secret", "password", "authorization", "api_key", "private_key")
+_DEFAULT_MAX_FILE_BYTES = 15 * 1024 * 1024
+_SQLITE_PAGE_BYTES = 4096
 
 
 def _utc_now() -> str:
@@ -37,10 +37,10 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
         result = {}
         for key, item in value.items():
             name = str(key)
-            if any(part in name.lower() for part in _SECRET_PARTS):
-                result[name] = "<redacted>"
-            else:
-                result[name] = _json_safe(item, depth=depth + 1)
+            result[name] = (
+                "<redacted>" if any(part in name.lower() for part in _SECRET_PARTS)
+                else _json_safe(item, depth=depth + 1)
+            )
         return result
     if isinstance(value, (list, tuple, deque)):
         return [_json_safe(item, depth=depth + 1) for item in list(value)[:10000]]
@@ -53,7 +53,11 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
 
 
 class FuturesResearchJournal:
-    """Bounded asynchronous SQLite journal with explicit loss accounting."""
+    """Append-only diagnostic journal split into strictly size-bounded SQLite files.
+
+    Files are named research_000001.sqlite3, research_000002.sqlite3, etc.
+    Existing unsplit research.sqlite3 databases are migrated before new writes.
+    """
 
     TABLES = {
         "market_events": """CREATE TABLE IF NOT EXISTS market_events (
@@ -79,11 +83,20 @@ class FuturesResearchJournal:
             level TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL
         )""",
     }
+    INDEXES = (
+        "CREATE INDEX IF NOT EXISTS idx_market_symbol_time ON market_events(symbol,recorded_at)",
+        "CREATE INDEX IF NOT EXISTS idx_market_type_time ON market_events(event_type,recorded_at)",
+        "CREATE INDEX IF NOT EXISTS idx_decisions_symbol_time ON strategy_decisions(symbol,recorded_at)",
+        "CREATE INDEX IF NOT EXISTS idx_decisions_status_time ON strategy_decisions(status,recorded_at)",
+        "CREATE INDEX IF NOT EXISTS idx_paper_symbol_time ON paper_events(symbol,recorded_at)",
+        "CREATE INDEX IF NOT EXISTS idx_metrics_component_time ON system_metrics(component,recorded_at)",
+    )
 
     def __init__(
         self, storage_path: str | Path = "logs/futures/research.sqlite3", *,
         queue_capacity: int = 20000, batch_size: int = 250,
         flush_interval_sec: float = 1.0, retention_days: int = 30,
+        max_file_bytes: int = _DEFAULT_MAX_FILE_BYTES,
     ) -> None:
         if isinstance(queue_capacity, bool) or not isinstance(queue_capacity, int) or queue_capacity < 1:
             raise ValueError("queue_capacity must be a positive integer")
@@ -93,7 +106,11 @@ class FuturesResearchJournal:
             raise ValueError("flush_interval_sec must be finite and positive")
         if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
             raise ValueError("retention_days must be a positive integer")
+        if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int) or max_file_bytes < 65536:
+            raise ValueError("max_file_bytes must be an integer of at least 65536 bytes")
         self.path = Path(storage_path).expanduser()
+        self.max_file_bytes = max_file_bytes
+        self.max_pages = max_file_bytes // _SQLITE_PAGE_BYTES
         self.queue: queue.Queue = queue.Queue(maxsize=queue_capacity)
         self.batch_size = batch_size
         self.flush_interval_sec = float(flush_interval_sec)
@@ -107,6 +124,24 @@ class FuturesResearchJournal:
         self._started = False
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
+        self._connection: sqlite3.Connection | None = None
+        self._active_index = 0
+        self._active_row_count = 0
+
+    def _shard_path(self, index: int) -> Path:
+        return self.path.with_name(f"{self.path.stem}_{index:06d}{self.path.suffix or '.sqlite3'}")
+
+    def _list_shards(self) -> list[tuple[int, Path]]:
+        pattern = re.compile(
+            rf"^{re.escape(self.path.stem)}_(\d{{6}}){re.escape(self.path.suffix or '.sqlite3')}$"
+        )
+        found = []
+        if self.path.parent.exists():
+            for candidate in self.path.parent.iterdir():
+                match = pattern.match(candidate.name)
+                if match and candidate.is_file():
+                    found.append((int(match.group(1)), candidate))
+        return sorted(found)
 
     def start(self) -> None:
         with self._lock:
@@ -119,7 +154,9 @@ class FuturesResearchJournal:
             )
             self._thread.start()
         self.record_runtime_event("INFO", "JOURNAL_STARTED", {
-            "database": str(self.path), "retention_days": self.retention_days,
+            "database_pattern": str(self._shard_path(1)),
+            "max_file_bytes": self.max_file_bytes,
+            "retention_days": self.retention_days,
             "queue_capacity": self.queue.maxsize,
         })
 
@@ -138,6 +175,21 @@ class FuturesResearchJournal:
                 self._counts["queue_dropped"] += 1
             return False
 
+    @staticmethod
+    def _event_timestamp(event: Mapping[str, Any], kind: str) -> str | None:
+        value = event.get("timestamp") or event.get("datetime") or event.get("time")
+        if value in (None, "") and kind == "ORDER_BOOK":
+            value = event.get("order_book_timestamp")
+        if value in (None, ""):
+            return None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                if math.isfinite(float(value)) and float(value) > 0:
+                    return datetime.fromtimestamp(float(value), timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            except (OverflowError, OSError, ValueError):
+                return None
+        return str(value)
+
     def record_market_event(self, event: Mapping[str, Any], outcome: str = "CONSUMER_RECEIVED") -> bool:
         if not isinstance(event, Mapping):
             return False
@@ -152,10 +204,11 @@ class FuturesResearchJournal:
             pass
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").upper()
         kind = str(event.get("event_type") or "UNKNOWN").upper()
-        event_at = event.get("timestamp") or event.get("datetime") or event.get("time")
-        values = (_utc_now(), str(event_at) if event_at is not None else None,
-                  symbol[:128], kind[:64], str(outcome)[:64],
-                  json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        event_at = self._event_timestamp(event, kind)
+        values = (
+            _utc_now(), event_at, symbol[:128], kind[:64], str(outcome)[:64],
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        )
         return self._submit("market_events", values)
 
     def record_strategy_decision(self, observation: Any) -> bool:
@@ -208,41 +261,240 @@ class FuturesResearchJournal:
 
     @staticmethod
     def _insert(connection: sqlite3.Connection, table: str, rows: list[tuple[Any, ...]]) -> None:
-        if table == "market_events":
-            connection.executemany(
-                "INSERT INTO market_events(recorded_at,event_at,symbol,event_type,outcome,payload_json) VALUES(?,?,?,?,?,?)", rows)
-        elif table == "strategy_decisions":
-            connection.executemany(
-                "INSERT INTO strategy_decisions(recorded_at,symbol,status,reason,payload_json) VALUES(?,?,?,?,?)", rows)
-        elif table == "paper_events":
-            connection.executemany(
-                "INSERT INTO paper_events(recorded_at,symbol,event_type,payload_json) VALUES(?,?,?,?)", rows)
-        elif table == "system_metrics":
-            connection.executemany(
-                "INSERT INTO system_metrics(recorded_at,component,payload_json) VALUES(?,?,?)", rows)
-        elif table == "runtime_events":
-            connection.executemany(
-                "INSERT INTO runtime_events(recorded_at,level,event_type,payload_json) VALUES(?,?,?,?)", rows)
+        placeholders = ",".join("?" for _ in rows[0])
+        connection.executemany(f'INSERT INTO "{table}" VALUES ({placeholders})', rows)
 
-    def _writer_loop(self) -> None:
-        connection = None
+    def _open_shard(self, index: int, *, create: bool) -> sqlite3.Connection:
+        path = self._shard_path(index)
+        exists = path.exists()
+        if create and exists:
+            raise FileExistsError(path)
+        connection = sqlite3.connect(str(path), timeout=10.0)
         try:
-            connection = sqlite3.connect(str(self.path), timeout=10.0)
-            connection.execute("PRAGMA journal_mode=WAL")
+            if not exists:
+                connection.execute(f"PRAGMA page_size={_SQLITE_PAGE_BYTES}")
+            connection.execute("PRAGMA journal_mode=DELETE")
             connection.execute("PRAGMA synchronous=NORMAL")
             connection.execute("PRAGMA busy_timeout=10000")
+            actual_page_size = int(connection.execute("PRAGMA page_size").fetchone()[0])
+            limit_pages = max(1, self.max_file_bytes // actual_page_size)
+            current_pages = int(connection.execute("PRAGMA page_count").fetchone()[0])
+            if current_pages > limit_pages:
+                raise RuntimeError("EXISTING_RESEARCH_SHARD_EXCEEDS_CONFIGURED_SIZE_LIMIT")
+            connection.execute(f"PRAGMA max_page_count={limit_pages}")
             for statement in self.TABLES.values():
                 connection.execute(statement)
-            for index in (
-                "CREATE INDEX IF NOT EXISTS idx_market_symbol_time ON market_events(symbol,recorded_at)",
-                "CREATE INDEX IF NOT EXISTS idx_market_type_time ON market_events(event_type,recorded_at)",
-                "CREATE INDEX IF NOT EXISTS idx_decisions_symbol_time ON strategy_decisions(symbol,recorded_at)",
-                "CREATE INDEX IF NOT EXISTS idx_decisions_status_time ON strategy_decisions(status,recorded_at)",
-                "CREATE INDEX IF NOT EXISTS idx_paper_symbol_time ON paper_events(symbol,recorded_at)",
-                "CREATE INDEX IF NOT EXISTS idx_metrics_component_time ON system_metrics(component,recorded_at)",
-            ):
-                connection.execute(index)
+            for statement in self.INDEXES:
+                connection.execute(statement)
             connection.commit()
+            if path.stat().st_size > self.max_file_bytes:
+                raise RuntimeError("RESEARCH_SHARD_SIZE_LIMIT_EXCEEDED")
+            return connection
+        except Exception:
+            connection.close()
+            raise
+
+    def _set_active(self, connection: sqlite3.Connection, index: int) -> None:
+        self._connection = connection
+        self._active_index = index
+        self._active_row_count = sum(
+            int(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+            for table in self.TABLES
+        )
+
+    def _rotate(self) -> None:
+        if self._connection is not None:
+            self._connection.commit()
+            self._connection.close()
+        next_index = self._active_index + 1
+        while self._shard_path(next_index).exists():
+            next_index += 1
+        connection = self._open_shard(next_index, create=True)
+        self._set_active(connection, next_index)
+        with self._lock:
+            self._counts["rotations"] += 1
+        logger.info(
+            "Futures research journal rotated: shard=%s max_bytes=%d",
+            self._shard_path(next_index).name, self.max_file_bytes,
+        )
+
+    @staticmethod
+    def _is_database_full(exc: sqlite3.Error) -> bool:
+        code = getattr(exc, "sqlite_errorcode", None)
+        return code == sqlite3.SQLITE_FULL or "database or disk is full" in str(exc).lower()
+
+    def _append_entries(self, entries: list[tuple[str, tuple[Any, ...]]]) -> None:
+        if not entries:
+            return
+        if self._connection is None:
+            raise RuntimeError("RESEARCH_JOURNAL_STORAGE_NOT_OPEN")
+        grouped: dict[str, list[tuple[Any, ...]]] = {}
+        for table, row in entries:
+            grouped.setdefault(table, []).append(row)
+        try:
+            self._connection.execute("BEGIN")
+            for table, rows in grouped.items():
+                self._insert(self._connection, table, rows)
+            self._connection.commit()
+            self._active_row_count += len(entries)
+        except sqlite3.Error as exc:
+            self._connection.rollback()
+            if not self._is_database_full(exc):
+                raise
+            if self._active_row_count > 0:
+                self._rotate()
+                self._append_entries(entries)
+                return
+            if len(entries) > 1:
+                midpoint = len(entries) // 2
+                self._append_entries(entries[:midpoint])
+                self._append_entries(entries[midpoint:])
+                return
+            raise RuntimeError("ONE_RESEARCH_EVENT_EXCEEDS_MAX_FILE_SIZE") from exc
+
+    def _migrate_legacy_database(self) -> None:
+        if not self.path.exists():
+            return
+        if self._list_shards():
+            # A prior interrupted migration is handled by the explicit marker below.
+            marker = self.path.with_suffix(self.path.suffix + ".migration")
+            if not marker.exists():
+                raise RuntimeError("LEGACY_AND_ROTATED_RESEARCH_DATABASES_BOTH_EXIST")
+        else:
+            marker = self.path.with_suffix(self.path.suffix + ".migration")
+
+        if marker.exists():
+            try:
+                start_index = int(marker.read_text(encoding="ascii").strip())
+            except (OSError, ValueError):
+                start_index = (self._list_shards()[-1][0] + 1) if self._list_shards() else 1
+            for index, shard in self._list_shards():
+                if index >= start_index:
+                    shard.unlink(missing_ok=True)
+        else:
+            existing = self._list_shards()
+            start_index = existing[-1][0] + 1 if existing else 1
+            marker.write_text(str(start_index), encoding="ascii")
+
+        source = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=30.0)
+        try:
+            check = source.execute("PRAGMA quick_check").fetchone()
+            if not check or check[0] != "ok":
+                raise RuntimeError("LEGACY_RESEARCH_DATABASE_INTEGRITY_CHECK_FAILED")
+            source_tables = {
+                row[0] for row in source.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            counts = {
+                table: int(source.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                for table in self.TABLES if table in source_tables
+            }
+            streams = []
+            for table, expected_schema in self.TABLES.items():
+                if table not in source_tables:
+                    continue
+                def rows_for_table(table_name: str = table):
+                    cursor = source.execute(f'SELECT * FROM "{table_name}" ORDER BY recorded_at,id')
+                    for row in cursor:
+                        yield (str(row[1]), table_name, tuple(row))
+                streams.append(rows_for_table())
+
+            if not self._list_shards():
+                connection = self._open_shard(start_index, create=True)
+                self._set_active(connection, start_index)
+            batch: list[tuple[str, tuple[Any, ...]]] = []
+            for _, table, row in heapq.merge(*streams, key=lambda item: item[0]):
+                batch.append((table, row))
+                if len(batch) >= self.batch_size:
+                    self._append_entries(batch)
+                    batch = []
+            if batch:
+                self._append_entries(batch)
+        except Exception:
+            for index, shard in self._list_shards():
+                if index >= start_index:
+                    try:
+                        shard.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            raise
+        finally:
+            source.close()
+
+        copied = {table: 0 for table in counts}
+        for _, shard in self._list_shards():
+            db = sqlite3.connect(f"file:{shard}?mode=ro", uri=True)
+            try:
+                for table in counts:
+                    copied[table] += int(db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+            finally:
+                db.close()
+        if copied != counts:
+            for index, shard in self._list_shards():
+                if index >= start_index:
+                    shard.unlink(missing_ok=True)
+            raise RuntimeError("LEGACY_RESEARCH_MIGRATION_ROW_COUNT_MISMATCH")
+
+        # Delete the original only after every table count is verified in its shards.
+        self.path.unlink()
+        Path(str(self.path) + "-wal").unlink(missing_ok=True)
+        Path(str(self.path) + "-shm").unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+        with self._lock:
+            self._counts["legacy_rows_migrated"] += sum(counts.values())
+        logger.info(
+            "Legacy Futures research database split into %d shards; rows=%s",
+            len(self._list_shards()), counts,
+        )
+
+    def _prepare_storage(self) -> None:
+        self._migrate_legacy_database()
+        shards = self._list_shards()
+        if not shards:
+            connection = self._open_shard(1, create=True)
+            self._set_active(connection, 1)
+            return
+        index, path = shards[-1]
+        if path.stat().st_size >= self.max_file_bytes:
+            index += 1
+            connection = self._open_shard(index, create=True)
+            self._set_active(connection, index)
+            return
+        connection = self._open_shard(index, create=False)
+        self._set_active(connection, index)
+
+    def _prune_retention(self, cutoff: str) -> None:
+        active_path = self._shard_path(self._active_index)
+        for _, path in self._list_shards():
+            connection = self._connection if path == active_path else sqlite3.connect(str(path), timeout=10.0)
+            close_after = path != active_path
+            try:
+                connection.execute("BEGIN")
+                for table in self.TABLES:
+                    connection.execute(f'DELETE FROM "{table}" WHERE recorded_at < ?', (cutoff,))
+                connection.commit()
+                remaining = sum(
+                    int(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                    for table in self.TABLES
+                )
+                if remaining == 0 and not close_after:
+                    continue
+                if remaining == 0 and close_after:
+                    connection.close()
+                    close_after = False
+                    path.unlink(missing_ok=True)
+                elif close_after and int(connection.execute("PRAGMA freelist_count").fetchone()[0]) > 0:
+                    connection.execute("VACUUM")
+            finally:
+                if close_after:
+                    connection.close()
+            if path == active_path:
+                self._active_row_count = remaining
+
+    def _writer_loop(self) -> None:
+        try:
+            self._prepare_storage()
             last_retention = time.monotonic()
             while not self._stopping.is_set() or not self.queue.empty():
                 try:
@@ -260,59 +512,80 @@ class FuturesResearchJournal:
                     batch.setdefault(item[0], []).append(item[1])
                 if batch:
                     started = time.perf_counter()
+                    row_count = sum(map(len, batch.values()))
                     try:
-                        connection.execute("BEGIN")
-                        for table, rows in batch.items():
-                            self._insert(connection, table, rows)
-                        connection.commit()
+                        entries = [
+                            (table, row)
+                            for table, rows in batch.items()
+                            for row in rows
+                        ]
+                        self._append_entries(entries)
                         elapsed = (time.perf_counter() - started) * 1000.0
                         with self._lock:
-                            self._counts["written"] += sum(map(len, batch.values()))
+                            self._counts["written"] += row_count
                             self._counts["batches"] += 1
                             self._latencies_ms.append(elapsed)
                             self._last_write_at = _utc_now()
                             self._last_error = None
-                    except sqlite3.Error as exc:
-                        connection.rollback()
+                    except Exception as exc:
                         with self._lock:
-                            self._counts["write_errors"] += sum(map(len, batch.values()))
+                            self._counts["write_errors"] += row_count
                             self._last_error = type(exc).__name__
                         logger.exception("Futures diagnostics batch write failed")
                     finally:
-                        for _ in range(sum(map(len, batch.values()))):
+                        for _ in range(row_count):
                             self.queue.task_done()
                 if time.monotonic() - last_retention >= 3600:
                     cutoff = datetime.fromtimestamp(
                         time.time() - self.retention_days * 86400, timezone.utc
                     ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-                    for table in self.TABLES:
-                        connection.execute(f"DELETE FROM {table} WHERE recorded_at < ?", (cutoff,))
-                    connection.commit()
+                    self._prune_retention(cutoff)
                     last_retention = time.monotonic()
         except Exception as exc:
             with self._lock:
                 self._last_error = type(exc).__name__
             logger.exception("Futures diagnostics writer stopped unexpectedly")
         finally:
-            if connection is not None:
-                connection.close()
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None
 
     def status(self) -> dict[str, Any]:
         with self._lock:
             samples = sorted(self._latencies_ms)
             event_samples = sorted(self._event_latencies_ms)
+
             def percentile(values: list[float], p: float) -> float | None:
                 if not values:
                     return None
                 return round(values[min(len(values) - 1, int(math.ceil(p * len(values)) - 1))], 3)
+
+            shards = self._list_shards()
+            active_path = self._shard_path(self._active_index) if self._active_index else None
+            try:
+                active_bytes = active_path.stat().st_size if active_path and active_path.exists() else 0
+            except OSError:
+                active_bytes = 0
             return {
                 "running": bool(self._started and self._thread and self._thread.is_alive()),
-                "database": str(self.path),
+                "database_pattern": str(self._shard_path(1)),
+                "active_database": str(active_path) if active_path else None,
+                "active_file_bytes": active_bytes,
+                "max_file_bytes": self.max_file_bytes,
+                "shard_count": len(shards),
                 "queue_depth": self.queue.qsize(),
                 "queue_capacity": self.queue.maxsize,
                 "counts": dict(self._counts),
-                "write_batch_ms": {"p50": percentile(samples, .50), "p95": percentile(samples, .95), "p99": percentile(samples, .99)},
-                "event_processing_ms": {"p50": percentile(event_samples, .50), "p95": percentile(event_samples, .95), "p99": percentile(event_samples, .99)},
+                "write_batch_ms": {
+                    "p50": percentile(samples, .50),
+                    "p95": percentile(samples, .95),
+                    "p99": percentile(samples, .99),
+                },
+                "event_processing_ms": {
+                    "p50": percentile(event_samples, .50),
+                    "p95": percentile(event_samples, .95),
+                    "p99": percentile(event_samples, .99),
+                },
                 "last_write_at": self._last_write_at,
                 "last_error": self._last_error,
             }
