@@ -348,6 +348,39 @@ class FuturesPaperStateStore:
             "margin_reserved": sum((Decimal(row["margin_reserved"]) for row in positions), Decimal(0)),
         }
 
+    def completed_trade_totals(self) -> dict[str, Decimal | int]:
+        """Return PnL/count from fully closed position cycles only."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT realized_pnl FROM trade_outcomes ORDER BY closed_at, close_fill_id"
+            ).fetchall()
+        total = sum((Decimal(row["realized_pnl"]) for row in rows), Decimal(0))
+        return {"count": len(rows), "realized_pnl": total}
+
+    def list_completed_trades(self, *, limit: int = 100) -> tuple[dict[str, str | int | None], ...]:
+        """Return the newest fully closed trade cycles for the operator dashboard."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise FuturesPaperStateError("completed trade limit must be between 1 and 500")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT outcomes.close_fill_id, outcomes.symbol, outcomes.realized_pnl,
+                          outcomes.closed_at, fills.order_id, fills.price, fills.quantity
+                   FROM trade_outcomes AS outcomes
+                   LEFT JOIN fills ON fills.fill_id = outcomes.close_fill_id
+                   ORDER BY outcomes.closed_at DESC, outcomes.close_fill_id DESC
+                   LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return tuple({
+            "close_fill_id": str(row["close_fill_id"]),
+            "symbol": str(row["symbol"]),
+            "realized_pnl": str(Decimal(row["realized_pnl"])),
+            "closed_at": str(row["closed_at"]),
+            "order_id": str(row["order_id"]) if row["order_id"] is not None else None,
+            "exit_price": str(row["price"]) if row["price"] is not None else None,
+            "exit_quantity": int(row["quantity"]) if row["quantity"] is not None else None,
+        } for row in rows)
+
     def apply_fill(
         self, *, spec: FuturesContractSpec, fill_id: str, order_id: str,
         side: str, quantity: int, price: Decimal | str | int | float,

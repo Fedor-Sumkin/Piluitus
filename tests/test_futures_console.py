@@ -25,8 +25,11 @@ def test_console_is_one_operator_screen_without_raw_json_panels():
 def test_console_uses_automatic_data_collection_without_manual_connection_controls():
     template = _template()
     assert "АВТОМАТИЧЕСКАЯ ИНИЦИАЛИЗАЦИЯ" in template
-    assert 'id="startPaper"' in template
+    assert 'id="paperAutoState"' in template
     assert 'id="stopPaper"' in template
+    assert 'id="paperBalance"' in template
+    assert 'id="openPositionsTable"' in template
+    assert 'id="completedTradesTable"' in template
     assert 'id="startSoak"' in template
     assert 'id="stopSoak"' in template
     assert "/api/v1/futures/connect" not in template
@@ -35,12 +38,14 @@ def test_console_uses_automatic_data_collection_without_manual_connection_contro
     assert "window.setInterval(refresh,5000)" in template
 
 
-def test_console_keeps_paper_manual_and_disables_controls_until_readiness():
+def test_console_uses_automatic_paper_start_and_keeps_real_orders_disabled():
     template = _template()
-    assert 'readiness.status === "READY_FOR_EXPLICIT_START"' in template
+    assert "autoStart.status" in template
+    assert "COLLECTING_STRATEGY_HISTORY" in template
     assert "paper.execution_routed === false" in template
     assert "LOCAL_PAPER_SIMULATOR_ONLY" in template
-    assert 'id="startPaper" disabled' in template
+    assert "Остановить и приостановить автозапуск" in template
+    assert "Запустить PAPER" not in template
 
 
 def test_console_exposes_soak_only_after_paper_and_two_ready_contracts():

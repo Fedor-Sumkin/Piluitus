@@ -52,12 +52,24 @@ def test_open_partial_close_and_fee_aware_realized_pnl(tmp_path):
         "fees_total": Decimal("3"),
         "margin_reserved": Decimal("12000"),
     }
+    assert store.completed_trade_totals() == {
+        "count": 0, "realized_pnl": Decimal("0"),
+    }
+    assert store.list_completed_trades() == ()
 
     closed = apply(store, fill_id="f3", side="SELL", quantity=1, price="95", fee="1")
     assert closed.position is None
     assert closed.realized_pnl_delta == Decimal("-7")
     assert store.portfolio_totals()["realized_pnl"] == Decimal("-4")
     assert store.portfolio_totals()["margin_reserved"] == Decimal("0")
+    assert store.completed_trade_totals() == {
+        "count": 1, "realized_pnl": Decimal("-4"),
+    }
+    completed = store.list_completed_trades()
+    assert len(completed) == 1
+    assert completed[0]["close_fill_id"] == "f3"
+    assert completed[0]["exit_price"] == "95"
+    assert completed[0]["realized_pnl"] == "-4"
 
 
 def test_duplicate_fill_is_idempotent(tmp_path):

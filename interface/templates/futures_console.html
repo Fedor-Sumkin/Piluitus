@@ -20,6 +20,8 @@ button.secondary{border-color:var(--line);background:#172337;color:var(--text)}b
 .muted{color:var(--muted)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
 .pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#24344a;color:#c5d5e8;font-size:12px}.pill.good{background:#183c32;color:#8ce0bb}.pill.bad{background:#492b2b;color:#ffaaaa}.pill.wait{background:#493b24;color:#f1ce87}
 .paper{display:flex;justify-content:space-between;align-items:center;gap:18px;border-top:1px solid var(--line);padding:19px 24px}.paper-meta{color:var(--muted);font-size:13px;margin-top:3px}.paper-actions{display:flex;gap:8px;flex-wrap:wrap}
+.portfolio-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 20px}.portfolio-card{border:1px solid var(--line);border-radius:11px;padding:13px 15px;background:#0f1928}.portfolio-card small{display:block;color:var(--muted);font-size:12px}.portfolio-card strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;margin-top:4px}.trade-section+.trade-section{margin-top:24px}.empty-row{color:var(--muted)}
+@media(max-width:760px){.portfolio-metrics{grid-template-columns:1fr}}
 .readiness{padding:0 24px 12px;color:var(--muted);font-size:13px}.readiness ul{margin:5px 0 0;padding-left:18px;color:#e3bd83}
 .soak{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 24px;border-top:1px solid var(--line)}.soak p{color:var(--muted);font-size:13px;margin:3px 0 0}
 details{border-top:1px solid var(--line);padding:13px 24px}summary{cursor:pointer;color:#afc7e4;font-size:13px}.diagnostics{margin-top:10px;color:var(--muted);font-size:13px}.diagnostics p{margin:5px 0}
@@ -43,13 +45,29 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 <div class="metric"><small>Сделок обработано</small><strong id="tradeCount">0</strong></div>
 <div class="metric"><small>Очередь событий</small><strong id="queueDepth">0</strong></div>
 </section>
+<section class="content" id="portfolioSection">
+<div class="section-title"><div><h2>Виртуальный счёт PAPER</h2><div class="muted">Баланс и PnL учитывают только полностью завершённые сделки; открытый PnL не включён.</div></div><span class="pill" id="portfolioCurrency">RUB</span></div>
+<div class="portfolio-metrics">
+  <div class="portfolio-card"><small>Текущий баланс</small><strong id="paperBalance">50 000 ₽</strong></div>
+  <div class="portfolio-card"><small>PnL закрытых сделок</small><strong id="paperClosedPnl">0 ₽</strong></div>
+  <div class="portfolio-card"><small>Завершено сделок</small><strong id="paperCompletedCount">0</strong></div>
+</div>
+<div class="trade-section">
+  <div class="section-title"><div><h2>Сопровождаемые сделки</h2><div class="muted">Открытые позиции, которыми управляет PAPER.</div></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Направление</th><th>Количество</th><th>Средняя цена</th><th>Резерв маржи</th></tr></thead><tbody id="openPositionsTable"><tr><td colspan="5" class="empty-row">Открытых позиций пока нет.</td></tr></tbody></table></div>
+</div>
+<div class="trade-section">
+  <div class="section-title"><div><h2>Завершённые сделки</h2><div class="muted">PnL фиксируется после полного закрытия позиции.</div></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый PnL</th><th>Цена выхода</th><th>Время закрытия</th><th>ID ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
+</div>
+</section>
 <section class="content">
 <div class="section-title"><div><h2>Контракты</h2><div class="muted" id="marketSummary">Потоки запускаются автоматически.</div></div><span class="pill" id="updatedAt">Ожидаем статус</span></div>
 <div class="table-wrap"><table><thead><tr><th>Тикер</th><th>Стакан</th><th>Сделки</th><th>Качество</th></tr></thead><tbody id="contractsTable"><tr><td colspan="4" class="muted">Ожидаем данные Finam…</td></tr></tbody></table></div>
 </section>
 <section class="paper">
-<div><h2>Paper-тестирование</h2><div class="paper-meta">50 000 ₽ · только локальный симулятор · реальные заявки отключены</div></div>
-<div class="paper-actions"><button id="startPaper" disabled>Запустить PAPER</button><button id="stopPaper" class="secondary" disabled>Остановить</button></div>
+<div><h2>Paper-тестирование</h2><div class="paper-meta">Автозапуск после подтверждения качества данных и прогрева стратегии · только локальный симулятор · реальные заявки отключены</div></div>
+<div class="paper-actions"><span class="pill wait" id="paperAutoState">Ожидает проверки</span><button id="stopPaper" class="secondary" disabled>Остановить и приостановить автозапуск</button></div>
 </section>
 <section class="readiness" id="readinessSummary">Проверяем готовность PAPER…<ul id="readinessReasons"></ul></section>
 <section class="soak">
@@ -81,6 +99,55 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const td = document.createElement("td");
     td.textContent = value;
     row.appendChild(td);
+  }
+  function money(value, currency = "RUB") {
+    if (value === null || value === undefined || value === "") return "—";
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    return new Intl.NumberFormat("ru-RU", {minimumFractionDigits:2, maximumFractionDigits:2}).format(number) +
+      (currency === "RUB" ? " ₽" : " " + currency);
+  }
+  function renderPortfolio(portfolio) {
+    const currency = portfolio.currency || "RUB";
+    $("portfolioCurrency").textContent = currency;
+    $("paperBalance").textContent = money(portfolio.balance, currency);
+    $("paperClosedPnl").textContent = money(portfolio.closed_trade_pnl ?? 0, currency);
+    $("paperCompletedCount").textContent = String(portfolio.completed_trade_count ?? 0);
+
+    const openBody = $("openPositionsTable");
+    openBody.replaceChildren();
+    const positions = Array.isArray(portfolio.open_positions) ? portfolio.open_positions : [];
+    if (!positions.length) {
+      const row = document.createElement("tr"); const cell = document.createElement("td");
+      cell.colSpan = 5; cell.className = "empty-row"; cell.textContent = "Открытых позиций пока нет.";
+      row.appendChild(cell); openBody.appendChild(row);
+    } else for (const position of positions) {
+      const row = document.createElement("tr");
+      addCell(row, String(position.symbol || "—"));
+      addCell(row, String(position.side || "—"));
+      addCell(row, String(position.quantity ?? "—"));
+      addCell(row, money(position.average_entry_price, currency));
+      addCell(row, money(position.margin_reserved, currency));
+      openBody.appendChild(row);
+    }
+
+    const closedBody = $("completedTradesTable");
+    closedBody.replaceChildren();
+    const completed = Array.isArray(portfolio.completed_trades) ? portfolio.completed_trades : [];
+    if (!completed.length) {
+      const row = document.createElement("tr"); const cell = document.createElement("td");
+      cell.colSpan = 5; cell.className = "empty-row"; cell.textContent = "Завершённых сделок пока нет.";
+      row.appendChild(cell); closedBody.appendChild(row);
+    } else for (const trade of completed) {
+      const row = document.createElement("tr");
+      addCell(row, String(trade.symbol || "—"));
+      addCell(row, money(trade.realized_pnl, currency));
+      addCell(row, trade.exit_price === null ? "—" : String(trade.exit_price));
+      const closedAt = trade.closed_at ? new Date(trade.closed_at) : null;
+      addCell(row, closedAt && Number.isFinite(closedAt.getTime()) ? closedAt.toLocaleString("ru-RU") : String(trade.closed_at || "—"));
+      addCell(row, String(trade.order_id || trade.close_fill_id || "—"));
+      closedBody.appendChild(row);
+    }
   }
   function renderContracts(market, automation) {
     const body = $("contractsTable");
@@ -121,6 +188,8 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const contracts = data.contracts || {};
     const paper = data.paper || {};
     const readiness = paper.readiness || {};
+    const portfolio = paper.portfolio || {};
+    const autoStart = paper.auto_start || {};
     const automation = data.automation || {};
     const counts = market.counts || {};
     const finamOk = finam.jwt_available === true;
@@ -131,8 +200,17 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : "Подключение"));
     indicator("feedIndicator","feedStatus",feedOk ? "good" : "wait",
       feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : "Ожидание"));
-    indicator("paperIndicator","paperStatus",paperOk ? "good" : (readiness.status === "READY_FOR_EXPLICIT_START" ? "good" : "wait"),
-      paperOk ? "Работает" : "Выключен");
+    const autoLabel = paperOk ? "Работает" : ({
+      WAITING_FOR_CONFIGURATION:"Ожидание конфигурации", BLOCKED_CONFIGURATION:"Конфигурация заблокирована",
+      COLLECTING_STRATEGY_HISTORY:"Прогрев стратегии", WAITING_FOR_MARKET_READINESS:"Ожидание рынка",
+      WAITING_FOR_RESEARCH_CONFIGURATION:"Нет настроек потока", PAUSED_BY_OPERATOR:"Пауза оператора",
+      STARTING:"Запуск", START_BLOCKED:"Запуск заблокирован", READINESS_ERROR:"Ошибка проверки",
+      DISABLED:"Автозапуск отключён"
+    }[autoStart.status] || "Ожидание готовности");
+    const autoColor = paperOk ? "good" : (["BLOCKED_CONFIGURATION","START_BLOCKED","READINESS_ERROR"].includes(autoStart.status) ? "bad" : "wait");
+    indicator("paperIndicator","paperStatus",autoColor,autoLabel);
+    $("paperAutoState").textContent = autoLabel;
+    $("paperAutoState").className = "pill " + autoColor;
 
     $("systemMessage").textContent = automation.message || "Автоматическая инициализация выполняется.";
     $("contractCount").textContent = String(contracts.count ?? 0);
@@ -145,13 +223,11 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       : "Ожидается поток Finam.";
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
     renderContracts(market, automation);
+    renderPortfolio(portfolio);
 
-    const ready = readiness.status === "READY_FOR_EXPLICIT_START" && readiness.market_data_ready === true;
-    $("startPaper").disabled = actionsBusy.has("startPaper") || paperOk || !ready;
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
-    $("readinessSummary").firstChild.textContent = ready
-      ? "PAPER готов к ручному запуску."
-      : "PAPER заблокирован проверками безопасности: " + String(readiness.status || "NOT_READY");
+    $("readinessSummary").firstChild.textContent = String(autoStart.message ||
+      ("PAPER ожидает готовности: " + String(readiness.status || "NOT_READY")));
     const reasons = $("readinessReasons");
     reasons.replaceChildren();
     const allReasons = [...(readiness.reasons || [])];
@@ -181,7 +257,9 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       " · обработано: " + String(counts.processed_order_book ?? 0) + " стаканов / " +
       String(counts.processed_trades ?? 0) + " сделок · отклонено: " + String(counts.rejected ?? 0);
     $("paperDiagnostic").textContent = "Режим: " + String(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
-      " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус");
+      " · автозапуск: " + String(autoStart.status || "UNKNOWN") +
+      " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус") +
+      " · баланс/PnL только по закрытым сделкам";
   }
   async function refresh() {
     if (refreshBusy || actionsBusy.size || document.visibilityState !== "visible") return;
@@ -205,7 +283,6 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       $("systemMessage").textContent = "Действие не выполнено: " + String(error);
     } finally { actionsBusy.delete(id); await refresh(); }
   }
-  $("startPaper").addEventListener("click",()=>action("startPaper","/api/v1/futures/paper/start"));
   $("stopPaper").addEventListener("click",()=>action("stopPaper","/api/v1/futures/paper/stop"));
   $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
   $("stopSoak").addEventListener("click",()=>action("stopSoak","/api/v1/futures/paper/soak/stop"));

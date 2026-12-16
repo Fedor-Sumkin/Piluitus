@@ -371,6 +371,12 @@ class FuturesRuntime:
         self.paper_control = FuturesPaperOperatorControl()
         self.paper_worker = FuturesPaperWorker()
         self._paper_lifecycle_lock = threading.RLock()
+        self._paper_auto_paused = False
+        self._paper_auto_start_state: dict[str, Any] = {
+            "enabled": False, "status": "INITIALIZING",
+            "message": "Проверка условий автоматического запуска PAPER.",
+            "reasons": [], "updated_at": None,
+        }
         self._paper_runtime: FuturesPaperRuntime | None = None
         self._paper_exit_manager: FuturesPaperExitManager | None = None
 
@@ -395,6 +401,16 @@ class FuturesRuntime:
             return default
 
         self._automatic_start_enabled = config_bool("automatic_start", True)
+        self._automatic_paper_start_enabled = config_bool("auto_start_paper", True)
+        self._automatic_paper_min_strategy_contracts = config_positive_integer(
+            "auto_start_min_strategy_contracts", 1
+        )
+        self._paper_auto_start_state = {
+            "enabled": self._automatic_paper_start_enabled,
+            "status": "WAITING_FOR_STARTUP" if self._automatic_start_enabled else "DISABLED",
+            "message": "Автоматический PAPER ожидает готовности приложения.",
+            "reasons": [], "updated_at": None,
+        }
         self._automatic_subscribe_enabled = config_bool("auto_subscribe", True)
         self._automatic_max_symbols = config_positive_integer("auto_subscribe_max_symbols", 15)
         self._automatic_refresh_interval_sec = max(
@@ -704,6 +720,8 @@ class FuturesRuntime:
                             "WAITING_FOR_MARKET_DATA",
                             "Ожидается запуск рыночного потока.",
                         )
+
+                self._maybe_auto_start_paper()
 
                 now = time.monotonic()
                 if now >= next_summary_log:
@@ -1110,6 +1128,112 @@ class FuturesRuntime:
         candidates = sorted(nearest_by_root.values(), key=lambda item: (item[0], item[1]))
         return tuple(symbol for _, symbol in candidates[:self._automatic_max_symbols])
 
+    def _set_automatic_paper_state(
+        self, status: str, message: str, reasons: tuple[str, ...] | list[str] = (),
+    ) -> None:
+        self._paper_auto_start_state = {
+            "enabled": self._automatic_paper_start_enabled,
+            "status": str(status), "message": str(message),
+            "reasons": list(dict.fromkeys(str(item) for item in reasons if str(item))),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def _maybe_auto_start_paper(self) -> dict[str, Any]:
+        """Arm local PAPER only after the feed, contract policy, and strategy warm-up are ready."""
+        if not self._automatic_paper_start_enabled:
+            self._set_automatic_paper_state("DISABLED", "Автоматический запуск PAPER отключён настройкой.")
+            return dict(self._paper_auto_start_state)
+        if self._paper_auto_paused:
+            self._set_automatic_paper_state(
+                "PAUSED_BY_OPERATOR", "Автозапуск PAPER приостановлен оператором до перезапуска приложения."
+            )
+            return dict(self._paper_auto_start_state)
+        if self.paper_worker.status().get("running"):
+            self._set_automatic_paper_state("RUNNING", "PAPER работает в локальном симуляторе.")
+            return dict(self._paper_auto_start_state)
+
+        try:
+            readiness = self._paper_readiness()
+        except Exception as exc:
+            self._set_automatic_paper_state(
+                "READINESS_ERROR", "Не удалось безопасно проверить готовность PAPER.",
+                [f"PAPER_READINESS_ERROR:{type(exc).__name__}"],
+            )
+            return dict(self._paper_auto_start_state)
+
+        if readiness.get("enabled") is not True:
+            reasons = list(readiness.get("reasons") or [])
+            self._set_automatic_paper_state(
+                "WAITING_FOR_CONFIGURATION" if readiness.get("status") == "DISABLED" else "BLOCKED_CONFIGURATION",
+                "PAPER ожидает включения и полной проверки параметров стратегии, комиссий и исполнения.",
+                reasons or ["FUTURES_PAPER_CONFIGURATION_REQUIRED"],
+            )
+            return dict(self._paper_auto_start_state)
+
+        if (
+            readiness.get("status") != "READY_FOR_EXPLICIT_START"
+            or readiness.get("market_data_ready") is not True
+        ):
+            self._set_automatic_paper_state(
+                "WAITING_FOR_MARKET_READINESS",
+                "Сбор продолжается: ждём свежие данные, подтверждённые контракты и торговые календари.",
+                list(readiness.get("reasons") or []) + list(readiness.get("market_data_reasons") or []),
+            )
+            return dict(self._paper_auto_start_state)
+
+        if self.research is None:
+            self._set_automatic_paper_state(
+                "WAITING_FOR_RESEARCH_CONFIGURATION",
+                "Стратегия не активирована: отсутствует проверенная конфигурация потока заявок.",
+                ["FUTURES_ORDER_FLOW_UNITS_EMPTY"],
+            )
+            return dict(self._paper_auto_start_state)
+
+        selected = {
+            str(row.get("symbol") or "").strip().upper()
+            for row in readiness.get("contracts", [])
+            if isinstance(row, Mapping)
+            and row.get("ready") is True
+            and row.get("selected_for_paper") is True
+        }
+        diagnostics = self.research.diagnostics()
+        bar_counts = diagnostics.get("closed_bar_counts", {}) if isinstance(diagnostics, Mapping) else {}
+        min_bars = int(getattr(getattr(self.research, "structure_policy", None), "min_bars", 8))
+        warmed = sorted(
+            symbol for symbol in selected
+            if isinstance(bar_counts, Mapping) and int(bar_counts.get(symbol, 0) or 0) >= min_bars
+        )
+        if len(warmed) < self._automatic_paper_min_strategy_contracts:
+            self._set_automatic_paper_state(
+                "COLLECTING_STRATEGY_HISTORY",
+                f"Рынок доступен. Накопление истории стратегии: {len(warmed)}/"
+                f"{self._automatic_paper_min_strategy_contracts} контракт(ов) с {min_bars} закрытыми барами.",
+                ["STRATEGY_WARMUP_INCOMPLETE"],
+            )
+            return dict(self._paper_auto_start_state)
+
+        self._set_automatic_paper_state(
+            "STARTING", "Все проверки пройдены; запускается локальный PAPER-симулятор.",
+        )
+        try:
+            result = self.start_paper(automatic=True)
+        except (RuntimeError, ValueError) as exc:
+            self._set_automatic_paper_state(
+                "START_BLOCKED", "Автоматический запуск остановлен защитной проверкой.",
+                [f"PAPER_AUTO_START_BLOCKED:{str(exc)[:160]}"],
+            )
+            return dict(self._paper_auto_start_state)
+        if result.get("worker_started") is True:
+            self._set_automatic_paper_state(
+                "RUNNING", "PAPER автоматически запущен после накопления достаточной истории.",
+            )
+        else:
+            self._set_automatic_paper_state(
+                "START_BLOCKED", "PAPER не подтвердил запуск; торговля не начата.",
+                ["PAPER_WORKER_START_NOT_CONFIRMED"],
+            )
+        return dict(self._paper_auto_start_state)
+
     @_serialize_finam_control_plane
     async def start_market_data(self) -> dict[str, Any]:
         if self._closed:
@@ -1152,14 +1276,14 @@ class FuturesRuntime:
         # Without a fresh feed, PAPER cannot protect open positions. Disarm it
         # immediately; operator must explicitly start it after feed recovery.
         if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
-            self.stop_paper()
+            self.stop_paper(automatic_pause=False)
         if self.research is not None:
             self.research.reset_market_state()
 
     @_serialize_finam_control_plane
     async def stop_market_data(self) -> dict[str, Any]:
         if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
-            self.stop_paper()
+            self.stop_paper(automatic_pause=True)
         if self.market_manager is None:
             return {"status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0}
         return await self.market_manager.stop()
@@ -1181,12 +1305,14 @@ class FuturesRuntime:
                 "checked_at": checked_at,
             }
 
-    def start_paper(self) -> dict[str, Any]:
+    def start_paper(self, *, automatic: bool = False) -> dict[str, Any]:
         with self._paper_lifecycle_lock:
-            return self._start_paper_locked()
+            if not automatic:
+                self._paper_auto_paused = False
+            return self._start_paper_locked(automatic=automatic)
 
-    def _start_paper_locked(self) -> dict[str, Any]:
-        """Start the local PAPER worker only after explicit operator action and recovery."""
+    def _start_paper_locked(self, *, automatic: bool = False) -> dict[str, Any]:
+        """Start the isolated local PAPER worker after all readiness and recovery checks."""
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
         if self.paper_worker.status()["running"]:
@@ -1197,6 +1323,8 @@ class FuturesRuntime:
             or readiness.get("market_data_ready") is not True
         ):
             raise RuntimeError("FUTURES_PAPER_READINESS_BLOCKED")
+        if automatic and (not self._automatic_paper_start_enabled or self._paper_auto_paused):
+            raise RuntimeError("PAPER_AUTOMATIC_START_DISABLED_OR_PAUSED")
         market_status = self.market_manager.status() if self.market_manager else {}
         if (
             not self._connected or self.broker is None
@@ -1235,6 +1363,10 @@ class FuturesRuntime:
         if not ready_symbols or not ready_symbols.issubset(contracts):
             raise RuntimeError("FUTURES_PAPER_READY_CONTRACT_METADATA_MISSING")
 
+        if automatic:
+            readiness = dict(readiness)
+            readiness["operator_start_required"] = False
+            readiness["start_mode"] = "AUTOMATIC_AFTER_DATA_READY"
         pipeline = FuturesPaperPipeline(store=self.paper_state)
         bridge = FuturesResearchPaperBridge(pipeline)
         execution = FuturesPaperExecutionService(self.paper_state)
@@ -1374,25 +1506,80 @@ class FuturesRuntime:
 
         self._paper_runtime = paper_runtime
         self._paper_exit_manager = exit_manager
+        self._set_automatic_paper_state(
+            "RUNNING",
+            "PAPER автоматически запущен." if automatic else "PAPER запущен оператором.",
+        )
         self.research_journal.record_paper_event("PAPER_STARTED", {
             "readiness": readiness,
+            "automatic_start": bool(automatic),
             "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
             "execution_routed": False,
         })
         return self._paper_status()
 
-    def stop_paper(self) -> dict[str, Any]:
+    def stop_paper(self, *, automatic_pause: bool = True) -> dict[str, Any]:
         with self._paper_lifecycle_lock:
+            if automatic_pause:
+                self._paper_auto_paused = True
             self.paper_worker.stop(stopped_at=datetime.now(timezone.utc).isoformat())
             self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
             self._paper_runtime = None
             self._paper_exit_manager = None
+            if automatic_pause:
+                self._set_automatic_paper_state(
+                    "PAUSED_BY_OPERATOR",
+                    "PAPER остановлен оператором; автоматический перезапуск отключён до рестарта приложения.",
+                )
             self.research_journal.record_paper_event("PAPER_STOPPED", {
                 "worker": self.paper_worker.status(),
                 "execution_routed": False,
             })
             return self._paper_status()
 
+
+    def _paper_portfolio_status(self) -> dict[str, Any]:
+        """Expose headline balance/PnL only from fully completed trade cycles."""
+        if self.paper_state is None:
+            return {
+                "currency": "RUB", "starting_balance": None, "balance": None,
+                "closed_trade_pnl": "0", "completed_trade_count": 0,
+                "open_positions": [], "completed_trades": [],
+                "balance_basis": "COMPLETED_TRADES_ONLY",
+                "open_pnl_included": False,
+            }
+        starting_balance = None
+        try:
+            raw_starting = Decimal(str(self._paper_config.get("starting_equity")))
+            if raw_starting.is_finite() and raw_starting > 0:
+                starting_balance = raw_starting
+        except (ArithmeticError, TypeError, ValueError):
+            starting_balance = None
+        closed = self.paper_state.completed_trade_totals()
+        closed_pnl = closed["realized_pnl"]
+        balance = starting_balance + closed_pnl if starting_balance is not None else None
+        positions = [
+            {
+                "symbol": position.symbol, "side": position.side,
+                "quantity": position.quantity,
+                "average_entry_price": str(position.average_entry_price),
+                "margin_reserved": str(position.margin_reserved),
+                "updated_at": position.updated_at,
+            }
+            for position in self.paper_state.list_positions()
+        ]
+        completed = list(self.paper_state.list_completed_trades(limit=100))
+        return {
+            "currency": "RUB",
+            "starting_balance": str(starting_balance) if starting_balance is not None else None,
+            "balance": str(balance) if balance is not None else None,
+            "closed_trade_pnl": str(closed_pnl),
+            "completed_trade_count": int(closed["count"]),
+            "open_positions": positions,
+            "completed_trades": completed,
+            "balance_basis": "STARTING_BALANCE_PLUS_FULLY_COMPLETED_TRADES",
+            "open_pnl_included": False,
+        }
 
     def _paper_status(self) -> dict[str, Any]:
         worker = self.paper_worker.status()
@@ -1406,6 +1593,8 @@ class FuturesRuntime:
             "execution_routed": False,
             "order_submission_enabled": False,
             "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
+            "auto_start": dict(self._paper_auto_start_state),
+            "portfolio": self._paper_portfolio_status(),
             "operator_control": operator,
             "worker": worker,
             "position_management": (
@@ -1741,7 +1930,7 @@ class FuturesRuntime:
                 except asyncio.CancelledError:
                     pass
             self._paper_soak_task = None
-            self.stop_paper()
+            self.stop_paper(automatic_pause=False)
             try:
                 await self.stop_market_data()
             finally:
