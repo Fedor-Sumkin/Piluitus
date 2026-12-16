@@ -1833,3 +1833,83 @@ def test_failed_finam_schedule_refresh_invalidates_stale_verified_profile():
         "RIH7@RTSX"
     )["reason"] == "SESSION_CALENDAR_MISSING"
 
+
+
+
+def test_exchange_time_guard_rejects_stale_order_book_before_research_mutation() -> None:
+    from datetime import datetime, timedelta, timezone
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+        "max_exchange_book_age_sec": 5,
+    })
+    symbol = "RIH7@RTSX"
+    runtime._active_market_symbols = frozenset({symbol})
+    event = _valid_book_event(time.monotonic())
+    event["order_book_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+
+    assert runtime._on_market_event(event) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_stale_order_book"] == 1
+    assert validation["last_rejection"] == "STALE_EXCHANGE_TIMESTAMP"
+    assert runtime.research is None or runtime.research.latest_book(symbol) is None
+
+
+def test_exchange_time_guard_rejects_late_trade_and_future_timestamp() -> None:
+    from datetime import datetime, timedelta, timezone
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+        "max_exchange_trade_age_sec": 30,
+        "max_exchange_future_skew_sec": 2,
+    })
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    base = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": "BUY",
+        "received_monotonic": time.monotonic(),
+    }
+    late = {
+        **base,
+        "timestamp": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(),
+    }
+    future = {
+        **base,
+        "timestamp": (datetime.now(timezone.utc) + timedelta(seconds=10)).isoformat(),
+    }
+
+    assert runtime._on_market_event(late) is False
+    assert runtime._on_market_event(future) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_stale_trades"] == 1
+    assert validation["rejected_future"] == 1
+
+
+def test_exchange_time_guard_fails_closed_on_missing_or_invalid_timestamp() -> None:
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+    })
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    base = _valid_book_event(time.monotonic())
+    missing = {key: value for key, value in base.items() if key != "order_book_timestamp"}
+    invalid = {**base, "order_book_timestamp": "not-an-exchange-time"}
+
+    assert runtime._on_market_event(missing) is False
+    assert runtime._on_market_event(invalid) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_missing_or_invalid"] == 2
+
+
+def test_exchange_time_guard_remains_opt_in_for_direct_runtime_test_fixtures() -> None:
+    runtime = FuturesRuntime()
+    assert runtime.status()["research"]["exchange_time_validation"]["enabled"] is False

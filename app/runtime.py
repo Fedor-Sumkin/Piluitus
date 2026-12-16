@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 from app.market_data import FuturesMarketDataManager
 from exchange.finam_client import FinamBrokerClient
 from futures.contract_registry import FuturesContractRegistry
-from futures.research import FuturesResearchShadow
+from futures.research import FuturesResearchShadow, _event_datetime
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
@@ -235,6 +235,48 @@ class FuturesRuntime:
         self._session_calendars = dict(session_calendars or {})
         self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
+        raw_exchange_time_validation = self._market_data_config.get(
+            "validate_exchange_timestamps", False
+        )
+        self._validate_exchange_timestamps = (
+            raw_exchange_time_validation is True
+            or str(raw_exchange_time_validation).strip().lower() in {"1", "true", "yes", "on"}
+        )
+
+        def positive_config_seconds(name: str, default: float) -> float:
+            value = self._market_data_config.get(name, default)
+            if isinstance(value, bool):
+                raise ValueError(f"{name} must be a positive number")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"{name} must be a positive number") from None
+            if not isfinite(parsed) or parsed <= 0:
+                raise ValueError(f"{name} must be a positive number")
+            return parsed
+
+        self._max_exchange_book_age_sec = positive_config_seconds(
+            "max_exchange_book_age_sec", 5.0
+        )
+        self._max_exchange_trade_age_sec = positive_config_seconds(
+            "max_exchange_trade_age_sec", 30.0
+        )
+        self._max_exchange_future_skew_sec = positive_config_seconds(
+            "max_exchange_future_skew_sec", 2.0
+        )
+        self._exchange_time_validation = {
+            "enabled": self._validate_exchange_timestamps,
+            "checked": 0,
+            "rejected_stale_order_book": 0,
+            "rejected_stale_trades": 0,
+            "rejected_future": 0,
+            "rejected_missing_or_invalid": 0,
+            "last_event_age_sec": None,
+            "last_event_type": None,
+            "last_symbol": None,
+            "last_rejection": None,
+        }
+
         def positive_config_integer(name: str, default: int) -> int:
             value = self._market_data_config.get(name, default)
             if isinstance(value, bool):
@@ -1004,10 +1046,14 @@ class FuturesRuntime:
         self._feed_validation["received"] += 1
         processing_started = time.perf_counter()
 
+        event_age_sec: float | None = None
+
         def finish(outcome: str) -> bool:
             if isinstance(event, Mapping):
                 journal_event = dict(event)
                 journal_event["_processing_latency_ms"] = (time.perf_counter() - processing_started) * 1000.0
+                if event_age_sec is not None:
+                    journal_event["_exchange_event_age_sec"] = event_age_sec
                 self.research_journal.record_market_event(journal_event, outcome)
             else:
                 self.research_journal.record_runtime_event(
@@ -1030,6 +1076,46 @@ class FuturesRuntime:
         if self._active_market_symbols and symbol not in self._active_market_symbols:
             self._feed_validation["unexpected_symbol"] += 1
             return finish("REJECTED_UNEXPECTED_SYMBOL")
+
+        if self._validate_exchange_timestamps:
+            timestamp_value = (
+                (event.get("order_book_timestamp") or event.get("timestamp"))
+                if kind == "ORDER_BOOK" else event.get("timestamp")
+            )
+            if timestamp_value in (None, ""):
+                self._exchange_time_validation["rejected_missing_or_invalid"] += 1
+                self._exchange_time_validation["last_rejection"] = "MISSING_EXCHANGE_TIMESTAMP"
+                return finish("REJECTED_MISSING_EXCHANGE_TIMESTAMP")
+            try:
+                event_at = _event_datetime(timestamp_value)
+                event_age_sec = (datetime.now(timezone.utc) - event_at).total_seconds()
+            except (TypeError, ValueError, ArithmeticError, OverflowError):
+                self._exchange_time_validation["rejected_missing_or_invalid"] += 1
+                self._exchange_time_validation["last_rejection"] = "INVALID_EXCHANGE_TIMESTAMP"
+                return finish("REJECTED_INVALID_EXCHANGE_TIMESTAMP")
+
+            self._exchange_time_validation["checked"] += 1
+            self._exchange_time_validation["last_event_age_sec"] = round(event_age_sec, 3)
+            self._exchange_time_validation["last_event_type"] = kind
+            self._exchange_time_validation["last_symbol"] = symbol
+            self._exchange_time_validation["last_rejection"] = None
+            if event_age_sec < -self._max_exchange_future_skew_sec:
+                self._exchange_time_validation["rejected_future"] += 1
+                self._exchange_time_validation["last_rejection"] = "FUTURE_EXCHANGE_TIMESTAMP"
+                return finish("REJECTED_FUTURE_EXCHANGE_TIMESTAMP")
+            max_exchange_age = (
+                self._max_exchange_book_age_sec
+                if kind == "ORDER_BOOK" else self._max_exchange_trade_age_sec
+            )
+            if event_age_sec > max_exchange_age:
+                counter = (
+                    "rejected_stale_order_book"
+                    if kind == "ORDER_BOOK" else "rejected_stale_trades"
+                )
+                self._exchange_time_validation[counter] += 1
+                self._exchange_time_validation["last_rejection"] = "STALE_EXCHANGE_TIMESTAMP"
+                return finish("REJECTED_STALE_EXCHANGE_TIMESTAMP")
+
         research_event = event
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
@@ -1889,6 +1975,12 @@ class FuturesRuntime:
                 "diagnostics": self.research.diagnostics() if self.research else {},
                 "candidate_diagnostics": self.diagnostics.diagnostics(),
                 "feed_validation": dict(self._feed_validation),
+                "exchange_time_validation": {
+                    **self._exchange_time_validation,
+                    "max_exchange_book_age_sec": self._max_exchange_book_age_sec,
+                    "max_exchange_trade_age_sec": self._max_exchange_trade_age_sec,
+                    "max_exchange_future_skew_sec": self._max_exchange_future_skew_sec,
+                },
                 "raw_volume_observations": self.volume_diagnostics.diagnostics(),
             },
             "paper": self._paper_status(),

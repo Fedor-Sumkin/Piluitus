@@ -75,7 +75,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 <div class="paper-actions"><button id="startSoak" class="secondary" disabled>Начать контроль</button><button id="stopSoak" class="warn" disabled>Остановить контроль</button><span class="pill wait" id="soakStatus">Не запущен</span></div>
 </section>
 <details><summary>Техническая информация и файлы для анализа</summary><div class="diagnostics">
-<p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
+<p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="exchangeTimestampDiagnostic">Контроль биржевого времени: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
 <p>Журнал: <strong>data/futures/futures.log</strong></p><p>Объёмы: <strong>data/futures/volume_diagnostics.sqlite3</strong></p>
 </div></details>
 </main>
@@ -192,6 +192,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const autoStart = paper.auto_start || {};
     const automation = data.automation || {};
     const counts = market.counts || {};
+    const exchangeTime = (data.research || {}).exchange_time_validation || {};
     const finamOk = finam.jwt_available === true;
     const feedOk = market.connected === true;
     const paperOk = paper.worker_started === true;
@@ -256,6 +257,13 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $("feedDiagnostic").textContent = "Поток: " + String(market.status || "NOT_STARTED") +
       " · обработано: " + String(counts.processed_order_book ?? 0) + " стаканов / " +
       String(counts.processed_trades ?? 0) + " сделок · отклонено: " + String(counts.rejected ?? 0);
+    $("exchangeTimestampDiagnostic").textContent = exchangeTime.enabled === true
+      ? "Биржевое время: проверено " + String(exchangeTime.checked ?? 0) +
+        " · отклонено: стаканы " + String(exchangeTime.rejected_stale_order_book ?? 0) +
+        ", сделки " + String(exchangeTime.rejected_stale_trades ?? 0) +
+        ", будущее " + String(exchangeTime.rejected_future ?? 0) +
+        ", некорректные/без метки " + String(exchangeTime.rejected_missing_or_invalid ?? 0)
+      : "Биржевое время: проверка не включена";
     $("paperDiagnostic").textContent = "Режим: " + String(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
       " · автозапуск: " + String(autoStart.status || "UNKNOWN") +
       " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус") +

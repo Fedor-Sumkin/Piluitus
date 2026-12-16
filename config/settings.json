@@ -28,6 +28,10 @@
   "FUTURES_MARKET_DATA": {
     "max_book_age_sec": 1.5,
     "max_trade_age_sec": 3,
+    "validate_exchange_timestamps": true,
+    "max_exchange_book_age_sec": 5,
+    "max_exchange_trade_age_sec": 30,
+    "max_exchange_future_skew_sec": 2,
     "queue_capacity": 5000,
     "max_queue_depth_for_ready": 100,
     "diagnostic_symbols": [],
