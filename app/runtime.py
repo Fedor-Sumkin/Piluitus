@@ -975,11 +975,21 @@ class FuturesRuntime:
         return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
 
     def _on_market_event(self, event: dict[str, Any]) -> bool:
-        """Validate one transport event; False means it must not refresh feed health."""
+        """Validate one transport event and persist its outcome asynchronously."""
         self._feed_validation["received"] += 1
+
+        def finish(outcome: str) -> bool:
+            if isinstance(event, Mapping):
+                self.research_journal.record_market_event(event, outcome)
+            else:
+                self.research_journal.record_runtime_event(
+                    "WARNING", "MALFORMED_MARKET_EVENT", {"event_type": type(event).__name__}
+                )
+            return outcome == "ACCEPTED"
+
         if not isinstance(event, dict):
             self._feed_validation["malformed"] += 1
-            return False
+            return finish("REJECTED_MALFORMED")
         kind = str(event.get("event_type") or "").strip().upper()
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         try:
@@ -988,10 +998,10 @@ class FuturesRuntime:
             received = 0.0
         if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not symbol or "@" not in symbol or received <= 0 or not isfinite(received):
             self._feed_validation["malformed"] += 1
-            return False
+            return finish("REJECTED_INVALID_ENVELOPE")
         if self._active_market_symbols and symbol not in self._active_market_symbols:
             self._feed_validation["unexpected_symbol"] += 1
-            return False
+            return finish("REJECTED_UNEXPECTED_SYMBOL")
         research_event = event
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
@@ -1000,19 +1010,26 @@ class FuturesRuntime:
             observation = self.research.ingest(research_event)
             if not self.research.last_ingest_accepted:
                 self._feed_validation["malformed"] += 1
-                return False
+                return finish("REJECTED_RESEARCH_VALIDATION")
         self._feed_validation["accepted"] += 1
-        # Raw observations are recorded only after normalized Research accepts
-        # the event, so invalid payloads cannot refresh diagnostics or feed health.
         self.volume_diagnostics.record(event)
-        if self.research is None:
-            return True
         if observation is not None:
             self.diagnostics.record(observation)
+            self.research_journal.record_strategy_decision(observation)
             if self.paper_worker.status()["running"]:
-                self.paper_worker.process_observation(observation)
+                result = self.paper_worker.process_observation(observation)
+                self.research_journal.record_paper_event("RESEARCH_OBSERVATION", {
+                    "symbol": symbol,
+                    "observation_status": observation.status,
+                    "paper_result": result if isinstance(result, Mapping) else (
+                        {"status": getattr(result, "status", None),
+                         "reasons": list(getattr(result, "reasons", ()) or ())}
+                        if result is not None else None
+                    ),
+                    "worker_status": self.paper_worker.status(),
+                })
                 self._refresh_paper_ledger_audit()
-        return True
+        return finish("ACCEPTED")
 
     def diagnostic_subscription_symbols(self) -> tuple[str, ...]:
         """Return configured symbols or a bounded, verified read-only market-data universe."""
