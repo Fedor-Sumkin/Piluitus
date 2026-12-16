@@ -10,8 +10,12 @@ Do not copy `.env`, JWTs, account credentials, or other secrets.
 
 - `futures.log` — human-readable application, Finam connection, reconnect and error log.
   Rotation: 15 MiB per file, three backups.
-- `research.sqlite3` — durable research journal written by a dedicated background thread
-  using bounded queueing and batched SQLite WAL transactions.
+- `research_000001.sqlite3`, `research_000002.sqlite3`, ... — durable research journal shards
+  written by a dedicated background thread using a bounded queue and batched transactions.
+  Each file is capped at 15 MiB; SQLite uses a bounded page count and DELETE journaling so
+  an unbounded WAL sidecar is not created. Existing unsplit `research.sqlite3` files are
+  migrated to numbered shards on the next clean startup, with row counts verified before
+  the old file is removed.
 - SQLite WAL/SHM sidecars may exist while the process is running. Stop the agent cleanly
   before copying the database so the writer can flush and close.
 
@@ -27,7 +31,8 @@ Do not copy `.env`, JWTs, account credentials, or other secrets.
 
 Indexes cover symbol/time, event type/time, decision status/time and metric component/time.
 The default retention is 30 days. The queue is bounded (20,000 records by default); batch
-size is 250 records and the flush interval is one second. Queue overflow is counted and
+size is 250 records and the flush interval is one second. Shards are chronological and
+share the same schema; inspect them in numeric filename order. Queue overflow is counted and
 exposed in the dashboard's diagnostic status. Logging is best-effort and must never block
 the market-data event loop.
 
