@@ -17,6 +17,13 @@
     "max_margin_utilization_pct": 0.2,
     "max_consecutive_losses": 3,
     "max_open_positions": 1,
+    "broker_commission": {
+      "mode": "TURNOVER_RATE",
+      "rate": "0.0001",
+      "currency": "RUB",
+      "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED",
+      "verified": true
+    },
     "fees": {},
     "execution_profiles": {},
     "exit_profiles": {},

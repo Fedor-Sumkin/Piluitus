@@ -66,6 +66,20 @@ in the December 16 diagnostic capture and should be re-evaluated from a fresh li
 6. A zero local-drop count only describes events received by this client; it cannot prove
    that the provider omitted no upstream events.
 
+## Commission model
+
+The configured Finam tariff is **Strateg**. Its broker commission is 0.01% of turnover
+per execution (rate `0.0001`). The simulator calculates this separately for each actual fill:
+`price × verified price_cost × filled contracts × 0.0001`.
+Entry and exit executions are charged independently. A verified `price_cost` is required;
+contracts without it cannot be PAPER-ready under a percentage-turnover tariff.
+
+The `fees` map remains a separate, exact-symbol schedule for MOEX/exchange charges:
+`round_trip_per_contract`, `execution_per_contract` and `exit_per_contract` represent that
+fixed component only. No MOEX rate is inferred from the Finam tariff. Until the official
+exchange charge for each selected contract is filled in, PAPER readiness remains blocked
+and no profitability estimate is reported as net of all costs.
+
 The portfolio headline balance is starting equity plus PnL from fully completed trade cycles.
 Open-position mark-to-market and partial close fills do not change the headline balance/PnL;
 open positions and completed trades are displayed in separate dashboard tables.
