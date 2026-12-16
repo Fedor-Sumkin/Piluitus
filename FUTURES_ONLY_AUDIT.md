@@ -13,6 +13,8 @@ Reviewed the tracked repository tree, application entry points and lifecycle, Fu
 - `futures_main.py` creates the dedicated FastAPI Futures application.
 - `app.factory` owns the app lifecycle; `app.runtime` orchestrates Finam auth, catalog/session refresh, read-only market feed, research and manually armed PAPER.
 - `app.market_data.FuturesMarketDataManager` owns the Futures WebSocket connection and bounded event queue.
+- Shared WebSocket timestamp, keepalive, queue-coalescing and reconnect helpers live in `exchange.finam_stream_utils`; the Futures manager imports this neutral utility module directly.
+- `FinamBrokerClient` no longer inherits the legacy `FinamMarketStreamMixin`; order-book and trade parsers remain in `FinamOrderBookMixin`.
 - The Futures market-data manager uses exact Finam `SYMBOL@MIC` identities; it does not depend on the equity screener.
 - The PAPER ledger is a separate durable SQLite implementation in `futures/portfolio_state.py`. It does not submit broker orders.
 - The Finam account context is read-only for contract metadata. LIVE routing remains disabled.
@@ -33,7 +35,7 @@ Reviewed the tracked repository tree, application entry points and lifecycle, Fu
 
 ### 1. Legacy Finam stream mixin
 
-`exchange/finam_market_stream.py` still contains the historical `FinamMarketStreamMixin.start_market_data_stream` orchestration and equity-shaped subscription settings. The current Futures runtime does not call that orchestration: it uses `app.market_data.FuturesMarketDataManager` and imports only shared transport/parser helpers. The mixin remains attached to `FinamBrokerClient` for compatibility and parser functionality. A complete extraction into a parser-only component is a separate high-risk refactor; it should be done with dedicated behavior-parity tests rather than deleting the mixin wholesale.
+The Futures broker no longer inherits `FinamMarketStreamMixin`, and the Futures market-data manager no longer imports helpers from that legacy module. Shared transport-neutral helpers are extracted to `exchange/finam_stream_utils.py`; Futures parsing remains in `FinamOrderBookMixin`, and the dedicated WebSocket lifecycle is owned by `FuturesMarketDataManager`. The old mixin remains isolated as a compatibility module only; it is not part of the Futures runtime inheritance graph.
 
 ### 2. Dormant Telegram / Redis compatibility
 
@@ -43,7 +45,11 @@ Reviewed the tracked repository tree, application entry points and lifecycle, Fu
 
 The local consumer can prove delivery integrity from WebSocket ingress to the Futures event consumer. Without provider sequence numbers, it cannot prove that the provider omitted no upstream events before the client received them. Do not describe zero local drops as proof of upstream completeness.
 
-### 4. Runtime acceptance still requires live observation
+### 4. Session refresh safety
+
+A failed Finam schedule refresh now invalidates any prior Finam-sourced profile for that symbol. A timeout or provider error therefore cannot leave an expired schedule looking verified; readiness fails closed until a fresh exact-symbol schedule is loaded.
+
+### 5. Runtime acceptance still requires live observation
 
 CI validates deterministic behavior, not provider availability. The deployed agent still requires a real Finam run confirming successful exact-symbol session-calendar loads, fresh book/trade data, and a stable feed. PAPER must remain disabled until verified contract economics, fee profiles, session calendars, selected-contract readiness and execution/exit policy are all present.
 
