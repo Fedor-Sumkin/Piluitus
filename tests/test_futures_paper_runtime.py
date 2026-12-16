@@ -384,3 +384,61 @@ def test_runtime_includes_adverse_selection_in_pre_trade_position_sizing(tmp_pat
     assert result.reasons == ("FUTURES_PAPER_SIZING_BLOCKED",)
     assert store.list_orders() == ()
     assert store.list_positions() == ()
+
+
+
+def test_paper_runtime_applies_broker_turnover_rate_to_entry_fill(tmp_path):
+    symbol = "SI-3.27@RTSX"
+    spec = _spec(price_cost=Decimal("2"), price_cost_source="TEST_VERIFIED")
+    book = _book(received=100.0)
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    bridge = FuturesResearchPaperBridge(pipeline)
+    registry = FuturesContractRegistry()
+    registry.replace([spec])
+    policy = {
+        "enabled": True,
+        "starting_equity": "100000",
+        "risk_per_trade_pct": "0.0001",
+        "max_daily_loss_pct": "0.015",
+        "max_margin_utilization_pct": "0.25",
+        "max_consecutive_losses": 5,
+        "max_open_positions": 2,
+        "broker_commission": {
+            "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
+        },
+        "fees": {symbol: {
+            "currency": "RUB", "round_trip_per_contract": "4",
+            "execution_per_contract": "2", "exit_per_contract": "2",
+            "source": "MOEX_EXCHANGE_FEE_TEST", "verified": True,
+        }},
+    }
+
+    class Research:
+        def latest_book(self, _symbol):
+            return book
+
+    runtime = FuturesPaperRuntime(
+        research=Research(), registry=registry, bridge=bridge,
+        paper_policy_config=policy, session_calendars={symbol: _session_profile()},
+    )
+    result = runtime.process_observation(
+        _observation(),
+        signal_time=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        calendar_now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        quantity=999, stop_distance_ticks=2,
+        fee_round_trip_per_contract=Decimal("4"),
+        slippage_ticks_per_side=Decimal("0"),
+        execution_fee_per_contract=Decimal("2"),
+        books={}, contracts={}, exit_fee_per_contract={},
+        starting_equity=Decimal("100000"),
+        session_start=datetime(2026, 12, 8, 0, tzinfo=timezone.utc),
+        session_end=datetime(2026, 12, 9, 0, tzinfo=timezone.utc),
+        today=date(2026, 12, 8), session_open=True, now_monotonic=100.5,
+    )
+    assert result.status == "PAPER_FILLED"
+    assert result.report.filled_quantity == 1
+    assert result.report.total_fee == Decimal("2.0202")
+    assert store.portfolio_totals()["fees_total"] == Decimal("2.0202")
+    assert store.audit_ledger().consistent
