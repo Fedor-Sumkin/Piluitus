@@ -280,6 +280,7 @@ class FuturesRuntime:
             batch_size=positive_config_integer("research_journal_batch_size", 250),
             flush_interval_sec=self._market_data_config.get("research_journal_flush_interval_sec", 1.0),
             retention_days=positive_config_integer("research_journal_retention_days", 30),
+            max_file_bytes=positive_config_integer("research_journal_max_file_bytes", 15 * 1024 * 1024),
         )
         self._system_metrics_interval_sec = max(5.0, float(self._market_data_config.get("system_metrics_interval_sec", 15)))
         self._last_system_metrics_monotonic = 0.0
