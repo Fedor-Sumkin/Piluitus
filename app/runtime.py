@@ -724,6 +724,7 @@ class FuturesRuntime:
                     )
                     next_summary_log = now + 60.0
 
+                self._record_system_metrics()
                 await asyncio.sleep(self._automatic_poll_interval_sec)
             except asyncio.CancelledError:
                 raise
@@ -1628,6 +1629,26 @@ class FuturesRuntime:
                 readiness["status"] = "BLOCKED"
         return readiness
 
+    def _record_system_metrics(self) -> None:
+        now = time.monotonic()
+        if now - self._last_system_metrics_monotonic < self._system_metrics_interval_sec:
+            return
+        self._last_system_metrics_monotonic = now
+        market = self.market_manager.status() if self.market_manager else {}
+        counts = market.get("counts", {}) if isinstance(market, Mapping) else {}
+        self.research_journal.record_system_metrics("FUTURES_RUNTIME", {
+            "process_id": __import__("os").getpid(),
+            "thread_count": threading.active_count(),
+            "market_status": market.get("status"),
+            "market_connected": bool(market.get("connected")),
+            "market_queue_depth": market.get("queue_depth", 0),
+            "market_queue_capacity": market.get("queue_capacity"),
+            "market_counts": counts,
+            "feed_validation": dict(self._feed_validation),
+            "paper_worker": self.paper_worker.status(),
+            "journal": self.research_journal.status(),
+        })
+
     def status(self) -> dict[str, Any]:
         market_status = self.market_manager.status() if self.market_manager else {
             "status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0,
@@ -1656,6 +1677,7 @@ class FuturesRuntime:
             },
             "paper": self._paper_status(),
             "market_data": market_status,
+            "diagnostic_journal": self.research_journal.status(),
             "automation": {
                 **self._automatic_data_state,
                 "selected_market_symbols": list(sorted(
@@ -1699,4 +1721,8 @@ class FuturesRuntime:
                 self._connected = False
                 self.broker = None
                 self.volume_diagnostics.close()
+                self.research_journal.record_runtime_event(
+                    "INFO", "RUNTIME_SHUTDOWN", {"market_data_stopped": True}
+                )
+                self.research_journal.close(timeout_sec=15.0)
             self._close_complete = True
