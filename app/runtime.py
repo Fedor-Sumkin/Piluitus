@@ -755,10 +755,14 @@ class FuturesRuntime:
             self._connected = bool(str(getattr(self.broker, "jwt_token", "") or "").strip())
             self._connection_status = "CONNECTED" if self._connected else "AUTH_FAILED"
             self._connection_error = None if self._connected else "Finam JWT was not returned"
+            self.research_journal.record_runtime_event("INFO" if self._connected else "ERROR",
+                "FINAM_AUTHENTICATION", {"status": self._connection_status})
         except Exception as exc:
             self._connected = False
             self._connection_status = "AUTH_FAILED"
             self._connection_error = type(exc).__name__
+            self.research_journal.record_runtime_event("ERROR", "FINAM_AUTHENTICATION_FAILED",
+                {"error_type": type(exc).__name__})
             logger.warning("Finam authentication failed: %s", type(exc).__name__)
         return self.status()
 
@@ -1131,9 +1135,16 @@ class FuturesRuntime:
                 "queue_put_timeout_sec", 1.0
             ),
         )
-        return await self.market_manager.start(symbols)
+        result = await self.market_manager.start(symbols)
+        self.research_journal.record_runtime_event("INFO", "MARKET_DATA_START_REQUESTED", {
+            "symbols": list(symbols), "status": result.get("status"),
+        })
+        return result
 
     def _on_market_data_disconnect(self) -> None:
+        self.research_journal.record_runtime_event("WARNING", "MARKET_DATA_DISCONNECTED", {
+            "paper_was_running": self.paper_worker.status().get("running", False),
+        })
         # Without a fresh feed, PAPER cannot protect open positions. Disarm it
         # immediately; operator must explicitly start it after feed recovery.
         if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
@@ -1359,6 +1370,11 @@ class FuturesRuntime:
 
         self._paper_runtime = paper_runtime
         self._paper_exit_manager = exit_manager
+        self.research_journal.record_paper_event("PAPER_STARTED", {
+            "readiness": readiness,
+            "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
+            "execution_routed": False,
+        })
         return self._paper_status()
 
     def stop_paper(self) -> dict[str, Any]:
@@ -1367,6 +1383,10 @@ class FuturesRuntime:
             self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
             self._paper_runtime = None
             self._paper_exit_manager = None
+            self.research_journal.record_paper_event("PAPER_STOPPED", {
+                "worker": self.paper_worker.status(),
+                "execution_routed": False,
+            })
             return self._paper_status()
 
 
