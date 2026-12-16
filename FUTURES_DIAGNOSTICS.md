@@ -2,7 +2,9 @@
 
 All Futures runtime logs are written under `logs/futures/` (created automatically).
 The directory is ignored by Git and should be included when collecting a diagnostic
-archive for analysis. Do not copy `.env`, JWTs, account credentials, or other secrets.
+archive for analysis. The separate PAPER account-state ledger remains in
+`data/futures/paper_state.sqlite3` because it is durable simulator state, not a log.
+Do not copy `.env`, JWTs, account credentials, or other secrets.
 
 ## Files
 
