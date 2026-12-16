@@ -47,6 +47,7 @@ class FuturesPaperCandidate:
     execution_fee_per_contract: Decimal
     adverse_selection_ticks: Decimal = Decimal("0")
     latency_ms: Decimal = Decimal("0")
+    broker_commission_rate: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,9 +260,23 @@ class FuturesPaperPipeline:
         entry_price = book.asks[0].price if candidate.scenario.direction == "BUY" else book.bids[0].price
         try:
             exit_fee = Decimal(str(exit_fee_per_contract[symbol]))
-            round_trip_fee = Decimal(str(candidate.execution_fee_per_contract)) + exit_fee
-            if not exit_fee.is_finite() or exit_fee < 0 or round_trip_fee != Decimal(str(candidate.fee_round_trip_per_contract)):
-                raise ValueError("execution + exit fees do not match configured round-trip fee")
+            fixed_round_trip_fee = Decimal(str(candidate.execution_fee_per_contract)) + exit_fee
+            estimated_round_trip_fee = Decimal(str(candidate.fee_round_trip_per_contract))
+            broker_rate = Decimal(str(candidate.broker_commission_rate))
+            if (
+                not exit_fee.is_finite() or exit_fee < 0
+                or not broker_rate.is_finite() or broker_rate < 0 or broker_rate > 1
+                or not estimated_round_trip_fee.is_finite()
+                or estimated_round_trip_fee < fixed_round_trip_fee
+                or (broker_rate == 0 and estimated_round_trip_fee != fixed_round_trip_fee)
+            ):
+                raise ValueError("fixed exchange fees and estimated broker turnover fee are inconsistent")
+            if broker_rate and (
+                candidate.contract.currency != "RUB"
+                or not candidate.contract.has_verified_price_cost
+                or candidate.contract.price_cost is None
+            ):
+                raise ValueError("verified RUB price_cost is required for broker turnover commission")
         except (KeyError, ArithmeticError, TypeError, ValueError):
             return FuturesPaperPipelineResult("BLOCKED", ("ROUND_TRIP_FEE_SCHEDULE_MISSING_OR_INCONSISTENT",), None, None, None, None)
         all_contracts = dict(contracts)
@@ -276,6 +291,7 @@ class FuturesPaperPipeline:
                 books=all_books,
                 exit_fee_per_contract=exit_fee_per_contract,
                 starting_equity=starting_equity,
+                broker_commission_rate=broker_rate,
                 now_monotonic=now_monotonic,
                 max_book_age_sec=max_book_age_sec,
             )
@@ -324,6 +340,7 @@ class FuturesPaperPipeline:
                 adverse_selection_ticks=candidate.adverse_selection_ticks,
                 slippage_ticks=candidate.slippage_ticks_per_side,
                 max_book_age_sec=max_book_age_sec,
+                broker_commission_rate=broker_rate,
             )
             committed = self.execution.commit_report(
                 spec=candidate.contract, order_id=order_id, report=report

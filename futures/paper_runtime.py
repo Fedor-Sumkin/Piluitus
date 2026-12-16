@@ -205,6 +205,7 @@ class FuturesPaperRuntime:
                 books=effective_books,
                 exit_fee_per_contract=effective_exit_fees,
                 starting_equity=policy_equity,
+                broker_commission_rate=self.paper_policy.broker_commission_rate,
                 now_monotonic=now_monotonic,
                 max_book_age_sec=self.max_book_age_sec,
             )
@@ -246,7 +247,7 @@ class FuturesPaperRuntime:
             contract=spec,
             quantity=sizing.quantity,
             stop_distance_ticks=stop_distance_ticks,
-            fee_round_trip_per_contract=fee_schedule.round_trip_per_contract,
+            fee_round_trip_per_contract=sizing.estimated_round_trip_fee_per_contract,
             slippage_ticks_per_side=slippage_ticks_per_side,
             execution_fee_per_contract=fee_schedule.execution_per_contract,
             books=effective_books,
@@ -261,4 +262,5 @@ class FuturesPaperRuntime:
             adverse_selection_ticks=adverse_selection_ticks,
             latency_ms=latency_ms,
             max_book_age_sec=self.max_book_age_sec,
+            broker_commission_rate=self.paper_policy.broker_commission_rate,
         )
