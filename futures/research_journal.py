@@ -943,9 +943,13 @@ class FuturesResearchJournal:
             except OSError:
                 active_bytes = 0
             shard_sizes = []
+            oversized_legacy_shards = []
             for _, shard_path in shards:
                 try:
-                    shard_sizes.append(shard_path.stat().st_size)
+                    shard_size = shard_path.stat().st_size
+                    shard_sizes.append(shard_size)
+                    if shard_size > self.max_file_bytes:
+                        oversized_legacy_shards.append(shard_path.name)
                 except OSError:
                     continue
             return {
@@ -957,10 +961,7 @@ class FuturesResearchJournal:
                 "shard_count": len(shards),
                 "total_storage_bytes": sum(shard_sizes),
                 "largest_shard_bytes": max(shard_sizes, default=0),
-                "oversized_legacy_shards": [
-                    path.name for _, path in shards
-                    if path.exists() and path.stat().st_size > self.max_file_bytes
-                ],
+                "oversized_legacy_shards": oversized_legacy_shards,
                 "written_by_table": {
                     table: int(self._counts.get(f"written_{table}", 0))
                     for table in self.TABLES

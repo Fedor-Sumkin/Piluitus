@@ -24,6 +24,7 @@ SMOKE_MODULES = {
     "test_futures_session_calendar.py",
     "test_futures_paper_soak.py",
     "test_futures_paper_soak_runtime.py",
+    "test_futures_research_journal.py",
     "test_futures_structured_logging.py",
     "test_session_log_rotation.py",
     "test_thematic_log_routing.py",
