@@ -290,6 +290,14 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const issue=(source,value)=>{if(value)issues.push(source+": "+String(value));};
     issue("Фоновая автоматизация",automation.last_error);
     issue("Фоновая задача",automation.task_error);
+    const discovery=data.contracts?.discovery||{};
+    if(discovery.status==="REFRESH_FAILED")issue("Каталог контрактов","обновление спецификаций завершилось ошибкой");
+    const unitErrors=data.research?.unit_mapping?.invalid||[];
+    if(unitErrors.length)issue("Единицы Order Flow",unitErrors.slice(0,3).map(row=>
+      String(row.symbol||"контракт")+": "+(row.reasons||[]).join(", ")).join("; "));
+    if(["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(String(auto.status||""))){
+      issue("Допуск PAPER",(auto.reasons||[]).slice(0,4).join("; ")||auto.status);
+    }
     issue("Авторизация Finam",finam.error);
     issue("Рыночный поток",market.error);
     issue("Диагностический журнал",journal.last_error);

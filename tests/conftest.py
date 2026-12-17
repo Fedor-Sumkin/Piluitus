@@ -15,6 +15,7 @@ SMOKE_MODULES = {
     "test_finam_asset_metadata.py",
     "test_finam_order_book_parser_diagnostics.py",
     "test_futures_contract_model.py",
+    "test_futures_console.py",
     "test_futures_paper_control.py",
     "test_futures_paper_gate.py",
     "test_futures_paper_policy.py",
@@ -49,6 +50,7 @@ SMOKE_TESTS = {
         "test_market_events_are_validated_against_active_exact_subscriptions",
         "test_paper_readiness_is_blocked_until_live_market_feed_is_healthy",
         "test_runtime_session_refresh_reports_non_trade_finam_intervals",
+        "test_runtime_status_exposes_automation_task_and_operational_log_health",
     },
     "test_futures_contract_registry.py": {
         "test_registry_blocks_unknown_tick_value_margin_and_last_trade_date",

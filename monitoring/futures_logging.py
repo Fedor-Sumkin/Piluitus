@@ -69,7 +69,7 @@ def futures_log_status(
     )
     selected = [
         handler for handler in candidates
-        if getattr(handler, "_piluitus_futures_handler", False)
+        if (handlers is not None or getattr(handler, "_piluitus_futures_handler", False))
         and isinstance(getattr(handler, "baseFilename", None), str)
     ]
     streams: list[dict[str, Any]] = []

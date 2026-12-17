@@ -2019,3 +2019,19 @@ def test_runtime_session_refresh_reports_non_trade_finam_intervals() -> None:
     assert runtime._session_calendar.resolve(
         "RIH7@RTSX", datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc)
     )["status"] == "CLOSED"
+
+
+
+def test_runtime_status_exposes_automation_task_and_operational_log_health(tmp_path):
+    runtime = FuturesRuntime(market_data_config={
+        "paper_state_database_path": str(tmp_path / "paper-state.sqlite3"),
+    })
+    report = runtime.status()
+
+    assert report["automation"]["task_state"] == "NOT_STARTED"
+    assert "task_error" in report["automation"]
+    logs = report["operational_logs"]
+    assert isinstance(logs["configured"], bool)
+    assert isinstance(logs["healthy"], bool)
+    assert logs["expected_stream_count"] == 2
+    assert isinstance(logs["streams"], list)
