@@ -108,23 +108,35 @@ Verification:
 - Dependency consistency and Futures runtime compilation passed.
 - The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
 
-Acceptance still pending: validate the resulting feed health and recovery behavior on a real connected Finam session. Green CI does not verify broker delivery, broker-side subscription acknowledgements or exchange clock quality.
+Conditional completion: implementation and CI are green. Real connected-Finam feed health, broker-side delivery/acknowledgements and recovery after a rejected book still require operator verification on 18 December 2026 when local PC access is available.
 
 ## PAPER ↔ Finam account reconciliation — package 2
 
-Implementation in progress on the active `futures` branch.
+Implementation commits:
+- `f9546757a02cb31ccfe23fbddbec85d256aee009` — Futures MIC scoping, strict `SYMBOL@MIC` validation, exclusion diagnostics and regression coverage.
 
-- The Finam account response includes open positions plus theoretical exposure from active unfilled orders; the adapter subtracts the remaining quantity of each recognized active order before comparing positions.
-- This package hardens the scope to the configured Futures MIC allowlist. Positions and orders from other explicit MICs (for example `MISX`) are counted as excluded and do not create false Futures mismatches.
-- A position/order without a full `SYMBOL@MIC` is not assigned a venue by inference; it makes the snapshot incomplete and blocks a trusted comparison.
-- Local PAPER state remains read-only during reconciliation. No broker order is submitted, cancelled or repaired; only reconciliation history is written.
-- Account discovery is single-account only. The GetAccount/GetOrders pair is pinned to one authenticated JWT session, and declared account identities must agree with the selected account.
-- Full regression and smoke results for this package will be recorded after CI.
+Implemented invariants:
+- The Finam account response includes open positions plus theoretical exposure from active unfilled orders; the adapter subtracts the remaining quantity of each recognized active Futures order before comparing positions.
+- Only MICs in the configured Futures allowlist participate in reconciliation. Positions/orders from other explicit MICs (for example `MISX`) are excluded and separately counted; unknown order statuses in an excluded market cannot poison the Futures snapshot.
+- A position/order without a full `SYMBOL@MIC` is never assigned a venue by inference; it makes the broker snapshot incomplete and blocks a trusted comparison.
+- Runtime reports the active Futures MIC allowlist, excluded position/order counts and excluded MICs.
+- Account discovery is single-account only. GetAccount/GetOrders are read under one JWT session, declared account identities must match, and stale/rotated sessions fail closed.
+- The reconciliation path remains read-only: the local PAPER ledger is not repaired, broker orders are not submitted/cancelled, and only metadata/reason-code reconciliation history is persisted.
+
+Verification:
+- GitHub Actions run `50058300375` (#2163): **success** for both jobs.
+- Full non-legacy regression: **1,118 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 66.16 seconds**.
+- Smoke suite: **364 passed, 781 deselected, 1 warning in 19.22 seconds**.
+- Dependency consistency and Futures runtime compilation passed.
+- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
+
+Conditional completion: code and CI are complete. A read-only check against the actual selected Finam account remains pending for 18 December 2026. Confirm that the broker returns exact MIC-qualified symbols and that the observed account composition matches the configured Futures scope.
+
 
 ## Next priorities
 
-1. Package 1 is conditionally complete: run the real-Finam feed/recovery acceptance check when local PC access is available.
-2. Finish package 2: verify scoped account snapshots and mismatch persistence on a real Finam account; confirm how the selected Futures account is represented.
+1. On 18 December 2026, verify package 1 against a live Finam feed: book/trade freshness, exact subscriptions and recovery after a stale/rejected book.
+2. Verify package 2 with a read-only snapshot from the selected Finam account: exact `SYMBOL@MIC`, Futures allowlist, exclusion counts, mismatch history and proof that the PAPER ledger remains unchanged.
 3. Continue to priority 3: exact contracts, exchange sessions and fee/margin economics.
 4. Perform the final PAPER readiness audit only after the above gates are complete.
 5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.
