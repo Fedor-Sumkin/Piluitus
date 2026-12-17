@@ -163,7 +163,7 @@ Conditional completion: implementation is complete once CI is green; live contra
 Audit findings and fixes:
 - The readiness builder computed whether an exit profile was accepted provisionally, but the reason-code gate checked only `exit_verified`. With `allow_provisional_profiles=true`, valid provisional exit assumptions were still blocked. The blocker now checks `exit_accepted`, matching the execution-profile policy: provisional profiles are accepted only with explicit opt-in and are visibly marked `PROVISIONAL_CALIBRATION` with a calibration-only warning.
 - The runtime's missing-setting fallback for `auto_start_paper` was `true`, contradicting the operator-start invariant. The default is now `false`; auto-start remains opt-in only. Current settings already specify `false`.
-- Tests cover provisional execution + exit profile opt-in and rejection without opt-in, plus disarmed startup and the no-auto-start default.
+- Tests cover provisional execution + exit profile opt-in and rejection without opt-in, plus disarmed startup and the no-auto-start default. The existing automatic-start tests now set `auto_start_paper=true` explicitly, so they exercise opt-in behavior rather than relying on an unsafe default.
 
 Readiness audit:
 - Config and risk settings validate at load time; enabled PAPER requires equity, per-trade and daily loss limits, margin cap, loss-streak and open-position limits.
@@ -173,7 +173,11 @@ Readiness audit:
 - Startup leaves PAPER disarmed. An explicit operator action is required; the default configuration does not auto-start PAPER. Execution remains local simulator only and never submits broker orders.
 
 CI:
-- Full non-legacy regression / smoke results are recorded after the package commit.
+- GitHub Actions run `50070381213` (#2169), commit `c1099f46d09090e5ad9338d485bd62f3b4f6c9dd`: **success** for both jobs.
+- Full non-legacy regression: **1,124 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 62.04 seconds**.
+- Smoke suite: **370 passed, 781 deselected, 1 warning in 13.94 seconds**.
+- Dependency consistency and Futures runtime compilation passed.
+- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
 - Real connected Finam feed, account snapshot and contract/session/economics checks from packages 1–3 remain pending operator validation on 18 December 2026. A green local/CI readiness code audit is not evidence that these live checks occurred.
 
 Conditional completion: final software readiness audit is complete once CI is green. Operational PAPER acceptance remains blocked until the operator verifies packages 1–3 on the connected Finam workstation and confirms at least one selected contract reaches `READY_FOR_EXPLICIT_START` with current market data. Before starting the PAPER soak, confirm the journal and state DB paths are writable and the initial portfolio is empty or intentionally initialized.
