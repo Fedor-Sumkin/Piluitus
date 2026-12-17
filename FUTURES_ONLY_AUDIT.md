@@ -102,3 +102,11 @@ Verification limits:
 - An empty map is now treated as a pre-refresh/incomplete readiness state rather than a malformed PAPER policy. This does **not** make fees optional: `fee_for(symbol)`, sizing and execution still reject every contract without a verified RUB schedule.
 - The user-provided Strateg broker turnover tariff remains a separate 0.01% component. No zero exchange fee or invented fixed fee is substituted when MOEX metadata is absent.
 - Added policy, readiness and contract-refresh regression coverage for both successful dynamic fee population and missing-MOEX-fee fail-closed behavior.
+
+
+## Follow-up — Order Flow unit mapping safety
+
+- Runtime may derive provisional 1:1 book/trade quantity mappings for RTSX to keep read-only Research diagnostics alive, but these assumptions must not silently authorize PAPER orders.
+- Added `FUTURES_PAPER.allow_provisional_market_data_units_for_paper`, default `false`. A provisional mapping now blocks that contract from PAPER readiness with `PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER`; Research can still collect shadow/diagnostic data.
+- Enabling the setting explicitly allows calibration-only PAPER and produces a provisional-mode warning. Production readiness still requires controlled reconciliation of contract units.
+- Added readiness tests for default blocking and explicit calibration opt-in.

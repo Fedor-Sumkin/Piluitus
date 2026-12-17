@@ -76,7 +76,8 @@
     "allowed_mics": [
       "RTSX"
     ],
-    "allow_provisional_profiles": true
+    "allow_provisional_profiles": true,
+    "allow_provisional_market_data_units_for_paper": false
   },
   "FUTURES_SESSIONS": {},
   "FUTURES_MARKET_DATA": {

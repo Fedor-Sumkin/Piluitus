@@ -113,6 +113,12 @@ def build_futures_paper_readiness(
             row_reasons.append("CONTRACT_OR_BOOK_NOT_READY")
         if symbol_counts.get(symbol, 0) > 1:
             row_reasons.append("DUPLICATE_CONTRACT_READINESS_ROW")
+        provisional_units = raw.get("provisional_market_data_units") is True
+        allow_provisional_units = (
+            config.get("allow_provisional_market_data_units_for_paper") is True
+        )
+        if provisional_units and not allow_provisional_units:
+            row_reasons.append("PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER")
         fee_verified = False
         if policy.enabled:
             try:
@@ -241,7 +247,10 @@ def build_futures_paper_readiness(
             "verified_exit_profile": exit_verified,
             "provisional_exit_profile": exit_provisional,
             "exit_profile_accepted": exit_accepted,
-            "provisional_market_data_units": raw.get("provisional_market_data_units") is True,
+            "provisional_market_data_units": provisional_units,
+            "market_data_units_accepted_for_paper": (
+                not provisional_units or allow_provisional_units
+            ),
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),
             "exchange_date": raw.get("exchange_date"),
@@ -257,6 +266,12 @@ def build_futures_paper_readiness(
     status = "READY_FOR_EXPLICIT_START" if policy.enabled and ready_count else (
         "DISABLED" if not policy.enabled else "BLOCKED"
     )
+    provisional_assumptions_present = any(
+        row.get("provisional_execution_profile") is True
+        or row.get("provisional_exit_profile") is True
+        or row.get("provisional_market_data_units") is True
+        for row in contract_rows
+    )
     provisional_used = any(
         row.get("ready") is True and (
             row.get("provisional_execution_profile") is True
@@ -265,13 +280,23 @@ def build_futures_paper_readiness(
         )
         for row in contract_rows
     )
-    warnings = (
-        ["PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY"]
-        if provisional_used else []
+    provisional_units_blocked = any(
+        row.get("provisional_market_data_units") is True
+        and row.get("market_data_units_accepted_for_paper") is False
+        for row in contract_rows
     )
+    warnings = []
+    if provisional_used:
+        warnings.append("PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY")
+    if provisional_units_blocked:
+        warnings.append("PROVISIONAL_ORDER_FLOW_UNITS_BLOCK_PAPER")
     return {
         "status": status, "enabled": policy.enabled,
-        "profile_mode": "PROVISIONAL_CALIBRATION" if provisional_used else "VERIFIED",
+        "profile_mode": (
+            "PROVISIONAL_CALIBRATION" if provisional_used
+            else "PROVISIONAL_BLOCKED" if provisional_assumptions_present
+            else "VERIFIED"
+        ),
         "execution_started": False, "execution_routed": False,
         "warnings": warnings,
         "ready_contract_count": ready_count, "contract_count": len(contract_rows),
