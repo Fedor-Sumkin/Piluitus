@@ -54,7 +54,10 @@ def test_automatic_paper_waits_for_strategy_warmup_then_starts(tmp_path):
 def test_auto_paper_stays_blocked_while_paper_policy_is_disabled(tmp_path):
     runtime = FuturesRuntime(
         paper_config={"enabled": False, "starting_equity": "50000"},
-        market_data_config={"paper_state_database_path": str(tmp_path / "paper.sqlite")},
+        market_data_config={
+            "auto_start_paper": True,
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+        },
     )
     state = runtime._maybe_auto_start_paper()
     assert state["status"] == "WAITING_FOR_CONFIGURATION"
