@@ -9,6 +9,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
@@ -304,6 +305,7 @@ class FuturesPaperExitManager:
         contracts: Mapping[str, FuturesContractSpec], paper_policy: FuturesPaperRiskConfig,
         exit_profiles: Mapping[str, Mapping[str, Any]], session_calendar: FuturesSessionCalendar,
         max_book_age_sec: float = 1.5,
+        execution_profiles: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         try:
             max_book_age = float(max_book_age_sec)
@@ -319,6 +321,29 @@ class FuturesPaperExitManager:
         self.paper_policy = paper_policy
         self.session_calendar = session_calendar
         self.max_book_age_sec = max_book_age
+        self._runtime_generation = uuid.uuid4().hex
+        self._require_execution_profiles = execution_profiles is not None
+        self.execution_profiles: dict[str, dict[str, Decimal]] = {}
+        if execution_profiles is not None:
+            if not isinstance(execution_profiles, Mapping):
+                raise FuturesPaperExitError("PAPER_EXECUTION_PROFILES_INVALID")
+            for raw_symbol, raw_profile in execution_profiles.items():
+                symbol_key = str(raw_symbol or "").strip().upper()
+                if not symbol_key or not isinstance(raw_profile, Mapping):
+                    raise FuturesPaperExitError("PAPER_EXECUTION_PROFILE_INVALID")
+                parsed = {}
+                for field in ("latency_ms", "adverse_selection_ticks", "slippage_ticks_per_side"):
+                    value = _decimal(raw_profile.get(field), f"{symbol_key}.{field}") if field not in {"latency_ms", "adverse_selection_ticks", "slippage_ticks_per_side"} else None
+                    try:
+                        parsed_value = Decimal(str(raw_profile.get(field)))
+                    except (InvalidOperation, TypeError, ValueError):
+                        raise FuturesPaperExitError(f"{symbol_key}.{field} must be numeric") from None
+                    if not parsed_value.is_finite() or parsed_value < 0:
+                        raise FuturesPaperExitError(f"{symbol_key}.{field} must be finite and non-negative")
+                    if field in {"adverse_selection_ticks", "slippage_ticks_per_side"} and parsed_value != parsed_value.to_integral_value():
+                        raise FuturesPaperExitError(f"{symbol_key}.{field} must be a whole number of ticks")
+                    parsed[field] = parsed_value
+                self.execution_profiles[symbol_key] = parsed
         self.execution = FuturesPaperExecutionService(store)
         self.states = FuturesPaperExitStateStore(store.database_path)
         self.profiles: dict[str, FuturesPaperExitProfile] = {}
@@ -328,7 +353,7 @@ class FuturesPaperExitManager:
                 allow_provisional=paper_policy.allow_provisional_profiles,
             )
             self.profiles[profile.symbol] = profile
-        self._counts = {"positions_checked": 0, "exit_attempts": 0, "exit_fills": 0, "blocked": 0, "errors": 0}
+        self._counts = {"positions_checked": 0, "exit_attempts": 0, "exit_fills": 0, "blocked": 0, "errors": 0, "latency_pending": 0, "latency_executed": 0, "latency_rebased_after_restart": 0}
         self._last_result: dict[str, Any] | None = None
         self._lock = threading.RLock()
         # Serialize recovery, decision and commit per contract. Different
@@ -342,10 +367,33 @@ class FuturesPaperExitManager:
                 "open_exit_states": len(self.states.list_states()),
                 "recent_outcomes": self.states.list_outcomes(10),
                 "stuck_exits": self._stuck_exit_diagnostics(),
+                "pending_latency_exits": self._pending_latency_diagnostics(),
                 "last_result": dict(self._last_result) if self._last_result else None,
                 "execution_mode": "LOCAL_PAPER_SIMULATOR_ONLY",
                 "execution_routed": False,
             }
+
+    def _pending_latency_diagnostics(self) -> list[dict[str, Any]]:
+        now = time.monotonic()
+        pending = []
+        for symbol, state in self.states.list_states().items():
+            item = state.get("pending_latency_exit") if isinstance(state, Mapping) else None
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                deadline = float(item.get("deadline_monotonic"))
+                requested = Decimal(str(item.get("requested_latency_ms")))
+            except (TypeError, ValueError, InvalidOperation, OverflowError):
+                deadline = now
+                requested = Decimal("0")
+            pending.append({
+                "symbol": symbol,
+                "reason": item.get("reason"),
+                "requested_latency_ms": str(requested),
+                "remaining_latency_ms": round(max(0.0, deadline - now) * 1000.0, 3),
+                "diagnostic": "EXIT_WAITING_FOR_POST_LATENCY_BOOK",
+            })
+        return pending
 
     def _stuck_exit_diagnostics(self) -> list[dict[str, Any]]:
         now = datetime.now(timezone.utc)
@@ -469,6 +517,8 @@ class FuturesPaperExitManager:
         profile = self.profiles.get(position.symbol)
         if spec is None or profile is None:
             return self._blocked(key, "EXIT_CONTRACT_OR_PROFILE_MISSING")
+        if self._require_execution_profiles and key not in self.execution_profiles:
+            return self._blocked(key, "EXIT_EXECUTION_PROFILE_MISSING")
         try:
             cycle_id = self.store.get_position_cycle_id(key)
         except Exception:
@@ -666,6 +716,69 @@ class FuturesPaperExitManager:
             state["mfe_net_per_contract"] = str(best_mfe_net)
         else:
             state.pop("mfe_net_per_contract", None)
+        pending_latency = state.get("pending_latency_exit")
+        if pending_latency is not None:
+            if not isinstance(pending_latency, dict):
+                return self._blocked(key, "EXIT_LATENCY_INTENT_INVALID")
+            reason = pending_latency.get("reason")
+            quantity = pending_latency.get("requested_quantity")
+            if (
+                not isinstance(reason, str) or not reason.strip()
+                or isinstance(quantity, bool) or not isinstance(quantity, int)
+                or quantity <= 0 or quantity > position.quantity
+            ):
+                return self._blocked(key, "EXIT_LATENCY_INTENT_INVALID")
+            execution_profile = self.execution_profiles.get(key, {
+                "latency_ms": Decimal("0"),
+                "adverse_selection_ticks": Decimal("0"),
+                "slippage_ticks_per_side": Decimal("0"),
+            })
+            configured_latency = execution_profile["latency_ms"]
+            if pending_latency.get("runtime_generation") != self._runtime_generation:
+                # Monotonic clocks do not survive a process restart. Re-arm the
+                # delay from this process and wait for a book received afterwards.
+                pending_latency.update({
+                    "runtime_generation": self._runtime_generation,
+                    "created_monotonic": now_monotonic,
+                    "deadline_monotonic": now_monotonic + float(configured_latency) / 1000.0,
+                    "created_at": now.isoformat(),
+                    "requested_latency_ms": str(configured_latency),
+                })
+                self.states.save(key, state)
+                with self._lock:
+                    self._counts["latency_rebased_after_restart"] += 1
+                self._record("EXIT_PENDING_LATENCY", key, "EXIT_LATENCY_REBASED_AFTER_RESTART")
+                return {
+                    "symbol": key, "status": "EXIT_PENDING_LATENCY", "reason": reason,
+                    "requested_latency_ms": str(configured_latency),
+                    "restart_rebased": True,
+                }
+            try:
+                created_monotonic = float(pending_latency.get("created_monotonic"))
+                deadline_monotonic = float(pending_latency.get("deadline_monotonic"))
+            except (TypeError, ValueError, OverflowError):
+                return self._blocked(key, "EXIT_LATENCY_CLOCK_INVALID")
+            if (
+                not isfinite(created_monotonic) or not isfinite(deadline_monotonic)
+                or deadline_monotonic < created_monotonic
+            ):
+                return self._blocked(key, "EXIT_LATENCY_CLOCK_INVALID")
+            if (
+                now_monotonic < deadline_monotonic
+                or (configured_latency > 0 and book_received < deadline_monotonic)
+            ):
+                self.states.save(key, state)
+                self._record("EXIT_PENDING_LATENCY", key, "WAITING_FOR_POST_LATENCY_BOOK")
+                return {
+                    "symbol": key, "status": "EXIT_PENDING_LATENCY", "reason": reason,
+                    "requested_latency_ms": str(configured_latency),
+                    "remaining_latency_ms": round(max(0.0, deadline_monotonic - now_monotonic) * 1000.0, 3),
+                }
+            observed_latency = max(Decimal("0"), Decimal(str(book_received - created_monotonic)) * Decimal("1000"))
+            return self._execute_exit(
+                position, spec, paper_book, state, reason, quantity, profile, now, now_monotonic,
+                latency_elapsed=True, observed_latency_ms=observed_latency,
+            )
         stop_hit = mark <= stop if position.side == "BUY" else mark >= stop
         target_hit = mark >= target if position.side == "BUY" else mark <= target
         if stop_hit:
@@ -835,7 +948,8 @@ class FuturesPaperExitManager:
             self._last_result = {"symbol": symbol, "status": status, "reason": reason}
 
     def _execute_exit(self, position, spec, book: OrderBookState, state: dict[str, Any], reason: str,
-                      quantity: int, profile: FuturesPaperExitProfile, now: datetime, now_monotonic: float) -> dict[str, Any]:
+                      quantity: int, profile: FuturesPaperExitProfile, now: datetime, now_monotonic: float,
+                      *, latency_elapsed: bool = False, observed_latency_ms: Decimal | None = None) -> dict[str, Any]:
         last_attempt = state.get("last_attempt_at")
         # Throttle only a retry of the same liquidity-limited exit. A newly
         # triggered stop/target (or another distinct protective reason) must
@@ -855,6 +969,32 @@ class FuturesPaperExitManager:
                 return self._blocked(position.symbol, "EXIT_RETRY_TIMESTAMP_INVALID")
             if elapsed < float(profile.retry_interval_sec):
                 return self._blocked(position.symbol, "EXIT_RETRY_COOLDOWN")
+        execution_profile = self.execution_profiles.get(spec.symbol, {
+            "latency_ms": Decimal("0"),
+            "adverse_selection_ticks": Decimal("0"),
+            "slippage_ticks_per_side": Decimal("0"),
+        })
+        configured_latency = execution_profile["latency_ms"]
+        if configured_latency > 0 and not latency_elapsed:
+            state["pending_latency_exit"] = {
+                "reason": reason,
+                "requested_quantity": quantity,
+                "requested_latency_ms": str(configured_latency),
+                "created_monotonic": now_monotonic,
+                "deadline_monotonic": now_monotonic + float(configured_latency) / 1000.0,
+                "created_at": now.isoformat(),
+                "runtime_generation": self._runtime_generation,
+            }
+            self.states.save(spec.symbol, state)
+            with self._lock:
+                self._counts["latency_pending"] += 1
+            self._record("EXIT_PENDING_LATENCY", spec.symbol, "WAITING_FOR_POST_LATENCY_BOOK")
+            return {
+                "symbol": spec.symbol, "status": "EXIT_PENDING_LATENCY", "reason": reason,
+                "requested_latency_ms": str(configured_latency),
+                "remaining_latency_ms": round(float(configured_latency), 3),
+            }
+        state.pop("pending_latency_exit", None)
         close_side = "SELL" if position.side == "BUY" else "BUY"
         revision = int(state.get("revision", 0))
         # The ledger commit and the exit-state sidecar are separate durable
@@ -893,6 +1033,10 @@ class FuturesPaperExitManager:
             report = simulate_futures_market_order(
                 spec=spec, book=book, side=close_side, quantity=quantity,
                 fee_per_contract=fee, now_monotonic=now_monotonic,
+                latency_ms=observed_latency_ms if observed_latency_ms is not None else Decimal("0"),
+                configured_latency_ms=configured_latency,
+                adverse_selection_ticks=execution_profile["adverse_selection_ticks"],
+                slippage_ticks=execution_profile["slippage_ticks_per_side"],
                 max_book_age_sec=self.max_book_age_sec,
                 broker_commission_rate=self.paper_policy.broker_commission_rate,
             )
@@ -944,6 +1088,8 @@ class FuturesPaperExitManager:
             self._counts["exit_attempts"] += 1
             if report.filled_quantity:
                 self._counts["exit_fills"] += 1
+            if latency_elapsed and observed_latency_ms is not None:
+                self._counts["latency_executed"] += 1
             self._last_result = {
                 "symbol": position.symbol, "status": "EXIT_FILLED" if remaining is None else "EXIT_PARTIAL_OR_PENDING",
                 "reason": reason, "filled_quantity": report.filled_quantity,
@@ -951,5 +1097,9 @@ class FuturesPaperExitManager:
                 "remaining_position_quantity": remaining.quantity if remaining else 0,
                 "average_price": str(report.average_price) if report.average_price is not None else None,
                 "paper_order_id": committed.order.order_id,
+                "configured_latency_ms": str(configured_latency),
+                "observed_latency_ms": str(report.latency_ms),
+                "adverse_selection_ticks": str(report.adverse_selection_ticks),
+                "slippage_ticks": str(report.slippage_ticks),
             }
         return dict(self._last_result)

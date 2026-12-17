@@ -1728,6 +1728,7 @@ class FuturesRuntime:
             exit_profiles=exit_profiles,
             session_calendar=FuturesSessionCalendar(self._session_calendars),
             max_book_age_sec=self._max_book_age_sec,
+            execution_profiles=execution_profiles,
         )
 
         for position in self.paper_state.list_positions():

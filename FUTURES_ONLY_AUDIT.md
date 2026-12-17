@@ -134,3 +134,11 @@ Verification limits:
 - Validated raw events are recorded before Research unit validation. This allows calibration evidence to accumulate for a contract whose Order Flow unit mapping is not yet configured or is deliberately rejected.
 - Raw quantities remain labelled UNVERIFIED_RAW_PROVIDER_UNITS; automatic unit inference remains disabled and PAPER remains blocked for provisional mappings.
 - Added tests for provider-field preservation and diagnostic capture when Research rejects a feed event.
+
+## Follow-up — PAPER exit latency and execution costs
+
+- Position exits now use the same per-contract execution profile as entries: configured latency, adverse-selection ticks and slippage ticks per side.
+- A triggered stop, target, adaptive exit or partial-profit exit is persisted as a pending local intent. It is simulated only after a fresh book whose receive time is at or beyond the latency deadline arrives; elapsed wall time alone never creates a fill.
+- Pending latency intent survives restart, but its monotonic deadline is re-based to the new process generation and a fresh post-restart book is required before execution.
+- Exit execution reports retain configured and observed latency plus adverse-selection and slippage inputs.
+- Added regression tests for no fill on a pre-deadline book, post-deadline execution costs, and safe restart recovery.

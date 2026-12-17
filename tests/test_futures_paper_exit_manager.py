@@ -73,7 +73,7 @@ def _book(bid, ask, received=100.0):
     )
 
 
-def _manager(tmp_path, book):
+def _manager(tmp_path, book, *, execution_profiles=None):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     spec = _spec()
     store.record_order(order_id="entry", symbol=spec.symbol, side="BUY", quantity=4)
@@ -87,6 +87,7 @@ def _manager(tmp_path, book):
             "partial_profit_arm_r":"0.5", "partial_profit_fraction":"0.5",
             "retry_interval_sec":"1", "source":"TEST_VERIFIED", "verified":True,
         }}, session_calendar=_sessions(),
+        execution_profiles=execution_profiles,
     )
     return manager, store, spec
 
@@ -1302,3 +1303,89 @@ def test_exit_state_store_migrates_legacy_rows(tmp_path):
     state["stop_price"] = "91"
     store.save("SI-3.27@RTSX", state)
     assert store.get("SI-3.27@RTSX")["stop_price"] == "91"
+
+def test_exit_waits_for_post_latency_book_and_applies_configured_execution_costs(tmp_path):
+    symbol = "SI-3.27@RTSX"
+    execution_profiles = {symbol: {
+        "latency_ms": "250",
+        "adverse_selection_ticks": "1",
+        "slippage_ticks_per_side": "1",
+    }}
+    manager, store, spec = _manager(
+        tmp_path, _book(89, 90, received=100.0),
+        execution_profiles=execution_profiles,
+    )
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+
+    staged = manager.process_symbol(spec.symbol, now=now, now_monotonic=100.1)
+    assert staged["status"] == "EXIT_PENDING_LATENCY"
+    assert store.get_position(spec.symbol).quantity == 4
+    assert manager.states.get(spec.symbol)["pending_latency_exit"]["reason"] == "STOP_LOSS"
+
+    # Repeated processing of the pre-deadline book must not invent a fill.
+    waiting = manager.process_symbol(
+        spec.symbol, now=now + timedelta(milliseconds=260), now_monotonic=100.36,
+    )
+    assert waiting["status"] == "EXIT_PENDING_LATENCY"
+    assert store.get_position(spec.symbol).quantity == 4
+
+    manager.research.book = _book(88, 89, received=100.36)
+    executed = manager.process_symbol(
+        spec.symbol, now=now + timedelta(milliseconds=270), now_monotonic=100.37,
+    )
+    assert executed["status"] == "EXIT_FILLED"
+    assert executed["reason"] == "STOP_LOSS"
+    assert executed["observed_latency_ms"] == "260.00"
+    assert executed["configured_latency_ms"] == "250"
+    assert executed["adverse_selection_ticks"] == "1"
+    assert executed["slippage_ticks"] == "1"
+    assert executed["average_price"] == "86"
+    assert store.get_position(spec.symbol) is None
+    assert manager.status()["counts"]["latency_executed"] == 1
+    assert store.audit_ledger().consistent
+
+
+def test_exit_latency_is_rebased_after_process_restart(tmp_path):
+    symbol = "SI-3.27@RTSX"
+    execution_profiles = {symbol: {
+        "latency_ms": "250",
+        "adverse_selection_ticks": "1",
+        "slippage_ticks_per_side": "1",
+    }}
+    first, store, spec = _manager(
+        tmp_path, _book(89, 90, received=100.0),
+        execution_profiles=execution_profiles,
+    )
+    now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    staged = first.process_symbol(spec.symbol, now=now, now_monotonic=100.1)
+    assert staged["status"] == "EXIT_PENDING_LATENCY"
+
+    # A new manager has a new monotonic-clock generation. It must not reuse
+    # the previous process's numeric deadline, even when it looks elapsed.
+    second = FuturesPaperExitManager(
+        store=store, research=_Research(_book(88, 89, received=1.0)),
+        contracts={spec.symbol: spec}, paper_policy=_policy(),
+        exit_profiles={spec.symbol: {
+            "stop_distance_ticks": 10, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "1", "source": "TEST_VERIFIED", "verified": True,
+        }},
+        session_calendar=_sessions(), execution_profiles=execution_profiles,
+    )
+    rebased = second.process_symbol(
+        spec.symbol, now=now + timedelta(seconds=1), now_monotonic=1.1,
+    )
+    assert rebased["status"] == "EXIT_PENDING_LATENCY"
+    assert rebased["restart_rebased"] is True
+    assert store.get_position(spec.symbol).quantity == 4
+
+    second.research.book = _book(88, 89, received=1.36)
+    executed = second.process_symbol(
+        spec.symbol, now=now + timedelta(seconds=1, milliseconds=270),
+        now_monotonic=1.37,
+    )
+    assert executed["status"] == "EXIT_FILLED"
+    assert executed["average_price"] == "86"
+    assert store.get_position(spec.symbol) is None
