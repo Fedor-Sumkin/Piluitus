@@ -9,6 +9,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -333,7 +334,6 @@ class FuturesPaperExitManager:
                     raise FuturesPaperExitError("PAPER_EXECUTION_PROFILE_INVALID")
                 parsed = {}
                 for field in ("latency_ms", "adverse_selection_ticks", "slippage_ticks_per_side"):
-                    value = _decimal(raw_profile.get(field), f"{symbol_key}.{field}") if field not in {"latency_ms", "adverse_selection_ticks", "slippage_ticks_per_side"} else None
                     try:
                         parsed_value = Decimal(str(raw_profile.get(field)))
                     except (InvalidOperation, TypeError, ValueError):
@@ -774,7 +774,7 @@ class FuturesPaperExitManager:
                     "requested_latency_ms": str(configured_latency),
                     "remaining_latency_ms": round(max(0.0, deadline_monotonic - now_monotonic) * 1000.0, 3),
                 }
-            observed_latency = max(Decimal("0"), Decimal(str(book_received - created_monotonic)) * Decimal("1000"))
+            observed_latency = Decimal(str(round(max(0.0, book_received - created_monotonic) * 1000.0, 3)))
             return self._execute_exit(
                 position, spec, paper_book, state, reason, quantity, profile, now, now_monotonic,
                 latency_elapsed=True, observed_latency_ms=observed_latency,

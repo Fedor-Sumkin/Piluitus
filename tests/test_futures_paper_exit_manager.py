@@ -1335,7 +1335,7 @@ def test_exit_waits_for_post_latency_book_and_applies_configured_execution_costs
     )
     assert executed["status"] == "EXIT_FILLED"
     assert executed["reason"] == "STOP_LOSS"
-    assert executed["observed_latency_ms"] == "260.00"
+    assert Decimal(executed["observed_latency_ms"]) == Decimal("260")
     assert executed["configured_latency_ms"] == "250"
     assert executed["adverse_selection_ticks"] == "1"
     assert executed["slippage_ticks"] == "1"
