@@ -208,8 +208,9 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const readyCount=Number(readiness.ready_contract_count||0);
     const reasons=values=>[...new Set((values||[]).map(x=>String(x||"")).filter(Boolean))].slice(0,2).join("; ");
     const cards=[], add=(name,state,label,detail)=>cards.push({name,state,label,detail:String(detail||"—")});
-    const finamState=finam.jwt_available===true?"good":(["NOT_CONFIGURED","AUTH_FAILED"].includes(finam.status)?"bad":"wait");
-    add("Авторизация Finam",finamState,finam.jwt_available?"Подключён":(finam.status||"Ожидание"),
+    const finamState=finam.jwt_available===true?"good":(finam.status==="AUTH_FAILED"?"bad":"wait");
+    const finamLabel=finam.jwt_available?"Подключён":(finam.status==="NOT_CONFIGURED"?"Токен не задан":(finam.status||"Ожидание"));
+    add("Авторизация Finam",finamState,finamLabel,
       finam.error?"Ошибка: "+finam.error:"JWT-сессия и доступ к API.");
     const feedReady=market.connected===true&&readiness.market_data_ready===true;
     add("Поток стакана и сделок",market.status==="FAILED"?"bad":(feedReady?"good":"wait"),
@@ -226,7 +227,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     const strat=auto.status==="RUNNING"?"good":(["START_BLOCKED","READINESS_ERROR"].includes(auto.status)?"bad":"wait");
     add("Стратегия и прогрев",strat,research.enabled?(auto.status||"Подготовка"):"Не настроена",
       "Карт единиц: "+String((units.valid_symbols||[]).length)+" · "+String(auto.message||"Ожидается конфигурация потока заявок."));
-    const calendarErrors=reasonList.filter(value=>/SESSION|SCHEDULE|CALENDAR|FEE|MARGIN|TICK|PRICE_COST|EXPIR|ECONOMIC/.test(String(value).toUpperCase()));
+    const calendarErrors=reasonList.filter(value=>/ERROR|INVALID|FAILED|UNAVAILABLE|CONFLICT|INCONSISTENT/.test(String(value).toUpperCase()));
     const calendarsReady=contractsReady&&selected.length>0&&selected.every(row=>row.ready===true);
     add("Расписания Finam",calendarsReady?"good":(calendarErrors.length?"bad":"wait"),
       calendarsReady?"Проверены":(String(automation.session_profiles_loaded??0)+" загружено"),

@@ -37,7 +37,17 @@ def test_research_journal_persists_all_research_streams_and_redacts_secrets(tmp_
     assert status["event_processing_ms"]["p50"] == 1.25
 
     with sqlite3.connect(journal._shard_path(1)) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0] == 0
+        market = connection.execute(
+            "SELECT symbol,event_type,outcome,payload_json FROM market_events"
+        ).fetchone()
+        assert market[:3] == ("RIH7@RTSX", "ORDER_BOOK", "ACCEPTED")
+        market_payload = json.loads(market[3])
+        assert market_payload["sample_count"] == 1
+        assert market_payload["last_event_metrics"]["best_bid_price"] == "100"
+        assert market_payload["raw_event_payload_stored"] is False
+        assert "bid_levels" not in market[3]
+        assert "access_token" not in market[3]
+        assert "must-not-be-persisted" not in market[3]
         assert connection.execute("SELECT COUNT(*) FROM paper_events").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM system_metrics").fetchone()[0] == 1
         runtime_payload = connection.execute(

@@ -221,7 +221,7 @@ Implemented in this package:
 
 - **Text log (logs/futures/futures.log) is the operational log.** It contains application lifecycle summaries and warnings/errors. SDK/WebSocket/HTTP chatter is filtered; rotation is 5 MiB with two backups (15 MiB maximum for the three text files).
 - **SQLite (logs/futures/research_*.sqlite3) is the structured research/statistics journal**, not a replacement for the text log. It stores completed strategy observations, PAPER lifecycle/trade events, compact runtime metrics and detailed five-second soak samples. Retention remains 30 days and each shard remains capped at 15 MiB.
-- Accepted raw ORDER_BOOK/trade messages are no longer persisted one-by-one with full depth payloads. Their processing latencies remain measured; feed counters and per-symbol health are sampled separately. Non-accepted events are coalesced by exact symbol, event type and outcome into compact diagnostic rows (15-second windows); raw depth/payload and credentials are not copied.
+- Accepted and rejected ORDER_BOOK/trade messages are coalesced by exact symbol, event type and outcome into compact 15-second diagnostic rows. The journal stores sample counts, latency min/max/mean, exchange-age and only top-of-book or last-trade fields; full depth arrays, raw event envelopes and credentials are not copied.
 - Routine FUTURES_RUNTIME snapshots are reduced to health counters and compact worker/ledger/journal state and are recorded once per 60 seconds. Five-second soak samples remain detailed because they are the long-run acceptance dataset.
 - Volume diagnostics remain a bounded in-memory per-contract/per-feed sample store.
 
@@ -235,3 +235,5 @@ Automatic PAPER:
 - The dashboard stop action pauses automatic PAPER restart for the remainder of the current application run. Restarting the process returns to automatic readiness checks; it does not restore an armed worker.
 
 CI verification and operational validation are recorded after the package run below. Connected Finam/account validation and the real two-hour PAPER soak remain operator steps; no live data acceptance is claimed by this code change.
+
+- Follow-up CI: run #2175 initially reported 387 smoke tests passed and two failures caused by test assertions that still required manual PAPER startup; those stale assertions were corrected. Run #2176 passed with 389 smoke tests, 768 deselected, one dependency warning; compile and dependency checks passed. Full regression was skipped by the standard push workflow.

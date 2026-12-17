@@ -2324,18 +2324,12 @@ class FuturesRuntime:
                 "status": market.get("status"),
                 "connected": bool(market.get("connected")),
                 "queue_depth": market.get("queue_depth", 0),
-                "counts": {
-                    key: market_counts.get(key, 0)
-                    for key in (
-                        "received_order_book", "received_trades",
-                        "processed_order_book", "processed_trades", "rejected", "stale_dropped",
-                    ) if key in market_counts
-                },
+                "counts": dict(market_counts),
+                "queue_diagnostics": dict(market.get("queue_diagnostics", {}) or {}),
+                "delivery_integrity": dict(market.get("delivery_integrity", {}) or {}),
+                "feed_health": dict(market.get("feed_health", {}) or {}),
             },
-            "feed_validation": {
-                key: self._feed_validation.get(key, 0)
-                for key in ("received", "accepted", "malformed", "unexpected_symbol")
-            },
+            "feed_validation": dict(self._feed_validation),
             "paper": {
                 "running": bool(worker.get("running")),
                 "counts": dict(worker.get("counts", {})),

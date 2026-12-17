@@ -200,17 +200,70 @@ class FuturesResearchJournal:
                 return None
         return str(value)
 
+    @staticmethod
+    def _event_summary_features(event: Mapping[str, Any], kind: str) -> dict[str, Any]:
+        """Extract only small, useful top-of-book or last-trade fields."""
+        def scalar(value: Any) -> str | None:
+            if value is None:
+                return None
+            try:
+                rendered = str(value).strip()
+            except Exception:
+                return None
+            return rendered[:64] if rendered else None
+
+        def first_level(levels: Any) -> tuple[Any, Any]:
+            if not isinstance(levels, (list, tuple)) or not levels:
+                return None, None
+            level = levels[0]
+            if isinstance(level, Mapping):
+                return level.get("price"), level.get("size", level.get("quantity", level.get("volume")))
+            if isinstance(level, (list, tuple)) and len(level) >= 2:
+                return level[0], level[1]
+            return getattr(level, "price", None), getattr(
+                level, "size", getattr(level, "quantity", getattr(level, "volume", None))
+            )
+
+        if kind == "ORDER_BOOK":
+            bid_price, bid_quantity = first_level(event.get("bid_levels"))
+            ask_price, ask_quantity = first_level(event.get("ask_levels"))
+            return {
+                "best_bid_price": scalar(bid_price),
+                "best_bid_quantity": scalar(bid_quantity),
+                "best_ask_price": scalar(ask_price),
+                "best_ask_quantity": scalar(ask_quantity),
+            }
+        if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+            return {
+                "trade_price": scalar(event.get("price")),
+                "trade_quantity": scalar(
+                    event.get("size", event.get("quantity", event.get("volume")))
+                ),
+                "trade_side": scalar(event.get("side")),
+            }
+        return {}
+
     def _market_event_row(
         self, key: tuple[str, str, str], aggregate: Mapping[str, Any]
     ) -> tuple[Any, ...]:
         symbol, kind, outcome = key
+        latency_count = int(aggregate.get("latency_count", 0))
+        latency_sum = float(aggregate.get("latency_sum", 0.0))
+        latency_summary = {
+            "count": latency_count,
+            "min_ms": aggregate.get("min_processing_latency_ms"),
+            "max_ms": aggregate.get("max_processing_latency_ms"),
+            "mean_ms": round(latency_sum / latency_count, 3) if latency_count else None,
+        }
         payload = {
             "aggregated": True,
             "sample_count": int(aggregate.get("count", 0)),
             "first_seen_at": aggregate.get("first_seen_at"),
             "last_seen_at": aggregate.get("last_seen_at"),
+            "processing_latency_ms": latency_summary,
             "last_processing_latency_ms": aggregate.get("last_processing_latency_ms"),
             "last_exchange_event_age_sec": aggregate.get("last_exchange_event_age_sec"),
+            "last_event_metrics": dict(aggregate.get("last_event_metrics", {})),
             "raw_event_payload_stored": False,
         }
         return (
@@ -222,7 +275,7 @@ class FuturesResearchJournal:
     def record_market_event(
         self, event: Mapping[str, Any], outcome: str = "CONSUMER_RECEIVED"
     ) -> bool:
-        """Measure every event; persist only compact summaries of rejected events."""
+        """Aggregate accepted and rejected feed events; never persist raw depth payloads."""
         if not isinstance(event, Mapping):
             return False
         if not self._started or self._stopping.is_set():
@@ -249,6 +302,7 @@ class FuturesResearchJournal:
         outcome_key = str(outcome or "UNKNOWN").strip().upper()
         event_at = self._event_timestamp(event, kind)
         observed_at = _utc_now()
+        features = self._event_summary_features(event, kind)
 
         with self._lock:
             if latency is not None:
@@ -256,26 +310,39 @@ class FuturesResearchJournal:
             self._counts["market_events_seen"] += 1
             if outcome_key == "ACCEPTED":
                 self._counts["market_events_accepted"] += 1
-                return True
+            else:
+                self._counts["market_events_nonaccepted"] += 1
 
-            self._counts["market_events_nonaccepted"] += 1
             key = (symbol, kind, outcome_key)
             aggregate = self._market_event_aggregates.get(key)
             if aggregate is None:
                 aggregate = {
                     "count": 0, "first_seen_at": observed_at,
                     "last_seen_at": observed_at, "event_at": event_at,
-                    "last_processing_latency_ms": latency,
-                    "last_exchange_event_age_sec": age,
+                    "last_processing_latency_ms": None,
+                    "last_exchange_event_age_sec": None,
+                    "latency_count": 0, "latency_sum": 0.0,
+                    "min_processing_latency_ms": None,
+                    "max_processing_latency_ms": None,
+                    "last_event_metrics": {},
                 }
                 self._market_event_aggregates[key] = aggregate
             aggregate["count"] += 1
             aggregate["last_seen_at"] = observed_at
             aggregate["event_at"] = event_at
             if latency is not None:
+                aggregate["latency_count"] += 1
+                aggregate["latency_sum"] += latency
                 aggregate["last_processing_latency_ms"] = latency
+                minimum = aggregate["min_processing_latency_ms"]
+                maximum = aggregate["max_processing_latency_ms"]
+                aggregate["min_processing_latency_ms"] = latency if minimum is None else min(minimum, latency)
+                aggregate["max_processing_latency_ms"] = latency if maximum is None else max(maximum, latency)
             if age is not None:
                 aggregate["last_exchange_event_age_sec"] = age
+            if features:
+                aggregate["last_event_metrics"] = features
+
             now = time.monotonic()
             last_flush = self._market_event_last_flush.get(key)
             if last_flush is None or now - last_flush >= self.market_event_aggregation_interval_sec:
