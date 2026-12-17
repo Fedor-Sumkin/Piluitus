@@ -1349,18 +1349,27 @@ class FuturesRuntime:
             self.research_journal.record_strategy_decision(observation)
             if self.paper_worker.status()["running"]:
                 result = self.paper_worker.process_observation(observation)
-                self.research_journal.record_paper_event("RESEARCH_OBSERVATION", {
-                    "symbol": symbol,
-                    "observation_status": observation.status,
-                    "paper_result": (
-                        asdict(result) if is_dataclass(result)
-                        else dict(result) if isinstance(result, Mapping)
-                        else {"status": getattr(result, "status", None),
-                              "reasons": list(getattr(result, "reasons", ()) or ())}
-                        if result is not None else None
-                    ),
-                    "worker_status": self.paper_worker.status(),
-                })
+                # The strategy_decisions stream already records/aggregates every
+                # observation. Do not duplicate every feed update as a large PAPER
+                # event containing a full worker/position-manager status snapshot.
+                # Persist only an actionable non-empty PAPER pipeline result; the
+                # immutable account-state ledger remains the source of order/fill detail.
+                if result is not None:
+                    if isinstance(result, Mapping):
+                        paper_result = {
+                            "status": result.get("status"),
+                            "reasons": list(result.get("reasons", ()) or ()),
+                        }
+                    else:
+                        paper_result = {
+                            "status": getattr(result, "status", None),
+                            "reasons": list(getattr(result, "reasons", ()) or ()),
+                        }
+                    self.research_journal.record_paper_event("PAPER_SIGNAL_RESULT", {
+                        "symbol": symbol,
+                        "observation_status": observation.status,
+                        "paper_result": paper_result,
+                    })
                 self._refresh_paper_ledger_audit()
         return finish("ACCEPTED")
 

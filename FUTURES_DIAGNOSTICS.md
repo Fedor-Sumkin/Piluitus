@@ -34,17 +34,26 @@ It is not the general-purpose text log.
 | Table | Contents |
 |---|---|
 | market_events | Coalesced accepted/rejected feed summaries by exact symbol, event type and outcome; sample count, time range, latency summary, exchange-age and top-of-book / last-trade fields. |
-| strategy_decisions | Completed Research observations, setup/direction, evidence, blockers, structure and order-flow metrics. |
-| paper_events | PAPER lifecycle, simulated fills and blocked outcomes, fees/slippage/latency where supplied by execution reports. |
+| strategy_decisions | Coalesced Research decisions by exact symbol/status/reason/setup/direction/evidence/blockers; sample count, first/last timestamps, latest values and min/max order-flow metrics. |
+| paper_events | PAPER lifecycle and actionable PAPER signal results only. Full order/fill/accounting detail stays in the durable PAPER account-state ledger. |
 | system_metrics | Compact runtime health snapshots and five-second PAPER soak samples. |
 | runtime_events | Finam authentication, feed lifecycle, malformed/rejected events and runtime transitions. |
 
 Accepted and rejected ORDER_BOOK/trade messages are aggregated over 15-second windows by exact
-symbol/type/outcome. Full depth arrays, raw event envelopes and credential values are not stored.
-Generic diagnostic payloads also omit raw depth/trade arrays and cap ordinary list histories.
-SQLite status exposes per-table record counts, approximate JSON payload bytes, actual total shard
-bytes, largest shard, queue depth, drops and write errors so growth can be attributed rather than
-guessed.
+symbol/type/outcome. Repeated equivalent strategy observations are also coalesced over the same
+window, while changes in status, reason, setup, direction, evidence or blockers remain separate.
+Each decision aggregate preserves its sample count, first/last timestamps, latest observation and
+min/max/last order-flow metrics. This avoids writing one SQLite row for every high-frequency book
+update without discarding changes relevant to strategy evaluation.
+
+The runtime no longer writes a full worker/position-manager snapshot for every feed observation.
+The strategy decision stream already captures those observations; only actionable non-empty PAPER
+pipeline results are added to paper_events. Detailed orders, fills, fees and position state remain
+in the separately durable PAPER account-state ledger. Full depth arrays, raw event envelopes and
+credential values are not stored. Generic diagnostic payloads also omit raw depth/trade arrays and
+cap ordinary list histories. SQLite status exposes per-table record counts, approximate JSON payload
+bytes, actual total shard bytes, largest shard, queue depth, drops and write errors so growth can be
+attributed rather than guessed.
 
 The runtime records compact FUTURES_RUNTIME metrics every 60 seconds. A two-hour soak still
 stores one diagnostic sample every five seconds (about 1,440 samples) because feed integrity,

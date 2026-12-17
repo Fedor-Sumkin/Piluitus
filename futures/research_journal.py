@@ -139,6 +139,9 @@ class FuturesResearchJournal:
         if not math.isfinite(event_aggregation_interval) or event_aggregation_interval <= 0:
             raise ValueError("market_event_aggregation_interval_sec must be finite and positive")
         self.market_event_aggregation_interval_sec = event_aggregation_interval
+        # Strategy observations are emitted on the same high-frequency feed path;
+        # coalesce repeated equivalent decisions on the same window as feed events.
+        self.strategy_decision_aggregation_interval_sec = event_aggregation_interval
         self.path = Path(storage_path).expanduser()
         self.max_file_bytes = max_file_bytes
         self.max_pages = max_file_bytes // _SQLITE_PAGE_BYTES
@@ -160,6 +163,7 @@ class FuturesResearchJournal:
         self._active_row_count = 0
         self._market_event_aggregates: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._market_event_last_flush: dict[tuple[str, str, str], float] = {}
+        self._strategy_decision_aggregates: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     def _shard_path(self, index: int) -> Path:
         return self.path.with_name(f"{self.path.stem}_{index:06d}{self.path.suffix or '.sqlite3'}")
@@ -390,7 +394,31 @@ class FuturesResearchJournal:
         for key, aggregate in pending:
             self._submit("market_events", self._market_event_row(key, aggregate))
 
+    def _strategy_decision_row(
+        self, key: tuple[Any, ...], aggregate: Mapping[str, Any]
+    ) -> tuple[Any, ...]:
+        symbol, status, reason = key[:3]
+        payload = dict(aggregate.get("last_observation", {}))
+        payload.update({
+            "aggregated": True,
+            "sample_count": int(aggregate.get("sample_count", 0)),
+            "first_seen_at": aggregate.get("first_seen_at"),
+            "last_seen_at": aggregate.get("last_seen_at"),
+            "metric_ranges": dict(aggregate.get("metric_ranges", {})),
+        })
+        return (
+            str(aggregate.get("last_seen_at") or _utc_now()),
+            str(symbol)[:128], str(status)[:64], str(reason)[:256],
+            json.dumps(_json_safe(payload), ensure_ascii=False, separators=(",", ":")),
+        )
+
     def record_strategy_decision(self, observation: Any) -> bool:
+        """Coalesce repeated equivalent observations while preserving decision changes."""
+        if not self._started or self._stopping.is_set():
+            with self._lock:
+                self._counts["not_running"] += 1
+            return False
+
         scenario = getattr(observation, "scenario", None)
         flow = getattr(observation, "order_flow", None)
         structure = getattr(observation, "structure", None)
@@ -408,13 +436,73 @@ class FuturesResearchJournal:
             "trade_imbalance": getattr(flow, "trade_imbalance", None),
             "classified_trade_ratio": getattr(flow, "classified_trade_ratio", None),
         }
-        symbol = str(getattr(observation, "symbol", "") or "").upper()
-        status = str(getattr(observation, "status", "UNKNOWN"))
-        reason = str(getattr(observation, "reason", "") or "")
-        return self._submit("strategy_decisions", (
-            _utc_now(), symbol[:128], status[:64], reason[:256],
-            json.dumps(_json_safe(row), ensure_ascii=False, separators=(",", ":")),
-        ))
+        symbol = str(getattr(observation, "symbol", "") or "").upper()[:128]
+        status = str(getattr(observation, "status", "UNKNOWN"))[:64]
+        reason = str(getattr(observation, "reason", "") or "")[:256]
+        key = (
+            symbol, status, reason, str(row["setup"] or ""),
+            str(row["direction"] or ""),
+            tuple(str(item) for item in row["evidence"]),
+            tuple(str(item) for item in row["blockers"]),
+            str(row["structure_reason"] or ""), bool(row["flow_valid"]),
+        )
+        observed_at = _utc_now()
+        now = time.monotonic()
+        metric_names = (
+            "spread_ticks", "queue_imbalance", "order_flow_imbalance",
+            "trade_imbalance", "classified_trade_ratio",
+        )
+        with self._lock:
+            self._counts["strategy_decisions_seen"] += 1
+            aggregate = self._strategy_decision_aggregates.get(key)
+            if aggregate is None:
+                aggregate = {
+                    "sample_count": 0,
+                    "first_seen_at": observed_at,
+                    "last_seen_at": observed_at,
+                    "window_started_monotonic": now,
+                    "last_observation": {},
+                    "metric_ranges": {},
+                }
+                self._strategy_decision_aggregates[key] = aggregate
+            else:
+                self._counts["strategy_decisions_compacted"] += 1
+
+            aggregate["sample_count"] += 1
+            aggregate["last_seen_at"] = observed_at
+            aggregate["last_observation"] = row
+            for name in metric_names:
+                try:
+                    value = float(row[name])
+                    if not math.isfinite(value):
+                        continue
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                metric = aggregate["metric_ranges"].get(name)
+                if metric is None:
+                    aggregate["metric_ranges"][name] = {
+                        "min": value, "max": value, "last": value,
+                    }
+                else:
+                    metric["min"] = min(float(metric["min"]), value)
+                    metric["max"] = max(float(metric["max"]), value)
+                    metric["last"] = value
+        return True
+
+    def _flush_strategy_decision_aggregates(self, *, force: bool = False) -> int:
+        """Persist expired decision aggregates; close() forces the final partial window."""
+        now = time.monotonic()
+        ready: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        with self._lock:
+            for key, aggregate in list(self._strategy_decision_aggregates.items()):
+                age = now - float(aggregate.get("window_started_monotonic", now))
+                if force or age >= self.strategy_decision_aggregation_interval_sec:
+                    ready.append((key, self._strategy_decision_aggregates.pop(key)))
+        submitted = 0
+        for key, aggregate in ready:
+            if self._submit("strategy_decisions", self._strategy_decision_row(key, aggregate)):
+                submitted += 1
+        return submitted
 
     def record_paper_event(self, event_type: str, payload: Mapping[str, Any]) -> bool:
         safe = _json_safe(dict(payload))
@@ -882,6 +970,9 @@ class FuturesResearchJournal:
                     first = self.queue.get(timeout=self.flush_interval_sec)
                 except queue.Empty:
                     first = None
+                # Flush quiet symbols too; otherwise their last partial decision
+                # aggregate would remain in memory until another feed event arrives.
+                self._flush_strategy_decision_aggregates()
                 batch: dict[str, list[tuple[Any, ...]]] = {}
                 if first is not None:
                     batch.setdefault(first[0], []).append(first[1])
@@ -982,6 +1073,7 @@ class FuturesResearchJournal:
                 },
                 "queue_depth": self.queue.qsize(),
                 "queue_capacity": self.queue.maxsize,
+                "pending_strategy_aggregates": len(self._strategy_decision_aggregates),
                 "counts": dict(self._counts),
                 "write_batch_ms": {
                     "p50": percentile(samples, .50),
@@ -999,6 +1091,7 @@ class FuturesResearchJournal:
 
     def close(self, timeout_sec: float = 10.0) -> dict[str, Any]:
         self._flush_pending_market_event_aggregates()
+        self._flush_strategy_decision_aggregates(force=True)
         self._stopping.set()
         thread = self._thread
         if thread is not None:

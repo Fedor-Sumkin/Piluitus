@@ -222,3 +222,63 @@ def test_json_safe_omits_raw_market_arrays_but_keeps_compact_delivery_counters()
     assert safe["trade_prints"]["item_count"] == 1000
     assert safe["delivery_integrity"]["trades"]["received"] == 120
     assert len(safe["decision_history"]) == 256
+
+
+
+def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_close(tmp_path):
+    from types import SimpleNamespace
+
+    journal = FuturesResearchJournal(
+        tmp_path / "research.sqlite3",
+        flush_interval_sec=0.01,
+        market_event_aggregation_interval_sec=3600,
+    )
+    journal.start()
+
+    scenario = SimpleNamespace(
+        setup="TREND_CONTINUATION",
+        direction="BUY",
+        evidence=("SPREAD_ACCEPTABLE", "QUEUE_IMBALANCE_SUPPORTS_DIRECTION"),
+        blockers=(),
+    )
+    structure = SimpleNamespace(reason="TREND_CONFIRMED")
+    for number in range(25):
+        flow = SimpleNamespace(
+            valid=True,
+            spread_ticks=1,
+            queue_imbalance=number / 100,
+            order_flow_imbalance=number / 10,
+            trade_imbalance=0.25,
+            classified_trade_ratio=0.8,
+        )
+        observation = SimpleNamespace(
+            symbol="RIH7@RTSX",
+            status="SHADOW_READY",
+            reason="SCENARIO_CONFIRMED",
+            closed_bar_count=12,
+            scenario=scenario,
+            structure=structure,
+            order_flow=flow,
+        )
+        assert journal.record_strategy_decision(observation) is True
+
+    pending = journal.status()
+    assert pending["pending_strategy_aggregates"] == 1
+    status = journal.close(timeout_sec=5)
+    assert status["counts"]["strategy_decisions_seen"] == 25
+    assert status["counts"]["strategy_decisions_compacted"] == 24
+    with sqlite3.connect(journal._shard_path(1)) as connection:
+        rows = connection.execute(
+            "SELECT symbol,status,reason,payload_json FROM strategy_decisions"
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][:3] == (
+        "RIH7@RTSX", "SHADOW_READY", "SCENARIO_CONFIRMED"
+    )
+    payload = json.loads(rows[0][3])
+    assert payload["aggregated"] is True
+    assert payload["sample_count"] == 25
+    assert payload["setup"] == "TREND_CONTINUATION"
+    assert payload["metric_ranges"]["queue_imbalance"] == {
+        "min": 0.0, "max": 0.24, "last": 0.24,
+    }
