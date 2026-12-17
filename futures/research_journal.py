@@ -24,6 +24,16 @@ _HIGH_VOLUME_SEQUENCE_KEYS = {
     "bid_levels", "ask_levels", "bids", "asks", "depth_levels",
     "trade_prints", "raw_market_events", "ticks", "levels",
 }
+_SECRET_ASSIGNMENT = re.compile(
+    r"""(?i)(["']?(?:access[_ -]?token|refresh[_ -]?token|token|password|secret|api[_ -]?key|authorization)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)"""
+)
+_BEARER_VALUE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*")
+_ABSOLUTE_PATH = re.compile(r"(?i)(?:[A-Z]:[\\/]|/(?:home|users|mnt|tmp)/)[^\s:]+")
+def _redact_diagnostic_text(value: str) -> str:
+    safe = _BEARER_VALUE.sub("Bearer <REDACTED>", value)
+    safe = _SECRET_ASSIGNMENT.sub(r"\1<REDACTED>", safe)
+    return _ABSOLUTE_PATH.sub("<PATH>", safe)
+
 
 
 def _utc_now() -> str:
@@ -36,7 +46,7 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
     if value is None or isinstance(value, (bool, int)):
         return value
     if isinstance(value, str):
-        return value[:2000]
+        return _redact_diagnostic_text(value)[:2000]
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
     if isinstance(value, Mapping):

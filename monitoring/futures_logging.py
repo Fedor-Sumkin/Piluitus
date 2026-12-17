@@ -3,10 +3,17 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from monitoring.durable_file_handler import DurableFileHandler
-from monitoring.jsonl_formatter import FuturesJsonFormatter
+from monitoring.jsonl_formatter import FuturesJsonFormatter, _redact_message
 
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
 LOG_FILE_BACKUP_COUNT = 9
+
+class FuturesTextFormatter(logging.Formatter):
+    """Readable formatter that applies the same secret/path redaction as JSONL."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return _redact_message(super().format(record))
+
 
 class FuturesOperationalFilter(logging.Filter):
     _ALLOWED_WARNING_PREFIXES = ("Piluitus.", "FinamCore", "uvicorn.error")
@@ -30,7 +37,9 @@ def build_futures_file_handlers(log_dir: str | Path) -> tuple[DurableFileHandler
     )
     text_handler.setLevel(logging.INFO)
     text_handler.addFilter(operational_filter)
-    text_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    text_handler.setFormatter(FuturesTextFormatter(
+        "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    ))
     try:
         jsonl_handler = DurableFileHandler(
             directory / "diagnostics.jsonl", mode="a", encoding="utf-8",

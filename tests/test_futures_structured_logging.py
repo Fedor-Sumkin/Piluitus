@@ -4,7 +4,7 @@ import logging
 from monitoring.durable_file_handler import DurableFileHandler
 from monitoring.futures_logging import (
     LOG_FILE_BACKUP_COUNT, LOG_FILE_MAX_BYTES,
-    FuturesOperationalFilter, build_futures_file_handlers,
+    FuturesOperationalFilter, FuturesTextFormatter, build_futures_file_handlers,
 )
 from monitoring.jsonl_formatter import FuturesJsonFormatter
 
@@ -53,3 +53,16 @@ def test_futures_logging_builds_txt_and_jsonl_with_ten_mib_caps(tmp_path):
     finally:
         text_handler.close()
         jsonl_handler.close()
+
+
+def test_text_formatter_also_redacts_credentials_and_machine_paths():
+    record = logging.LogRecord(
+        "Piluitus.FuturesApp", logging.ERROR, "C:/private/Piluitus/runtime.py",
+        9, "request failed access_token=%s; password=%s",
+        ("secret-access-token", "secret-password"), None,
+    )
+    output = FuturesTextFormatter("%(message)s").format(record)
+    assert "secret-access-token" not in output
+    assert "secret-password" not in output
+    assert "<REDACTED>" in output
+    assert "C:/private" not in output
