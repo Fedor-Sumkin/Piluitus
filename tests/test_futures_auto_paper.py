@@ -66,7 +66,10 @@ def test_auto_paper_stays_blocked_while_paper_policy_is_disabled(tmp_path):
 
 def test_operator_pause_prevents_automatic_paper_restart(tmp_path):
     runtime = FuturesRuntime(
-        market_data_config={"paper_state_database_path": str(tmp_path / "paper.sqlite")},
+        market_data_config={
+            "auto_start_paper": True,
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+        },
     )
     runtime._paper_auto_paused = True
     state = runtime._maybe_auto_start_paper()
