@@ -10,7 +10,10 @@ Purpose: dedicated Finam/MOEX futures scalping agent with local PAPER execution;
 - GitHub Actions run `50041400355` (#2153): **success**.
 - Baseline before test-taxonomy changes: **1,136 passed, 1 warning, 91 subtests passed in 58.81 seconds**.
 - GitHub Actions run `50043433077` (#2154): first smoke design **success**, 755 passed, 381 deselected, 34 subtests passed in 42.13 seconds; this selection was superseded because it was too broad.
-- GitHub Actions run `50043937135` (#2155), commit `bb58a44b2372fe6f60e9c43c255f516325ebbdff`: narrowed smoke **success**, **356 passed, 780 deselected, 1 warning in 20.80 seconds**. The selected set includes all tests in small critical modules plus explicit safety-critical cases from large runtime, market-data and ledger modules. This is approximately 65% faster than the previous full pytest baseline by test-step duration.
+- GitHub Actions run `50043937135` (#2155), commit `bb58a44b2372fe6f60e9c43c255f516325ebbdff`: narrowed smoke **success**, **356 passed, 780 deselected, 1 warning in 20.80 seconds**. This is approximately 65% faster than the previous full pytest baseline by test-step duration.
+- GitHub Actions run `50045213402` (#2156), commit `068027e1dcbd0af817373d3cda0d9d23ed9a54cd`: **full non-legacy regression success**, **1,109 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 68.09 seconds**. The smoke job in the same run also succeeded.
+- Full-regression duration report: longest test calls were SQLite journal migration (1.61 s), journal rotation (1.51 s) and market-feed reconnect/subscription replay (1.13 s); no test call exceeded 2 seconds.
+- The full regression was explicitly triggered once by temporarily enabling it for a push; the temporary condition is now being removed so normal pushes return to smoke-only CI.
 - Repository inventory on `futures`: **65 Python test modules**.
 - 41 modules use the `test_futures_*` prefix. Finam-specific tests overlap with that set.
 - No test module is explicitly named for stock scalping. Historical equity tickers occur in generic compatibility fixtures; those alone do not make a test a stock-strategy test.
