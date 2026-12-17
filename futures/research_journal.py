@@ -1,4 +1,4 @@
-"""Bounded asynchronous SQLite research journal with 15 MiB rotating shards."""
+"""Bounded asynchronous SQLite research journal with 10 MiB rotating shards."""
 from __future__ import annotations
 
 from collections import Counter, deque
@@ -18,8 +18,12 @@ from typing import Any, Mapping
 
 logger = logging.getLogger("Piluitus.FuturesDiagnostics")
 _SECRET_PARTS = ("token", "secret", "password", "authorization", "api_key", "private_key")
-_DEFAULT_MAX_FILE_BYTES = 15 * 1024 * 1024
+_DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024
 _SQLITE_PAGE_BYTES = 4096
+_HIGH_VOLUME_SEQUENCE_KEYS = {
+    "bid_levels", "ask_levels", "bids", "asks", "depth_levels",
+    "trade_prints", "raw_market_events", "ticks", "levels",
+}
 
 
 def _utc_now() -> str:
@@ -29,21 +33,30 @@ def _utc_now() -> str:
 def _json_safe(value: Any, *, depth: int = 0) -> Any:
     if depth > 12:
         return "<max-depth>"
-    if value is None or isinstance(value, (str, bool, int)):
+    if value is None or isinstance(value, (bool, int)):
         return value
+    if isinstance(value, str):
+        return value[:2000]
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
     if isinstance(value, Mapping):
         result = {}
         for key, item in value.items():
             name = str(key)
-            result[name] = (
-                "<redacted>" if any(part in name.lower() for part in _SECRET_PARTS)
-                else _json_safe(item, depth=depth + 1)
-            )
+            lowered = name.lower()
+            if any(part in lowered for part in _SECRET_PARTS):
+                result[name] = "<redacted>"
+            elif lowered in _HIGH_VOLUME_SEQUENCE_KEYS and isinstance(item, (list, tuple, deque)):
+                result[name] = {
+                    "omitted": True,
+                    "item_count": len(item),
+                    "reason": "HIGH_VOLUME_RAW_MARKET_DATA",
+                }
+            else:
+                result[name] = _json_safe(item, depth=depth + 1)
         return result
     if isinstance(value, (list, tuple, deque)):
-        return [_json_safe(item, depth=depth + 1) for item in list(value)[:10000]]
+        return [_json_safe(item, depth=depth + 1) for item in list(value)[:256]]
     if hasattr(value, "isoformat") and callable(value.isoformat):
         try:
             return value.isoformat()
@@ -266,6 +279,9 @@ class FuturesResearchJournal:
             "last_event_metrics": dict(aggregate.get("last_event_metrics", {})),
             "raw_event_payload_stored": False,
         }
+        if "legacy_source_rows" in aggregate:
+            payload["legacy_source_rows"] = int(aggregate["legacy_source_rows"])
+            payload["legacy_payload_compacted"] = True
         return (
             str(aggregate.get("last_seen_at") or _utc_now()),
             aggregate.get("event_at"), symbol[:128], kind[:64], outcome[:64],
@@ -524,6 +540,167 @@ class FuturesResearchJournal:
                 return
             raise RuntimeError("ONE_RESEARCH_EVENT_EXCEEDS_MAX_FILE_SIZE") from exc
 
+    def _compact_legacy_market_rows(self, source: sqlite3.Connection):
+        """Stream old raw market rows into the current compact 15-second summaries."""
+        cursor = source.execute(
+            "SELECT id,recorded_at,event_at,symbol,event_type,outcome,payload_json "
+            "FROM market_events ORDER BY recorded_at,id"
+        )
+        pending: dict[tuple[str, str, str], dict[str, Any]] = {}
+        current_bucket: Any = None
+
+        def flush():
+            ordered = sorted(
+                pending.items(),
+                key=lambda item: (
+                    str(item[1].get("last_seen_at") or ""),
+                    item[0],
+                ),
+            )
+            for key, aggregate in ordered:
+                yield (
+                    str(aggregate.get("last_seen_at") or _utc_now()),
+                    "market_events",
+                    self._market_event_row(key, aggregate),
+                )
+
+        for row_id, recorded_at, event_at, symbol, kind, outcome, payload_json in cursor:
+            observed = str(recorded_at or _utc_now())
+            try:
+                parsed = datetime.fromisoformat(observed.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                bucket: Any = int(
+                    parsed.timestamp() // self.market_event_aggregation_interval_sec
+                )
+            except (TypeError, ValueError, OverflowError):
+                bucket = ("unbucketed", int(row_id))
+
+            if current_bucket is not None and bucket != current_bucket:
+                yield from flush()
+                pending.clear()
+            current_bucket = bucket
+
+            key = (
+                str(symbol or "").strip().upper(),
+                str(kind or "UNKNOWN").strip().upper(),
+                str(outcome or "UNKNOWN").strip().upper(),
+            )
+            try:
+                decoded = json.loads(payload_json or "{}")
+            except (TypeError, ValueError):
+                decoded = {}
+            payload = decoded if isinstance(decoded, Mapping) else {}
+            aggregate = pending.get(key)
+            if aggregate is None:
+                aggregate = {
+                    "count": 0,
+                    "legacy_source_rows": 0,
+                    "first_seen_at": str(payload.get("first_seen_at") or observed),
+                    "last_seen_at": observed,
+                    "event_at": event_at,
+                    "last_processing_latency_ms": None,
+                    "last_exchange_event_age_sec": None,
+                    "latency_count": 0,
+                    "latency_sum": 0.0,
+                    "min_processing_latency_ms": None,
+                    "max_processing_latency_ms": None,
+                    "last_event_metrics": {},
+                }
+                pending[key] = aggregate
+
+            try:
+                sample_count = int(payload.get("sample_count", 1))
+            except (TypeError, ValueError, OverflowError):
+                sample_count = 1
+            if sample_count < 1:
+                sample_count = 1
+            aggregate["count"] += sample_count
+            aggregate["legacy_source_rows"] += 1
+            aggregate["last_seen_at"] = str(payload.get("last_seen_at") or observed)
+            aggregate["event_at"] = event_at
+
+            metrics = payload.get("last_event_metrics")
+            if isinstance(metrics, Mapping):
+                allowed_metrics = (
+                    "best_bid_price", "best_bid_quantity",
+                    "best_ask_price", "best_ask_quantity",
+                    "trade_price", "trade_quantity", "trade_side",
+                )
+                aggregate["last_event_metrics"] = {
+                    name: str(metrics[name])[:64]
+                    for name in allowed_metrics if metrics.get(name) is not None
+                }
+            else:
+                event_fields: dict[str, Any] = {}
+                for nested_key in ("event", "data", "payload", "raw_event", "market_event"):
+                    nested = payload.get(nested_key)
+                    if isinstance(nested, Mapping):
+                        event_fields.update(nested)
+                event_fields.update(payload)
+                features = self._event_summary_features(event_fields, key[1])
+                if features:
+                    aggregate["last_event_metrics"] = features
+
+            latency_block = payload.get("processing_latency_ms")
+            latency_value = None
+            latency_samples = 0
+            latency_min = None
+            latency_max = None
+            if isinstance(latency_block, Mapping):
+                try:
+                    latency_samples = max(0, int(latency_block.get("count", 0) or 0))
+                except (TypeError, ValueError, OverflowError):
+                    latency_samples = 0
+                try:
+                    latency_value = float(latency_block.get("mean_ms"))
+                except (TypeError, ValueError, OverflowError):
+                    latency_value = None
+                latency_min = latency_block.get("min_ms")
+                latency_max = latency_block.get("max_ms")
+            else:
+                raw_latency = payload.get(
+                    "last_processing_latency_ms",
+                    payload.get("_processing_latency_ms", latency_block),
+                )
+                try:
+                    latency_value = float(raw_latency)
+                    latency_samples = 1
+                except (TypeError, ValueError, OverflowError):
+                    latency_value = None
+            if latency_value is not None and math.isfinite(latency_value) and latency_samples > 0:
+                aggregate["latency_count"] += latency_samples
+                aggregate["latency_sum"] += latency_value * latency_samples
+                aggregate["last_processing_latency_ms"] = latency_value
+                try:
+                    minimum = float(latency_min) if latency_min is not None else latency_value
+                    maximum = float(latency_max) if latency_max is not None else latency_value
+                    if not math.isfinite(minimum) or not math.isfinite(maximum):
+                        raise ValueError
+                except (TypeError, ValueError, OverflowError):
+                    minimum = maximum = latency_value
+                old_min = aggregate["min_processing_latency_ms"]
+                old_max = aggregate["max_processing_latency_ms"]
+                aggregate["min_processing_latency_ms"] = (
+                    minimum if old_min is None else min(old_min, minimum)
+                )
+                aggregate["max_processing_latency_ms"] = (
+                    maximum if old_max is None else max(old_max, maximum)
+                )
+
+            raw_age = payload.get(
+                "last_exchange_event_age_sec", payload.get("_exchange_event_age_sec")
+            )
+            try:
+                parsed_age = float(raw_age)
+                if math.isfinite(parsed_age):
+                    aggregate["last_exchange_event_age_sec"] = parsed_age
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+        if pending:
+            yield from flush()
+
     def _migrate_legacy_database(self) -> None:
         if not self.path.exists():
             return
@@ -566,6 +743,9 @@ class FuturesResearchJournal:
             for table, expected_schema in self.TABLES.items():
                 if table not in source_tables:
                     continue
+                if table == "market_events":
+                    streams.append(self._compact_legacy_market_rows(source))
+                    continue
                 def rows_for_table(table_name: str = table):
                     cursor = source.execute(f'SELECT * FROM "{table_name}" ORDER BY recorded_at,id')
                     for row in cursor:
@@ -599,7 +779,26 @@ class FuturesResearchJournal:
             db = sqlite3.connect(f"file:{shard}?mode=ro", uri=True)
             try:
                 for table in counts:
-                    copied[table] += int(db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                    if table == "market_events":
+                        for (payload_json,) in db.execute(
+                            "SELECT payload_json FROM market_events"
+                        ):
+                            try:
+                                payload = json.loads(payload_json or "{}")
+                            except (TypeError, ValueError):
+                                payload = {}
+                            source_rows = (
+                                payload.get("legacy_source_rows", 1)
+                                if isinstance(payload, Mapping) else 1
+                            )
+                            try:
+                                copied[table] += max(1, int(source_rows))
+                            except (TypeError, ValueError, OverflowError):
+                                copied[table] += 1
+                    else:
+                        copied[table] += int(
+                            db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                        )
             finally:
                 db.close()
         if copied != counts:
@@ -696,6 +895,11 @@ class FuturesResearchJournal:
                         with self._lock:
                             self._counts["written"] += row_count
                             self._counts["batches"] += 1
+                            for table, rows in batch.items():
+                                self._counts[f"written_{table}"] += len(rows)
+                                self._counts[f"payload_bytes_{table}"] += sum(
+                                    len(str(row[-1]).encode("utf-8")) for row in rows
+                                )
                             self._latencies_ms.append(elapsed)
                             self._last_write_at = _utc_now()
                             self._last_error = None
@@ -738,6 +942,12 @@ class FuturesResearchJournal:
                 active_bytes = active_path.stat().st_size if active_path and active_path.exists() else 0
             except OSError:
                 active_bytes = 0
+            shard_sizes = []
+            for _, shard_path in shards:
+                try:
+                    shard_sizes.append(shard_path.stat().st_size)
+                except OSError:
+                    continue
             return {
                 "running": bool(self._started and self._thread and self._thread.is_alive()),
                 "database_pattern": str(self._shard_path(1)),
@@ -745,6 +955,20 @@ class FuturesResearchJournal:
                 "active_file_bytes": active_bytes,
                 "max_file_bytes": self.max_file_bytes,
                 "shard_count": len(shards),
+                "total_storage_bytes": sum(shard_sizes),
+                "largest_shard_bytes": max(shard_sizes, default=0),
+                "oversized_legacy_shards": [
+                    path.name for _, path in shards
+                    if path.exists() and path.stat().st_size > self.max_file_bytes
+                ],
+                "written_by_table": {
+                    table: int(self._counts.get(f"written_{table}", 0))
+                    for table in self.TABLES
+                },
+                "payload_bytes_by_table": {
+                    table: int(self._counts.get(f"payload_bytes_{table}", 0))
+                    for table in self.TABLES
+                },
                 "queue_depth": self.queue.qsize(),
                 "queue_capacity": self.queue.maxsize,
                 "counts": dict(self._counts),

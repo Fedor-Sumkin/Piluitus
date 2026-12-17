@@ -219,11 +219,11 @@ Conditional completion: soak harness changes are ready after CI is green. The re
 
 Implemented in this package:
 
-- **Text log (logs/futures/futures.log) is the operational log.** It contains application lifecycle summaries and warnings/errors. SDK/WebSocket/HTTP chatter is filtered; rotation is 5 MiB with two backups (15 MiB maximum for the three text files).
-- **SQLite (logs/futures/research_*.sqlite3) is the structured research/statistics journal**, not a replacement for the text log. It stores completed strategy observations, PAPER lifecycle/trade events, compact runtime metrics and detailed five-second soak samples. Retention remains 30 days and each shard remains capped at 15 MiB.
-- Accepted and rejected ORDER_BOOK/trade messages are coalesced by exact symbol, event type and outcome into compact 15-second diagnostic rows. The journal stores sample counts, latency min/max/mean, exchange-age and only top-of-book or last-trade fields; full depth arrays, raw event envelopes and credentials are not copied.
-- Routine FUTURES_RUNTIME snapshots are reduced to health counters and compact worker/ledger/journal state and are recorded once per 60 seconds. Five-second soak samples remain detailed because they are the long-run acceptance dataset.
-- Volume diagnostics remain a bounded in-memory per-contract/per-feed sample store.
+- Human-readable TXT (logs/futures/futures.log) and structured JSONL (logs/futures/diagnostics.jsonl) contain operational lifecycle events, warnings and errors; routine SDK/WebSocket/HTTP chatter is filtered.
+- SQLite (logs/futures/research_*.sqlite3) remains the structured research/statistics journal. It stores completed strategy observations, PAPER lifecycle/trade events, compact runtime metrics and detailed five-second soak samples.
+- Accepted and rejected ORDER_BOOK/trade messages are coalesced by exact symbol, event type and outcome into compact 15-second diagnostic rows. Full depth arrays, raw event envelopes and credentials are not copied.
+- Routine FUTURES_RUNTIME snapshots are compact health counters recorded once per 60 seconds. Five-second soak samples remain detailed because they are the long-run acceptance dataset.
+- All new individual TXT, JSONL and SQLite journal files use a 10 MiB hard limit. Text/JSONL streams retain no more than nine rotated segments plus the active file; SQLite uses its bounded shard count/retention policy.
 
 Dashboard:
 - The main screen now shows live subsystem cards for Finam authorization, market feed, contract/economic readiness, strategy warm-up, Finam schedules, PAPER worker, ledger consistency, SQLite journal health and broker-order safety state.
@@ -237,3 +237,15 @@ Automatic PAPER:
 CI verification and operational validation are recorded after the package run below. Connected Finam/account validation and the real two-hour PAPER soak remain operator steps; no live data acceptance is claimed by this code change.
 
 - Follow-up CI: run #2175 initially reported 387 smoke tests passed and two failures caused by test assertions that still required manual PAPER startup; those stale assertions were corrected. Run #2176 passed with 389 smoke tests, 768 deselected, one dependency warning; compile and dependency checks passed. Full regression was skipped by the standard push workflow.
+
+
+## Hybrid logging and storage cap — implementation package, 17 December 2026
+
+- Added human-readable TXT plus structured JSONL operational streams; both use the same event filter and secret redaction, and exclude debug-level and routine transport-library chatter.
+- All new individual TXT, JSONL and SQLite research-journal files are capped at 10 MiB (10 × 1024 × 1024 bytes). TXT/JSONL retain the active file plus at most nine numbered segments.
+- Hardened file rotation: a failed rollover or oversized record cannot cause a file to exceed its byte limit; the record is reported to the console instead.
+- Generic research payloads omit raw depth/trade arrays and cap ordinary list histories. Legacy unsplit research DB migration compacts old market-event rows into 15-second summaries and verifies original row representation before removing the source.
+- SQLite diagnostics report row counts and JSON payload bytes by table, actual total/largest shard bytes and any previously-created shards already larger than the new cap.
+- Kept five-second soak samples and 60-second runtime metrics because they are essential statistical/operational records, not noise.
+
+Live Finam checks and the operational soak remain separate workstation steps. CI verification is recorded after the package run.

@@ -33,6 +33,12 @@ def test_research_journal_persists_all_research_streams_and_redacts_secrets(tmp_
     status = journal.close(timeout_sec=5)
     assert status["running"] is False
     assert status["counts"]["written"] >= 4
+    assert status["written_by_table"]["market_events"] == 1
+    assert status["written_by_table"]["paper_events"] == 1
+    assert status["written_by_table"]["system_metrics"] == 1
+    assert status["written_by_table"]["runtime_events"] == 2
+    assert status["payload_bytes_by_table"]["market_events"] > 0
+    assert status["total_storage_bytes"] > 0
     assert status["counts"]["market_events_accepted"] == 1
     assert status["event_processing_ms"]["p50"] == 1.25
 
@@ -157,15 +163,28 @@ def test_research_journal_migrates_existing_unsplit_database(tmp_path):
 
     assert not path.exists()
     shards = journal._list_shards()
-    assert len(shards) > 1
+    assert len(shards) >= 1
     assert status["counts"]["legacy_rows_migrated"] == 500
     total_rows = 0
+    compacted_rows = 0
+    represented_source_rows = 0
     for _, shard in shards:
         assert shard.stat().st_size <= 128 * 1024
         with sqlite3.connect(shard) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            total_rows += connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0]
-    assert total_rows == 500
+            rows = connection.execute(
+                "SELECT payload_json FROM market_events"
+            ).fetchall()
+            total_rows += len(rows)
+            for (payload_json,) in rows:
+                payload = json.loads(payload_json)
+                compacted_rows += int(payload["sample_count"])
+                represented_source_rows += int(payload["legacy_source_rows"])
+                assert "bid_levels" not in payload_json
+                assert payload["legacy_payload_compacted"] is True
+    assert total_rows < 500
+    assert compacted_rows == 500
+    assert represented_source_rows == 500
 
 
 def test_research_journal_records_order_book_exchange_timestamp(tmp_path):
@@ -184,3 +203,22 @@ def test_research_journal_records_order_book_exchange_timestamp(tmp_path):
             "SELECT event_at FROM market_events"
         ).fetchone()[0]
     assert recorded == "2026-12-16T08:11:28.223Z"
+
+
+def test_json_safe_omits_raw_market_arrays_but_keeps_compact_delivery_counters():
+    from futures.research_journal import _json_safe
+
+    safe = _json_safe({
+        "bid_levels": [[100, 2]] * 5000,
+        "trade_prints": [{"price": "100"}] * 1000,
+        "delivery_integrity": {"trades": {"received": 120, "processed": 120}},
+        "decision_history": list(range(1000)),
+    })
+
+    assert safe["bid_levels"] == {
+        "omitted": True, "item_count": 5000,
+        "reason": "HIGH_VOLUME_RAW_MARKET_DATA",
+    }
+    assert safe["trade_prints"]["item_count"] == 1000
+    assert safe["delivery_integrity"]["trades"]["received"] == 120
+    assert len(safe["decision_history"]) == 256

@@ -1,88 +1,103 @@
 # Futures diagnostic logging
 
-All Futures runtime logs are written under `logs/futures/` (created automatically).
-The directory is ignored by Git and should be included when collecting a diagnostic
-archive for analysis. The separate PAPER account-state ledger remains in
-`data/futures/paper_state.sqlite3` because it is durable simulator state, not a log.
-Do not copy `.env`, JWTs, account credentials, or other secrets.
+All Futures logs and research statistics are written under logs/futures/.
+The directory is created automatically and is ignored by Git. Include it when collecting
+a diagnostic archive. The separate PAPER account-state ledger remains in
+data/futures/paper_state.sqlite3: it is durable simulator state, not a log. Never copy
+.env, JWTs, account credentials or other secrets.
 
-## Files
+## Log formats
 
-- `futures.log` — human-readable application, Finam connection, reconnect and error log.
-  Rotation: 15 MiB per file, three backups.
-- `research_000001.sqlite3`, `research_000002.sqlite3`, ... — durable research journal shards
-  written by a dedicated background thread using a bounded queue and batched transactions.
-  Each file is capped at 15 MiB; SQLite uses a bounded page count and DELETE journaling so
-  an unbounded WAL sidecar is not created. Existing unsplit `research.sqlite3` files are
-  migrated to numbered shards on the next clean startup, with row counts verified before
-  the old file is removed.
-- SQLite WAL/SHM sidecars may exist while the process is running. Stop the agent cleanly
-  before copying the database so the writer can flush and close.
+| File | Purpose | Per-file limit |
+|---|---|---:|
+| futures.log | Readable operational timeline: startup, Finam connection lifecycle, reconnects, warnings and errors. | 10 MiB |
+| futures_partNN.log | Rotated operational TXT segments; keeps at most nine numbered segments plus the current file. | 10 MiB |
+| diagnostics.jsonl | Same actionable operational records in machine-readable JSON Lines format, one JSON object per line. | 10 MiB |
+| diagnostics_partNN.jsonl | Rotated structured diagnostic segments; keeps at most nine numbered segments plus the current file. | 10 MiB |
+| research_NNNNNN.sqlite3 | Structured research/statistics journal, split into independently readable SQLite databases. | 10 MiB |
 
-## Research journal tables
+TXT and JSONL contain operational events only. Debug-level traffic, routine HTTP/WebSocket/GRPC chatter
+and raw per-tick messages are not copied into these files. JSONL includes UTC timestamp, level,
+logger, message, process/thread and source file/line; exception details are included for errors.
+Credentials and common bearer/token assignments are redacted before JSONL output.
+
+Each text/JSONL segment is hard-capped using its UTF-8 byte size. If one record itself exceeds the
+cap, or the next segment cannot be opened, the handler skips that record rather than exceeding
+the limit; a rate-limited warning is sent to the console. The current file plus at most nine
+numbered segments are retained per stream.
+
+## SQLite research journal
+
+SQLite is retained for data that benefits from filtering, joining and statistical analysis.
+It is not the general-purpose text log.
 
 | Table | Contents |
 |---|---|
-| `market_events` | Normalized order-book levels and individual trades, event timestamps, exact Finam symbol, validation outcome, and processing latency. |
-| `strategy_decisions` | Every Research observation, setup/direction, evidence, blockers, structure and order-flow metrics. |
-| `paper_events` | PAPER start/stop, simulated fills and blocked outcomes, fees/slippage/latency where supplied by the execution report. |
-| `system_metrics` | Periodic feed counters, queue depth, connection state, worker/thread counts and journal health. |
-| `runtime_events` | Finam authentication, feed lifecycle, malformed/rejected events and runtime transitions. |
+| market_events | Coalesced accepted/rejected feed summaries by exact symbol, event type and outcome; sample count, time range, latency summary, exchange-age and top-of-book / last-trade fields. |
+| strategy_decisions | Completed Research observations, setup/direction, evidence, blockers, structure and order-flow metrics. |
+| paper_events | PAPER lifecycle, simulated fills and blocked outcomes, fees/slippage/latency where supplied by execution reports. |
+| system_metrics | Compact runtime health snapshots and five-second PAPER soak samples. |
+| runtime_events | Finam authentication, feed lifecycle, malformed/rejected events and runtime transitions. |
 
-Indexes cover symbol/time, event type/time, decision status/time and metric component/time.
-The default retention is 30 days. The queue is bounded (20,000 records by default); batch
-size is 250 records and the flush interval is one second. Shards are chronological and
-share the same schema; inspect them in numeric filename order. Queue overflow is counted and
-exposed in the dashboard's diagnostic status. Logging is best-effort and must never block
-the market-data event loop.
+Accepted and rejected ORDER_BOOK/trade messages are aggregated over 15-second windows by exact
+symbol/type/outcome. Full depth arrays, raw event envelopes and credential values are not stored.
+Generic diagnostic payloads also omit raw depth/trade arrays and cap ordinary list histories.
+SQLite status exposes per-table record counts, approximate JSON payload bytes, actual total shard
+bytes, largest shard, queue depth, drops and write errors so growth can be attributed rather than
+guessed.
 
-## Market-event freshness checks
+The runtime records compact FUTURES_RUNTIME metrics every 60 seconds. A two-hour soak still
+stores one diagnostic sample every five seconds (about 1,440 samples) because feed integrity,
+contract readiness, worker state, ledger consistency and PAPER performance over time are essential
+acceptance evidence. These records are intentionally retained, not treated as noise.
+
+Existing unsplit research.sqlite3 databases are integrity-checked and migrated into numbered
+shards. During migration, legacy market rows are compacted into 15-second summaries; source-row
+counts are verified before the old file is removed. New SQLite shards use DELETE journaling and
+bounded page counts, avoiding unbounded WAL sidecars. SQLite storage retention is 30 days by
+default. Stop the agent cleanly before copying the database files.
+
+Previously generated SQLite shards larger than the new cap are not deleted or rewritten
+automatically; the dashboard journal status identifies them as oversized legacy shards. New
+shards created by the upgraded runtime obey the 10 MiB limit.
+
+## Interpreting market-data diagnostics
 
 Receive-time freshness (monotonic age from WebSocket ingress to consumer) and exchange-event
 freshness are tracked separately. The production configuration enables exchange-time checks:
 
-- order-book event time: maximum age 5 seconds;
-- individual trade event time: maximum age 30 seconds;
+- order-book event time: maximum age 1.5 seconds;
+- individual trade event time: maximum age 3 seconds;
 - future-clock tolerance: 2 seconds.
 
-Events with absent or invalid exchange timestamps, excessive age, or future timestamps beyond
-the tolerance are rejected before Research state or PAPER can be mutated. Rejections are
-persisted in `market_events` with their outcome; the dashboard/API exposes counters under
-`research.exchange_time_validation`. These initial limits reflect the stale timestamps seen
-in the December 16 diagnostic capture and should be re-evaluated from a fresh live capture.
+Events with absent/invalid exchange timestamps, excessive age, or future timestamps beyond the
+tolerance are rejected before Research state or PAPER can be mutated. Rejections are persisted
+as compact market-event outcomes. A zero local-drop count only describes events received by this
+client; it cannot prove that the provider omitted no upstream events.
 
-## Collection and interpretation
+## Collection
 
 1. Run the agent normally; the journal and market-data acquisition start automatically.
-2. PAPER auto-start is enabled as a feature, but remains blocked while the PAPER policy,
-   verified per-contract fees, execution/exit profiles, contract units or market readiness
-   are incomplete. After those checks pass, it starts automatically once at least one selected
-   contract has accumulated eight closed strategy bars (configurable).
-3. The stop button halts PAPER and pauses automatic restart for the remainder of that process.
-   A market-data disconnect disarms PAPER; after reconnect and a fresh strategy warm-up it may
-   auto-start again.
-4. Stop the agent cleanly before packaging `logs/futures/`.
-5. Include the dashboard diagnostic status and the exact test interval with the archive.
-6. A zero local-drop count only describes events received by this client; it cannot prove
-   that the provider omitted no upstream events.
+2. Automatic PAPER starts only after exact contract identity/specification, verified economics,
+   Finam TRADE calendar, selected order-flow mapping, fresh connected market data, ledger
+   integrity and the required strategy warm-up pass. Broker routing remains disabled.
+3. Stop the agent cleanly before packaging logs/futures/.
+4. Include the dashboard diagnostic status and exact test interval with the archive.
+5. Do not copy .env, data/futures/paper_state.sqlite3 unless specifically requested, or any
+   credential files.
 
 ## Commission model
 
-The configured Finam tariff is **Strateg**. Its broker commission is 0.01% of turnover
-per execution (rate `0.0001`). The simulator calculates this separately for each actual fill:
-`price × verified price_cost × filled contracts × 0.0001`.
-Entry and exit executions are charged independently. A verified `price_cost` is required;
-contracts without it cannot be PAPER-ready under a percentage-turnover tariff.
+The configured Finam tariff is Strateg. Its broker commission is 0.01% of turnover per
+execution (rate 0.0001). The simulator calculates this separately for each actual fill:
+price × verified price_cost × filled contracts × 0.0001. Entry and exit executions are charged
+independently. A verified price_cost is required; contracts without it cannot be PAPER-ready
+under a percentage-turnover tariff.
 
-The `fees` map remains a separate, exact-symbol schedule for MOEX/exchange charges:
-`round_trip_per_contract`, `execution_per_contract` and `exit_per_contract` represent that
-fixed component only. No MOEX rate is inferred from the Finam tariff. Until the official
-exchange charge for each selected contract is filled in, PAPER readiness remains blocked
-and no profitability estimate is reported as net of all costs.
+The fees map remains a separate, exact-symbol schedule for MOEX/exchange charges. No MOEX rate
+is inferred from the Finam tariff. Until the official exchange charge for each selected contract
+is verified, PAPER readiness remains blocked and no profitability estimate is reported as net of
+all costs.
 
-The portfolio headline balance is starting equity plus PnL from fully completed trade cycles.
-Open-position mark-to-market and partial close fills do not change the headline balance/PnL;
-open positions and completed trades are displayed in separate dashboard tables.
-
-The journal redacts fields whose names indicate tokens, passwords, secrets, authorization
-headers, API keys or private keys. It does not record broker credentials or send orders.
+The PAPER portfolio headline balance is starting equity plus PnL from completed trade cycles.
+Open-position mark-to-market and partial close fills do not change headline balance/PnL.
