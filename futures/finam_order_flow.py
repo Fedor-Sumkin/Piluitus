@@ -7,7 +7,7 @@ separately configured because feed quantity semantics must not be guessed.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from math import isfinite
 import time

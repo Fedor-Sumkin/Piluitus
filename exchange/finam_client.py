@@ -1,17 +1,11 @@
 import asyncio
 import logging
-import math
-from decimal import Decimal, InvalidOperation
-from datetime import datetime, timezone, timedelta
+from datetime import timezone, timedelta
 from urllib.parse import quote as url_quote
 from collections.abc import Callable, Iterable
 from typing import Any
 import json
-import inspect
-import os
 import re
-import time
-import websockets
 import httpx
 from config import get_setting
 

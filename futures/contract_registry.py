@@ -4,7 +4,6 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal
 from math import isfinite
 from threading import RLock
 from typing import Iterable

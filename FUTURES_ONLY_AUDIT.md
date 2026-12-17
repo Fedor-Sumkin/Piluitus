@@ -87,3 +87,5 @@ Intentionally retained:
 Verification limits:
 - The push CI workflow runs the mandatory Futures smoke lane. The full non-legacy regression is configured for workflow dispatch, pull requests and nightly runs; it is not part of ordinary push CI.
 - A green smoke run does not replace a connected Finam session check or the continuous PAPER soak.
+
+- Follow-up cleanup removed the stale `JOURNAL_FILE` constant, three duplicate literal `symbol` keys in order-book event dictionaries and unused imports from the active Finam/Futures modules. No parser calculations, subscription behavior, contract conversions or PAPER execution rules changed.

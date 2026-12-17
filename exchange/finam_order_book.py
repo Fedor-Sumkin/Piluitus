@@ -3,22 +3,16 @@ import logging
 import math
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone, timedelta
-from urllib.parse import quote as url_quote
-from collections.abc import Callable, Iterable
 from typing import Any
 import json
-import inspect
-import os
 import re
 import time
-import websockets
 import httpx
 
 logger = logging.getLogger("Piluitus.FinamGateway")
 # Finam event timestamps occasionally step backwards by a few milliseconds
 # across sequential WebSocket DATA frames. Material reversals remain rejected.
 _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
-JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
@@ -774,7 +768,6 @@ class FinamOrderBookMixin:
                 updates.append({
                     "event_type": "ORDER_BOOK",
                     "ticker": ticker,
-                    "symbol": instrument_key,
                     "symbol": symbol.strip().upper(),
                     "bid": 0.0,
                     "ask": 0.0,
@@ -840,7 +833,6 @@ class FinamOrderBookMixin:
                 updates.append({
                     "event_type": "ORDER_BOOK",
                     "ticker": ticker,
-                    "symbol": instrument_key,
                     "symbol": symbol.strip().upper(),
                     "bid": current_bid[0] if current_bid else 0.0,
                     "ask": current_ask[0] if current_ask else 0.0,
@@ -925,7 +917,6 @@ class FinamOrderBookMixin:
             updates.append({
                 "event_type": "ORDER_BOOK",
                 "ticker": ticker,
-                "symbol": instrument_key,
                 "symbol": symbol.strip().upper(),
                 "bid": current_bid[0] if current_bid else 0.0,
                 "ask": current_ask[0] if current_ask else 0.0,

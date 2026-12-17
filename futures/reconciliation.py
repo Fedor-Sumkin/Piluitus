@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from math import isfinite
-from typing import Mapping
 
 from futures.portfolio_state import FuturesPaperStateStore
 
