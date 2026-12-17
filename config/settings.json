@@ -2,11 +2,9 @@
   "PILUITUS_LOG_FSYNC_INTERVAL_SECONDS": "1.0",
   "PILUITUS_LOG_REDACT_TELEGRAM_ID": "true",
   "PILUITUS_LOG_REDACT_PROJECT_PATH": "true",
-  "FINAM_DEMO": "true",
   "FINAM_WS_PING_INTERVAL_SEC": "20",
   "FINAM_WS_PING_TIMEOUT_SEC": "30",
   "FINAM_ASSET_SCHEDULE_CACHE_SEC": "300",
-  "FINAM_METADATA_REQUEST_INTERVAL_SEC": "0.36",
   "APP_HOST": "0.0.0.0",
   "APP_PORT": "5813",
   "FUTURES_PAPER": {
@@ -118,8 +116,10 @@
     "session_refresh_interval_sec": 300,
     "automation_poll_interval_sec": 5,
     "allow_provisional_contract_units": true,
-    "research_journal_market_event_aggregation_sec": 15
+    "research_journal_market_event_aggregation_sec": 15,
+    "queue_put_timeout_sec": 1
   },
   "FUTURES_ORDER_FLOW_UNITS": {},
-  "FUTURES_FINAM_DEMO": false
+  "FUTURES_FINAM_DEMO": false,
+  "FINAM_ACCOUNT_ID": ""
 }

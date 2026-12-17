@@ -111,6 +111,23 @@ def test_futures_catalog_metadata_refresh_is_separate_from_frequent_session_refr
     assert market["metadata_refresh_interval_sec"] >= 21_600
     assert market["session_refresh_interval_sec"] == 300
 
+
+def test_futures_runtime_tuning_and_account_mode_are_explicit_in_central_config():
+    values = json.loads(
+        (Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8")
+    )
+    market = values["FUTURES_MARKET_DATA"]
+    assert market["queue_put_timeout_sec"] == 1.0
+    assert values["FINAM_ASSET_SCHEDULE_CACHE_SEC"] == "300"
+    assert values["FINAM_WS_PING_INTERVAL_SEC"] == "20"
+    assert values["FINAM_WS_PING_TIMEOUT_SEC"] == "30"
+    assert values["FINAM_ACCOUNT_ID"] == ""
+    assert values["FUTURES_FINAM_DEMO"] is False
+    assert "FINAM_DEMO" not in values
+    assert "FINAM_METADATA_REQUEST_INTERVAL_SEC" not in values
+    assert config.get_futures_finam_demo() is False
+    assert config.Settings.FINAM_DEMO is False
+
 def test_futures_settings_do_not_require_redis_or_unused_reload_switches():
     values = json.loads(
         (Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8")

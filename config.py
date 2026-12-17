@@ -136,7 +136,8 @@ class Settings:
     APP_HOST = str(_get_config_value("APP_HOST", "0.0.0.0"))
     APP_PORT = int(_get_config_value("APP_PORT", "5813"))
     RELOAD = False
-    FINAM_DEMO = str(_get_config_value("FINAM_DEMO", "true")).lower() in {"1", "true", "yes", "on"}
+    # Keep compatibility consumers aligned with the single Futures account-mode setting.
+    FINAM_DEMO = get_futures_finam_demo()
     REDIS_HOST = str(_get_config_value("REDIS_HOST", "localhost"))
     REDIS_PORT = int(_get_config_value("REDIS_PORT", "6379"))
     REDIS_DB = int(_get_config_value("REDIS_DB", "0"))

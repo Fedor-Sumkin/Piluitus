@@ -86,6 +86,17 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 - The Futures runtime must not import or start the deferred Telegram/Redis integration.
 - A green CI run does not replace a real Finam connectivity check or a continuous PAPER soak.
 
+## Centralized Futures configuration
+
+- `config/settings.json` is the tracked source of truth for non-secret Futures parameters. The ignored `config/settings.local.json` is available for machine-specific overrides such as an account selector; it is not committed.
+- The Futures app needs only `FINAM_TOKEN` in `.env`. Finam uses this API secret to issue the temporary JWT; a Finam personal-account password and Redis password are not required by the Futures runtime.
+- `FUTURES_FINAM_DEMO=false` selects the production Finam account/data context. It does **not** enable live order routing: PAPER remains a local simulator and both broker-routing safety flags remain false.
+- `FINAM_ACCOUNT_ID` is optional and empty by default. The runtime first discovers the authorized account IDs from token session details and selects only an unambiguous account matching the configured production/demo mode. Only when multiple eligible accounts cannot be resolved should an account ID be placed in the ignored `config/settings.local.json`, not in `.env`.
+- The duplicate legacy `FINAM_DEMO` setting was removed. Compatibility consumers now derive their value from `FUTURES_FINAM_DEMO`, avoiding conflicting demo/production modes.
+- `FUTURES_SESSIONS` is intentionally empty: exact per-contract trading calendars are fetched from Finam's asset-schedule endpoint during startup and refreshed automatically. Static calendars would become stale.
+- `FUTURES_ORDER_FLOW_UNITS` is intentionally empty: after contract discovery, runtime builds contract-specific tick metadata dynamically. For the explicitly configured PAPER contracts, it may create a **provisional 1:1** book/trade-size conversion only when the exact symbol, contract economics, margin and execution/exit profiles pass their gates. This is a calibration assumption, not a confirmed Finam WebSocket unit mapping; the dashboard must show it as a warning until reconciled.
+- The market-data queue enqueue timeout is now explicit at `queue_put_timeout_sec=1.0`. The unused `FINAM_METADATA_REQUEST_INTERVAL_SEC` setting was removed; the active catalog and session refresh periods are the explicit values under `FUTURES_MARKET_DATA`.
+
 ## Futures market-data reliability — package 1
 
 Implementation commits:
