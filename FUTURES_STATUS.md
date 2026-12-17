@@ -87,19 +87,33 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 
 ## Futures market-data reliability — package 1
 
-Implementation commit: `55cab0b52e9a9b58b3a2e6e1477e91949f2f86b5`.
+Implementation commits:
+- `55cab0b52e9a9b58b3a2e6e1477e91949f2f86b5` — exchange timestamp validation, PAPER freshness clamp and downstream parser-chain invalidation.
+- `df1cbbd12afa844824905e79df54999f8fc4d440` — timestamp default test correction and recovery-state diagnostics.
+- `40b0f5c6bbba20e5a9a3824c9770a971a467863e` — active Futures WebSocket resubscription recovery; legacy stream mixin restored unchanged.
 
-- Exchange timestamp validation is enabled by default; the shipped configuration explicitly keeps it enabled.
-- The maximum accepted exchange-event age is clamped to the stricter PAPER receive-freshness window. Effective defaults are 1.5 s for order-book events and 3.0 s for trade prints, even if a looser exchange-age setting is supplied.
-- A rejected ORDER_BOOK event (missing, invalid, future or stale timestamp; or non-recoverable normalized-data validation) invalidates the Finam parser's reconstructed delta chain for that exact `SYMBOL@MIC`. Deltas remain blocked until a fresh full provider snapshot arrives.
-- Intentional transient states `CROSSED_BBO`, `EMPTY_SNAPSHOT` and `MISSING_BBO_SIDE` keep their existing recovery path and do not trigger needless snapshot resets.
-- Each invalidation is recorded in the research journal. Runtime status exposes the invalidation counter, last reason and symbols awaiting a full snapshot.
-- Parser and runtime regression coverage was added. Push smoke run #2158 passed: 360 passed, 780 deselected, 1 warning in 16.01 seconds.
-- Full non-legacy regression is being run for this implementation commit; its outcome will be recorded after completion.
+Implemented invariants:
+- Exchange timestamp validation is enabled by default; it can only be disabled by an explicit configuration override.
+- Maximum exchange event age is clamped to the stricter PAPER receive-freshness window: 1.5 s for order-book events and 3.0 s for trade prints.
+- When runtime rejects an ORDER_BOOK event for missing, invalid, future or stale exchange timestamp, or for non-recoverable normalized-data validation, the parser's reconstructed delta chain for the exact `SYMBOL@MIC` is invalidated.
+- Deltas remain blocked until a fresh full provider snapshot arrives. Rejected chains are automatically resubscribed by the active `FuturesMarketDataManager`; the retry is rate-limited and preserves the exact MIC.
+- The runtime journal and status expose invalidation and resubscription counts, last reasons and symbols still waiting for a full snapshot. A sent subscription is not treated as a broker acknowledgement.
+- Intentional transient states (`CROSSED_BBO`, `EMPTY_SNAPSHOT`, `MISSING_BBO_SIDE`) retain their existing recovery behavior.
+- Parser and runtime tests cover timestamp limits, invalidation, exact-symbol resubscription, delta blocking and recovery.
+
+Verification:
+- GitHub Actions run `50052738998` (#2161): **success** for both jobs.
+- Full non-legacy regression: **1,113 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 57.75 seconds**.
+- Smoke suite: **361 passed, 779 deselected, 1 warning in 15.07 seconds**.
+- Dependency consistency and Futures runtime compilation passed.
+- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
+
+Acceptance still pending: validate the resulting feed health and recovery behavior on a real connected Finam session. Green CI does not verify broker delivery, broker-side subscription acknowledgements or exchange clock quality.
+
 ## Next priorities
 
-1. Verify the market-data package against the complete non-legacy regression suite and then on a real Finam feed.
-2. Move to priority 2: read-only virtual PAPER portfolio vs broker snapshot reconciliation, mismatch persistence and recovery safety.
+1. Complete the real-Finam acceptance check for package 1: verify both subscriptions, fresh book/trade timestamps, controlled recovery after a rejected/stale book and per-symbol health in the runtime dashboard.
+2. Then move to priority 2: read-only virtual PAPER portfolio vs broker snapshot reconciliation, mismatch persistence and recovery safety.
 3. Continue to priority 3: exact contracts, exchange sessions and fee/margin economics.
 4. Perform the final PAPER readiness audit only after the above gates are complete.
 5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.
