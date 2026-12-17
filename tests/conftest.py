@@ -16,6 +16,7 @@ SMOKE_MODULES = {
     "test_finam_order_book_parser_diagnostics.py",
     "test_futures_contract_model.py",
     "test_futures_console.py",
+    "test_futures_auto_paper.py",
     "test_futures_paper_control.py",
     "test_futures_paper_gate.py",
     "test_futures_paper_policy.py",

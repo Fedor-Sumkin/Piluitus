@@ -79,8 +79,9 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 
 ## Safety invariants
 
-- PAPER is a local simulator and never routes orders to Finam.
-- PAPER does not auto-start; the operator must explicitly start it.
+- PAPER is a local simulator; broker order submission and routing to Finam remain disabled.
+- PAPER starts automatically after market, contract, calendar, Order Flow, risk, ledger and strategy warm-up checks pass. The checked-in configuration enables this behavior; `auto_start_paper=false` disables it.
+- The dashboard stop action pauses automatic restart for the rest of the current application run; restarting the process re-enters readiness checks.
 - Unknown contract economics, tick/lot units, fees, margins, session data or stale market data must fail closed.
 - The Futures runtime must not import or start the deferred Telegram/Redis integration.
 - A green CI run does not replace a real Finam connectivity check or a continuous PAPER soak.
@@ -163,15 +164,16 @@ Conditional completion: implementation is complete once CI is green; live contra
 
 Audit findings and fixes:
 - The readiness builder computed whether an exit profile was accepted provisionally, but the reason-code gate checked only `exit_verified`. With `allow_provisional_profiles=true`, valid provisional exit assumptions were still blocked. The blocker now checks `exit_accepted`, matching the execution-profile policy: provisional profiles are accepted only with explicit opt-in and are visibly marked `PROVISIONAL_CALIBRATION` with a calibration-only warning.
-- The runtime's missing-setting fallback for `auto_start_paper` was `true`, contradicting the operator-start invariant. The default is now `false`; auto-start remains opt-in only. Current settings already specify `false`.
-- Tests cover provisional execution + exit profile opt-in and rejection without opt-in, plus disarmed startup and the no-auto-start default. The existing automatic-start tests now set `auto_start_paper=true` explicitly, so they exercise opt-in behavior rather than relying on an unsafe default.
+- The earlier operator-only PAPER policy is superseded. The current runtime fallback and checked-in `config/settings.json` both enable `auto_start_paper`; it can be disabled explicitly in configuration. Automatic start remains blocked until every readiness gate and the strategy warm-up pass.
+- `tests/test_futures_auto_paper.py` covers the strategy-history gate, automatic start after warm-up, policy blocking, operator pause, and the explicit disable switch. The complete module is included in the mandatory smoke suite.
 
 Readiness audit:
 - Config and risk settings validate at load time; enabled PAPER requires equity, per-trade and daily loss limits, margin cap, loss-streak and open-position limits.
 - Each candidate must have exact MIC-bound contract readiness, fresh book and trades, explicit order-flow units, verified/exact exchange fee and broker price-cost conversion, a valid contract-specific Finam trade calendar, execution and exit assumptions, and an eligible selected market-data subscription.
 - Unknown/stale market data, incomplete metadata, absent trade calendars, unverified economics, unaccepted assumptions, duplicate symbols and inconsistent PAPER ledger block readiness.
 - PAPER requires a fresh connected feed and bounded market queue at start; every entry and exit resolves the contract session calendar. Worker recovery audits the ledger before replay.
-- Startup leaves PAPER disarmed. An explicit operator action is required; the default configuration does not auto-start PAPER. Execution remains local simulator only and never submits broker orders.
+- Process startup initially leaves the PAPER worker disarmed while the background task connects to Finam, starts the market feed and evaluates readiness. Once all required contract, calendar, Order Flow, risk, ledger and strategy warm-up checks pass, the task starts the local simulator automatically. `execution_routed` and `order_submission_enabled` remain false.
+- The operator can stop PAPER from the dashboard; this is a deliberate pause that prevents automatic restart until the application process is restarted. The automatic-start setting can also be disabled in configuration.
 
 CI:
 - GitHub Actions run `50070381213` (#2169), commit `c1099f46d09090e5ad9338d485bd62f3b4f6c9dd`: **success** for both jobs.

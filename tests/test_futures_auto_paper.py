@@ -110,3 +110,19 @@ def test_dashboard_balance_uses_only_completed_trade_cycles(tmp_path):
     assert second["balance"] == "49875"
     assert second["closed_trade_pnl"] == "-125"
     assert second["completed_trade_count"] == 1
+
+
+def test_auto_paper_can_be_disabled_by_setting(tmp_path):
+    runtime = FuturesRuntime(
+        market_data_config={
+            "auto_start_paper": False,
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+        },
+    )
+
+    state = runtime._maybe_auto_start_paper()
+
+    assert state["status"] == "DISABLED"
+    assert runtime.paper_worker.status()["running"] is False
+    assert runtime.status()["paper"]["execution_routed"] is False
+    assert runtime.status()["paper"]["order_submission_enabled"] is False

@@ -572,8 +572,10 @@ class FuturesRuntime:
                 name="futures-automatic-market-data",
             )
             logger.info(
-                "[FUTURES AUTO] startup scheduled; PAPER remains disarmed; "
+                "[FUTURES AUTO] startup scheduled; local PAPER auto-start enabled=%s; "
+                "worker stays disarmed until market, readiness and strategy warm-up gates pass; "
                 "Finam token configured=%s; live order routing disabled.",
+                self._automatic_paper_start_enabled,
                 bool(self._finam_token),
             )
         return self.status()
@@ -840,7 +842,12 @@ class FuturesRuntime:
                 elif market_state in {"RUNNING", "STARTING"}:
                     self._set_automatic_data_state(
                         "COLLECTING_MARKET_DATA",
-                        "Автоматически собираются стаканы и лента сделок. PAPER не запущен.",
+                        (
+                            "Стаканы и лента сделок собираются автоматически; локальный PAPER "
+                            "запустится после прохождения проверок готовности и прогрева стратегии."
+                            if self._automatic_paper_start_enabled
+                            else "Стаканы и лента сделок собираются автоматически; автозапуск PAPER отключён настройкой."
+                        ),
                     )
                 elif market_state in {"NOT_STARTED", "STOPPED", "FAILED"}:
                     if self._automatic_data_state.get("status") != "WAITING_FOR_ELIGIBLE_CONTRACTS":
