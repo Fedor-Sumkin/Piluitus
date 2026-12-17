@@ -1,25 +1,36 @@
-name: PILUITUS tests
-
-concurrency:
-  group: piluitus-tests-${{ github.ref }}
-  cancel-in-progress: false
+name: PILUITUS Futures tests
 
 on:
   push:
     branches:
-      - refactor/project-structure
       - futures
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "test-logs/**"
+      - "logs/**"
   pull_request:
     branches:
       - master
-      - refactor/project-structure
       - futures
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "test-logs/**"
+      - "logs/**"
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+concurrency:
+  group: piluitus-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  pytest:
+  fast-futures-checks:
+    if: github.event_name == 'push'
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,5 +46,33 @@ jobs:
         run: python -m pip install pytest
       - name: Verify dependency consistency
         run: python -m pip check
-      - name: Run complete test suite
-        run: python -m pytest -q
+      - name: Compile Futures runtime
+        run: python -m compileall -q app exchange futures
+      - name: Run Futures smoke suite
+        run: python -m pytest -q -m "smoke and not legacy" --durations=15
+
+  full-regression:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'futures' || github.ref }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Verify dependency consistency
+        run: python -m pip check
+      - name: Compile Futures runtime
+        run: python -m compileall -q app exchange futures
+      - name: Run complete Futures regression suite
+        run: python -m pytest -q -m "not legacy" --durations=25
