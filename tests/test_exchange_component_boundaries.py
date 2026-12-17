@@ -18,3 +18,5 @@ def test_finam_client_uses_separate_stream_and_order_book_components() -> None:
     assert not hasattr(FinamBrokerClient, "get_portfolio")
     assert not hasattr(FinamBrokerClient, "get_securities")
     assert callable(FinamBrokerClient._extract_order_book_updates)
+
+# Temporary no-behavior-change diff to run the full non-legacy regression before PAPER testing.
