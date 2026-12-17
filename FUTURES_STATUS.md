@@ -9,9 +9,10 @@ Purpose: dedicated Finam/MOEX futures scalping agent with local PAPER execution;
 - Commit `771e38d964bb91dc29a62b5f5befd4fcd787f8b6`: aligned unit-evidence error codes and tests with the guarded manual PAPER configuration.
 - GitHub Actions run `50041400355` (#2153): **success**.
 - Baseline before test-taxonomy changes: **1,136 passed, 1 warning, 91 subtests passed in 58.81 seconds**.
+- GitHub Actions run `50043433077` (#2154): first smoke design **success**, 755 passed, 381 deselected, 34 subtests passed in 42.13 seconds. The first selection was still too broad and has since been narrowed to critical tests from large modules.
 - Repository inventory on `futures`: **65 Python test modules**.
 - 41 modules use the `test_futures_*` prefix. Finam-specific tests overlap with that set.
-- No test module is explicitly named for stock scalping. Some generic compatibility fixtures contain historical equity tickers; these do not by themselves make the tests stock-strategy tests.
+- No test module is explicitly named for stock scalping. Historical equity tickers occur in generic compatibility fixtures; those alone do not make a test a stock-strategy test.
 
 ## Test suite policy
 
@@ -25,6 +26,7 @@ The test suite is split by purpose, not by an arbitrary target count.
 | `integration` | Cross-component runtime lifecycle |
 | `infrastructure` | Shared configuration, logging and application infrastructure |
 | `smoke` | High-signal checks run after each push |
+| `telegram` | Deferred Telegram integration compatibility |
 | `legacy` | Dormant stock-era, Redis or Telegram compatibility |
 
 ### Current legacy quarantine
@@ -49,7 +51,7 @@ python -m pytest -q -m legacy
 
 ## CI execution policy
 
-- Push to `futures`: smoke tests, dependency consistency and Python compilation.
+- Push to `futures`: focused smoke tests, dependency consistency and Python compilation.
 - Pull request to `master` or `futures`: complete non-legacy regression suite.
 - Manual workflow dispatch: complete non-legacy regression suite.
 - Nightly schedule: complete non-legacy regression suite against the `futures` branch.
@@ -69,7 +71,7 @@ python -m pytest -q -m "not legacy" --durations=25
 python -m pytest -q -m legacy
 ```
 
-The smoke file list and marker assignment live in `tests/conftest.py`; registered markers live in `pytest.ini`. Full regression remains the acceptance gate before merging and before PAPER soak testing.
+The smoke selector uses whole small critical modules plus selected high-risk cases from large runtime, market-data and ledger modules. Its source is `tests/conftest.py`; registered markers live in `pytest.ini`. Full regression remains the acceptance gate before merging and before PAPER soak testing.
 
 ## Safety invariants
 
@@ -81,7 +83,8 @@ The smoke file list and marker assignment live in `tests/conftest.py`; registere
 
 ## Next priorities
 
-1. Confirm the new smoke/full CI split is green and record the actual smoke duration and active test count.
-2. Review the duration report from full regression; move genuinely slow external/integration scenarios to an explicit slow lane without weakening safety coverage.
-3. Revisit the quarantined compatibility suite only when Telegram/Redis integration is resumed or its legacy code is removed.
-4. Continue Futures market-data reliability, portfolio reconciliation and PAPER acceptance work.
+1. Confirm the narrowed smoke suite result and record its actual case count and duration.
+2. Run the complete non-legacy regression suite on a PR or manual workflow dispatch; record the duration report.
+3. Review the duration report; move genuinely slow external/integration scenarios to a dedicated slow lane only where deterministic smoke coverage remains.
+4. Revisit the quarantined compatibility suite only when Telegram/Redis integration is resumed or its legacy code is removed.
+5. Continue Futures market-data reliability, portfolio reconciliation and PAPER acceptance work.
