@@ -195,7 +195,11 @@ Implemented soak acceptance controls:
 
 Verification:
 - Added regression coverage for repeated contract-readiness checks, non-selected/unready contract failures, sample journal persistence, journal-not-running refusal and journal enqueue/write integrity.
-- Full regression / smoke CI results are recorded after the package commit.
+- GitHub Actions run `50073474522` (#2173), commit `e850fb3b6694d1da12bfcb2df1231e5b8e849fa5`: **success** for both jobs.
+- Full non-legacy regression: **1,129 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 54.73 seconds**.
+- Smoke suite: **389 passed, 767 deselected, 1 warning in 39.02 seconds**.
+- Dependency consistency and Futures runtime compilation passed.
+- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
 - No long soak was run on test fixtures or synthetic feeds and no live Finam data is claimed. Start the operational soak only after packages 1–3 are validated on the connected workstation and the PAPER dashboard reports at least two selected contracts `READY_FOR_EXPLICIT_START` with clean live feed diagnostics.
 
 Conditional completion: soak harness changes are ready after CI is green. The real two-hour PAPER soak and statistical acceptance remain pending operator execution on the connected Finam workstation.
