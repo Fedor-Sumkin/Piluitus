@@ -94,6 +94,9 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
         self._order_book_snapshot_required: set[str] = set()
         self._order_book_stream_invalidation_count = 0
         self._order_book_stream_invalidation_last: dict[str, Any] | None = None
+        self._order_book_stream_resync_requested: set[str] = set()
+        self._order_book_stream_resync_count = 0
+        self._order_book_stream_resync_last: dict[str, Any] | None = None
         self._last_order_book_snapshot_wait_tickers: set[str] = set()
         self._crossed_bbo_resubscribe_at: dict[str, float] = {}
         # Diagnostic REST fallback backoff, isolated per instrument.

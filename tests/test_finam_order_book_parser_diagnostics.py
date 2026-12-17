@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import unittest
 import time
 from datetime import datetime, timedelta, timezone
@@ -60,6 +62,36 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         )
         self.assertEqual(ignored, [])
         self.assertNotIn(symbol, self.client._order_book_state)
+        self.assertIn(symbol, self.client._order_book_stream_resync_requested)
+
+        class FakeWebSocket:
+            def __init__(self) -> None:
+                self.sent = []
+
+            async def send(self, message: str) -> None:
+                self.sent.append(json.loads(message))
+
+        websocket = FakeWebSocket()
+        subscribed = {symbol}
+        subscribed_since = {symbol: 0.0}
+        resynced = asyncio.run(
+            self.client._resubscribe_invalidated_order_books(
+                websocket, subscribed, subscribed_since,
+                now_monotonic=100.0, cooldown_sec=30.0,
+            )
+        )
+        self.assertEqual(resynced, 1)
+        self.assertEqual(
+            [item["action"] for item in websocket.sent],
+            ["UNSUBSCRIBE", "SUBSCRIBE"],
+        )
+        self.assertEqual(
+            [item["data"]["symbol"] for item in websocket.sent],
+            [symbol, symbol],
+        )
+        self.assertNotIn(symbol, self.client._order_book_stream_resync_requested)
+        self.assertIn(symbol, self.client._order_book_snapshot_required)
+        self.assertEqual(self.client._order_book_stream_resync_count, 1)
 
         recovered = self.client._extract_order_book_updates(
             self.envelope(self.now + timedelta(seconds=2), snapshot)

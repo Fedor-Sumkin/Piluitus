@@ -1963,6 +1963,8 @@ def test_exchange_time_guard_fails_closed_on_missing_or_invalid_timestamp() -> N
     assert validation["rejected_missing_or_invalid"] == 2
 
 
-def test_exchange_time_guard_remains_opt_in_for_direct_runtime_test_fixtures() -> None:
-    runtime = FuturesRuntime()
-    assert runtime.status()["research"]["exchange_time_validation"]["enabled"] is False
+def test_exchange_time_guard_is_enabled_by_default_and_can_be_explicitly_disabled() -> None:
+    enabled = FuturesRuntime()
+    disabled = FuturesRuntime(market_data_config={"validate_exchange_timestamps": False})
+    assert enabled.status()["research"]["exchange_time_validation"]["enabled"] is True
+    assert disabled.status()["research"]["exchange_time_validation"]["enabled"] is False

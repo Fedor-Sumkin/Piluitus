@@ -2155,6 +2155,12 @@ class FuturesRuntime:
                     "invalidation_count": getattr(
                         self.broker, "_order_book_stream_invalidation_count", 0
                     ) if self.broker is not None else 0,
+                    "resync_count": getattr(
+                        self.broker, "_order_book_stream_resync_count", 0
+                    ) if self.broker is not None else 0,
+                    "last_resync": getattr(
+                        self.broker, "_order_book_stream_resync_last", None
+                    ) if self.broker is not None else None,
                     "last_invalidation": getattr(
                         self.broker, "_order_book_stream_invalidation_last", None
                     ) if self.broker is not None else None,

@@ -31,6 +31,7 @@ SMOKE_TESTS = {
         "test_runtime_starts_disarmed_without_network_or_worker",
         "test_finam_auth_is_explicit_and_does_not_enable_paper",
         "test_exchange_event_freshness_is_clamped_to_paper_feed_freshness",
+        "test_exchange_time_guard_is_enabled_by_default_and_can_be_explicitly_disabled",
         "test_stale_exchange_order_book_invalidates_finam_delta_chain",
         "test_contract_refresh_filters_mic_and_requires_exact_unit_binding",
         "test_paper_start_requires_explicit_ready_config_and_stop_disarms",

@@ -72,6 +72,7 @@ class FinamOrderBookMixin:
         self._crossed_bbo_since.pop(state_key, None)
         self._crossed_bbo_resubscribe_at.pop(state_key, None)
         self._order_book_snapshot_required.add(state_key)
+        self._order_book_stream_resync_requested.add(state_key)
         self._order_book_stream_invalidation_count = (
             getattr(self, "_order_book_stream_invalidation_count", 0) + 1
         )
@@ -603,6 +604,7 @@ class FinamOrderBookMixin:
                 continue
             if snapshot_flag:
                 self._order_book_snapshot_required.discard(state_key)
+                self._order_book_stream_resync_requested.discard(state_key)
             if empty_snapshot:
                 self._crossed_bbo_since.pop(state_key, None)
             if not has_level_payload and not empty_snapshot:
