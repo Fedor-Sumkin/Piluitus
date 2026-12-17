@@ -311,3 +311,52 @@ def test_malformed_top_level_session_calendar_fails_closed_without_raising(bad_c
     assert "SESSION_CALENDAR_MISSING" in result["contracts"][0]["reasons"]
     assert result["execution_started"] is False
     assert result["execution_routed"] is False
+
+
+
+def test_explicitly_allowed_provisional_execution_and_exit_profiles_enable_calibration():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    config["allow_provisional_profiles"] = True
+    execution = config["execution_profiles"]["SI-3.27@RTSX"]
+    execution.update({
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION",
+        "verified": False,
+        "provisional": True,
+    })
+    exit_profile = config["exit_profiles"]["SI-3.27@RTSX"]
+    exit_profile.update({
+        "source": "INITIAL_PAPER_CALIBRATION_ASSUMPTION",
+        "verified": False,
+        "provisional": True,
+    })
+
+    result = build_futures_paper_readiness(config, rows, _sessions())
+
+    assert result["status"] == "READY_FOR_EXPLICIT_START"
+    assert result["profile_mode"] == "PROVISIONAL_CALIBRATION"
+    assert result["ready_contract_count"] == 1
+    assert result["warnings"] == [
+        "PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY"
+    ]
+    contract = result["contracts"][0]
+    assert contract["execution_profile_accepted"] is True
+    assert contract["exit_profile_accepted"] is True
+    assert contract["verified_exit_profile"] is False
+    assert contract["provisional_exit_profile"] is True
+
+
+def test_provisional_execution_and_exit_profiles_remain_blocked_without_opt_in():
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    config = _config()
+    execution = config["execution_profiles"]["SI-3.27@RTSX"]
+    execution.update({"verified": False, "provisional": True})
+    exit_profile = config["exit_profiles"]["SI-3.27@RTSX"]
+    exit_profile.update({"verified": False, "provisional": True})
+
+    result = build_futures_paper_readiness(config, rows, _sessions())
+
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
+    assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]

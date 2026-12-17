@@ -215,7 +215,7 @@ def build_futures_paper_readiness(
                 exit_accepted = exit_verified or exit_provisional
             except (TypeError, ValueError, OverflowError, FuturesAdaptiveExitError):
                 exit_verified = False
-        if not exit_verified:
+        if not exit_accepted:
             row_reasons.append("VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID")
         session_status = calendar.profile_status(symbol)
         if not session_status["ready"]:

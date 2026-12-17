@@ -504,7 +504,8 @@ class FuturesRuntime:
             return default
 
         self._automatic_start_enabled = config_bool("automatic_start", True)
-        self._automatic_paper_start_enabled = config_bool("auto_start_paper", True)
+        # PAPER is always operator-started unless auto-start is explicitly enabled.
+        self._automatic_paper_start_enabled = config_bool("auto_start_paper", False)
         self._automatic_paper_min_strategy_contracts = config_positive_integer(
             "auto_start_min_strategy_contracts", 1
         )

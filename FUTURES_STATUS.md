@@ -158,10 +158,31 @@ Verification:
 Conditional completion: implementation is complete once CI is green; live contract/session/fee acceptance remains pending the connected Finam check on 18 December 2026.
 
 
+## Final PAPER readiness audit — package 4
+
+Audit findings and fixes:
+- The readiness builder computed whether an exit profile was accepted provisionally, but the reason-code gate checked only `exit_verified`. With `allow_provisional_profiles=true`, valid provisional exit assumptions were still blocked. The blocker now checks `exit_accepted`, matching the execution-profile policy: provisional profiles are accepted only with explicit opt-in and are visibly marked `PROVISIONAL_CALIBRATION` with a calibration-only warning.
+- The runtime's missing-setting fallback for `auto_start_paper` was `true`, contradicting the operator-start invariant. The default is now `false`; auto-start remains opt-in only. Current settings already specify `false`.
+- Tests cover provisional execution + exit profile opt-in and rejection without opt-in, plus disarmed startup and the no-auto-start default.
+
+Readiness audit:
+- Config and risk settings validate at load time; enabled PAPER requires equity, per-trade and daily loss limits, margin cap, loss-streak and open-position limits.
+- Each candidate must have exact MIC-bound contract readiness, fresh book and trades, explicit order-flow units, verified/exact exchange fee and broker price-cost conversion, a valid contract-specific Finam trade calendar, execution and exit assumptions, and an eligible selected market-data subscription.
+- Unknown/stale market data, incomplete metadata, absent trade calendars, unverified economics, unaccepted assumptions, duplicate symbols and inconsistent PAPER ledger block readiness.
+- PAPER requires a fresh connected feed and bounded market queue at start; every entry and exit resolves the contract session calendar. Worker recovery audits the ledger before replay.
+- Startup leaves PAPER disarmed. An explicit operator action is required; the default configuration does not auto-start PAPER. Execution remains local simulator only and never submits broker orders.
+
+CI:
+- Full non-legacy regression / smoke results are recorded after the package commit.
+- Real connected Finam feed, account snapshot and contract/session/economics checks from packages 1–3 remain pending operator validation on 18 December 2026. A green local/CI readiness code audit is not evidence that these live checks occurred.
+
+Conditional completion: final software readiness audit is complete once CI is green. Operational PAPER acceptance remains blocked until the operator verifies packages 1–3 on the connected Finam workstation and confirms at least one selected contract reaches `READY_FOR_EXPLICIT_START` with current market data. Before starting the PAPER soak, confirm the journal and state DB paths are writable and the initial portfolio is empty or intentionally initialized.
+
+
 ## Next priorities
 
 1. On 18 December 2026, verify package 1 against a live Finam feed: book/trade freshness, exact subscriptions and recovery after a stale/rejected book.
 2. Verify package 2 with a read-only snapshot from the selected Finam account: exact `SYMBOL@MIC`, Futures allowlist, exclusion counts, mismatch history and proof that the PAPER ledger remains unchanged.
 3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, MOEX ISS fees, side-specific margin and the active `Стратег` tariff.
-4. Perform the final PAPER readiness audit only after the above gates are complete.
-5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.
+4. Review the final readiness status on the connected workstation; confirm one or more exact contracts reach `READY_FOR_EXPLICIT_START`, with no unreviewed blockers.
+5. Only after the operational gates pass, start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.

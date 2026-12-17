@@ -127,6 +127,9 @@ def test_runtime_starts_disarmed_without_network_or_worker() -> None:
     assert status["research"]["enabled"] is False
     assert status["paper"]["status"] == "DISARMED"
     assert status["paper"]["order_submission_enabled"] is False
+    assert runtime._automatic_paper_start_enabled is False
+    assert runtime._maybe_auto_start_paper()["status"] == "DISABLED"
+    assert runtime.paper_worker.status()["running"] is False
     assert status["market_data"]["status"] == "NOT_STARTED"
     assert status["research"]["raw_volume_observations"]["storage"]["backend"] == "MEMORY_ONLY"
     assert asyncio.run(runtime.connect_finam())["finam"]["status"] == "NOT_CONFIGURED"
