@@ -301,3 +301,5 @@ def test_broker_turnover_commission_rejects_unverified_tariff():
             "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
             "source": "", "verified": False,
         })
+
+# Full-regression trigger: keep policy coverage on the PR audit lane.
