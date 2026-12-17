@@ -74,10 +74,13 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         websocket = FakeWebSocket()
         subscribed = {symbol}
         subscribed_since = {symbol: 0.0}
+        from app.market_data import FuturesMarketDataManager
+        self.client.jwt_token = "test-jwt"
+        manager = FuturesMarketDataManager(self.client, lambda _event: None)
+        manager.symbols = (symbol,)
         resynced = asyncio.run(
-            self.client._resubscribe_invalidated_order_books(
-                websocket, subscribed, subscribed_since,
-                now_monotonic=100.0, cooldown_sec=30.0,
+            manager._resubscribe_invalidated_order_books(
+                websocket, now_monotonic=100.0,
             )
         )
         self.assertEqual(resynced, 1)
@@ -91,7 +94,8 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         )
         self.assertNotIn(symbol, self.client._order_book_stream_resync_requested)
         self.assertIn(symbol, self.client._order_book_snapshot_required)
-        self.assertEqual(self.client._order_book_stream_resync_count, 1)
+        self.assertEqual(manager.status()["order_book_resync"]["completed"], 1)
+        self.assertEqual(manager.status()["order_book_resync"]["last"]["symbol"], symbol)
 
         recovered = self.client._extract_order_book_updates(
             self.envelope(self.now + timedelta(seconds=2), snapshot)

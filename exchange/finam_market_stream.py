@@ -145,69 +145,6 @@ def _find_order_book_subscription_for_state_key(state_key: object, subscribed_sy
 
 
 class FinamMarketStreamMixin:
-    async def _resubscribe_invalidated_order_books(
-        self,
-        websocket: Any,
-        subscribed_symbols: set[str],
-        subscribed_since: dict[str, float],
-        *,
-        now_monotonic: float,
-        cooldown_sec: float,
-    ) -> int:
-        """Resubscribe invalidated books so a full provider snapshot is requested."""
-        pending = getattr(self, "_order_book_stream_resync_requested", set())
-        if not pending:
-            return 0
-        completed = 0
-        for state_key in sorted(tuple(pending)):
-            symbol = _find_order_book_subscription_for_state_key(
-                state_key, subscribed_symbols
-            )
-            if symbol is None:
-                continue
-            last_resubscribe = self._crossed_bbo_resubscribe_at.get(state_key, 0.0)
-            if now_monotonic - last_resubscribe < max(0.0, cooldown_sec):
-                continue
-            try:
-                await websocket.send(json.dumps({
-                    "action": "UNSUBSCRIBE", "type": "ORDER_BOOK",
-                    "data": {"symbol": symbol}, "token": self.jwt_token,
-                }, ensure_ascii=False))
-                await asyncio.sleep(0.02)
-                await websocket.send(json.dumps({
-                    "action": "SUBSCRIBE", "type": "ORDER_BOOK",
-                    "data": {"symbol": symbol}, "token": self.jwt_token,
-                }, ensure_ascii=False))
-            except Exception as exc:
-                subscribed_symbols.discard(symbol)
-                subscribed_since.pop(symbol, None)
-                logger.warning(
-                    "[ORDER_BOOK SNAPSHOT RESYNC FAILED] %s: %s; subscription will retry.",
-                    symbol, type(exc).__name__,
-                )
-                continue
-
-            self._order_book_snapshot_required.add(state_key)
-            self._order_book_state.pop(state_key, None)
-            self._crossed_bbo_resubscribe_at[state_key] = now_monotonic
-            pending.discard(state_key)
-            subscribed_since[symbol] = now_monotonic
-            self._order_book_stream_resync_count = (
-                getattr(self, "_order_book_stream_resync_count", 0) + 1
-            )
-            self._order_book_stream_resync_last = {
-                "symbol": symbol,
-                "state_key": state_key,
-                "requested_at_monotonic": now_monotonic,
-                "snapshot_required": True,
-            }
-            completed += 1
-            logger.warning(
-                "[ORDER_BOOK SNAPSHOT RESYNC] %s: rejected delta chain resubscribed; waiting for full snapshot.",
-                symbol,
-            )
-        return completed
-
     async def start_market_data_stream(self, tickers: list, queue: asyncio.Queue, screener=None):
         """Подключиться к Finam WS и подписать инструменты небольшими группами.
 
@@ -284,8 +221,6 @@ class FinamMarketStreamMixin:
                     self._order_book_snapshot_required.add(state_key)
                     self._order_book_state.pop(state_key, None)
             order_book_subscribed.clear()
-            # A new socket subscription will itself request fresh provider snapshots.
-            getattr(self, "_order_book_stream_resync_requested", set()).clear()
             try:
                 if refresh_token_before_retry:
                     await self.connect()
@@ -537,13 +472,6 @@ class FinamMarketStreamMixin:
                         # Keep ORDER_BOOK subscriptions aligned with the current top-N.
                         # QUOTES for the full universe continue independently.
                         now_loop = asyncio.get_running_loop().time()
-                        await self._resubscribe_invalidated_order_books(
-                            ws,
-                            order_book_subscribed,
-                            order_book_subscribed_since,
-                            now_monotonic=now_loop,
-                            cooldown_sec=crossed_resubscribe_cooldown_sec,
-                        )
                         if screener is not None:
                             try:
                                 funnel_status = screener.get_status()

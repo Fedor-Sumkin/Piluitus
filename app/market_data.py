@@ -119,6 +119,9 @@ class FuturesMarketDataManager:
         self._subscription_expected: dict[str, set[str]] = {}
         self._subscription_requested: dict[str, set[str]] = {}
         self._subscription_generation: int | None = None
+        self._order_book_resync_count = 0
+        self._order_book_resync_last: dict[str, Any] | None = None
+        self._order_book_resync_cooldown_sec = 10.0
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
@@ -188,6 +191,67 @@ class FuturesMarketDataManager:
         }
         self._subscription_generation = self._stream_generation
 
+    async def _resubscribe_invalidated_order_books(
+        self, ws: Any, *, now_monotonic: float | None = None
+    ) -> int:
+        """Restart exact active book subscriptions after a rejected delta chain."""
+        pending = getattr(self.broker, "_order_book_stream_resync_requested", None)
+        if not isinstance(pending, set) or not pending:
+            return 0
+        now = time.monotonic() if now_monotonic is None else float(now_monotonic)
+        snapshot_required = getattr(self.broker, "_order_book_snapshot_required", None)
+        book_state = getattr(self.broker, "_order_book_state", None)
+        last_resync = getattr(self.broker, "_crossed_bbo_resubscribe_at", None)
+        if not isinstance(snapshot_required, set) or not isinstance(book_state, dict):
+            raise RuntimeError("FINAM_ORDER_BOOK_RECOVERY_STATE_UNAVAILABLE")
+        if not isinstance(last_resync, dict):
+            last_resync = {}
+            self.broker._crossed_bbo_resubscribe_at = last_resync
+
+        completed = 0
+        for state_key in sorted(tuple(pending)):
+            matching_symbols = [
+                symbol for symbol in self.symbols
+                if _order_book_state_key_for_symbol(symbol) == state_key
+            ]
+            if len(matching_symbols) != 1:
+                continue
+            symbol = matching_symbols[0]
+            last_at = float(last_resync.get(state_key, 0.0) or 0.0)
+            if now - last_at < self._order_book_resync_cooldown_sec:
+                continue
+
+            await ws.send(json.dumps({
+                "action": "UNSUBSCRIBE", "type": "ORDER_BOOK",
+                "data": {"symbol": symbol}, "token": self.broker.jwt_token,
+            }, ensure_ascii=False))
+            await asyncio.sleep(0.025)
+            await ws.send(json.dumps({
+                "action": "SUBSCRIBE", "type": "ORDER_BOOK",
+                "data": {"symbol": symbol}, "token": self.broker.jwt_token,
+            }, ensure_ascii=False))
+
+            # A successful client send is not a broker ACK. The parser remains
+            # gated until the new full provider snapshot actually arrives.
+            snapshot_required.add(state_key)
+            book_state.pop(state_key, None)
+            last_resync[state_key] = now
+            pending.discard(state_key)
+            self._order_book_resync_count += 1
+            self._order_book_resync_last = {
+                "symbol": symbol,
+                "state_key": state_key,
+                "requested_at_monotonic": now,
+                "snapshot_required": True,
+                "broker_acknowledged": False,
+            }
+            completed += 1
+            logger.warning(
+                "[FUTURES WS] ORDER_BOOK resubscribed for %s; waiting for full snapshot",
+                symbol,
+            )
+        return completed
+
     async def _subscribe(self, ws: Any) -> None:
         # Track successful client-side sends only; this is not a broker ACK.
         self._reset_subscription_diagnostics()
@@ -200,6 +264,13 @@ class FuturesMarketDataManager:
                 }, ensure_ascii=False))
                 self._subscription_requested[subscription_type].add(symbol)
                 await asyncio.sleep(0.025)
+        pending = getattr(self.broker, "_order_book_stream_resync_requested", None)
+        if isinstance(pending, set):
+            pending.difference_update(
+                key for key in (
+                    _order_book_state_key_for_symbol(symbol) for symbol in self.symbols
+                ) if key
+            )
 
     def _drain_queue(self) -> int:
         """Discard queued events from a prior/ending stream generation."""
@@ -344,7 +415,11 @@ class FuturesMarketDataManager:
                         backoff = 1.0
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
                         while not self._stop.is_set():
-                            raw = await asyncio.wait_for(ws.recv(), timeout=60.0)
+                            await self._resubscribe_invalidated_order_books(ws)
+                            try:
+                                raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
+                            except asyncio.TimeoutError:
+                                continue
                             envelope = self._decode_envelope(raw)
                             if envelope is None or str(envelope.get("type") or "").upper() != "DATA":
                                 continue
@@ -734,6 +809,16 @@ class FuturesMarketDataManager:
                 ),
             },
             "stream_generation": self._stream_generation,
+            "order_book_resync": {
+                "pending_state_keys": sorted(getattr(
+                    self.broker, "_order_book_stream_resync_requested", set()
+                )),
+                "snapshot_required_state_keys": sorted(getattr(
+                    self.broker, "_order_book_snapshot_required", set()
+                )),
+                "completed": self._order_book_resync_count,
+                "last": self._order_book_resync_last,
+            },
             "ready_for_paper": not ready_reasons and all_symbols_ready,
             "readiness_reasons": ready_reasons,
             "delivery_integrity": {

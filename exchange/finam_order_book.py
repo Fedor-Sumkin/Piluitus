@@ -601,6 +601,9 @@ class FinamOrderBookMixin:
             # fresh provider snapshot arrives, deltas cannot safely rebuild BBO.
             if state_key in self._order_book_snapshot_required and not snapshot_flag:
                 self._last_order_book_snapshot_wait_tickers.add(state_key)
+                pending_resync = getattr(self, "_order_book_stream_resync_requested", None)
+                if isinstance(pending_resync, set):
+                    pending_resync.add(state_key)
                 continue
             if snapshot_flag:
                 self._order_book_snapshot_required.discard(state_key)
