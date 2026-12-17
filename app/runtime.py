@@ -1939,7 +1939,7 @@ class FuturesRuntime:
     @staticmethod
     def _soak_journal_counter(status: Mapping[str, Any], key: str) -> int | None:
         counts = status.get("counts")
-        value = counts.get(key) if isinstance(counts, Mapping) else None
+        value = counts.get(key, 0) if isinstance(counts, Mapping) else None
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             return None
         return value
@@ -2141,7 +2141,7 @@ class FuturesRuntime:
         journal_counts = journal_status.get("counts", {})
         journal_baseline = {}
         for key in ("queue_dropped", "write_errors", "written"):
-            value = journal_counts.get(key) if isinstance(journal_counts, Mapping) else None
+            value = journal_counts.get(key, 0) if isinstance(journal_counts, Mapping) else None
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise RuntimeError("PAPER_SOAK_DIAGNOSTIC_JOURNAL_COUNTERS_INVALID")
             if key in {"queue_dropped", "write_errors"} and value:
