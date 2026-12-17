@@ -401,7 +401,7 @@ def test_provisional_order_flow_units_block_paper_by_default():
     assert "PROVISIONAL_ORDER_FLOW_UNITS_BLOCK_PAPER" in result["warnings"]
 
 
-def test_provisional_order_flow_units_require_explicit_paper_calibration_opt_in():
+def test_provisional_order_flow_units_cannot_be_enabled_for_paper_by_config_override():
     rows = [{
         "symbol": "SI-3.27@RTSX",
         "paper_readiness": True,
@@ -413,11 +413,12 @@ def test_provisional_order_flow_units_require_explicit_paper_calibration_opt_in(
 
     result = build_futures_paper_readiness(config, rows, _sessions())
 
-    assert result["status"] == "READY_FOR_EXPLICIT_START"
-    assert result["ready_contract_count"] == 1
-    assert result["profile_mode"] == "PROVISIONAL_CALIBRATION"
-    assert result["contracts"][0]["market_data_units_accepted_for_paper"] is True
-    assert "PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY" in result["warnings"]
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    contract = result["contracts"][0]
+    assert contract["market_data_units_accepted_for_paper"] is False
+    assert "PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER" in contract["reasons"]
+    assert "PROVISIONAL_PAPER_UNIT_OVERRIDE_UNSUPPORTED" in contract["reasons"]
 
 
 
