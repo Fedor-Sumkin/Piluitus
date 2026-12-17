@@ -2,6 +2,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_pipeline import FuturesPaperPipeline
@@ -176,6 +178,7 @@ def test_naive_signal_time_is_rejected(tmp_path):
 
 
 
+@pytest.mark.smoke
 def test_raw_feed_unit_observation_remains_shadow_only(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     bridge = FuturesResearchPaperBridge(FuturesPaperPipeline(store=store))

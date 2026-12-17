@@ -1037,7 +1037,7 @@ class FuturesRuntime:
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
         if (
-            self._allow_provisional_research_units
+            self._allow_provisional_contract_units
             and isinstance(execution_profiles, Mapping)
             and isinstance(exit_profiles, Mapping)
         ):

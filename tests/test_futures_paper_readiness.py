@@ -421,6 +421,7 @@ def test_provisional_order_flow_units_require_explicit_paper_calibration_opt_in(
 
 
 
+@pytest.mark.smoke
 def test_provisional_market_data_units_cannot_be_enabled_for_paper_by_override():
     config = _config()
     config["allow_provisional_market_data_units_for_paper"] = True

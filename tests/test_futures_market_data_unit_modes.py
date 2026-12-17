@@ -5,6 +5,10 @@ from datetime import datetime, timezone
 from app.runtime import validate_order_flow_units
 from futures.finam_order_flow import FinamOrderFlowShadow
 from futures.scenarios import MarketStructureContext, assess_futures_scenario
+import pytest
+
+
+pytestmark = pytest.mark.smoke
 
 
 EVIDENCE = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"

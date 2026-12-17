@@ -429,9 +429,17 @@ class FuturesResearchJournal:
             "blockers": list(getattr(scenario, "blockers", ()) or ()),
             "structure_reason": getattr(structure, "reason", None),
             "flow_valid": bool(getattr(flow, "valid", False)),
+            "book_quantity_unit": getattr(flow, "quantity_unit", None),
+            "trade_quantity_unit": getattr(flow, "trade_quantity_unit", None),
             "spread_ticks": getattr(flow, "spread_ticks", None),
             "queue_imbalance": getattr(flow, "queue_imbalance", None),
             "order_flow_imbalance": getattr(flow, "order_flow_imbalance", None),
+            "normalized_order_flow_imbalance": getattr(
+                flow, "normalized_order_flow_imbalance", None
+            ),
+            "book_depth_bid": str(getattr(flow, "depth_bid", "")) if flow is not None else None,
+            "book_depth_ask": str(getattr(flow, "depth_ask", "")) if flow is not None else None,
+            "trade_delta": str(getattr(flow, "trade_delta", "")) if flow is not None else None,
             "trade_imbalance": getattr(flow, "trade_imbalance", None),
             "classified_trade_ratio": getattr(flow, "classified_trade_ratio", None),
         }
@@ -444,12 +452,14 @@ class FuturesResearchJournal:
             tuple(str(item) for item in row["evidence"]),
             tuple(str(item) for item in row["blockers"]),
             str(row["structure_reason"] or ""), bool(row["flow_valid"]),
+            str(row["book_quantity_unit"] or ""), str(row["trade_quantity_unit"] or ""),
         )
         observed_at = _utc_now()
         now = time.monotonic()
         metric_names = (
             "spread_ticks", "queue_imbalance", "order_flow_imbalance",
-            "trade_imbalance", "classified_trade_ratio",
+            "normalized_order_flow_imbalance", "trade_imbalance",
+            "classified_trade_ratio",
         )
         with self._lock:
             self._counts["strategy_decisions_seen"] += 1
