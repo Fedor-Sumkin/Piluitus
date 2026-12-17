@@ -142,3 +142,10 @@ Verification limits:
 - Pending latency intent survives restart, but its monotonic deadline is re-based to the new process generation and a fresh post-restart book is required before execution.
 - Exit execution reports retain configured and observed latency plus adverse-selection and slippage inputs.
 - Added regression tests for no fill on a pre-deadline book, post-deadline execution costs, and safe restart recovery.
+
+## Follow-up — regression corrections for delayed PAPER exits
+
+- Execution profile validation accepts fractional slippage ticks (the simulator rounds these upward conservatively); adverse-selection ticks remain integral.
+- Runtime integration coverage now checks that partial and final exits remain pending until a post-deadline book arrives, then commit fills against that new book.
+- Worker scenario-change coverage now uses a monotonic test clock that advances consistently with provider receive timestamps.
+- Added a policy regression test ensuring fractional adverse-selection values remain rejected.

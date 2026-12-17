@@ -220,7 +220,8 @@ def test_configured_latency_waits_for_a_post_deadline_book_and_reports_actual_de
 
 
 def test_pending_latency_entry_is_cancelled_when_research_signal_is_invalidated(monkeypatch):
-    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 20.0)
+    clock_values = iter((20.05, 20.2))
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: next(clock_values, 20.5))
     worker = FuturesPaperWorker()
     calls = []
     worker.start(
@@ -325,7 +326,7 @@ def test_changed_ready_scenario_restarts_latency_window_without_sticking_latch(m
     replacement = FuturesResearchObservation(
         "SI-3.27@RTSX", "SHADOW_READY", "REPLACEMENT_SETUP", 9,
         None, None, SimpleNamespace(setup="PULLBACK", direction="SELL"),
-        received_monotonic=20.1, book_received_monotonic=20.1,
+        received_monotonic=20.2, book_received_monotonic=20.2,
     )
     assert worker.process_observation(replacement)["status"] == "ENTRY_PENDING_LATENCY"
     state = worker.status()
@@ -336,7 +337,7 @@ def test_changed_ready_scenario_restarts_latency_window_without_sticking_latch(m
     post_deadline = FuturesResearchObservation(
         "SI-3.27@RTSX", "SHADOW_READY", "LATEST_REPLACEMENT_BOOK", 10,
         None, None, SimpleNamespace(setup="PULLBACK", direction="SELL"),
-        received_monotonic=20.31, book_received_monotonic=20.31,
+        received_monotonic=20.51, book_received_monotonic=20.51,
     )
     result = worker.process_observation(post_deadline)
 

@@ -340,7 +340,7 @@ class FuturesPaperExitManager:
                         raise FuturesPaperExitError(f"{symbol_key}.{field} must be numeric") from None
                     if not parsed_value.is_finite() or parsed_value < 0:
                         raise FuturesPaperExitError(f"{symbol_key}.{field} must be finite and non-negative")
-                    if field in {"adverse_selection_ticks", "slippage_ticks_per_side"} and parsed_value != parsed_value.to_integral_value():
+                    if field == "adverse_selection_ticks" and parsed_value != parsed_value.to_integral_value():
                         raise FuturesPaperExitError(f"{symbol_key}.{field} must be a whole number of ticks")
                     parsed[field] = parsed_value
                 self.execution_profiles[symbol_key] = parsed

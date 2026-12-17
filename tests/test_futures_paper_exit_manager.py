@@ -1304,6 +1304,19 @@ def test_exit_state_store_migrates_legacy_rows(tmp_path):
     store.save("SI-3.27@RTSX", state)
     assert store.get("SI-3.27@RTSX")["stop_price"] == "91"
 
+def test_exit_rejects_fractional_adverse_selection_ticks(tmp_path):
+    import pytest
+    with pytest.raises(ValueError, match="adverse_selection_ticks must be a whole number of ticks"):
+        _manager(
+            tmp_path, _book(89, 90),
+            execution_profiles={"SI-3.27@RTSX": {
+                "latency_ms": "10",
+                "adverse_selection_ticks": "0.1",
+                "slippage_ticks_per_side": "0.1",
+            }},
+        )
+
+
 def test_exit_waits_for_post_latency_book_and_applies_configured_execution_costs(tmp_path):
     symbol = "SI-3.27@RTSX"
     execution_profiles = {symbol: {

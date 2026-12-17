@@ -1609,10 +1609,21 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
         # At +0.6R the configured half-position profit action is armed.
         # The valid two-level book fully fills that partial-position exit.
-        runtime._on_market_event(book_event([[140, 1], [130, 1]], [[150, 10], [160, 10]]))
+        partial_exit_book = [[140, 1], [130, 1]]
+        runtime._on_market_event(book_event(partial_exit_book, [[150, 10], [160, 10]]))
         observed_exit_book = runtime.research.latest_book(symbol)
         assert observed_exit_book is not None
         assert observed_exit_book.bids[0].price == Decimal("140")
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None, runtime._paper_exit_manager.status()
+        assert position.quantity == 4, runtime._paper_exit_manager.status()
+        pending_exits = runtime._paper_exit_manager.status()["pending_latency_exits"]
+        assert len(pending_exits) == 1
+        assert pending_exits[0]["reason"] == "PARTIAL_PROFIT"
+
+        # No fill is committed until a fresh post-deadline book arrives.
+        time.sleep(0.01)
+        runtime._on_market_event(book_event(partial_exit_book, [[150, 10], [160, 10]]))
         position = runtime.paper_state.get_position(symbol)
         assert position is not None, runtime._paper_exit_manager.status()
         assert position.quantity == 2, runtime._paper_exit_manager.status()
@@ -1630,7 +1641,15 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
         # The target is 2R (210). A later deeper book closes only the
         # remaining two contracts, without a cooldown from the completed partial exit.
-        runtime._on_market_event(book_event([[210, 10], [200, 10]], [[220, 10], [230, 10]]))
+        final_exit_book = [[210, 10], [200, 10]]
+        runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None and position.quantity == 2
+        pending_exits = runtime._paper_exit_manager.status()["pending_latency_exits"]
+        assert len(pending_exits) == 1
+        assert pending_exits[0]["reason"] == "TAKE_PROFIT"
+        time.sleep(0.01)
+        runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
         assert runtime.paper_state.get_position(symbol) is None
         exit_orders = [
             order for order in runtime.paper_state.list_orders()
