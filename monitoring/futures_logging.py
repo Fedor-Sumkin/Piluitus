@@ -2,6 +2,8 @@
 from __future__ import annotations
 import logging
 from pathlib import Path
+from collections.abc import Iterable
+from typing import Any
 from monitoring.durable_file_handler import DurableFileHandler
 from monitoring.jsonl_formatter import FuturesJsonFormatter, _redact_message
 
@@ -53,3 +55,68 @@ def build_futures_file_handlers(log_dir: str | Path) -> tuple[DurableFileHandler
     jsonl_handler.addFilter(operational_filter)
     jsonl_handler.setFormatter(FuturesJsonFormatter())
     return text_handler, jsonl_handler
+
+
+
+def futures_log_status(
+    handlers: Iterable[logging.Handler] | None = None,
+) -> dict[str, Any]:
+    """Report retained Futures operational log sizes without exposing local paths."""
+    candidates = (
+        list(handlers)
+        if handlers is not None
+        else list(logging.getLogger().handlers)
+    )
+    selected = [
+        handler for handler in candidates
+        if getattr(handler, "_piluitus_futures_handler", False)
+        and isinstance(getattr(handler, "baseFilename", None), str)
+    ]
+    streams: list[dict[str, Any]] = []
+    for handler in selected:
+        initial = Path(
+            getattr(handler, "_initial_filename", handler.baseFilename)
+        )
+        files: set[Path] = {initial}
+        try:
+            files.update(
+                path for path in initial.parent.glob(
+                    f"{initial.stem}_part*{initial.suffix}"
+                )
+                if path.is_file()
+            )
+        except OSError:
+            pass
+        sizes: dict[str, int] = {}
+        for path in files:
+            try:
+                if path.is_file():
+                    sizes[path.name] = int(path.stat().st_size)
+            except OSError:
+                continue
+        max_bytes = max(0, int(getattr(handler, "max_bytes", 0) or 0))
+        oversized = sorted(
+            name for name, size in sizes.items()
+            if max_bytes > 0 and size > max_bytes
+        )
+        streams.append({
+            "name": initial.name,
+            "current_file": Path(handler.baseFilename).name,
+            "file_count": len(sizes),
+            "total_bytes": sum(sizes.values()),
+            "max_file_bytes": max_bytes,
+            "oversized_files": oversized,
+            "healthy": bool(sizes) and max_bytes > 0 and not oversized,
+        })
+
+    streams.sort(key=lambda item: item["name"])
+    names = {str(item["name"]) for item in streams}
+    expected = {"futures.log", "diagnostics.jsonl"}
+    configured = expected.issubset(names)
+    return {
+        "configured": configured,
+        "healthy": configured and all(item["healthy"] for item in streams),
+        "stream_count": len(streams),
+        "expected_stream_count": len(expected),
+        "streams": streams,
+    }

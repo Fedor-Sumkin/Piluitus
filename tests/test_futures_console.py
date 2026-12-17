@@ -54,3 +54,30 @@ def test_console_exposes_soak_only_after_paper_and_two_ready_contracts():
     assert 'soak.status === "RUNNING"' in template
     assert "/api/v1/futures/paper/soak/start" in template
     assert "/api/v1/futures/paper/soak/stop" in template
+
+
+
+def test_console_explains_current_automation_step_and_system_errors():
+    template = _template()
+    assert 'id="automationStage"' in template
+    assert 'id="automationMessage"' in template
+    assert 'id="paperGateStatus"' in template
+    assert 'id="systemIssues"' in template
+    assert 'id="healthSummary"' in template
+    assert "Фоновая автоматизация" in template
+    assert "Нормализация данных и Order Flow" in template
+    assert "Целостность виртуального счёта" in template
+    assert "Маршрутизация реальных заявок" in template
+    assert "delivery_integrity" in template
+    assert "task_state" in template
+    assert "systemMessage" in template
+
+
+def test_console_reports_operational_log_segments_and_sqlite_health():
+    template = _template()
+    assert "operational_logs" in template
+    assert "diagnostics.jsonl" in template
+    assert "oversized_files" in template
+    assert "oversized_legacy_shards" in template
+    assert "queue_dropped" in template
+    assert "write_errors" in template

@@ -37,6 +37,7 @@ from futures.paper_policy import (
     exchange_fee_schedule_for_contract,
 )
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
+from monitoring.futures_logging import futures_log_status
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
@@ -585,6 +586,7 @@ class FuturesRuntime:
             "status": status,
             "message": message,
             "last_attempt_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
             "last_error": error,
         })
 
@@ -2363,6 +2365,27 @@ class FuturesRuntime:
             "status": "NOT_STARTED", "symbols": [], "counts": {}, "queue_depth": 0,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
         }
+        automatic_task = self._automatic_data_task
+        automatic_task_state = (
+            "NOT_STARTED" if automatic_task is None
+            else "RUNNING" if not automatic_task.done()
+            else "CANCELLED" if automatic_task.cancelled()
+            else "STOPPED"
+        )
+        automatic_task_error = None
+        if (
+            automatic_task is not None
+            and automatic_task.done()
+            and not automatic_task.cancelled()
+        ):
+            try:
+                task_exception = automatic_task.exception()
+            except Exception as exc:
+                automatic_task_error = type(exc).__name__
+            else:
+                automatic_task_error = (
+                    type(task_exception).__name__ if task_exception is not None else None
+                )
         return {
             "application": "FUTURES_ONLY",
             "finam": {
@@ -2414,8 +2437,11 @@ class FuturesRuntime:
             "paper": self._paper_status(),
             "market_data": market_status,
             "diagnostic_journal": self.research_journal.status(),
+            "operational_logs": futures_log_status(),
             "automation": {
                 **self._automatic_data_state,
+                "task_state": automatic_task_state,
+                "task_error": automatic_task_error,
                 "selected_market_symbols": list(sorted(
                     set(self.subscription_symbols())
                     | set(self.diagnostic_subscription_symbols())

@@ -5,6 +5,7 @@ from monitoring.durable_file_handler import DurableFileHandler
 from monitoring.futures_logging import (
     LOG_FILE_BACKUP_COUNT, LOG_FILE_MAX_BYTES,
     FuturesOperationalFilter, FuturesTextFormatter, build_futures_file_handlers,
+    futures_log_status,
 )
 from monitoring.jsonl_formatter import FuturesJsonFormatter
 
@@ -66,3 +67,37 @@ def test_text_formatter_also_redacts_credentials_and_machine_paths():
     assert "secret-password" not in output
     assert "<REDACTED>" in output
     assert "C:/private" not in output
+
+
+
+def test_futures_log_status_reports_both_streams_and_size_limits(tmp_path):
+    text_handler, jsonl_handler = build_futures_file_handlers(tmp_path)
+    try:
+        status = futures_log_status((text_handler, jsonl_handler))
+        assert status["configured"] is True
+        assert status["healthy"] is True
+        assert status["stream_count"] == 2
+        by_name = {item["name"]: item for item in status["streams"]}
+        assert by_name["futures.log"]["file_count"] == 1
+        assert by_name["diagnostics.jsonl"]["file_count"] == 1
+        assert by_name["futures.log"]["max_file_bytes"] == LOG_FILE_MAX_BYTES
+        assert by_name["diagnostics.jsonl"]["max_file_bytes"] == LOG_FILE_MAX_BYTES
+    finally:
+        text_handler.close()
+        jsonl_handler.close()
+
+
+def test_futures_log_status_flags_any_oversized_retained_segment(tmp_path):
+    text_handler, jsonl_handler = build_futures_file_handlers(tmp_path)
+    try:
+        target = tmp_path / "futures.log"
+        with target.open("ab") as stream:
+            stream.write(b"x" * (LOG_FILE_MAX_BYTES + 1))
+        status = futures_log_status((text_handler, jsonl_handler))
+        text_stream = next(item for item in status["streams"] if item["name"] == "futures.log")
+        assert text_stream["healthy"] is False
+        assert text_stream["oversized_files"] == ["futures.log"]
+        assert status["healthy"] is False
+    finally:
+        text_handler.close()
+        jsonl_handler.close()

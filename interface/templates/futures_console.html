@@ -19,11 +19,22 @@ button.secondary{border-color:var(--line);background:#172337;color:var(--text)}b
 .health-card{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;padding:12px 14px;background:#0f1928;min-width:0}
 .health-card[data-state=good]{border-left-color:var(--green)}
 .health-card[data-state=bad]{border-left-color:var(--red)}
+.health-card[data-state=warn]{border-left-color:var(--amber)}
+.activity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.activity-card{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:#0f1928;min-width:0}
+.activity-card.full{grid-column:1/-1}
+.activity-label{color:var(--muted);font-size:12px;margin-bottom:4px}
+.activity-card strong{display:block;font-size:15px;overflow-wrap:anywhere}
+.activity-card p{color:#c1cedf;font-size:13px;margin:6px 0 0;overflow-wrap:anywhere}
+.activity-meta{color:var(--muted);font-size:11px;margin-top:8px}
+.activity-issues{margin:8px 0 0;padding-left:18px;color:#ffb1b1;font-size:12px}
+.activity-issues li+li{margin-top:4px}
+.activity-issues.empty{color:var(--green)}
 .health-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .health-name{font-weight:650}.health-state{font-size:12px;color:var(--muted);white-space:nowrap}
 .health-detail{font-size:12px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
 .health-summary{font-size:12px;color:var(--muted)}
-@media(max-width:760px){.health-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.health-grid,.activity-grid{grid-template-columns:1fr}.activity-card.full{grid-column:auto}}
 .metric{padding:3px 22px 3px 0;margin-right:22px;border-right:1px solid var(--line)}.metric:last-child{border:0}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
 .content{padding:22px 24px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
 .muted{color:var(--muted)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
@@ -53,6 +64,28 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 <div class="metric"><small>Стаканов обработано</small><strong id="bookCount">0</strong></div>
 <div class="metric"><small>Сделок обработано</small><strong id="tradeCount">0</strong></div>
 <div class="metric"><small>Очередь событий</small><strong id="queueDepth">0</strong></div>
+</section>
+<section class="content" id="activityPanel">
+<div class="section-title"><div><h2>Что происходит сейчас</h2><div class="muted">Текущий этап фоновой автоматизации, состояние PAPER и обнаруженные ошибки.</div></div><span class="pill wait" id="automationTaskState">Проверяем фоновые задачи</span></div>
+<div class="activity-grid">
+  <div class="activity-card">
+    <div class="activity-label">Текущий этап</div>
+    <strong id="automationStage">Инициализация</strong>
+    <p id="automationMessage">Получаем состояние приложения.</p>
+    <div class="activity-meta" id="automationUpdated">Обновление статуса ожидается</div>
+  </div>
+  <div class="activity-card">
+    <div class="activity-label">Допуск к автоматическому PAPER</div>
+    <strong id="paperGateStatus">Проверка готовности</strong>
+    <p id="paperGateMessage">Проверяем спецификации, расписания и накопление истории стратегии.</p>
+    <div class="activity-meta" id="paperGateReasons"></div>
+  </div>
+  <div class="activity-card full">
+    <div class="activity-label">Системные ошибки</div>
+    <strong id="systemIssueCount">Проверяем подсистемы</strong>
+    <ul class="activity-issues" id="systemIssues"><li>Получаем диагностику…</li></ul>
+  </div>
+</div>
 </section>
 <section class="content">
 <div class="section-title"><div><h2>Состояние подсистем</h2><div class="muted">Текущий статус, что работает и где есть блокировки.</div></div><span class="health-summary" id="healthSummary">Ожидаем диагностику</span></div>
@@ -89,7 +122,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 </section>
 <details><summary>Техническая информация и файлы для анализа</summary><div class="diagnostics">
 <p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="exchangeTimestampDiagnostic">Контроль биржевого времени: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
-<p>Операционный текстовый лог: <strong>logs/futures/futures.log</strong> · текущий файл 5 МиБ + 2 архива.</p>
+<p>Операционные логи: <strong>logs/futures/futures.log</strong> и <strong>diagnostics.jsonl</strong> · каждый файл не более 10 МиБ, ротация автоматическая.</p>
 <p>Статистика и события: <strong>logs/futures/research_*.sqlite3</strong> · структурированные записи, 30 дней хранения.</p>
 <p>Сырые принятые сообщения стакана/сделок поштучно не сохраняются; отклонения агрегируются по контракту, типу события и причине.</p>
 <p>Контроль объёмов: ограниченная выборка по контракту в памяти приложения; используется для проверки единиц стакана и сделок.</p>
@@ -198,56 +231,219 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       body.appendChild(row);
     }
   }
+  function renderCurrentActivity(data) {
+    const automation=data.automation||{}, paper=data.paper||{}, auto=paper.auto_start||{};
+    const finam=data.finam||{}, market=data.market_data||{}, journal=data.diagnostic_journal||{};
+    const ledger=paper.ledger_audit||{}, logs=data.operational_logs||{}, jc=journal.counts||{};
+    const stageLabels={
+      WAITING_FOR_STARTUP:"Ожидает запуска приложения",
+      WAITING_FOR_FINAM_TOKEN:"Ожидает FINAM_TOKEN",
+      CONNECTING:"Подключение к Finam и получение JWT",
+      CONNECTION_RETRY:"Повторное подключение к Finam",
+      REFRESHING_CONTRACTS:"Обновление каталога и спецификаций",
+      WAITING_FOR_ELIGIBLE_CONTRACTS:"Поиск подходящих RTSX-контрактов",
+      STARTING_MARKET_DATA:"Запуск рыночных потоков",
+      COLLECTING_MARKET_DATA:"Сбор стакана и ленты сделок",
+      RECONNECTING_MARKET_DATA:"Восстановление соединения с рынком",
+      WAITING_FOR_MARKET_DATA:"Ожидание рыночного потока",
+      PAPER_ACTIVE_REFRESH_DEFERRED:"Обновление каталога отложено на время PAPER",
+      AUTOMATIC_RETRY:"Повтор фоновой операции после ошибки",
+      DISABLED:"Автоматический сбор отключён"
+    };
+    const paperLabels={
+      WAITING_FOR_STARTUP:"Ожидание приложения",
+      WAITING_FOR_CONFIGURATION:"Ожидание конфигурации",
+      BLOCKED_CONFIGURATION:"Конфигурация заблокирована",
+      WAITING_FOR_MARKET_READINESS:"Ожидание свежих данных и готовых контрактов",
+      WAITING_FOR_RESEARCH_CONFIGURATION:"Ожидание настроек потока заявок",
+      COLLECTING_STRATEGY_HISTORY:"Накопление истории для прогрева стратегии",
+      STARTING:"Запуск локального PAPER",
+      RUNNING:"PAPER работает",
+      START_BLOCKED:"Запуск заблокирован защитной проверкой",
+      READINESS_ERROR:"Ошибка проверки готовности",
+      PAUSED_BY_OPERATOR:"Автозапуск приостановлен оператором",
+      DISABLED:"Автозапуск выключен"
+    };
+    const taskState=String(automation.task_state||"NOT_STARTED");
+    const taskRunning=taskState==="RUNNING";
+    const taskBad=taskState==="FAILED"||Boolean(automation.task_error);
+    $("automationTaskState").textContent=taskRunning?"Фоновая задача работает":
+      (taskBad?"Фоновая задача завершилась с ошибкой":"Фоновая задача не запущена");
+    $("automationTaskState").className="pill "+(taskRunning?"good":(taskBad?"bad":"wait"));
+    const stage=String(automation.status||"WAITING_FOR_STARTUP");
+    $("automationStage").textContent=stageLabels[stage]||stage.replaceAll("_"," ").toLowerCase();
+    $("automationMessage").textContent=String(automation.message||"Фоновая автоматизация ещё не сообщила о текущем этапе.");
+    const changedAt=automation.updated_at||automation.last_attempt_at;
+    const parsedAt=changedAt?new Date(changedAt):null;
+    $("automationUpdated").textContent=parsedAt&&Number.isFinite(parsedAt.getTime())
+      ?"Последнее изменение: "+parsedAt.toLocaleString("ru-RU"):"Время последнего изменения неизвестно";
+
+    const gateStatus=String(auto.status||"WAITING_FOR_STARTUP");
+    $("paperGateStatus").textContent=paperLabels[gateStatus]||gateStatus.replaceAll("_"," ").toLowerCase();
+    $("paperGateMessage").textContent=String(auto.message||"Автозапуск PAPER ожидает проверки готовности.");
+    const gateReasons=[...(auto.reasons||[]),...(paper.readiness?.reasons||[])];
+    $("paperGateReasons").textContent=gateReasons.length
+      ?"Блокировки: "+[...new Set(gateReasons.map(String))].slice(0,5).join(" · ")
+      :"Защитные проверки не сообщают о блокировках.";
+
+    const issues=[];
+    const issue=(source,value)=>{if(value)issues.push(source+": "+String(value));};
+    issue("Фоновая автоматизация",automation.last_error);
+    issue("Фоновая задача",automation.task_error);
+    issue("Авторизация Finam",finam.error);
+    issue("Рыночный поток",market.error);
+    issue("Диагностический журнал",journal.last_error);
+    if(Number(jc.queue_dropped||0)>0)issue("Журнал","потеряно записей: "+jc.queue_dropped);
+    if(Number(jc.write_errors||0)>0)issue("Журнал","ошибок записи: "+jc.write_errors);
+    if(ledger.available===true&&ledger.consistent===false){
+      issue("PAPER ledger",(ledger.issues||[]).slice(0,4).join("; ")||"целостность не подтверждена");
+    } else if(ledger.available===false&&paper.worker_started){
+      issue("PAPER ledger","хранилище недоступно при работающем PAPER");
+    }
+    if(logs.configured!==true)issue("Файловые логи","не подключены оба потока TXT/JSONL");
+    for(const stream of (logs.streams||[])){
+      if(stream.oversized_files?.length)issue("Файловый лог "+stream.name,"превышен лимит: "+stream.oversized_files.join(", "));
+    }
+    const integrity=market.delivery_integrity||{};
+    if(integrity.status==="DEGRADED"){
+      const losses=Number(integrity.order_book?.loss_events||0)+Number(integrity.trades?.loss_events||0);
+      if(losses>0)issue("Доставка рыночных событий","потери/отклонения: "+losses);
+    }
+    $("systemIssueCount").textContent=issues.length
+      ?issues.length+" системных проблем или нарушений"
+      :"Системных ошибок не обнаружено";
+    const list=$("systemIssues");
+    list.replaceChildren();
+    if(!issues.length){
+      const li=document.createElement("li");li.textContent="Все проверяемые каналы записи и подсистемы сообщают штатное состояние.";
+      list.appendChild(li);list.className="activity-issues empty";
+    }else{
+      for(const value of issues.slice(0,8)){
+        const li=document.createElement("li");li.textContent=value;list.appendChild(li);
+      }
+      if(issues.length>8){
+        const li=document.createElement("li");li.textContent="И ещё проблем: "+String(issues.length-8);list.appendChild(li);
+      }
+      list.className="activity-issues";
+    }
+  }
+
   function renderSubsystems(data) {
     const finam=data.finam||{}, market=data.market_data||{}, contracts=data.contracts||{};
     const research=data.research||{}, paper=data.paper||{}, readiness=paper.readiness||{};
     const auto=paper.auto_start||{}, ledger=paper.ledger_audit||{}, automation=data.automation||{};
     const journal=data.diagnostic_journal||{}, jc=journal.counts||{}, fc=market.counts||{};
-    const units=research.unit_mapping||{};
+    const logs=data.operational_logs||{}, units=research.unit_mapping||{};
+    const diagnostics=research.diagnostics||{}, candidate=research.candidate_diagnostics||{};
+    const feedValidation=research.feed_validation||{}, integrity=market.delivery_integrity||{};
+    const bookHealth=market.feed_health?.order_book||{}, tradeHealth=market.feed_health?.trades||{};
+    const orderBookDelivery=integrity.order_book||{}, tradeDelivery=integrity.trades||{};
     const selected=(readiness.contracts||[]).filter(row=>row&&row.selected_for_paper===true);
     const readyCount=Number(readiness.ready_contract_count||0);
-    const reasons=values=>[...new Set((values||[]).map(x=>String(x||"")).filter(Boolean))].slice(0,2).join("; ");
+    const reasons=values=>[...new Set((values||[]).map(x=>String(x||"")).filter(Boolean))].slice(0,3).join("; ");
     const cards=[], add=(name,state,label,detail)=>cards.push({name,state,label,detail:String(detail||"—")});
-    const finamState=finam.jwt_available===true?"good":(finam.status==="AUTH_FAILED"?"bad":"wait");
-    const finamLabel=finam.jwt_available?"Подключён":(finam.status==="NOT_CONFIGURED"?"Токен не задан":(finam.status||"Ожидание"));
-    add("Авторизация Finam",finamState,finamLabel,
-      finam.error?"Ошибка: "+finam.error:"JWT-сессия и доступ к API.");
+    const taskState=automation.task_state||"NOT_STARTED";
+    add("Фоновая автоматизация",taskState==="RUNNING"&&!automation.last_error&&!automation.task_error?"good":
+      (automation.last_error||automation.task_error?"bad":"wait"),
+      taskState==="RUNNING"?"Работает":(taskState==="FAILED"?"Ошибка":"Не запущена"),
+      String(automation.status||"UNKNOWN")+" · "+String(automation.message||"Ожидает запуска"));
+    const finamState=finam.jwt_available===true?"good":
+      (finam.status==="AUTH_FAILED"||Boolean(finam.error)?"bad":"wait");
+    add("Авторизация Finam",finamState,finam.jwt_available?"Подключён":
+      (finam.status==="NOT_CONFIGURED"?"Нет токена":String(finam.status||"Ожидание")),
+      finam.error?"Ошибка: "+finam.error:"JWT-сессия и доступ к торговому API.");
+    const discovery=contracts.discovery||{};
+    const catalogState=discovery.status==="REFRESH_FAILED"?"bad":
+      (contracts.catalog_complete===true&&Number(contracts.count||0)>0?"good":"wait");
+    add("Каталог и спецификации",catalogState,
+      contracts.catalog_complete===true?"Каталог загружен":String(discovery.status||"Ожидание"),
+      "Контрактов: "+String(contracts.count??0)+" · готовы: "+String(contracts.ready_count??0)+
+      " · заблокированы: "+String(contracts.blocked_count??0)+
+      " · конфликтов метаданных: "+String(contracts.metadata_conflicted_count??0));
+    const calendarLoaded=Number(automation.session_profiles_loaded||0);
+    const calendarBlocked=Number(automation.session_profiles_blocked||0);
+    const calendarsReady=selected.length>0&&calendarLoaded>=selected.length&&calendarBlocked===0;
+    add("Торговые календари Finam",calendarsReady?"good":
+      (calendarBlocked>0?"warn":"wait"),
+      calendarsReady?"Расписания загружены":calendarLoaded+" загружено · "+calendarBlocked+" заблокировано",
+      "Расписания проверяются по точным символам контрактов; без подтверждённого расписания PAPER не допускается.");
+    const processedBook=Number(fc.processed_order_book||0), processedTrades=Number(fc.processed_trades||0);
+    const feedErrors=Number(orderBookDelivery.processing_errors||0)+Number(tradeDelivery.processing_errors||0)+
+      Number(orderBookDelivery.queue_saturated||0)+Number(tradeDelivery.queue_saturated||0)+
+      Number(orderBookDelivery.not_enqueued||0)+Number(tradeDelivery.not_enqueued||0);
+    const feedLosses=Number(orderBookDelivery.loss_events||0)+Number(tradeDelivery.loss_events||0);
     const feedReady=market.connected===true&&readiness.market_data_ready===true;
-    add("Поток стакана и сделок",market.status==="FAILED"?"bad":(feedReady?"good":"wait"),
-      feedReady?"Данные свежие":(market.status||"Не запущен"),
-      "Подписок: "+String((market.symbols||[]).length)+" · очередь: "+String(market.queue_depth??0)+
-      " · отклонено: "+String(fc.rejected??0)+(market.error?" · "+market.error:""));
-    const reasonList=[...(readiness.reasons||[])];for(const row of selected)reasonList.push(...(row.reasons||[]));
-    const hard=reasonList.some(value=>/ERROR|INVALID|CONFLICT|INCONSISTENT|FAILED|UNAVAILABLE/.test(String(value).toUpperCase()));
-    const contractsReady=readiness.status==="READY_FOR_EXPLICIT_START"&&readyCount>0;
-    add("Контракты и экономика",contractsReady?"good":(hard?"bad":"wait"),
-      contractsReady?"Готовы":(readiness.status||"Ожидание"),
-      "Допущено: "+readyCount+" · каталог: "+String(contracts.count??0)+" · заблокировано: "+
-      String(contracts.blocked_count??0)+(reasons(reasonList)?" · "+reasons(reasonList):""));
-    const strat=auto.status==="RUNNING"?"good":(["START_BLOCKED","READINESS_ERROR"].includes(auto.status)?"bad":"wait");
-    add("Стратегия и прогрев",strat,research.enabled?(auto.status||"Подготовка"):"Не настроена",
-      "Карт единиц: "+String((units.valid_symbols||[]).length)+" · "+String(auto.message||"Ожидается конфигурация потока заявок."));
-    const calendarErrors=reasonList.filter(value=>/ERROR|INVALID|FAILED|UNAVAILABLE|CONFLICT|INCONSISTENT/.test(String(value).toUpperCase()));
-    const calendarsReady=contractsReady&&selected.length>0&&selected.every(row=>row.ready===true);
-    add("Расписания Finam",calendarsReady?"good":(calendarErrors.length?"bad":"wait"),
-      calendarsReady?"Проверены":(String(automation.session_profiles_loaded??0)+" загружено"),
-      "Расписаний: "+String(automation.session_profiles_loaded??0)+" · заблокировано: "+
-      String(automation.session_profiles_blocked??0)+(reasons(calendarErrors)?" · "+reasons(calendarErrors):""));
-    const ps=paper.worker_started?"good":(["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(auto.status)?"bad":"wait");
-    add("PAPER-симулятор",ps,paper.worker_started?"Работает":(auto.status||"Ожидание"),
-      String(auto.message||"Автоматически стартует после готовности рынка и прогрева стратегии."));
-    const ls=ledger.consistent===true?"good":(ledger.available===false?"bad":"wait");
-    add("Виртуальный ledger",ls,ledger.consistent?"Согласован":"Нужна проверка",
-      "Замечаний: "+String((ledger.issues||[]).length)+(reasons(ledger.issues||[])?" · "+reasons(ledger.issues||[]):""));
-    const journalHealthy=journal.running===true&&Number(jc.queue_dropped||0)===0&&Number(jc.write_errors||0)===0&&!journal.last_error;
-    add("Диагностический журнал SQLite",journalHealthy?"good":(journal.running?"bad":"wait"),
-      journalHealthy?"Запись работает":(journal.running?"Есть ошибки":"Не запущен"),
-      "Очередь: "+String(journal.queue_depth??0)+" · записано: "+String(jc.written??0)+
-      " · потери: "+String(jc.queue_dropped??0)+" · ошибки: "+String(jc.write_errors??0)+
-      (journal.last_error?" · "+journal.last_error:""));
+    const feedState=market.status==="FAILED"||feedErrors>0?"bad":
+      (feedReady&&integrity.status==="CLEAN"?"good":
+        (integrity.status==="DEGRADED"||feedLosses>0?"warn":"wait"));
+    add("Рыночные потоки стакана и сделок",feedState,
+      feedReady?"Данные свежие":String(market.status||"Не запущен"),
+      "Стакан: "+(bookHealth.age_sec==null?"нет данных":String(bookHealth.age_sec)+" с")+
+      " · лента: "+(tradeHealth.age_sec==null?"нет данных":String(tradeHealth.age_sec)+" с")+
+      " · обработано: "+processedBook+"/"+processedTrades+
+      " · очередь: "+String(market.queue_depth??0)+" · потери/отклонения: "+feedLosses+
+      (market.error?" · "+market.error:""));
+    const invalidUnits=Array.isArray(units.invalid)?units.invalid:[];
+    const validUnits=(units.valid_symbols||[]).length;
+    const provisionalUnits=(units.provisional_symbols||[]).length;
+    const researchState=research.enabled!==true?"wait":
+      (invalidUnits.length>0?"bad":(provisionalUnits>0?"warn":"good"));
+    add("Нормализация данных и Order Flow",researchState,
+      research.enabled!==true?"Не активна":(invalidUnits.length?"Ошибки единиц":(provisionalUnits?"Есть предварительные единицы":"Активна")),
+      "Проверенных карт: "+validUnits+" · предварительных: "+provisionalUnits+
+      " · некорректных: "+invalidUnits.length+" · принято событий: "+String(feedValidation.accepted??0)+
+      " · отклонено: "+String(feedValidation.malformed??0));
+    const autoStatus=String(auto.status||"UNKNOWN");
+    const strategyBad=["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION","WAITING_FOR_RESEARCH_CONFIGURATION"].includes(autoStatus);
+    const strategyGood=autoStatus==="RUNNING";
+    const strategyState=strategyGood?"good":(strategyBad?"bad":
+      (autoStatus==="PAUSED_BY_OPERATOR"?"warn":"wait"));
+    const bars=diagnostics.closed_bar_counts||{};
+    const warmed=selected.filter(row=>Number(bars[row.symbol]||0)>0).length;
+    add("Стратегия и накопление истории",strategyState,
+      strategyGood?"Стратегия запущена":(autoStatus==="COLLECTING_STRATEGY_HISTORY"?"Прогрев":String(autoStatus)),
+      String(auto.message||"Ожидание истории стратегии")+
+      " · контрактов с барами: "+warmed+"/"+selected.length+
+      " · наблюдений: "+String(candidate.retained??0));
+    const paperState=paper.worker_started===true?"good":
+      (["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(autoStatus)?"bad":
+        (autoStatus==="PAUSED_BY_OPERATOR"?"warn":"wait"));
+    add("PAPER-симулятор",paperState,paper.worker_started?"Работает":"Ожидание допуска",
+      "Режим: локальные псевдосделки · автозапуск: "+autoStatus+
+      " · реальные заявки Finam: "+(paper.execution_routed===false?"отключены":"проверить")+
+      " · "+String(auto.message||""));
+    const ledgerState=ledger.consistent===true?"good":
+      (ledger.available===false?"bad":"warn");
+    add("Целостность виртуального счёта",ledgerState,
+      ledger.consistent===true?"Согласован":"Требуется проверка",
+      "Доступно: "+String(ledger.available===true?"да":"нет")+" · замечаний: "+
+      String((ledger.issues||[]).length)+(reasons(ledger.issues||[])?" · "+reasons(ledger.issues):""));
+    const journalHealthy=journal.running===true&&Number(jc.queue_dropped||0)===0&&
+      Number(jc.write_errors||0)===0&&!journal.last_error&&
+      !(journal.oversized_legacy_shards||[]).length;
+    const operationalHealthy=logs.healthy===true;
+    const logState=journalHealthy&&operationalHealthy?"good":
+      (journal.last_error||Number(jc.queue_dropped||0)>0||Number(jc.write_errors||0)>0||
+       (journal.oversized_legacy_shards||[]).length?"bad":"warn");
+    const logStreams=(logs.streams||[]).map(stream=>stream.name+": "+
+      String(stream.file_count??0)+" файл(ов), "+money(stream.total_bytes,"B")).join(" · ");
+    add("Диагностические логи",logState,
+      journalHealthy&&operationalHealthy?"Все каналы записи работают":"Проверить запись",
+      "TXT/JSONL: "+(logStreams||"нет файловых потоков")+
+      " · SQLite: "+String(journal.shard_count??0)+" сегм. / "+
+      money(journal.total_storage_bytes,"B")+" · очередь: "+String(journal.queue_depth??0)+
+      " · лимит файла: "+money(journal.max_file_bytes,"B"));
+    const soak=paper.soak_test||{};
+    const soakState=soak.status==="PASSED"||soak.status==="RUNNING"?"good":
+      (soak.status==="FAILED"?"bad":"wait");
+    add("Контроль качества PAPER",soakState,
+      soak.status==="PASSED"?"Проверка пройдена":(soak.status==="RUNNING"?"Идёт 2-часовой контроль":String(soak.status||"Не запущен")),
+      "Сэмплов: "+String(soak.sample_count??0)+" · максимум очереди: "+
+      String(soak.max_queue_depth??0)+(soak.reasons?.length?" · "+reasons(soak.reasons):""));
     const routeSafe=paper.execution_routed===false&&paper.order_submission_enabled===false;
-    add("Реальные заявки Finam",routeSafe?"good":"bad",routeSafe?"Отключены":"Проверить",
-      "Все сделки выполняются только в локальном виртуальном счёте.");
+    add("Маршрутизация реальных заявок",routeSafe?"good":"bad",
+      routeSafe?"Заблокирована":"Критическая проверка",
+      "PAPER исполняет ордера только внутри локального виртуального симулятора.");
     const grid=$("subsystemGrid");grid.replaceChildren();
     for(const card of cards){
       const el=document.createElement("div");el.className="health-card";el.dataset.state=card.state;
@@ -257,8 +453,12 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       const detail=document.createElement("div");detail.className="health-detail";detail.textContent=card.detail;
       head.append(name,status);el.append(head,detail);grid.appendChild(el);
     }
-    const errors=cards.filter(card=>card.state==="bad").length, waiting=cards.filter(card=>card.state==="wait").length;
-    $("healthSummary").textContent=errors+" ошибок · "+waiting+" ожидание · "+(cards.length-errors-waiting)+" работают";
+    const errors=cards.filter(card=>card.state==="bad").length;
+    const warnings=cards.filter(card=>card.state==="warn").length;
+    const waiting=cards.filter(card=>card.state==="wait").length;
+    const working=cards.filter(card=>card.state==="good").length;
+    $("healthSummary").textContent=errors+" ошибок · "+warnings+" предупреждений · "+
+      waiting+" ожидание · "+working+" работают";
   }
 
   function render(data) {
@@ -278,7 +478,8 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 
     indicator("finamIndicator","finamStatus",finamOk ? "good" : (finam.status === "NOT_CONFIGURED" ? "bad" : "wait"),
       finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : "Подключение"));
-    indicator("feedIndicator","feedStatus",feedOk ? "good" : "wait",
+    indicator("feedIndicator","feedStatus",feedOk ? "good" :
+      (market.status==="FAILED"?"bad":"wait"),
       feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : "Ожидание"));
     const autoLabel = paperOk ? "Работает" : ({
       WAITING_FOR_CONFIGURATION:"Ожидание конфигурации", BLOCKED_CONFIGURATION:"Конфигурация заблокирована",
@@ -292,18 +493,21 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $("paperAutoState").textContent = autoLabel;
     $("paperAutoState").className = "pill " + autoColor;
 
-    $("systemMessage").textContent = autoStart.message || automation.message || "Автоматическая инициализация выполняется.";
+    $("systemMessage").textContent = automation.message || autoStart.message || "Автоматическая инициализация выполняется.";
     $("contractCount").textContent = String(contracts.count ?? 0);
     $("subscribedCount").textContent = String((market.symbols || []).length);
     $("bookCount").textContent = String(counts.processed_order_book ?? 0);
     $("tradeCount").textContent = String(counts.processed_trades ?? 0);
     $("queueDepth").textContent = String(market.queue_depth ?? 0);
     $("marketSummary").textContent = feedOk
-      ? "Finam WebSocket подключён · каталог " + (contracts.catalog_complete ? "полный" : "неполный")
-      : "Ожидается поток Finam.";
+      ? "Finam WebSocket подключён · стакан/сделки: " +
+        String((market.delivery_integrity||{}).status||"нет данных") +
+        " · каталог " + (contracts.catalog_complete ? "полный" : "неполный")
+      : "Поток: "+String(market.status||"ожидание")+" · автоматическое восстановление выполняется фоновым процессом.";
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
     renderContracts(market, automation);
     renderPortfolio(portfolio);
+    renderCurrentActivity(data);
     renderSubsystems(data);
 
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
