@@ -48,6 +48,7 @@ class FuturesPaperCandidate:
     adverse_selection_ticks: Decimal = Decimal("0")
     latency_ms: Decimal = Decimal("0")
     broker_commission_rate: Decimal = Decimal("0")
+    observed_latency_ms: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,7 +337,12 @@ class FuturesPaperPipeline:
                 quantity=candidate.quantity,
                 fee_per_contract=candidate.execution_fee_per_contract,
                 now_monotonic=now_monotonic,
-                latency_ms=candidate.latency_ms,
+                latency_ms=(
+                    candidate.observed_latency_ms
+                    if candidate.observed_latency_ms is not None
+                    else candidate.latency_ms
+                ),
+                configured_latency_ms=candidate.latency_ms,
                 adverse_selection_ticks=candidate.adverse_selection_ticks,
                 slippage_ticks=candidate.slippage_ticks_per_side,
                 max_book_age_sec=max_book_age_sec,

@@ -65,6 +65,7 @@ class FuturesResearchPaperBridge:
         now_monotonic: float,
         adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
         latency_ms: Decimal | str | int | float = Decimal("0"),
+        observed_latency_ms: Decimal | str | int | float | None = None,
         max_book_age_sec: float = 1.5,
         broker_commission_rate: Decimal | str | int | float = Decimal("0"),
     ) -> FuturesPaperPipelineResult:
@@ -140,6 +141,10 @@ class FuturesResearchPaperBridge:
             adverse_selection_ticks=Decimal(str(adverse_selection_ticks)),
             latency_ms=Decimal(str(latency_ms)),
             broker_commission_rate=Decimal(str(broker_commission_rate)),
+            observed_latency_ms=(
+                Decimal(str(observed_latency_ms))
+                if observed_latency_ms is not None else None
+            ),
         )
         return self.pipeline.process_candidate(
             candidate=candidate,

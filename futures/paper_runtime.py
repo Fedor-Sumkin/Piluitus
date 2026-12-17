@@ -98,6 +98,7 @@ class FuturesPaperRuntime:
         now_monotonic: float,
         adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
         latency_ms: Decimal | str | int | float = Decimal("0"),
+        observed_latency_ms: Decimal | str | int | float | None = None,
     ) -> FuturesPaperPipelineResult:
         """Process only if registry facts and the current normalized book agree."""
         if self.policy_error is not None:
@@ -261,6 +262,7 @@ class FuturesPaperRuntime:
             now_monotonic=now_monotonic,
             adverse_selection_ticks=adverse_selection_ticks,
             latency_ms=latency_ms,
+            observed_latency_ms=observed_latency_ms,
             max_book_age_sec=self.max_book_age_sec,
             broker_commission_rate=self.paper_policy.broker_commission_rate,
         )

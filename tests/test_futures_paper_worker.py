@@ -1,4 +1,6 @@
 from futures.research import FuturesResearchObservation
+from decimal import Decimal
+
 import pytest
 
 from futures.paper_worker import FuturesPaperWorker
@@ -174,3 +176,95 @@ def test_start_rejects_zero_or_negative_ready_contract_counts():
                 started_at="now",
             )
     assert worker.status()["running"] is False
+
+
+
+def test_configured_latency_waits_for_a_post_deadline_book_and_reports_actual_delay(monkeypatch):
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 10.0)
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True, readiness=ready(),
+        processor=lambda item: calls.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    pending = worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=10.0, book_received_monotonic=10.0,
+    ))
+    assert pending["status"] == "ENTRY_PENDING_LATENCY"
+    assert calls == []
+
+    assert worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=10.2, book_received_monotonic=10.2,
+    )) is None
+    assert calls == []
+
+    result = worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=10.31, book_received_monotonic=10.31,
+    ))
+    assert result["status"] == "PAPER_FILLED"
+    assert len(calls) == 1
+    assert Decimal("300") < calls[0].execution_latency_ms < Decimal("320")
+    assert calls[0].requested_execution_latency_ms == Decimal("250")
+    assert calls[0].signal_time is not None
+    state = worker.status()
+    assert state["counts"]["latency_pending"] == 1
+    assert state["counts"]["latency_executed"] == 1
+    assert state["pending_entry_symbols"] == []
+
+
+def test_pending_latency_entry_is_cancelled_when_research_signal_is_invalidated(monkeypatch):
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 20.0)
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True, readiness=ready(),
+        processor=lambda item: calls.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=20.0, book_received_monotonic=20.0,
+    ))
+    worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "OBSERVE", "SIGNAL_GONE", 0, None, None, None,
+        received_monotonic=20.3, book_received_monotonic=20.0,
+    ))
+    assert calls == []
+    state = worker.status()
+    assert state["pending_entry_symbols"] == []
+    assert state["counts"]["latency_cancelled"] == 1
+    assert state["last_result"]["status"] == "ENTRY_CANCELLED_AFTER_LATENCY_WAIT"
+
+
+def test_pending_latency_entry_expires_without_a_post_latency_book(monkeypatch):
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 30.0)
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True, readiness=ready(),
+        processor=lambda item: calls.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=30.0, book_received_monotonic=30.0,
+    ))
+    worker.process_observation(FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "TEST", 0, None, None, None,
+        received_monotonic=31.6, book_received_monotonic=30.0,
+    ))
+    assert calls == []
+    state = worker.status()
+    assert state["pending_entry_symbols"] == []
+    assert state["counts"]["latency_expired"] == 1
+    assert state["last_result"]["status"] == "ENTRY_LATENCY_EXPIRED"

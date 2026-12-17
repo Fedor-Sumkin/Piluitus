@@ -51,6 +51,7 @@ def test_market_buy_sweeps_only_available_depth_and_reports_partial_fill():
         spec=make_spec(), book=make_book(), side="BUY", quantity=4,
         fee_per_contract="2", now_monotonic=10.1,
         adverse_selection_ticks="1", latency_ms="35",
+        configured_latency_ms="250",
     )
     assert result.status == "PARTIAL"
     assert result.filled_quantity == 3
@@ -59,6 +60,7 @@ def test_market_buy_sweeps_only_available_depth_and_reports_partial_fill():
     assert result.total_fee == Decimal("6")
     assert [fill.price for fill in result.fills] == [Decimal("101"), Decimal("102")]
     assert result.latency_ms == Decimal("35")
+    assert result.configured_latency_ms == Decimal("250")
 
 
 def test_market_sell_uses_bid_depth_and_fills():

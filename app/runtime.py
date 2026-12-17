@@ -1757,7 +1757,7 @@ class FuturesRuntime:
             exit_fees[symbol] = fee.exit_per_contract
             return paper_runtime.process_observation(
                 observation,
-                signal_time=now,
+                signal_time=getattr(observation, "signal_time", None) or now,
                 calendar_now=now,
                 quantity=spec.minimum_quantity,
                 stop_distance_ticks=profile["stop_distance_ticks"],
@@ -1775,6 +1775,11 @@ class FuturesRuntime:
                 now_monotonic=now_monotonic,
                 adverse_selection_ticks=profile["adverse_selection_ticks"],
                 latency_ms=profile["latency_ms"],
+                observed_latency_ms=(
+                    getattr(observation, "execution_latency_ms", None)
+                    if getattr(observation, "execution_latency_ms", None) is not None
+                    else Decimal("0")
+                ),
             )
 
         def manage_open_positions(observation):
@@ -1818,6 +1823,11 @@ class FuturesRuntime:
                 readiness=readiness,
                 processor=process_candidate,
                 position_manager=manage_open_positions,
+                execution_latency_ms_by_symbol={
+                    symbol: profile["latency_ms"]
+                    for symbol, profile in execution_profiles.items()
+                    if isinstance(profile, Mapping)
+                },
                 started_at=datetime.now(timezone.utc).isoformat(),
             )
         except Exception:

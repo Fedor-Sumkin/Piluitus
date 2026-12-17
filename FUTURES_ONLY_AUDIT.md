@@ -110,3 +110,12 @@ Verification limits:
 - Added `FUTURES_PAPER.allow_provisional_market_data_units_for_paper`, default `false`. A provisional mapping now blocks that contract from PAPER readiness with `PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER`; Research can still collect shadow/diagnostic data.
 - Enabling the setting explicitly allows calibration-only PAPER and produces a provisional-mode warning. Production readiness still requires controlled reconciliation of contract units.
 - Added readiness tests for default blocking and explicit calibration opt-in.
+
+
+## Follow-up — event-driven PAPER entry latency
+
+- Configured per-contract entry latency is now a real event-driven delay. The worker stages the signal without blocking the WebSocket consumer and waits for a new valid order-book snapshot received at or after the configured deadline.
+- The delayed entry is cancelled if the research signal ceases to be READY, its setup/direction changes, the position manager blocks entry, or no post-deadline book arrives within the bounded wait. Execution revalidates the latest book's freshness, contract, tick grid, fees and risk gates.
+- Execution reports distinguish measured `latency_ms` from configured `configured_latency_ms`. Both values are persisted for ledger recovery and surfaced in the worker's last result.
+- This change models **entry latency** only. The exit manager still evaluates and executes on the current accepted book; delayed protective exits remain a separate required improvement before PAPER performance can be considered execution-calibrated.
+- No blocking sleep or wait is used in the market-data event handler.

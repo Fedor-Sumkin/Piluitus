@@ -139,6 +139,11 @@ class FuturesPaperExecutionService:
 
         for value, name in (
             (report.latency_ms, "latency_ms"),
+            (
+                report.configured_latency_ms
+                if report.configured_latency_ms is not None else report.latency_ms,
+                "configured_latency_ms",
+            ),
             (report.adverse_selection_ticks, "adverse_selection_ticks"),
             (report.slippage_ticks, "slippage_ticks"),
         ):
@@ -170,6 +175,10 @@ class FuturesPaperExecutionService:
                 for fill in report.fills
             ],
             "latency_ms": str(report.latency_ms),
+            "configured_latency_ms": str(
+                report.configured_latency_ms
+                if report.configured_latency_ms is not None else report.latency_ms
+            ),
             "adverse_selection_ticks": str(report.adverse_selection_ticks),
             "slippage_ticks": str(report.slippage_ticks),
             "reason": report.reason,
@@ -245,7 +254,8 @@ class FuturesPaperExecutionService:
             if any(type(data.get(key)) is not int for key in integer_fields):
                 raise ValueError("invalid report quantity types")
             slippage_raw = data.get("slippage_ticks", "0")
-            if not isinstance(slippage_raw, str):
+            configured_latency_raw = data.get("configured_latency_ms", data["latency_ms"])
+            if not isinstance(slippage_raw, str) or not isinstance(configured_latency_raw, str):
                 raise ValueError("invalid slippage ticks")
             average_raw = data.get("average_price")
             if average_raw is not None and not isinstance(average_raw, str):
@@ -280,6 +290,7 @@ class FuturesPaperExecutionService:
                 total_fee=Decimal(data["total_fee"]),
                 fills=fills,
                 latency_ms=Decimal(data["latency_ms"]),
+                configured_latency_ms=Decimal(configured_latency_raw),
                 adverse_selection_ticks=Decimal(data["adverse_selection_ticks"]),
                 slippage_ticks=Decimal(slippage_raw),
                 reason=data["reason"],

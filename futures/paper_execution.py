@@ -53,6 +53,7 @@ class FuturesPaperExecutionReport:
     adverse_selection_ticks: Decimal
     reason: str
     slippage_ticks: Decimal = Decimal("0")
+    configured_latency_ms: Decimal | None = None
 
 
 def _validate_request(
@@ -156,6 +157,7 @@ def _report(
     adverse: Decimal,
     slippage: Decimal,
     reason: str,
+    configured_latency: Decimal | None = None,
 ) -> FuturesPaperExecutionReport:
     filled = sum(x.quantity for x in fills)
     remaining = requested - filled
@@ -169,6 +171,9 @@ def _report(
         average_price=average, total_fee=total_fee, fills=tuple(fills),
         latency_ms=latency, adverse_selection_ticks=adverse,
         slippage_ticks=slippage, reason=reason,
+        configured_latency_ms=(
+            configured_latency if configured_latency is not None else latency
+        ),
     )
 
 
@@ -181,6 +186,7 @@ def simulate_futures_market_order(
     fee_per_contract: Decimal | str | int | float,
     now_monotonic: float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
+    configured_latency_ms: Decimal | str | int | float | None = None,
     adverse_selection_ticks: Decimal | str | int | float = Decimal("0"),
     slippage_ticks: Decimal | str | int | float = Decimal("0"),
     max_book_age_sec: float = 1.5,
@@ -188,6 +194,10 @@ def simulate_futures_market_order(
 ) -> FuturesPaperExecutionReport:
     """Sweep depth; apply fixed exchange fees and broker rate to each actual fill."""
     latency, adverse, slippage = _validate_request(spec, book, side, quantity, latency_ms, adverse_selection_ticks, slippage_ticks, now_monotonic, max_book_age_sec)
+    configured_latency = (
+        latency if configured_latency_ms is None
+        else _decimal(configured_latency_ms, "configured_latency_ms", non_negative=True)
+    )
     fee = _decimal(fee_per_contract, "fee_per_contract", non_negative=True)
     broker_rate = _decimal(broker_commission_rate, "broker_commission_rate", non_negative=True)
     if broker_rate > 1:
@@ -222,7 +232,10 @@ def simulate_futures_market_order(
         fills.append(FuturesPaperFill(take, adjusted_price, fill_fee, "BOOK_DEPTH_WITH_EXECUTION_COSTS"))
         remaining -= take
     reason = "DEPTH_EXHAUSTED" if remaining else "DEPTH_FILLED"
-    return _report(spec, side, quantity, fills, latency, adverse, slippage, reason)
+    return _report(
+        spec, side, quantity, fills, latency, adverse, slippage, reason,
+        configured_latency=configured_latency,
+    )
 
 
 def simulate_futures_passive_limit_fill(
@@ -237,6 +250,7 @@ def simulate_futures_passive_limit_fill(
     fee_per_contract: Decimal | str | int | float,
     now_monotonic: float,
     latency_ms: Decimal | str | int | float = Decimal("0"),
+    configured_latency_ms: Decimal | str | int | float | None = None,
     max_book_age_sec: float = 1.5,
     broker_commission_rate: Decimal | str | int | float = Decimal("0"),
 ) -> FuturesPaperExecutionReport:
@@ -245,6 +259,10 @@ def simulate_futures_passive_limit_fill(
     This conservative model does not assume cancellations ahead of the order.
     """
     latency, _, _ = _validate_request(spec, book, side, quantity, latency_ms, 0, 0, now_monotonic, max_book_age_sec)
+    configured_latency = (
+        latency if configured_latency_ms is None
+        else _decimal(configured_latency_ms, "configured_latency_ms", non_negative=True)
+    )
     limit = _decimal(limit_price, "limit_price")
     queue = _decimal(queue_ahead, "queue_ahead", non_negative=True)
     traded = _decimal(traded_volume_at_price, "traded_volume_at_price", non_negative=True)
@@ -277,4 +295,7 @@ def simulate_futures_passive_limit_fill(
         total_fill_fee += limit * spec.price_cost * Decimal(filled) * broker_rate
     fills = [FuturesPaperFill(filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"
-    return _report(spec, side, quantity, fills, latency, Decimal(0), Decimal(0), reason)
+    return _report(
+        spec, side, quantity, fills, latency, Decimal(0), Decimal(0), reason,
+        configured_latency=configured_latency,
+    )

@@ -95,6 +95,11 @@ class FuturesResearchObservation:
     order_flow: OrderFlowSnapshot | None
     scenario: FuturesScenario | None
     forward_outcomes: tuple[ForwardOutcome, ...] = ()
+    received_monotonic: float | None = None
+    book_received_monotonic: float | None = None
+    signal_time: datetime | None = None
+    execution_latency_ms: Decimal | None = None
+    requested_execution_latency_ms: Decimal | None = None
 
 
 class FuturesTradeBarBuilder:
@@ -347,6 +352,14 @@ class FuturesResearchShadow:
             self._counts["unconfigured_or_incomplete"] += 1
             return None
         self._last_ingest_accepted = True
+        try:
+            received_monotonic = float(event.get("received_monotonic") or 0.0)
+        except (TypeError, ValueError, OverflowError):
+            received_monotonic = None
+        latest_book = self.order_flow.latest_book(symbol)
+        book_received_monotonic = (
+            latest_book.received_monotonic if latest_book is not None else None
+        )
         structure = self._latest_structure.get(symbol)
         if structure is None:
             self._counts["waiting_for_closed_bars"] += 1
@@ -354,6 +367,8 @@ class FuturesResearchShadow:
             return FuturesResearchObservation(
                 symbol, "OBSERVE", "WAITING_FOR_CLOSED_BARS",
                 len(self.bars.closed_bars(symbol)), None, snapshot, None, forward_outcomes,
+                received_monotonic=received_monotonic,
+                book_received_monotonic=book_received_monotonic,
             )
         if len(self.bars.closed_bars(symbol)) < self.structure_policy.min_bars:
             self._counts["insufficient_bars"] += 1
@@ -361,6 +376,8 @@ class FuturesResearchShadow:
             return FuturesResearchObservation(
                 symbol, "OBSERVE", "INSUFFICIENT_CLOSED_BARS",
                 len(self.bars.closed_bars(symbol)), structure, snapshot, None, forward_outcomes,
+                received_monotonic=received_monotonic,
+                book_received_monotonic=book_received_monotonic,
             )
         scenario = assess_futures_scenario(
             snapshot, structure.context, self.scenario_policy
@@ -370,6 +387,8 @@ class FuturesResearchShadow:
         return FuturesResearchObservation(
             symbol, scenario.status, scenario.reason,
             len(self.bars.closed_bars(symbol)), structure, snapshot, scenario, forward_outcomes,
+            received_monotonic=received_monotonic,
+            book_received_monotonic=book_received_monotonic,
         )
 
     def _observe_forward(
