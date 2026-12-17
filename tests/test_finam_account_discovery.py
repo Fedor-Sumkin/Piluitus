@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 import unittest
+import config
 from unittest.mock import patch
 
 from exchange.finam_client import FinamBrokerClient
@@ -86,6 +87,9 @@ class _FakeRotatingJwtAsyncClient:
 
 class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.settings = patch.dict(config._SETTINGS_VALUES, {}, clear=True)
+        self.settings.start()
+        self.addCleanup(self.settings.stop)
         self.env = patch.dict(
             os.environ,
             {"FINAM_ACCOUNT_ID": "", "FINAM_CLIENT_ID": ""},
@@ -140,7 +144,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id, "")
 
     async def test_explicit_account_id_must_be_present_in_session(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "NOT-IN-TOKEN"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "NOT-IN-TOKEN"
         fake = _FakeAsyncClient(
             {"account_ids": ["DEMO-2222"]},
             {"DEMO-2222": {"account_id": "DEMO-2222", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -154,7 +158,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id, "")
 
     async def test_explicit_account_id_is_validated_when_session_account_ids_are_empty(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "DEMO-8888"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "DEMO-8888"
         fake = _FakeAsyncClient(
             {"account_ids": [], "readonly": False},
             {"DEMO-8888": {"account_id": "DEMO-8888", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -169,7 +173,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("/v1/accounts/DEMO-8888" in item[0] for item in fake.gets))
 
     async def test_explicit_account_id_is_rejected_if_account_endpoint_returns_another_identity(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "DEMO-9999"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "DEMO-9999"
         fake = _FakeAsyncClient(
             {"account_ids": []},
             {"DEMO-9999": {"account_id": "SOMEONE-ELSE", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -183,7 +187,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id, "")
 
     async def test_missing_account_ids_reject_unverifiable_client_id(self):
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-1212"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-1212"
         fake = _FakeAsyncClient({"readonly": False}, {})
         broker = FinamBrokerClient("secret", is_demo=True)
         broker.jwt_token = "jwt"
@@ -195,7 +199,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("/v1/accounts/DEMO-1212" in item[0] for item in fake.gets))
 
     async def test_legacy_client_id_is_verified_directly_when_session_account_ids_are_empty(self):
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-6161"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-6161"
         fake = _FakeAsyncClient(
             {"account_ids": [], "readonly": False},
             {"DEMO-6161": {"account_id": "DEMO-6161", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -210,8 +214,8 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("/v1/accounts/DEMO-6161" in item[0] for item in fake.gets))
 
     async def test_legacy_client_id_is_tried_after_explicit_account_id_fails_direct_validation(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "STALE-ACCOUNT"
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-7171"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "STALE-ACCOUNT"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-7171"
         fake = _FakeAsyncClient(
             {"account_ids": [], "readonly": False},
             {
@@ -235,8 +239,8 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_legacy_client_id_is_used_when_explicit_id_is_not_in_session_list(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "NOT-IN-SESSION"
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-7272"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "NOT-IN-SESSION"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-7272"
         fake = _FakeAsyncClient(
             {"account_ids": ["DEMO-7272"]},
             {"DEMO-7272": {"account_id": "DEMO-7272", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -250,7 +254,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id_source, "FINAM_CLIENT_ID_matched_account_ids_after_explicit_reject")
 
     async def test_direct_account_validation_can_recover_when_session_details_are_unavailable(self):
-        os.environ["FINAM_ACCOUNT_ID"] = "DEMO-7373"
+        config._SETTINGS_VALUES["FINAM_ACCOUNT_ID"] = "DEMO-7373"
         fake = _FakeAsyncClient(
             None,
             {"DEMO-7373": {"account_id": "DEMO-7373", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -264,7 +268,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id_source, "FINAM_ACCOUNT_ID")
 
     async def test_legacy_client_id_accepts_account_resource_without_redundant_id_field(self):
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-6363"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-6363"
         fake = _FakeAsyncClient(
             {"account_ids": []},
             {"DEMO-6363": {"type": "ACCOUNT_TYPE_DEMO", "status": "ACTIVE"}},
@@ -278,7 +282,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id_source, "FINAM_CLIENT_ID")
 
     async def test_legacy_client_id_direct_validation_rejects_conflicting_account_identity(self):
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-6262"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-6262"
         fake = _FakeAsyncClient(
             {"account_ids": []},
             {"DEMO-6262": {"account_id": "OTHER-ACCOUNT", "type": "ACCOUNT_TYPE_DEMO"}},
@@ -308,7 +312,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(fake.posts), 1)
 
     async def test_legacy_client_id_is_used_only_when_it_matches_session_account_id(self):
-        os.environ["FINAM_CLIENT_ID"] = "DEMO-3333"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "DEMO-3333"
         fake = _FakeAsyncClient(
             {"account_ids": ["DEMO-3333", "OTHER-4444"]},
             {
@@ -325,7 +329,7 @@ class FinamAccountDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(broker.account_id_source, "FINAM_CLIENT_ID_matched_account_ids")
 
     async def test_nonmatching_client_id_is_never_sent_as_account_id(self):
-        os.environ["FINAM_CLIENT_ID"] = "CLIENT-9999"
+        config._SETTINGS_VALUES["FINAM_CLIENT_ID"] = "CLIENT-9999"
         fake = _FakeAsyncClient(
             {"account_ids": ["DEMO-5555"]},
             {"DEMO-5555": {"account_id": "DEMO-5555", "type": "ACCOUNT_TYPE_DEMO"}},

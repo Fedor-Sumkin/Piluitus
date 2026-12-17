@@ -12,7 +12,7 @@ import os
 import re
 import time
 import websockets
-from config import get_setting
+from config import get_futures_order_flow_units_config
 from exchange.finam_stream_utils import (
     _coalesce_queued_market_event, _event_timestamp_to_monotonic,
     _order_book_state_key_for_symbol, _should_resync_position_order_book,
@@ -34,18 +34,14 @@ def _configured_futures_research_symbols() -> set[str]:
     Bare tickers are deliberately not assigned a MIC: futures MIC must come from
     the Finam asset catalog and is not assumed to be MISX.
     """
-    raw = str(get_setting("PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON", "") or "").strip()
-    if not raw:
-        return set()
     try:
-        config = json.loads(raw)
-    except (TypeError, ValueError):
+        config = get_futures_order_flow_units_config()
+    except RuntimeError as exc:
         logger.error(
-            "[FUTURES RESEARCH SUBSCRIPTIONS] invalid unit JSON; no futures "
-            "subscriptions will be added."
+            "[FUTURES RESEARCH SUBSCRIPTIONS] invalid central unit map (%s); "
+            "no futures subscriptions will be added.",
+            type(exc).__name__,
         )
-        return set()
-    if not isinstance(config, dict):
         return set()
     result: set[str] = set()
     for key, spec in config.items():

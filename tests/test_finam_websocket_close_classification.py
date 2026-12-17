@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 import logging
 import unittest
+import config
 
 from exchange.finam_client import (
     FinamBrokerClient,
@@ -35,22 +36,25 @@ class FinamWebSocketCloseClassificationTests(unittest.TestCase):
     def test_keepalive_defaults_allow_network_jitter(self) -> None:
         from unittest.mock import patch
 
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict(config._SETTINGS_VALUES, {
+            "FINAM_WS_PING_INTERVAL_SEC": "20",
+            "FINAM_WS_PING_TIMEOUT_SEC": "30",
+        }, clear=False):
             self.assertEqual(_websocket_keepalive_settings(), (20.0, 30.0))
 
     def test_keepalive_settings_are_bounded_and_invalid_values_fall_back(self) -> None:
         from unittest.mock import patch
 
-        with patch.dict("os.environ", {
+        with patch.dict(config._SETTINGS_VALUES, {
             "FINAM_WS_PING_INTERVAL_SEC": "1",
             "FINAM_WS_PING_TIMEOUT_SEC": "999",
-        }, clear=True):
+        }, clear=False):
             self.assertEqual(_websocket_keepalive_settings(), (5.0, 180.0))
 
-        with patch.dict("os.environ", {
+        with patch.dict(config._SETTINGS_VALUES, {
             "FINAM_WS_PING_INTERVAL_SEC": "invalid",
             "FINAM_WS_PING_TIMEOUT_SEC": "nan",
-        }, clear=True):
+        }, clear=False):
             self.assertEqual(_websocket_keepalive_settings(), (20.0, 30.0))
 
     def test_dashboard_connection_flag_defaults_to_false_on_broker(self) -> None:

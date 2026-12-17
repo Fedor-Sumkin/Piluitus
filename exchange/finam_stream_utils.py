@@ -29,7 +29,7 @@ def _websocket_disconnect_log_level(exc: BaseException) -> int:
     )
 
 def _websocket_keepalive_settings() -> tuple[float, float]:
-    """Return bounded Finam WebSocket heartbeat settings from the environment."""
+    """Return bounded Finam WebSocket heartbeat settings from central JSON config."""
     def _read_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
         try:
             value = float(get_setting(name, str(default)))

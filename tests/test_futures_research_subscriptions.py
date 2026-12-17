@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import unittest
 from unittest.mock import patch
+import config as app_config
 
 from exchange.finam_market_stream import _configured_futures_research_symbols
 
 
 class FuturesResearchSubscriptionTests(unittest.TestCase):
     def test_empty_config_adds_no_subscriptions(self):
-        with patch.dict("os.environ", {"PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": ""}):
+        with patch.dict(app_config._SETTINGS_VALUES, {"FUTURES_ORDER_FLOW_UNITS": {}}, clear=False):
             self.assertEqual(_configured_futures_research_symbols(), set())
 
     def test_bare_symbol_is_not_assigned_an_assumed_mic(self):
@@ -20,9 +21,7 @@ class FuturesResearchSubscriptionTests(unittest.TestCase):
                 "trade_size_multiplier": 1,
             }
         }
-        with patch.dict("os.environ", {
-            "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": json.dumps(config)
-        }):
+        with patch.dict(app_config._SETTINGS_VALUES, {"FUTURES_ORDER_FLOW_UNITS": config}, clear=False):
             self.assertEqual(_configured_futures_research_symbols(), set())
 
     def test_exact_finam_symbol_is_subscribed(self):
@@ -34,9 +33,7 @@ class FuturesResearchSubscriptionTests(unittest.TestCase):
                 "trade_size_multiplier": 1,
             }
         }
-        with patch.dict("os.environ", {
-            "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": json.dumps(config)
-        }):
+        with patch.dict(app_config._SETTINGS_VALUES, {"FUTURES_ORDER_FLOW_UNITS": config}, clear=False):
             self.assertEqual(
                 _configured_futures_research_symbols(), {"SI-3.27@FORTS"}
             )
@@ -50,9 +47,7 @@ class FuturesResearchSubscriptionTests(unittest.TestCase):
                 "trade_size_multiplier": 1,
             }
         }
-        with patch.dict("os.environ", {
-            "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": json.dumps(config)
-        }):
+        with patch.dict(app_config._SETTINGS_VALUES, {"FUTURES_ORDER_FLOW_UNITS": config}, clear=False):
             self.assertEqual(_configured_futures_research_symbols(), set())
 
     def test_mic_in_config_key_is_supported(self):
@@ -63,9 +58,7 @@ class FuturesResearchSubscriptionTests(unittest.TestCase):
                 "trade_size_multiplier": 1,
             }
         }
-        with patch.dict("os.environ", {
-            "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON": json.dumps(config)
-        }):
+        with patch.dict(app_config._SETTINGS_VALUES, {"FUTURES_ORDER_FLOW_UNITS": config}, clear=False):
             self.assertEqual(
                 _configured_futures_research_symbols(), {"IMOEXF@FORTS"}
             )

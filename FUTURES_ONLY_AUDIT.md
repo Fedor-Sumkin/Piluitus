@@ -92,3 +92,5 @@ Verification limits:
 
 - Removed dormant stock-era `get_portfolio`/`get_securities`, the fail-closed `place_order` stub and `market_close_all_positions` from the active Futures Finam client. The client now exposes read-only data/account functionality only; boundary smoke tests assert these order/stock methods are absent.
 - Removed the HTTP manual PAPER start route. A process cannot bypass strategy warm-up through the operator API; automatic startup remains the supported activation path.
+
+- Full-regression test failures exposed three stale test/config consumers still reading non-secret account IDs, WebSocket heartbeat tuning and Order Flow unit maps from environment variables. Updated them to read or patch the central JSON settings contract. The dormant stream compatibility helper now reads typed `FUTURES_ORDER_FLOW_UNITS` rather than the removed JSON-string environment key.
