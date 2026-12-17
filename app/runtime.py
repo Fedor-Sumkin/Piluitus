@@ -6,7 +6,6 @@ import json
 import logging
 import time
 import threading
-from dataclasses import asdict, is_dataclass
 from functools import wraps
 from math import isfinite
 from typing import Any, Callable, Mapping
