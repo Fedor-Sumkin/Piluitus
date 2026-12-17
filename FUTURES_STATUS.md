@@ -85,9 +85,21 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 - The Futures runtime must not import or start the deferred Telegram/Redis integration.
 - A green CI run does not replace a real Finam connectivity check or a continuous PAPER soak.
 
+## Futures market-data reliability — package 1
+
+Implementation commit: `55cab0b52e9a9b58b3a2e6e1477e91949f2f86b5`.
+
+- Exchange timestamp validation is enabled by default; the shipped configuration explicitly keeps it enabled.
+- The maximum accepted exchange-event age is clamped to the stricter PAPER receive-freshness window. Effective defaults are 1.5 s for order-book events and 3.0 s for trade prints, even if a looser exchange-age setting is supplied.
+- A rejected ORDER_BOOK event (missing, invalid, future or stale timestamp; or non-recoverable normalized-data validation) invalidates the Finam parser's reconstructed delta chain for that exact `SYMBOL@MIC`. Deltas remain blocked until a fresh full provider snapshot arrives.
+- Intentional transient states `CROSSED_BBO`, `EMPTY_SNAPSHOT` and `MISSING_BBO_SIDE` keep their existing recovery path and do not trigger needless snapshot resets.
+- Each invalidation is recorded in the research journal. Runtime status exposes the invalidation counter, last reason and symbols awaiting a full snapshot.
+- Parser and runtime regression coverage was added. Push smoke run #2158 passed: 360 passed, 780 deselected, 1 warning in 16.01 seconds.
+- Full non-legacy regression is being run for this implementation commit; its outcome will be recorded after completion.
 ## Next priorities
 
-1. Run the complete non-legacy regression suite on a PR or manual workflow dispatch; record its duration report. The last full run before the taxonomy changes was green.
-2. Review the duration report; move genuinely slow external/integration scenarios to a dedicated slow lane only where deterministic smoke coverage remains.
-3. Revisit the quarantined compatibility suite only when Telegram/Redis integration is resumed or its legacy code is removed.
-4. Continue Futures market-data reliability, portfolio reconciliation and PAPER acceptance work.
+1. Verify the market-data package against the complete non-legacy regression suite and then on a real Finam feed.
+2. Move to priority 2: read-only virtual PAPER portfolio vs broker snapshot reconciliation, mismatch persistence and recovery safety.
+3. Continue to priority 3: exact contracts, exchange sessions and fee/margin economics.
+4. Perform the final PAPER readiness audit only after the above gates are complete.
+5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.
