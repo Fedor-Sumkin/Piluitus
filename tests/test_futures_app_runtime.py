@@ -43,6 +43,58 @@ def _selected_runtime_units():
     }
 
 
+def test_exchange_event_freshness_is_clamped_to_paper_feed_freshness() -> None:
+    runtime = FuturesRuntime(market_data_config={
+        "max_book_age_sec": 1.5,
+        "max_trade_age_sec": 3.0,
+        "max_exchange_book_age_sec": 10.0,
+        "max_exchange_trade_age_sec": 60.0,
+    })
+    assert runtime._validate_exchange_timestamps is True
+    assert runtime._configured_max_exchange_book_age_sec == 10.0
+    assert runtime._configured_max_exchange_trade_age_sec == 60.0
+    assert runtime._max_exchange_book_age_sec == 1.5
+    assert runtime._max_exchange_trade_age_sec == 3.0
+
+
+def test_stale_exchange_order_book_invalidates_finam_delta_chain() -> None:
+    class InvalidatingBroker(FakeBroker):
+        def __init__(self) -> None:
+            super().__init__(token="test-token", is_demo=True)
+            self.invalidations = []
+
+        def invalidate_order_book_stream_state(self, symbol, *, reason):
+            self.invalidations.append((symbol, reason))
+            return True
+
+    from datetime import timedelta
+
+    symbol = "RIH7@RTSX"
+    broker = InvalidatingBroker()
+    runtime = FuturesRuntime(
+        market_data_config={
+            "validate_exchange_timestamps": True,
+            "max_book_age_sec": 1.5,
+            "max_exchange_book_age_sec": 10.0,
+        },
+    )
+    runtime.broker = broker
+    runtime._active_market_symbols = frozenset({symbol})
+    event = _valid_book_event(time.monotonic())
+    event["order_book_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=2)
+    ).isoformat()
+
+    assert runtime._on_market_event(event) is False
+    assert broker.invalidations == [(symbol, "REJECTED_STALE_EXCHANGE_TIMESTAMP")]
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_stale_order_book"] == 1
+    assert validation["order_book_delta_chain_invalidations"] == 1
+    assert validation["last_invalidated_symbol"] == symbol
+    assert validation["max_exchange_book_age_sec"] == 1.5
+    assert runtime.status()["finam"]["order_book_stream"]["snapshot_required"] == []
+
+
 def test_units_require_explicit_mapping() -> None:
     assert load_order_flow_units("") == {}
     assert load_order_flow_units("not-json") == {}
@@ -699,7 +751,7 @@ def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
         "price": "100",
         "size": "1",
         "side": "BUY",
-        "timestamp": "2026-12-14T10:00:00+00:00",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "received_monotonic": time.monotonic(),
     }
     assert runtime._on_market_event(event) is True
@@ -729,7 +781,7 @@ def test_research_rejected_trade_does_not_count_as_accepted_feed_event() -> None
         "price": "100",
         "size": "1.5",
         "side": "BUY",
-        "timestamp": "2026-12-14T10:00:00+00:00",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "received_monotonic": time.monotonic(),
     }
     assert runtime._on_market_event(event) is False
@@ -1777,7 +1829,7 @@ def test_runtime_rejects_malformed_optional_trade_fields_before_feed_acceptance(
         "price": "100",
         "size": "1",
         "side": 7,
-        "timestamp": "2026-12-14T10:00:00+00:00",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "received_monotonic": time.monotonic(),
     }
     assert runtime._on_market_event(event) is False

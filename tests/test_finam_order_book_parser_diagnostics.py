@@ -30,6 +30,49 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
             envelope["_received_monotonic"] = received_monotonic
         return envelope
 
+    def test_invalidated_delta_chain_waits_for_a_new_full_snapshot(self) -> None:
+        symbol = "RIH7@RTSX"
+        snapshot = {
+            "symbol": symbol, "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        first = self.client._extract_order_book_updates(self.envelope(self.now, snapshot))
+        self.assertEqual(len(first), 1)
+        self.assertTrue(first[0]["book_valid"])
+
+        self.client._crossed_bbo_since[symbol] = time.monotonic()
+        self.assertTrue(self.client.invalidate_order_book_stream_state(
+            symbol, reason="REJECTED_STALE_EXCHANGE_TIMESTAMP"
+        ))
+        self.assertNotIn(symbol, self.client._order_book_state)
+        self.assertIn(symbol, self.client._order_book_snapshot_required)
+        self.assertNotIn(symbol, self.client._crossed_bbo_since)
+        self.assertEqual(self.client._order_book_stream_invalidation_count, 1)
+        self.assertEqual(
+            self.client._order_book_stream_invalidation_last["reason"],
+            "REJECTED_STALE_EXCHANGE_TIMESTAMP",
+        )
+
+        delta = {"symbol": symbol, "rows": [{"price": 100.0, "buySize": 7.0}]}
+        ignored = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=1), delta)
+        )
+        self.assertEqual(ignored, [])
+        self.assertNotIn(symbol, self.client._order_book_state)
+
+        recovered = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=2), snapshot)
+        )
+        self.assertEqual(len(recovered), 1)
+        self.assertTrue(recovered[0]["book_valid"])
+        self.assertNotIn(symbol, self.client._order_book_snapshot_required)
+        self.assertEqual(self.client._order_book_state[symbol]["bids"][100.0], 10.0)
+
+    def test_order_book_invalidation_rejects_unqualified_symbol(self) -> None:
+        self.assertFalse(self.client.invalidate_order_book_stream_state("RIH7"))
+        self.assertEqual(self.client._order_book_stream_invalidation_count, 0)
+
     def test_order_book_size_parser_accepts_integer_decimal_strings_and_rejects_fractional_values(self) -> None:
         parse = self.client._book_size_lots
         self.assertEqual(parse("1100.0"), 1100)

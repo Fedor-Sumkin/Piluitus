@@ -22,7 +22,10 @@ JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
-from exchange.finam_stream_utils import _event_timestamp_to_monotonic
+from exchange.finam_stream_utils import (
+    _event_timestamp_to_monotonic,
+    _order_book_state_key_for_symbol,
+)
 
 class FinamOrderBookMixin:
     @staticmethod
@@ -50,6 +53,40 @@ class FinamOrderBookMixin:
         if not amount.is_finite() or amount < 0 or amount != amount.to_integral_value():
             return None
         return int(amount)
+
+    def invalidate_order_book_stream_state(
+        self, symbol: object, *, reason: str = "REJECTED_EVENT"
+    ) -> bool:
+        """Discard a rejected book's delta chain until a new full provider snapshot."""
+        instrument = str(symbol or "").strip().upper()
+        if (
+            instrument.count("@") != 1
+            or any(ch.isspace() for ch in instrument)
+            or not all(instrument.split("@", 1))
+        ):
+            return False
+        state_key = _order_book_state_key_for_symbol(instrument)
+        if not state_key:
+            return False
+        self._order_book_state.pop(state_key, None)
+        self._crossed_bbo_since.pop(state_key, None)
+        self._crossed_bbo_resubscribe_at.pop(state_key, None)
+        self._order_book_snapshot_required.add(state_key)
+        self._order_book_stream_invalidation_count = (
+            getattr(self, "_order_book_stream_invalidation_count", 0) + 1
+        )
+        self._order_book_stream_invalidation_last = {
+            "symbol": instrument,
+            "state_key": state_key,
+            "reason": str(reason or "REJECTED_EVENT"),
+            "invalidated_at": datetime.now(timezone.utc).isoformat(),
+            "awaiting_full_snapshot": True,
+        }
+        logger.warning(
+            "[FINAM ORDER BOOK] delta chain invalidated symbol=%s reason=%s; waiting for full snapshot",
+            instrument, reason,
+        )
+        return True
 
     @staticmethod
     def _redact_for_log(value: Any) -> Any:

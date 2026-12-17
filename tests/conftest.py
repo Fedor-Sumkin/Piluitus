@@ -30,6 +30,8 @@ SMOKE_TESTS = {
     "test_futures_app_runtime.py": {
         "test_runtime_starts_disarmed_without_network_or_worker",
         "test_finam_auth_is_explicit_and_does_not_enable_paper",
+        "test_exchange_event_freshness_is_clamped_to_paper_feed_freshness",
+        "test_stale_exchange_order_book_invalidates_finam_delta_chain",
         "test_contract_refresh_filters_mic_and_requires_exact_unit_binding",
         "test_paper_start_requires_explicit_ready_config_and_stop_disarms",
         "test_market_events_are_validated_against_active_exact_subscriptions",

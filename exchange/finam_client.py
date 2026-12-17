@@ -92,6 +92,8 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
         # A forced resubscription invalidates the local delta chain. Ignore all
         # deltas for that symbol until Finam supplies a fresh full snapshot.
         self._order_book_snapshot_required: set[str] = set()
+        self._order_book_stream_invalidation_count = 0
+        self._order_book_stream_invalidation_last: dict[str, Any] | None = None
         self._last_order_book_snapshot_wait_tickers: set[str] = set()
         self._crossed_bbo_resubscribe_at: dict[str, float] = {}
         # Diagnostic REST fallback backoff, isolated per instrument.

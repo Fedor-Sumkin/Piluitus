@@ -279,7 +279,7 @@ class FuturesRuntime:
         else:
             self._configured_order_flow_units = {}
         raw_exchange_time_validation = self._market_data_config.get(
-            "validate_exchange_timestamps", False
+            "validate_exchange_timestamps", True
         )
         self._validate_exchange_timestamps = (
             raw_exchange_time_validation is True
@@ -298,17 +298,34 @@ class FuturesRuntime:
                 raise ValueError(f"{name} must be a positive number")
             return parsed
 
-        self._max_exchange_book_age_sec = positive_config_seconds(
-            "max_exchange_book_age_sec", 5.0
+        # Exchange timestamps and receive-time freshness serve different purposes,
+        # but neither may admit an event older than the PAPER feed freshness window.
+        self._max_book_age_sec = positive_config_seconds("max_book_age_sec", 1.5)
+        self._max_trade_age_sec = positive_config_seconds("max_trade_age_sec", 3.0)
+        self._configured_max_exchange_book_age_sec = positive_config_seconds(
+            "max_exchange_book_age_sec", self._max_book_age_sec
         )
-        self._max_exchange_trade_age_sec = positive_config_seconds(
-            "max_exchange_trade_age_sec", 30.0
+        self._configured_max_exchange_trade_age_sec = positive_config_seconds(
+            "max_exchange_trade_age_sec", self._max_trade_age_sec
+        )
+        self._max_exchange_book_age_sec = min(
+            self._configured_max_exchange_book_age_sec, self._max_book_age_sec
+        )
+        self._max_exchange_trade_age_sec = min(
+            self._configured_max_exchange_trade_age_sec, self._max_trade_age_sec
         )
         self._max_exchange_future_skew_sec = positive_config_seconds(
             "max_exchange_future_skew_sec", 2.0
         )
         self._exchange_time_validation = {
             "enabled": self._validate_exchange_timestamps,
+            "configured_max_exchange_book_age_sec": self._configured_max_exchange_book_age_sec,
+            "configured_max_exchange_trade_age_sec": self._configured_max_exchange_trade_age_sec,
+            "max_book_receive_age_sec": self._max_book_age_sec,
+            "max_trade_receive_age_sec": self._max_trade_age_sec,
+            "order_book_delta_chain_invalidations": 0,
+            "last_invalidated_symbol": None,
+            "last_invalidation_reason": None,
             "checked": 0,
             "rejected_stale_order_book": 0,
             "rejected_stale_trades": 0,
@@ -345,14 +362,6 @@ class FuturesRuntime:
         )
         self._paper_soak_task: asyncio.Task | None = None
         self._paper_soak_last_audit_monotonic = 0.0
-        try:
-            self._max_book_age_sec = float(self._market_data_config.get("max_book_age_sec", 1.5))
-        except (TypeError, ValueError, OverflowError):
-            self._max_book_age_sec = 0.0
-        try:
-            self._max_trade_age_sec = float(self._market_data_config.get("max_trade_age_sec", 3.0))
-        except (TypeError, ValueError, OverflowError):
-            self._max_trade_age_sec = 0.0
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units, self._invalid_unit_mappings = validate_order_flow_units(
@@ -1166,6 +1175,52 @@ class FuturesRuntime:
         ambiguous = {root for root, values in roots.items() if len(values) > 1}
         return tuple(sorted(x for x in candidates if x.split("@", 1)[0] not in ambiguous))
 
+    def _invalidate_rejected_order_book(self, event: Mapping[str, Any], reason: str) -> None:
+        """Invalidate a parser delta chain when a book event is rejected downstream."""
+        if str(event.get("event_type") or "").strip().upper() != "ORDER_BOOK":
+            return
+        if reason == "REJECTED_RESEARCH_VALIDATION" and str(
+            event.get("book_reason") or ""
+        ).upper() in {"CROSSED_BBO", "EMPTY_SNAPSHOT", "MISSING_BBO_SIDE"}:
+            return
+
+        symbol = str(event.get("symbol") or "").strip().upper()
+        invalidator = getattr(self.broker, "invalidate_order_book_stream_state", None)
+        if not callable(invalidator):
+            self._exchange_time_validation["last_invalidation_reason"] = (
+                "ORDER_BOOK_INVALIDATION_API_UNAVAILABLE"
+            )
+            self.research_journal.record_runtime_event(
+                "ERROR", "ORDER_BOOK_INVALIDATION_API_UNAVAILABLE",
+                {"symbol": symbol, "rejection_reason": reason},
+            )
+            if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
+                self.stop_paper(automatic_pause=False)
+            return
+        try:
+            invalidated = invalidator(symbol, reason=reason)
+        except Exception as exc:
+            invalidated = False
+            failure = f"ORDER_BOOK_INVALIDATION_FAILED:{type(exc).__name__}"
+        else:
+            failure = "ORDER_BOOK_INVALIDATION_REJECTED_SYMBOL"
+        if not invalidated:
+            self._exchange_time_validation["last_invalidation_reason"] = failure
+            self.research_journal.record_runtime_event(
+                "ERROR", failure, {"symbol": symbol, "rejection_reason": reason},
+            )
+            if self.paper_worker.status()["running"] or self.paper_control.status()["armed"]:
+                self.stop_paper(automatic_pause=False)
+            return
+
+        self._exchange_time_validation["order_book_delta_chain_invalidations"] += 1
+        self._exchange_time_validation["last_invalidated_symbol"] = symbol
+        self._exchange_time_validation["last_invalidation_reason"] = reason
+        self.research_journal.record_runtime_event(
+            "WARNING", "ORDER_BOOK_DELTA_CHAIN_INVALIDATED",
+            {"symbol": symbol, "rejection_reason": reason},
+        )
+
     def _on_market_event(self, event: dict[str, Any]) -> bool:
         """Validate one transport event and persist its outcome asynchronously."""
         self._feed_validation["received"] += 1
@@ -1210,6 +1265,7 @@ class FuturesRuntime:
             if timestamp_value in (None, ""):
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "MISSING_EXCHANGE_TIMESTAMP"
+                self._invalidate_rejected_order_book(event, "REJECTED_MISSING_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_MISSING_EXCHANGE_TIMESTAMP")
             try:
                 event_at = _event_datetime(timestamp_value)
@@ -1217,6 +1273,7 @@ class FuturesRuntime:
             except (TypeError, ValueError, ArithmeticError, OverflowError):
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "INVALID_EXCHANGE_TIMESTAMP"
+                self._invalidate_rejected_order_book(event, "REJECTED_INVALID_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_INVALID_EXCHANGE_TIMESTAMP")
 
             self._exchange_time_validation["checked"] += 1
@@ -1227,6 +1284,7 @@ class FuturesRuntime:
             if event_age_sec < -self._max_exchange_future_skew_sec:
                 self._exchange_time_validation["rejected_future"] += 1
                 self._exchange_time_validation["last_rejection"] = "FUTURE_EXCHANGE_TIMESTAMP"
+                self._invalidate_rejected_order_book(event, "REJECTED_FUTURE_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_FUTURE_EXCHANGE_TIMESTAMP")
             max_exchange_age = (
                 self._max_exchange_book_age_sec
@@ -1239,6 +1297,7 @@ class FuturesRuntime:
                 )
                 self._exchange_time_validation[counter] += 1
                 self._exchange_time_validation["last_rejection"] = "STALE_EXCHANGE_TIMESTAMP"
+                self._invalidate_rejected_order_book(event, "REJECTED_STALE_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_STALE_EXCHANGE_TIMESTAMP")
 
         research_event = event
@@ -1249,6 +1308,7 @@ class FuturesRuntime:
             observation = self.research.ingest(research_event)
             if not self.research.last_ingest_accepted:
                 self._feed_validation["malformed"] += 1
+                self._invalidate_rejected_order_book(event, "REJECTED_RESEARCH_VALIDATION")
                 return finish("REJECTED_RESEARCH_VALIDATION")
         self._feed_validation["accepted"] += 1
         self.volume_diagnostics.record(event)
@@ -2087,8 +2147,22 @@ class FuturesRuntime:
         }
         return {
             "application": "FUTURES_ONLY",
-            "finam": {"status": self._connection_status, "jwt_available": self._connected,
-                     "error": self._connection_error},
+            "finam": {
+                "status": self._connection_status,
+                "jwt_available": self._connected,
+                "error": self._connection_error,
+                "order_book_stream": {
+                    "invalidation_count": getattr(
+                        self.broker, "_order_book_stream_invalidation_count", 0
+                    ) if self.broker is not None else 0,
+                    "last_invalidation": getattr(
+                        self.broker, "_order_book_stream_invalidation_last", None
+                    ) if self.broker is not None else None,
+                    "snapshot_required": sorted(getattr(
+                        self.broker, "_order_book_snapshot_required", set()
+                    )) if self.broker is not None else [],
+                },
+            },
             "contracts": self._contract_summary(),
             "research": {
                 "enabled": self.research is not None,
