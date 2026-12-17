@@ -220,8 +220,7 @@ def test_configured_latency_waits_for_a_post_deadline_book_and_reports_actual_de
 
 
 def test_pending_latency_entry_is_cancelled_when_research_signal_is_invalidated(monkeypatch):
-    clock_values = iter((20.05, 20.2))
-    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: next(clock_values, 20.5))
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 20.0)
     worker = FuturesPaperWorker()
     calls = []
     worker.start(
@@ -306,7 +305,8 @@ def test_latency_execution_uses_latest_post_deadline_observation(monkeypatch):
 
 
 def test_changed_ready_scenario_restarts_latency_window_without_sticking_latch(monkeypatch):
-    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 20.0)
+    clock_values = iter((20.05, 20.2))
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: next(clock_values, 20.5))
     worker = FuturesPaperWorker()
     calls = []
     worker.start(

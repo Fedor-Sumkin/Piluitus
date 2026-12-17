@@ -149,3 +149,9 @@ Verification limits:
 - Runtime integration coverage now checks that partial and final exits remain pending until a post-deadline book arrives, then commit fills against that new book.
 - Worker scenario-change coverage now uses a monotonic test clock that advances consistently with provider receive timestamps.
 - Added a policy regression test ensuring fractional adverse-selection values remain rejected.
+
+## Follow-up — deterministic clocks in regression fixtures
+
+- Corrected the scenario-change latency test to advance its mocked monotonic clock only in that test (the previous edit had updated a neighboring test fixture instead).
+- The manual start/disconnect integration test now spaces its consecutive synthetic book receive timestamps so they remain strictly increasing on Windows CI runners, matching the production feed clock contract.
+- The event-acceptance assertion includes runtime diagnostics on failure, without relaxing any event validation or PAPER safety gate.

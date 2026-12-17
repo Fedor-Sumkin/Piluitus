@@ -381,7 +381,11 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     original_ingest = runtime.research.ingest
     # Refresh the executable snapshot after the startup/recovery checks above;
     # freshness is deliberately measured at the actual entry event.
-    original_ingest(_valid_book_event(time.monotonic()))
+    previous_book_event = _valid_book_event(time.monotonic())
+    original_ingest(previous_book_event)
+    # Windows monotonic clocks can have coarser observable resolution on some
+    # hosted runners; keep the two synthetic receive timestamps strictly ordered.
+    time.sleep(0.005)
 
     def controlled_ingest(event):
         original_ingest(event)
@@ -407,7 +411,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     try:
         accepted = runtime._on_market_event(_valid_book_event(time.monotonic()))
         pending_worker_status = runtime.paper_worker.status()
-        assert accepted is True, pending_worker_status
+        assert accepted is True, {"paper_worker": pending_worker_status, "runtime": runtime.status()}
         assert pending_worker_status["running"] is True, pending_worker_status
         assert pending_worker_status["counts"]["latency_pending"] == 1, pending_worker_status
         assert pending_worker_status["counts"]["signals_processed"] == 0
