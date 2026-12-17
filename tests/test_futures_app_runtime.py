@@ -51,6 +51,7 @@ def test_units_require_explicit_mapping() -> None:
             "finam_symbol": "SI-3.27@RTSX", "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION", "price_tick": "1",
+            "unit_mapping_status": "VERIFIED",
         }
     }
 

@@ -110,7 +110,9 @@ def validate_order_flow_units(
             allow_provisional
             and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
         )
-        if not book_evidence_valid:
+        if not book_evidence:
+            reasons.append("BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED")
+        elif not book_evidence_valid:
             reasons.append("BOOK_LOT_SIZE_EVIDENCE_NOT_ACCEPTED")
 
         try:
@@ -170,7 +172,9 @@ def validate_order_flow_units(
                 allow_provisional
                 and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
             )
-            if not trade_evidence_valid:
+            if not trade_evidence:
+                reasons.append("TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED")
+            elif not trade_evidence_valid:
                 reasons.append("TRADE_SIZE_MULTIPLIER_EVIDENCE_NOT_ACCEPTED")
         elif trade_evidence:
             reasons.append("TRADE_SIZE_EVIDENCE_WITHOUT_MULTIPLIER")

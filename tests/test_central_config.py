@@ -71,12 +71,18 @@ def test_futures_order_flow_units_are_not_kept_as_json_environment_string():
     assert "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON" not in values
 
 
-def test_futures_paper_is_disarmed_and_legacy_ai_settings_are_absent():
+def test_futures_paper_requires_operator_start_and_legacy_ai_settings_are_absent():
     values = json.loads((Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8"))
-    assert values["FUTURES_PAPER"]["enabled"] is False
-    assert values["FUTURES_PAPER"]["fees"] == {}
-    assert values["FUTURES_PAPER"]["execution_profiles"] == {}
-    assert values["FUTURES_PAPER"]["exit_profiles"] == {}
+    paper = values["FUTURES_PAPER"]
+    market = values["FUTURES_MARKET_DATA"]
+    assert paper["enabled"] is True
+    assert market["auto_start_paper"] is False
+    assert paper["broker_commission"]["rate"] == "0.0001"
+    assert paper["broker_commission"]["source"] == "FINAM_TARIFF_STRATEG_USER_PROVIDED"
+    for profiles in (paper["execution_profiles"], paper["exit_profiles"]):
+        assert profiles
+        assert all(profile["provisional"] is True for profile in profiles.values())
+        assert all(profile["verified"] is False for profile in profiles.values())
     assert "VLLM_ENDPOINT" not in values
     assert "PILUITUS_AI_WORKERS" not in values
     assert "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO" not in values
