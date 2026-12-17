@@ -268,3 +268,5 @@ def test_pending_latency_entry_expires_without_a_post_latency_book(monkeypatch):
     assert state["pending_entry_symbols"] == []
     assert state["counts"]["latency_expired"] == 1
     assert state["last_result"]["status"] == "ENTRY_LATENCY_EXPIRED"
+
+# Trigger full regression for PAPER entry-latency runtime diagnostics.
