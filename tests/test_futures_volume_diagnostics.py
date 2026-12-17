@@ -14,12 +14,17 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics.record({
             "event_type": "ORDER_BOOK",
             "ticker": "SiH7@RTSX",
+            "timestamp": "2026-12-17T10:00:00.123Z",
+            "sequence": 12345,
             "bid_levels": [[92000, 2], [91999, 5]],
             "ask_levels": [{"price": 92001, "size": 3}],
         })
         diagnostics.record({
             "event_type": "INSTRUMENT_TRADE",
             "ticker": "SiH7@RTSX",
+            "timestamp": "2026-12-17T10:00:00.124Z",
+            "sequence_number": 12346,
+            "trade_id": "trade-001",
             "size": "4",
         })
         result = diagnostics.diagnostics()
@@ -32,7 +37,17 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual([(x["side"], x["price"], x["level_index"]) for x in book["sample_details"]], [("BID", "91999", 1), ("ASK", "92001", 0)])
         self.assertTrue(all(x["received_at_utc"].endswith("Z") for x in book["sample_details"]))
         self.assertEqual(book["unit"], "UNVERIFIED_RAW_PROVIDER_UNITS")
+        self.assertEqual(book["events_with_provider_timestamp"], 1)
+        self.assertEqual(book["events_with_provider_sequence"], 1)
+        self.assertEqual(book["sample_details"][-1]["provider_timestamp"], "2026-12-17T10:00:00.123Z")
+        self.assertEqual(book["sample_details"][-1]["provider_timestamp_field"], "timestamp")
+        self.assertEqual(book["sample_details"][-1]["provider_sequence"], "12345")
         self.assertEqual(trade["samples"], ["4"])
+        self.assertEqual(trade["events_with_provider_timestamp"], 1)
+        self.assertEqual(trade["events_with_provider_sequence"], 1)
+        self.assertEqual(trade["events_with_trade_id"], 1)
+        self.assertEqual(trade["sample_details"][0]["trade_id"], "trade-001")
+        self.assertEqual(trade["sample_details"][0]["provider_sequence_field"], "sequence_number")
         self.assertFalse(result["feeds_into_research_or_paper"])
         self.assertEqual(
             result["timestamp_semantics"],

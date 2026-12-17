@@ -2233,3 +2233,29 @@ def test_contract_refresh_does_not_invent_exchange_fees_when_moex_values_are_mis
         pass
     else:
         raise AssertionError("missing MOEX fee data must block the contract")
+
+def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
+    runtime = FuturesRuntime()
+    captured = []
+
+    class RejectingResearch:
+        last_ingest_accepted = False
+
+        def ingest(self, event):
+            return None
+
+    runtime.research = RejectingResearch()
+    runtime.volume_diagnostics.record = lambda event: captured.append(dict(event))
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "symbol": "RIH7@RTSX",
+        "price": "100000",
+        "size": "2",
+        "trade_id": "provider-trade-42",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "received_monotonic": time.monotonic(),
+    }
+
+    assert runtime._on_market_event(event) is False
+    assert len(captured) == 1
+    assert captured[0]["trade_id"] == "provider-trade-42"

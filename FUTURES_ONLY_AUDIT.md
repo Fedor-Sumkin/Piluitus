@@ -127,3 +127,10 @@ Verification limits:
 - Added regression coverage for post-latency observation freshness and changed-scenario re-arming.
 - This does not yet add modeled latency to protective exits; exit latency remains a separately tracked execution-model limitation.
 
+## Follow-up — raw feed reconciliation evidence
+
+- Raw-volume diagnostics now retain the provider event timestamp, timestamp field, available sequence identifier and trade ID beside each quantity sample. Local receive time remains stored separately, so a provider timestamp is never confused with the local capture clock.
+- Provider metadata coverage counters are exposed per contract/feed type. Existing SQLite diagnostic rows remain readable through backward-compatible defaults.
+- Validated raw events are recorded before Research unit validation. This allows calibration evidence to accumulate for a contract whose Order Flow unit mapping is not yet configured or is deliberately rejected.
+- Raw quantities remain labelled UNVERIFIED_RAW_PROVIDER_UNITS; automatic unit inference remains disabled and PAPER remains blocked for provisional mappings.
+- Added tests for provider-field preservation and diagnostic capture when Research rejects a feed event.

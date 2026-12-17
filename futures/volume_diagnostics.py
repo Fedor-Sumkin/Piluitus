@@ -113,6 +113,45 @@ class FuturesFeedVolumeDiagnostics:
             return raw
         return self._contract_symbols.get(raw, raw)
 
+    @staticmethod
+    def _raw_provider_value(value: Any) -> str | None:
+        """Retain a bounded textual representation of a provider field."""
+        if value is None or value == "":
+            return None
+        if isinstance(value, Mapping):
+            try:
+                rendered = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True, default=str)
+            except (TypeError, ValueError):
+                rendered = str(value)
+        else:
+            rendered = str(value)
+        return rendered[:256]
+
+    @classmethod
+    def _provider_context(cls, event: Mapping[str, Any], kind: str) -> dict[str, str | None]:
+        """Capture provider clocks, sequence and trade identity without assigning units."""
+        timestamp_keys = (
+            ("order_book_timestamp", "timestamp", "datetime", "time")
+            if kind == "ORDER_BOOK"
+            else ("timestamp", "trade_timestamp", "tradeTimestamp", "datetime", "time")
+        )
+        timestamp_field = next((key for key in timestamp_keys if event.get(key) not in (None, "")), None)
+        sequence_keys = (
+            "sequence", "sequence_number", "sequenceNumber", "seqnum",
+            "seq_num", "update_id", "updateId",
+        )
+        sequence_field = next((key for key in sequence_keys if event.get(key) not in (None, "")), None)
+        trade_id = None
+        if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+            trade_id = cls._raw_provider_value(event.get("trade_id") or event.get("tradeId") or event.get("id"))
+        return {
+            "provider_timestamp": cls._raw_provider_value(event.get(timestamp_field) if timestamp_field else None),
+            "provider_timestamp_field": timestamp_field,
+            "provider_sequence": cls._raw_provider_value(event.get(sequence_field) if sequence_field else None),
+            "provider_sequence_field": sequence_field,
+            "trade_id": trade_id,
+        }
+
     def record(self, event: Mapping[str, Any]) -> None:
         if not isinstance(event, Mapping):
             return
@@ -121,6 +160,7 @@ class FuturesFeedVolumeDiagnostics:
         if not symbol or kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
             return
 
+        provider_context = self._provider_context(event, kind)
         observations: list[dict[str, Any]] = []
         if kind == "ORDER_BOOK":
             for side, field in (("BID", "bid_levels"), ("ASK", "ask_levels")):
@@ -170,10 +210,19 @@ class FuturesFeedVolumeDiagnostics:
                 "samples": deque(maxlen=self._history_limit),
                 "sample_details": deque(maxlen=self._history_limit),
                 "events_without_quantity": 0,
+                "events_with_provider_timestamp": 0,
+                "events_with_provider_sequence": 0,
+                "events_with_trade_id": 0,
                 "first_received_at_utc": None,
                 "last_received_at_utc": None,
             })
+            row.setdefault("events_with_provider_timestamp", 0)
+            row.setdefault("events_with_provider_sequence", 0)
+            row.setdefault("events_with_trade_id", 0)
             received_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            row["events_with_provider_timestamp"] += int(provider_context["provider_timestamp"] is not None)
+            row["events_with_provider_sequence"] += int(provider_context["provider_sequence"] is not None)
+            row["events_with_trade_id"] += int(provider_context["trade_id"] is not None)
             if row["first_received_at_utc"] is None:
                 row["first_received_at_utc"] = received_at
             row["last_received_at_utc"] = received_at
@@ -190,9 +239,12 @@ class FuturesFeedVolumeDiagnostics:
                 if current_max is None or number > current_max:
                     row["max_raw_quantity"] = number
                 row["samples"].append(str(number))
-                row["sample_details"].append({**observation,
+                row["sample_details"].append({
+                    **observation,
+                    **provider_context,
                     "received_at_utc": received_at,
-                    "source": str(event.get("source") or "UNKNOWN")})
+                    "source": str(event.get("source") or "UNKNOWN"),
+                })
             self._persist_row(row)
 
     def close(self) -> None:
@@ -255,6 +307,9 @@ class FuturesFeedVolumeDiagnostics:
                     "samples": list(row["samples"]),
                     "sample_details": list(row.get("sample_details", [])),
                     "events_without_quantity": row["events_without_quantity"],
+                    "events_with_provider_timestamp": row.get("events_with_provider_timestamp", 0),
+                    "events_with_provider_sequence": row.get("events_with_provider_sequence", 0),
+                    "events_with_trade_id": row.get("events_with_trade_id", 0),
                     "first_received_at_utc": row["first_received_at_utc"],
                     "last_received_at_utc": row["last_received_at_utc"],
                 })

@@ -1340,6 +1340,10 @@ class FuturesRuntime:
                 self._invalidate_rejected_order_book(event, "REJECTED_STALE_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_STALE_EXCHANGE_TIMESTAMP")
 
+        # Capture validated raw feed quantities before Research interprets them.
+        # This preserves reconciliation evidence when units are not configured.
+        self.volume_diagnostics.record(event)
+
         research_event = event
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
@@ -1351,7 +1355,6 @@ class FuturesRuntime:
                 self._invalidate_rejected_order_book(event, "REJECTED_RESEARCH_VALIDATION")
                 return finish("REJECTED_RESEARCH_VALIDATION")
         self._feed_validation["accepted"] += 1
-        self.volume_diagnostics.record(event)
         if observation is not None:
             self.diagnostics.record(observation)
             self.research_journal.record_strategy_decision(observation)
