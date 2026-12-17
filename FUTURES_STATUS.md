@@ -148,7 +148,11 @@ Exchange-calendar context:
 
 Verification:
 - Added regression coverage for mixed TRADE / non-TRADE schedules, absent session types, no-trade schedules and runtime exclusion diagnostics.
-- Full regression / smoke CI results are recorded after the package commit below.
+- GitHub Actions run `50064979360` (#2165), commit `8965de403489d1061e9f293de8f9b26029ecb991`: **success** for both jobs.
+- Full non-legacy regression: **1,122 passed, 27 legacy tests deselected, 1 warning, 91 subtests passed in 75.70 seconds**.
+- Smoke suite: **368 passed, 781 deselected, 1 warning in 15.66 seconds**.
+- Dependency consistency and Futures runtime compilation passed.
+- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
 - Actual live Finam schedule payloads, selected contract metadata, account tariff and current MOEX ISS values still require operator verification on **18 December 2026**. No live order route is enabled.
 
 Conditional completion: implementation is complete once CI is green; live contract/session/fee acceptance remains pending the connected Finam check on 18 December 2026.
