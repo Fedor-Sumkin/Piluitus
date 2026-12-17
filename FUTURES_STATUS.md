@@ -9,7 +9,8 @@ Purpose: dedicated Finam/MOEX futures scalping agent with local PAPER execution;
 - Commit `771e38d964bb91dc29a62b5f5befd4fcd787f8b6`: aligned unit-evidence error codes and tests with the guarded manual PAPER configuration.
 - GitHub Actions run `50041400355` (#2153): **success**.
 - Baseline before test-taxonomy changes: **1,136 passed, 1 warning, 91 subtests passed in 58.81 seconds**.
-- GitHub Actions run `50043433077` (#2154): first smoke design **success**, 755 passed, 381 deselected, 34 subtests passed in 42.13 seconds. The first selection was still too broad and has since been narrowed to critical tests from large modules.
+- GitHub Actions run `50043433077` (#2154): first smoke design **success**, 755 passed, 381 deselected, 34 subtests passed in 42.13 seconds; this selection was superseded because it was too broad.
+- GitHub Actions run `50043937135` (#2155), commit `bb58a44b2372fe6f60e9c43c255f516325ebbdff`: narrowed smoke **success**, **356 passed, 780 deselected, 1 warning in 20.80 seconds**. The selected set includes all tests in small critical modules plus explicit safety-critical cases from large runtime, market-data and ledger modules. This is approximately 65% faster than the previous full pytest baseline by test-step duration.
 - Repository inventory on `futures`: **65 Python test modules**.
 - 41 modules use the `test_futures_*` prefix. Finam-specific tests overlap with that set.
 - No test module is explicitly named for stock scalping. Historical equity tickers occur in generic compatibility fixtures; those alone do not make a test a stock-strategy test.
@@ -83,8 +84,7 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 
 ## Next priorities
 
-1. Confirm the narrowed smoke suite result and record its actual case count and duration.
-2. Run the complete non-legacy regression suite on a PR or manual workflow dispatch; record the duration report.
-3. Review the duration report; move genuinely slow external/integration scenarios to a dedicated slow lane only where deterministic smoke coverage remains.
-4. Revisit the quarantined compatibility suite only when Telegram/Redis integration is resumed or its legacy code is removed.
-5. Continue Futures market-data reliability, portfolio reconciliation and PAPER acceptance work.
+1. Run the complete non-legacy regression suite on a PR or manual workflow dispatch; record its duration report. The last full run before the taxonomy changes was green.
+2. Review the duration report; move genuinely slow external/integration scenarios to a dedicated slow lane only where deterministic smoke coverage remains.
+3. Revisit the quarantined compatibility suite only when Telegram/Redis integration is resumed or its legacy code is removed.
+4. Continue Futures market-data reliability, portfolio reconciliation and PAPER acceptance work.
