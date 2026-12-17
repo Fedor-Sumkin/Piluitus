@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -381,7 +382,17 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     # Refresh the executable snapshot after the startup/recovery checks above;
     # freshness is deliberately measured at the actual entry event.
     original_ingest(_valid_book_event(time.monotonic()))
-    runtime.research.ingest = lambda _event: observation
+
+    def controlled_ingest(event):
+        original_ingest(event)
+        book = runtime.research.latest_book(symbol)
+        return replace(
+            observation,
+            received_monotonic=float(event["received_monotonic"]),
+            book_received_monotonic=book.received_monotonic if book is not None else None,
+        )
+
+    runtime.research.ingest = controlled_ingest
     processor_errors = []
     original_processor = runtime.paper_worker._processor
 
@@ -395,8 +406,18 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     runtime.paper_worker._processor = capture_processor_error
     try:
         runtime._on_market_event(_valid_book_event(time.monotonic()))
+        pending_worker_status = runtime.paper_worker.status()
+        assert pending_worker_status["counts"]["latency_pending"] == 1
+        assert pending_worker_status["counts"]["signals_processed"] == 0
+        assert pending_worker_status["pending_entry_symbols"] == [symbol]
+
+        # A second market-data snapshot after the configured 5 ms deadline is
+        # required before the local simulator may fill the order.
+        time.sleep(0.01)
+        runtime._on_market_event(_valid_book_event(time.monotonic()))
         first_worker_status = runtime.paper_worker.status()
         assert first_worker_status["counts"]["signals_processed"] == 1
+        assert first_worker_status["counts"]["latency_executed"] == 1
         assert not processor_errors, processor_errors
         assert first_worker_status["last_result"]["status"] in {
             "PAPER_FILLED", "PAPER_PARTIAL_CANCELLED",
@@ -1524,23 +1545,16 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         },
     })()
 
-    # Windows CI clocks can expose coarse wall/monotonic resolution. Keep
-    # both feed sequence watermarks deterministic while preserving realistic age.
-    # Keep the first synthetic event slightly behind the wall/monotonic
-    # clocks: readiness correctly rejects future-dated feed observations.
-    event_received = time.monotonic() - 0.1
-    event_time = datetime.now(timezone.utc) - timedelta(milliseconds=100)
-    event_index = 0
-
+    # Each synthetic update carries its own receive clocks. The clocks are
+    # sampled immediately before delivery, so the latency worker can compare
+    # the post-deadline book with its monotonic deadline deterministically.
     def book_event(bids, asks):
-        nonlocal event_index
-        event_index += 1
         return {
             "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
             "bid_levels": bids, "ask_levels": asks, "book_valid": True,
-            "received_monotonic": event_received + event_index * 0.01,
+            "received_monotonic": time.monotonic(),
             "order_book_timestamp": (
-                event_time + timedelta(milliseconds=event_index * 10)
+                datetime.now(timezone.utc) - timedelta(milliseconds=1)
             ).isoformat(),
         }
 
@@ -1568,12 +1582,23 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
 
     def controlled_ingest(event):
         original_ingest(event)
-        return observation
+        book = runtime.research.latest_book(symbol)
+        return replace(
+            observation,
+            received_monotonic=float(event["received_monotonic"]),
+            book_received_monotonic=book.received_monotonic if book is not None else None,
+        )
 
     runtime.research.ingest = controlled_ingest
     try:
-        # Entry: four contracts are filled at the same tick-aligned ask.
+        # The first snapshot stages an entry. A second fresh snapshot after
+        # the configured 5 ms latency deadline permits the simulated fill.
         runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        assert runtime.paper_worker.status()["counts"]["latency_pending"] == 1
+        time.sleep(0.01)
+        runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+        # Entry: four contracts are filled at the same tick-aligned ask.
         position = runtime.paper_state.get_position(symbol)
         assert position is not None
         assert position.side == "BUY"

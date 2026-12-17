@@ -241,6 +241,8 @@ class FuturesPaperWorker:
                 management_error is not None
                 or managed_status not in {"NO_OPEN_POSITION", "MANAGED"}
             ):
+                if management_error is None:
+                    self._counts["entry_blocked_by_position_manager"] += 1
                 if pending is not None:
                     self._pending_entries.pop(symbol, None)
                     self._counts["latency_cancelled"] += 1
