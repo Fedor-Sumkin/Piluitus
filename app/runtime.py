@@ -1991,10 +1991,7 @@ class FuturesRuntime:
                 "sample_number": sample_number,
                 "observed_at": observed_at.isoformat(),
                 "run_started_at": monitor_status.get("started_at"),
-                "elapsed_sec": round(
-                    max(0.0, now_monotonic - float(self._paper_soak_monitor._started_monotonic or now_monotonic)),
-                    3,
-                ),
+                "elapsed_sec": monitor_status.get("elapsed_sec", 0.0),
                 "symbols": sorted(selected_symbols),
                 "contract_readiness": {
                     "status": readiness.get("status"),
