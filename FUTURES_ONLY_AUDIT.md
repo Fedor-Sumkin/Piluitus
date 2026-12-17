@@ -142,3 +142,5 @@ Verification limits:
 - Pending latency intent survives restart, but its monotonic deadline is re-based to the new process generation and a fresh post-restart book is required before execution.
 - Exit execution reports retain configured and observed latency plus adverse-selection and slippage inputs.
 - Added regression tests for no fill on a pre-deadline book, post-deadline execution costs, and safe restart recovery.
+
+<!-- regression-only CI trigger; no runtime behavior change -->
