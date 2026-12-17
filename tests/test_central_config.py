@@ -124,6 +124,8 @@ def test_futures_runtime_tuning_and_account_mode_are_explicit_in_central_config(
     assert values["FINAM_WS_PING_INTERVAL_SEC"] == "20"
     assert values["FINAM_WS_PING_TIMEOUT_SEC"] == "30"
     assert values["FINAM_ACCOUNT_ID"] == ""
+    assert values["APP_HOST"] == "127.0.0.1"
+    assert config.Settings.APP_HOST == "127.0.0.1"
     assert values["FUTURES_FINAM_DEMO"] is False
     assert "FINAM_DEMO" not in values
     assert "FINAM_METADATA_REQUEST_INTERVAL_SEC" not in values

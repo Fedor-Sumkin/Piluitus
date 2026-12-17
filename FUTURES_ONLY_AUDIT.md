@@ -68,3 +68,22 @@ CI validates deterministic behavior, not provider availability. The deployed age
 - `1107 passed, 1 warning, 91 subtests passed`
 
 The cleanup commit and its CI result are recorded in the subsequent audit update.
+
+
+## Final pre-PAPER code audit — 17 December 2026
+
+Audit scope: Futures branch head `368e1372e3202f0241770016a4c4ce1acbf96e9a`; application entry point, Finam client boundaries, market-data parser, runtime imports, core Futures modules, central configuration and CI selectors.
+
+Cleanup and hardening applied:
+- Changed the default web bind from `0.0.0.0` to `127.0.0.1`; the operator console is local-only by default.
+- Added HTTP middleware that rejects cross-site and mismatched-Origin state-changing requests.
+- Added smoke coverage for the Origin guard, loopback configuration and the invariant that importing the Futures runtime does not load the dormant `exchange.finam_market_stream` module.
+
+Intentionally retained:
+- The old `FinamMarketStreamMixin` source remains an isolated compatibility module. `FinamBrokerClient` does not inherit it; the Futures stream lifecycle is owned by `FuturesMarketDataManager` and the Futures runtime import path does not load the old mixin.
+- Telegram/Redis compatibility modules and their dependencies remain dormant for the deferred Telegram integration; they are not required to start the Futures-only app.
+- No contract volume multiplier, tick value, execution profile or trading calendar was made more permissive or guessed during this cleanup.
+
+Verification limits:
+- The push CI workflow runs the mandatory Futures smoke lane. The full non-legacy regression is configured for workflow dispatch, pull requests and nightly runs; it is not part of ordinary push CI.
+- A green smoke run does not replace a connected Finam session check or the continuous PAPER soak.

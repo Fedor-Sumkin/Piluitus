@@ -132,7 +132,7 @@ LOG_REDACT_PROJECT_PATH = str(_get_config_value("PILUITUS_LOG_REDACT_PROJECT_PAT
 class Settings:
     """Futures runtime settings; Redis values remain optional legacy defaults."""
 
-    APP_HOST = str(_get_config_value("APP_HOST", "0.0.0.0"))
+    APP_HOST = str(_get_config_value("APP_HOST", "127.0.0.1"))
     APP_PORT = int(_get_config_value("APP_PORT", "5813"))
     RELOAD = False
     # Keep compatibility consumers aligned with the single Futures account-mode setting.

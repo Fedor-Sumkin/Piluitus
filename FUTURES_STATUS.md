@@ -89,6 +89,7 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 ## Centralized Futures configuration
 
 - `config/settings.json` is the tracked source of truth for non-secret Futures parameters. The ignored `config/settings.local.json` is available for machine-specific overrides such as an account selector; it is not committed. Ordinary environment variables do not override these JSON settings.
+- The operator console binds to `127.0.0.1:5813` by default rather than all network interfaces. Local browser access is `http://127.0.0.1:5813`; cross-origin state-changing HTTP requests are rejected by the app middleware.
 - The Futures app needs only `FINAM_TOKEN` in `.env`. Environment variables are reserved for secrets/tokens/passwords; non-secret tuning belongs in JSON. Finam uses the API token to issue a temporary JWT; a Finam personal-account password and Redis password are not required by the Futures runtime.
 - `FUTURES_FINAM_DEMO=false` selects the production Finam account/data context. It does **not** enable live order routing: PAPER remains a local simulator and both broker-routing safety flags remain false.
 - `FINAM_ACCOUNT_ID` is optional and empty by default. The runtime first discovers the authorized account IDs from token session details and selects only an unambiguous account matching the configured production/demo mode. Only when multiple eligible accounts cannot be resolved should an account ID be placed in the ignored `config/settings.local.json`, not in `.env`.

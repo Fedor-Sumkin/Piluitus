@@ -52,6 +52,7 @@ SMOKE_TESTS = {
         "test_paper_readiness_is_blocked_until_live_market_feed_is_healthy",
         "test_runtime_session_refresh_reports_non_trade_finam_intervals",
         "test_runtime_status_exposes_automation_task_and_operational_log_health",
+        "test_http_api_rejects_cross_site_state_changes",
     },
     "test_futures_contract_registry.py": {
         "test_registry_blocks_unknown_tick_value_margin_and_last_trade_date",

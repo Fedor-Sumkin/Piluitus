@@ -2035,3 +2035,39 @@ def test_runtime_status_exposes_automation_task_and_operational_log_health(tmp_p
     assert isinstance(logs["healthy"], bool)
     assert logs["expected_stream_count"] == 2
     assert isinstance(logs["streams"], list)
+
+
+
+def test_http_api_rejects_cross_site_state_changes():
+    from fastapi.testclient import TestClient
+
+    class StubRuntime:
+        async def startup(self):
+            return {}
+
+        async def close(self):
+            return None
+
+        def stop_paper(self):
+            return {"status": "DISARMED"}
+
+    app = create_app(runtime_factory=StubRuntime)
+    with TestClient(app) as client:
+        rejected = client.post(
+            "/api/v1/futures/paper/stop",
+            headers={
+                "Origin": "https://untrusted.example",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+        assert rejected.status_code == 403
+
+        accepted = client.post(
+            "/api/v1/futures/paper/stop",
+            headers={
+                "Origin": "http://testserver",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        assert accepted.status_code == 200
+        assert accepted.json()["status"] == "DISARMED"

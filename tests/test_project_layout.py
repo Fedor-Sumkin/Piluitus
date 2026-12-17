@@ -108,7 +108,8 @@ def test_futures_runtime_does_not_import_dormant_telegram_or_legacy_redis_storag
         "import app.runtime; "
         "assert 'interface.tg_bot' not in sys.modules; "
         "assert 'interface.telegram_runtime' not in sys.modules; "
-        "assert 'storage.db_manager' not in sys.modules"
+        "assert 'storage.db_manager' not in sys.modules; "
+        "assert 'exchange.finam_market_stream' not in sys.modules"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
