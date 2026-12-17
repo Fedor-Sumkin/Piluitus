@@ -1389,3 +1389,5 @@ def test_exit_latency_is_rebased_after_process_restart(tmp_path):
     assert executed["status"] == "EXIT_FILLED"
     assert executed["average_price"] == "86"
     assert store.get_position(spec.symbol) is None
+
+# Full-regression CI trigger only; behavior unchanged.
