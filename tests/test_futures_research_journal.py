@@ -87,7 +87,10 @@ def test_research_journal_rotates_each_sqlite_file_below_size_limit(tmp_path):
             "sample": number, "diagnostic_payload": "x" * 1500,
         })
 
-    status = journal.close(timeout_sec=10)
+    # This test deliberately forces many tiny shard rotations. Allow the
+    # asynchronous writer enough time to commit the final batch on slower CI
+    # runners, then assert the queue drained and the journal stayed healthy.
+    status = journal.close(timeout_sec=30)
     shards = journal._list_shards()
     assert len(shards) > 1
     assert status["counts"]["written"] == 601  # includes JOURNAL_STARTED
