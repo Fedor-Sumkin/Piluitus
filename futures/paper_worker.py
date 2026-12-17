@@ -272,16 +272,23 @@ class FuturesPaperWorker:
                 self._ready_latch.discard(symbol)
                 return None
 
-            if pending is not None:
-                if self._scenario_signature(observation) != pending["scenario_signature"]:
-                    self._pending_entries.pop(symbol, None)
-                    self._counts["latency_cancelled"] += 1
-                    self._last_result = {
-                        "symbol": symbol, "status": "ENTRY_CANCELLED_AFTER_LATENCY_WAIT",
-                        "reasons": ["RESEARCH_SCENARIO_CHANGED_DURING_LATENCY_WAIT"],
-                    }
-                    return None
+            if (
+                pending is not None
+                and self._scenario_signature(observation) != pending["scenario_signature"]
+            ):
+                # A still-READY but materially changed setup is a new signal episode.
+                # Cancel the old latency window, then let this observation stage a
+                # fresh pending entry instead of leaving the symbol latched forever.
+                self._pending_entries.pop(symbol, None)
+                self._counts["latency_cancelled"] += 1
+                self._ready_latch.discard(symbol)
+                self._last_result = {
+                    "symbol": symbol, "status": "ENTRY_CANCELLED_AFTER_LATENCY_WAIT",
+                    "reasons": ["RESEARCH_SCENARIO_CHANGED_DURING_LATENCY_WAIT"],
+                }
+                pending = None
 
+            if pending is not None:
                 elapsed = current_received - pending["created_monotonic"]
                 if not isfinite(elapsed) or elapsed < 0:
                     self._pending_entries.pop(symbol, None)
@@ -313,7 +320,7 @@ class FuturesPaperWorker:
                 ))
                 self._pending_entries.pop(symbol, None)
                 enriched = replace(
-                    pending["observation"],
+                    observation,
                     signal_time=pending["signal_time"],
                     execution_latency_ms=actual_latency_ms,
                     requested_execution_latency_ms=pending["requested_latency_ms"],
@@ -346,7 +353,6 @@ class FuturesPaperWorker:
                     return None
                 timeout_sec = max(1.5, float(requested_latency_ms) * 0.003)
                 self._pending_entries[symbol] = {
-                    "observation": observation,
                     "created_monotonic": decision_monotonic,
                     "deadline_monotonic": decision_monotonic + float(requested_latency_ms) / 1000.0,
                     "timeout_sec": timeout_sec,

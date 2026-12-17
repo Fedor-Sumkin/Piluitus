@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from futures.paper_worker import FuturesPaperWorker
+from types import SimpleNamespace
 
 
 def obs(status="SHADOW_READY", symbol="SI-3.27@RTSX"):
@@ -268,3 +269,82 @@ def test_pending_latency_entry_expires_without_a_post_latency_book(monkeypatch):
     assert state["pending_entry_symbols"] == []
     assert state["counts"]["latency_expired"] == 1
     assert state["last_result"]["status"] == "ENTRY_LATENCY_EXPIRED"
+
+def test_latency_execution_uses_latest_post_deadline_observation(monkeypatch):
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 10.0)
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True, readiness=ready(),
+        processor=lambda item: calls.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    initial = FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "INITIAL_SIGNAL", 8,
+        None, None, SimpleNamespace(setup="BREAKOUT", direction="BUY"),
+        received_monotonic=10.0, book_received_monotonic=10.0,
+    )
+    assert worker.process_observation(initial)["status"] == "ENTRY_PENDING_LATENCY"
+
+    latest = FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "LATEST_POST_LATENCY_BOOK", 11,
+        None, None, SimpleNamespace(setup="BREAKOUT", direction="BUY"),
+        received_monotonic=10.31, book_received_monotonic=10.31,
+    )
+    result = worker.process_observation(latest)
+
+    assert result["status"] == "PAPER_FILLED"
+    assert len(calls) == 1
+    assert calls[0].reason == "LATEST_POST_LATENCY_BOOK"
+    assert calls[0].closed_bar_count == 11
+    assert calls[0].signal_time is not None
+    assert calls[0].requested_execution_latency_ms == Decimal("250")
+    assert Decimal("300") < calls[0].execution_latency_ms < Decimal("320")
+
+
+def test_changed_ready_scenario_restarts_latency_window_without_sticking_latch(monkeypatch):
+    monkeypatch.setattr("futures.paper_worker.time.monotonic", lambda: 20.0)
+    worker = FuturesPaperWorker()
+    calls = []
+    worker.start(
+        armed=True, readiness=ready(),
+        processor=lambda item: calls.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda x: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    first = FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "OLD_SETUP", 8,
+        None, None, SimpleNamespace(setup="BREAKOUT", direction="BUY"),
+        received_monotonic=20.0, book_received_monotonic=20.0,
+    )
+    assert worker.process_observation(first)["status"] == "ENTRY_PENDING_LATENCY"
+
+    replacement = FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "REPLACEMENT_SETUP", 9,
+        None, None, SimpleNamespace(setup="PULLBACK", direction="SELL"),
+        received_monotonic=20.1, book_received_monotonic=20.1,
+    )
+    assert worker.process_observation(replacement)["status"] == "ENTRY_PENDING_LATENCY"
+    state = worker.status()
+    assert state["counts"]["latency_cancelled"] == 1
+    assert state["counts"]["latency_pending"] == 2
+    assert state["pending_entry_symbols"] == ["SI-3.27@RTSX"]
+
+    post_deadline = FuturesResearchObservation(
+        "SI-3.27@RTSX", "SHADOW_READY", "LATEST_REPLACEMENT_BOOK", 10,
+        None, None, SimpleNamespace(setup="PULLBACK", direction="SELL"),
+        received_monotonic=20.31, book_received_monotonic=20.31,
+    )
+    result = worker.process_observation(post_deadline)
+
+    assert result["status"] == "PAPER_FILLED"
+    assert len(calls) == 1
+    assert calls[0].reason == "LATEST_REPLACEMENT_BOOK"
+    assert calls[0].scenario.setup == "PULLBACK"
+    assert calls[0].scenario.direction == "SELL"
+    assert worker.status()["counts"]["latency_executed"] == 1
+    assert worker.status()["pending_entry_symbols"] == []
+

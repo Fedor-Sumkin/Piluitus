@@ -119,3 +119,11 @@ Verification limits:
 - Execution reports distinguish measured `latency_ms` from configured `configured_latency_ms`. Both values are persisted for ledger recovery and surfaced in the worker's last result.
 - This change models **entry latency** only. The exit manager still evaluates and executes on the current accepted book; delayed protective exits remain a separate required improvement before PAPER performance can be considered execution-calibrated.
 - No blocking sleep or wait is used in the market-data event handler.
+
+## Follow-up — PAPER entry latency signal freshness
+
+- Fixed delayed entry processing to execute against the latest post-deadline Research observation, not the stale observation captured when the latency timer began. The original signal timestamp and configured latency remain attached to the candidate.
+- When a signal remains SHADOW_READY but its setup/direction changes during the latency window, the previous pending entry is cancelled and the changed setup is allowed to start a new latency window. This avoids leaving the symbol stuck behind the old ready latch.
+- Added regression coverage for post-latency observation freshness and changed-scenario re-arming.
+- This does not yet add modeled latency to protective exits; exit latency remains a separately tracked execution-model limitation.
+
