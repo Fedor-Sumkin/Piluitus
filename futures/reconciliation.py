@@ -40,6 +40,9 @@ class FuturesAccountSnapshot:
     reasons: tuple[str, ...] = ()
     # Set only by a provider adapter that queried both resources under one account-scoped ID.
     account_id: str | None = None
+    excluded_position_count: int = 0
+    excluded_order_count: int = 0
+    excluded_mics: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

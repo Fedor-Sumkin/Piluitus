@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from collections.abc import Iterable
 from typing import Any
 
 from futures.reconciliation import (
@@ -75,6 +76,38 @@ def _integer_quantity(value: Any, field: str, *, allow_zero: bool = True) -> int
     if amount != amount.to_integral_value() or amount < 0 or (not allow_zero and amount == 0):
         raise FinamSnapshotError(f"{field}_NOT_INTEGER_CONTRACTS")
     return int(amount)
+
+
+def _exact_finam_symbol(value: Any, field: str) -> tuple[str, str]:
+    """Require the full Finam ticker@MIC identity for account positions/orders."""
+    symbol = str(value or "").strip().upper()
+    if symbol.count("@") != 1 or any(character.isspace() for character in symbol):
+        raise FinamSnapshotError(f"{field}_MIC_REQUIRED")
+    ticker, mic = symbol.split("@", 1)
+    if not ticker or not mic:
+        raise FinamSnapshotError(f"{field}_MIC_REQUIRED")
+    return symbol, mic
+
+
+def _allowed_mic_set(values: Iterable[str]) -> frozenset[str]:
+    if isinstance(values, str):
+        raw_values = (values,)
+    else:
+        try:
+            raw_values = tuple(values)
+        except TypeError:
+            raise FinamSnapshotError("ALLOWED_MICS_INVALID") from None
+    normalized = set()
+    for raw in raw_values:
+        if not isinstance(raw, str):
+            raise FinamSnapshotError("ALLOWED_MICS_INVALID")
+        value = raw.strip().upper()
+        if not value or any(character.isspace() for character in value):
+            raise FinamSnapshotError("ALLOWED_MICS_INVALID")
+        normalized.add(value)
+    if not normalized:
+        raise FinamSnapshotError("ALLOWED_MICS_REQUIRED")
+    return frozenset(normalized)
 
 
 def _unwrap(payload: dict[str, Any]) -> dict[str, Any]:
@@ -179,6 +212,7 @@ def build_finam_account_snapshot(
     orders_payload: dict[str, Any],
     observed_at: datetime | None = None,
     account_id: str | None = None,
+    allowed_mics: Iterable[str] = ("RTSX",),
 ) -> FuturesAccountSnapshot:
     """Normalize documented Finam GetAccount/GetOrders responses.
 
@@ -191,6 +225,7 @@ def build_finam_account_snapshot(
     scoped_account_id = str(account_id or "").strip() or None
     if account_id is not None and scoped_account_id is None:
         raise FinamSnapshotError("ACCOUNT_ID_REQUIRED")
+    allowed = _allowed_mic_set(allowed_mics)
 
     if scoped_account_id is not None:
         scope_reasons = _account_scope_reasons(
@@ -233,13 +268,20 @@ def build_finam_account_snapshot(
     seen_order_ids: set[str] = set()
     complete = True
     reasons: list[str] = []
+    excluded_position_count = 0
+    excluded_order_count = 0
+    excluded_mics: set[str] = set()
 
     try:
         for raw in raw_positions:
             if not isinstance(raw, dict):
                 raise FinamSnapshotError("POSITION_RECORD_INVALID")
-            symbol = str(raw.get("symbol") or "").strip().upper()
-            if not symbol or symbol in signed_positions:
+            symbol, mic = _exact_finam_symbol(raw.get("symbol"), "POSITION_SYMBOL")
+            if mic not in allowed:
+                excluded_position_count += 1
+                excluded_mics.add(mic)
+                continue
+            if symbol in signed_positions:
                 raise FinamSnapshotError("POSITION_SYMBOL_MISSING_OR_DUPLICATE")
             signed = _decimal_field(raw.get("quantity"), "POSITION_QUANTITY")
             if signed != signed.to_integral_value():
@@ -252,8 +294,12 @@ def build_finam_account_snapshot(
             order = raw.get("order")
             if not isinstance(order, dict):
                 raise FinamSnapshotError("ORDER_BODY_MISSING")
+            symbol, mic = _exact_finam_symbol(order.get("symbol"), "ORDER_SYMBOL")
+            if mic not in allowed:
+                excluded_order_count += 1
+                excluded_mics.add(mic)
+                continue
             order_id = str(raw.get("order_id") or "").strip()
-            symbol = str(order.get("symbol") or "").strip().upper()
             side = _SIDE_MAP.get(str(order.get("side") or "").upper())
             status_raw = str(raw.get("status") or "").upper()
             status_info = _ORDER_STATUS_MAP.get(status_raw)
@@ -310,6 +356,9 @@ def build_finam_account_snapshot(
         orders=tuple(normalized_orders),
         reasons=tuple(reasons),
         account_id=scoped_account_id,
+        excluded_position_count=excluded_position_count,
+        excluded_order_count=excluded_order_count,
+        excluded_mics=tuple(sorted(excluded_mics)),
     )
 
 
@@ -317,6 +366,7 @@ async def fetch_finam_account_snapshot(
     *,
     client: Any,
     account_id: str,
+    allowed_mics: Iterable[str] = ("RTSX",),
 ) -> FuturesAccountSnapshot:
     """Fetch account and orders only under the selected account's current JWT session."""
     account = str(account_id or "").strip()
@@ -414,6 +464,7 @@ async def fetch_finam_account_snapshot(
         orders_payload=orders_payload,
         observed_at=observed_at,
         account_id=account,
+        allowed_mics=allowed_mics,
     )
 
 

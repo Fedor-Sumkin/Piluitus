@@ -499,3 +499,62 @@ def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(
             await runtime.close()
 
     asyncio.run(scenario())
+
+
+
+def test_runtime_reconciliation_excludes_non_futures_market_positions_and_orders(tmp_path):
+    class MixedMarketFinam(FakeFinam):
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-ACCOUNT"
+            return {
+                "positions": [
+                    {"symbol": "SBER@MISX", "quantity": {"value": "50"}},
+                ],
+            }
+
+        async def get_orders(self, account_id):
+            assert account_id == "DEMO-ACCOUNT"
+            return {
+                "orders": [{
+                    "order_id": "equity-order",
+                    "status": "ORDER_STATUS_UNKNOWN",
+                    "order": {
+                        "symbol": "SBER@MISX",
+                        "side": "SIDE_BUY",
+                        "quantity": {"value": "10"},
+                    },
+                }],
+            }
+
+    async def scenario():
+        runtime = FuturesRuntime(
+            allowed_mics=("RTSX",),
+            market_data_config={
+                "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+                "diagnostics_storage_path": "",
+            },
+        )
+        runtime.broker = MixedMarketFinam()
+        runtime._connected = True
+        before = runtime.paper_state.export_state()
+        try:
+            result = await runtime.reconcile_account()
+            assert result["status"] == "CONSISTENT"
+            assert result["trusted"] is True
+            assert result["consistent"] is True
+            assert result["snapshot_complete"] is True
+            assert result["account_scope"] == "MATCHED"
+            assert result["allowed_mics"] == ["RTSX"]
+            assert result["positions_count"] == 0
+            assert result["orders_count"] == 0
+            assert result["excluded_non_futures_position_count"] == 1
+            assert result["excluded_non_futures_order_count"] == 1
+            assert result["excluded_non_futures_mics"] == ["MISX"]
+            assert runtime.paper_state.export_state() == before
+            assert result["read_only"] is True
+            assert result["state_repair_performed"] is False
+            assert result["order_actions_performed"] is False
+        finally:
+            await runtime.close()
+
+    asyncio.run(scenario())

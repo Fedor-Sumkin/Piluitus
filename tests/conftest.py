@@ -27,6 +27,11 @@ SMOKE_MODULES = {
 
 # Large modules contribute selected safety-critical scenarios to the fast lane.
 SMOKE_TESTS = {
+    "test_futures_finam_account.py": {
+        "test_non_futures_mic_positions_and_orders_are_excluded_from_futures_snapshot",
+        "test_unqualified_finam_position_symbol_fails_closed",
+        "test_unqualified_finam_order_symbol_fails_closed",
+    },
     "test_futures_app_runtime.py": {
         "test_runtime_starts_disarmed_without_network_or_worker",
         "test_finam_auth_is_explicit_and_does_not_enable_paper",

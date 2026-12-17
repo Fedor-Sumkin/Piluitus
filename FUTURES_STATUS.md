@@ -110,10 +110,21 @@ Verification:
 
 Acceptance still pending: validate the resulting feed health and recovery behavior on a real connected Finam session. Green CI does not verify broker delivery, broker-side subscription acknowledgements or exchange clock quality.
 
+## PAPER ↔ Finam account reconciliation — package 2
+
+Implementation in progress on the active `futures` branch.
+
+- The Finam account response includes open positions plus theoretical exposure from active unfilled orders; the adapter subtracts the remaining quantity of each recognized active order before comparing positions.
+- This package hardens the scope to the configured Futures MIC allowlist. Positions and orders from other explicit MICs (for example `MISX`) are counted as excluded and do not create false Futures mismatches.
+- A position/order without a full `SYMBOL@MIC` is not assigned a venue by inference; it makes the snapshot incomplete and blocks a trusted comparison.
+- Local PAPER state remains read-only during reconciliation. No broker order is submitted, cancelled or repaired; only reconciliation history is written.
+- Account discovery is single-account only. The GetAccount/GetOrders pair is pinned to one authenticated JWT session, and declared account identities must agree with the selected account.
+- Full regression and smoke results for this package will be recorded after CI.
+
 ## Next priorities
 
-1. Complete the real-Finam acceptance check for package 1: verify both subscriptions, fresh book/trade timestamps, controlled recovery after a rejected/stale book and per-symbol health in the runtime dashboard.
-2. Then move to priority 2: read-only virtual PAPER portfolio vs broker snapshot reconciliation, mismatch persistence and recovery safety.
+1. Package 1 is conditionally complete: run the real-Finam feed/recovery acceptance check when local PC access is available.
+2. Finish package 2: verify scoped account snapshots and mismatch persistence on a real Finam account; confirm how the selected Futures account is represented.
 3. Continue to priority 3: exact contracts, exchange sessions and fee/margin economics.
 4. Perform the final PAPER readiness audit only after the above gates are complete.
 5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.

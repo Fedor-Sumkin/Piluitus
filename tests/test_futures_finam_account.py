@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from futures.finam_account import (
     FinamSnapshotError,
     build_finam_account_snapshot,
@@ -11,8 +13,8 @@ def test_finam_snapshot_removes_theoretical_remaining_active_order_quantity():
     snapshot = build_finam_account_snapshot(
         account_payload={
             "positions": [
-                {"symbol": "Si-3.27", "quantity": {"value": "5"}},
-                {"symbol": "RI-3.27", "quantity": {"value": "-4"}},
+                {"symbol": "SI-3.27@RTSX", "quantity": {"value": "5"}},
+                {"symbol": "RI-3.27@RTSX", "quantity": {"value": "-4"}},
             ]
         },
         orders_payload={
@@ -20,7 +22,7 @@ def test_finam_snapshot_removes_theoretical_remaining_active_order_quantity():
                 {
                     "order_id": "buy-1",
                     "status": "ORDER_STATUS_PARTIALLY_FILLED",
-                    "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "3"}},
+                    "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "3"}},
                     "initial_quantity": {"value": "3"},
                     "executed_quantity": {"value": "1"},
                     "remaining_quantity": {"value": "2"},
@@ -28,7 +30,7 @@ def test_finam_snapshot_removes_theoretical_remaining_active_order_quantity():
                 {
                     "order_id": "sell-1",
                     "status": "ORDER_STATUS_NEW",
-                    "order": {"symbol": "RI-3.27", "side": "SIDE_SELL", "quantity": {"value": "1"}},
+                    "order": {"symbol": "RI-3.27@RTSX", "side": "SIDE_SELL", "quantity": {"value": "1"}},
                     "initial_quantity": {"value": "1"},
                     "executed_quantity": {"value": "0"},
                     "remaining_quantity": {"value": "1"},
@@ -40,8 +42,8 @@ def test_finam_snapshot_removes_theoretical_remaining_active_order_quantity():
 
     assert snapshot.complete is True
     assert [(p.symbol, p.side, p.quantity) for p in snapshot.positions] == [
-        ("RI-3.27", "SELL", 3),
-        ("SI-3.27", "BUY", 3),
+        ("RI-3.27@RTSX", "SELL", 3),
+        ("SI-3.27@RTSX", "BUY", 3),
     ]
     assert len(snapshot.orders) == 2
     assert snapshot.orders[0].status == "PARTIAL"
@@ -54,7 +56,7 @@ def test_unknown_finam_order_status_makes_snapshot_incomplete():
             "orders": [{
                 "order_id": "unknown",
                 "status": "ORDER_STATUS_UNSPECIFIED",
-                "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "1"}},
+                "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "1"}},
                 "initial_quantity": {"value": "1"},
                 "executed_quantity": {"value": "0"},
                 "remaining_quantity": {"value": "1"},
@@ -77,7 +79,7 @@ def test_missing_orders_or_positions_array_is_incomplete():
 
 def test_fractional_contract_quantity_is_rejected_fail_closed():
     snapshot = build_finam_account_snapshot(
-        account_payload={"positions": [{"symbol": "Si-3.27", "quantity": {"value": "1.5"}}]},
+        account_payload={"positions": [{"symbol": "SI-3.27@RTSX", "quantity": {"value": "1.5"}}]},
         orders_payload={"orders": []},
     )
     assert snapshot.complete is False
@@ -90,7 +92,7 @@ def test_active_order_quantity_must_reconcile_to_initial_quantity():
         orders_payload={"orders": [{
             "order_id": "bad",
             "status": "ORDER_STATUS_NEW",
-            "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "2"}},
+            "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "2"}},
             "initial_quantity": {"value": "2"},
             "executed_quantity": {"value": "0"},
             "remaining_quantity": {"value": "1"},
@@ -102,18 +104,18 @@ def test_active_order_quantity_must_reconcile_to_initial_quantity():
 
 def test_terminal_order_does_not_reduce_actual_account_position():
     snapshot = build_finam_account_snapshot(
-        account_payload={"positions": [{"symbol": "Si-3.27", "quantity": {"value": "4"}}]},
+        account_payload={"positions": [{"symbol": "SI-3.27@RTSX", "quantity": {"value": "4"}}]},
         orders_payload={"orders": [{
             "order_id": "filled",
             "status": "ORDER_STATUS_FILLED",
-            "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "4"}},
+            "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "4"}},
             "initial_quantity": {"value": "4"},
             "executed_quantity": {"value": "4"},
             "remaining_quantity": {"value": "0"},
         }]},
     )
     assert snapshot.complete is True
-    assert [(p.symbol, p.side, p.quantity) for p in snapshot.positions] == [("SI-3.27", "BUY", 4)]
+    assert [(p.symbol, p.side, p.quantity) for p in snapshot.positions] == [("SI-3.27@RTSX", "BUY", 4)]
     assert snapshot.orders[0].status == "FILLED"
 
 
@@ -205,7 +207,7 @@ def test_scoped_snapshot_rejects_one_order_bound_to_another_account():
                     "account_id": "DEMO-OTHER",
                     "order_id": "o-1",
                     "status": "ORDER_STATUS_NEW",
-                    "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "1"}},
+                    "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "1"}},
                     "initial_quantity": {"value": "1"},
                     "executed_quantity": {"value": "0"},
                     "remaining_quantity": {"value": "1"},
@@ -252,7 +254,7 @@ def test_scoped_snapshot_rejects_position_record_from_another_account():
                 "account_id": account_id,
                 "positions": [{
                     "account_id": "DEMO-OTHER",
-                    "symbol": "Si-3.27",
+                    "symbol": "SI-3.27@RTSX",
                     "quantity": {"value": "1"},
                 }],
             }
@@ -479,7 +481,7 @@ def test_duplicate_finam_order_id_makes_adapter_snapshot_incomplete():
     order = {
         "order_id": "duplicate-1",
         "status": "ORDER_STATUS_NEW",
-        "order": {"symbol": "Si-3.27", "side": "SIDE_BUY", "quantity": {"value": "1"}},
+        "order": {"symbol": "SI-3.27@RTSX", "side": "SIDE_BUY", "quantity": {"value": "1"}},
         "initial_quantity": {"value": "1"},
         "executed_quantity": {"value": "0"},
         "remaining_quantity": {"value": "1"},
@@ -510,13 +512,13 @@ def test_scoped_snapshot_rejects_sltp_order_bound_to_another_account():
                     "status": "ORDER_STATUS_NEW",
                     "order": {
                         "account_id": account_id,
-                        "symbol": "Si-3.27",
+                        "symbol": "SI-3.27@RTSX",
                         "side": "SIDE_BUY",
                         "quantity": {"value": "1"},
                     },
                     "sltp_order": {
                         "account_id": "DEMO-OTHER",
-                        "symbol": "Si-3.27",
+                        "symbol": "SI-3.27@RTSX",
                         "side": "SIDE_SELL",
                         "quantity_sl": {"value": "1"},
                     },
@@ -532,3 +534,95 @@ def test_scoped_snapshot_rejects_sltp_order_bound_to_another_account():
     assert snapshot.complete is False
     assert snapshot.orders == ()
     assert "ACCOUNT_ID_MISMATCH:ORDERS_RESPONSE" in snapshot.reasons
+
+
+
+def test_non_futures_mic_positions_and_orders_are_excluded_from_futures_snapshot():
+    snapshot = build_finam_account_snapshot(
+        account_payload={
+            "positions": [
+                {"symbol": "SI-3.27@RTSX", "quantity": {"value": "2"}},
+                {"symbol": "SBER@MISX", "quantity": {"value": "100"}},
+            ],
+        },
+        orders_payload={
+            "orders": [
+                {
+                    "order_id": "paper-scope-future",
+                    "status": "ORDER_STATUS_NEW",
+                    "order": {
+                        "symbol": "SI-3.27@RTSX",
+                        "side": "SIDE_BUY",
+                        "quantity": {"value": "1"},
+                    },
+                    "initial_quantity": {"value": "1"},
+                    "executed_quantity": {"value": "0"},
+                    "remaining_quantity": {"value": "1"},
+                },
+                {
+                    "order_id": "external-equity-order",
+                    "status": "ORDER_STATUS_UNKNOWN",
+                    "order": {
+                        "symbol": "SBER@MISX",
+                        "side": "SIDE_BUY",
+                        "quantity": {"value": "10"},
+                    },
+                },
+            ],
+        },
+        allowed_mics=("RTSX",),
+    )
+    assert snapshot.complete is True
+    assert [(p.symbol, p.side, p.quantity) for p in snapshot.positions] == [
+        ("SI-3.27@RTSX", "BUY", 1),
+    ]
+    assert [order.order_id for order in snapshot.orders] == ["paper-scope-future"]
+    assert snapshot.excluded_position_count == 1
+    assert snapshot.excluded_order_count == 1
+    assert snapshot.excluded_mics == ("MISX",)
+
+
+def test_unqualified_finam_position_symbol_fails_closed():
+    snapshot = build_finam_account_snapshot(
+        account_payload={
+            "positions": [{"symbol": "SI-3.27", "quantity": {"value": "1"}}],
+        },
+        orders_payload={"orders": []},
+        allowed_mics=("RTSX",),
+    )
+    assert snapshot.complete is False
+    assert snapshot.positions == ()
+    assert "POSITION_SYMBOL_MIC_REQUIRED" in snapshot.reasons
+
+
+def test_unqualified_finam_order_symbol_fails_closed():
+    snapshot = build_finam_account_snapshot(
+        account_payload={"positions": []},
+        orders_payload={
+            "orders": [{
+                "order_id": "missing-mic",
+                "status": "ORDER_STATUS_NEW",
+                "order": {
+                    "symbol": "SI-3.27",
+                    "side": "SIDE_BUY",
+                    "quantity": {"value": "1"},
+                },
+                "initial_quantity": {"value": "1"},
+                "executed_quantity": {"value": "0"},
+                "remaining_quantity": {"value": "1"},
+            }]
+        },
+        allowed_mics=("RTSX",),
+    )
+    assert snapshot.complete is False
+    assert snapshot.orders == ()
+    assert "ORDER_SYMBOL_MIC_REQUIRED" in snapshot.reasons
+
+
+def test_empty_allowed_mic_scope_is_rejected():
+    with pytest.raises(FinamSnapshotError, match="ALLOWED_MICS_REQUIRED"):
+        build_finam_account_snapshot(
+            account_payload={"positions": []},
+            orders_payload={"orders": []},
+            allowed_mics=(),
+        )

@@ -1113,7 +1113,11 @@ class FuturesRuntime:
             return self._record_blocked_account_discovery(
                 "FINAM_ACCOUNT_ID_EMPTY"
             )
-        snapshot = await fetch_finam_account_snapshot(client=self.broker, account_id=account_id)
+        snapshot = await fetch_finam_account_snapshot(
+            client=self.broker,
+            account_id=account_id,
+            allowed_mics=tuple(sorted(self._allowed_mics)),
+        )
         now = datetime.now(timezone.utc)
         result = reconcile_futures_account(
             store=self.paper_state, snapshot=snapshot, now=now,
@@ -1149,6 +1153,10 @@ class FuturesRuntime:
             "reasons": list(result.reasons),
             "positions_count": len(snapshot.positions),
             "orders_count": len(snapshot.orders),
+            "allowed_mics": sorted(self._allowed_mics),
+            "excluded_non_futures_position_count": snapshot.excluded_position_count,
+            "excluded_non_futures_order_count": snapshot.excluded_order_count,
+            "excluded_non_futures_mics": list(snapshot.excluded_mics),
             "read_only": True,
             "state_repair_performed": False,
             "order_actions_performed": False,
