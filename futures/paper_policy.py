@@ -173,9 +173,12 @@ class FuturesPaperRiskConfig:
         if missing:
             raise FuturesPaperPolicyError("missing required PAPER settings: " + ",".join(missing))
 
+        # Fee schedules are populated from verified exchange metadata during
+        # contract discovery. An empty map is a valid pre-refresh state, but
+        # fee_for(symbol) still fails closed for every contract without a row.
         fee_raw = raw.get("fees")
-        if not isinstance(fee_raw, Mapping) or not fee_raw:
-            raise FuturesPaperPolicyError("verified per-contract fee schedules are required")
+        if not isinstance(fee_raw, Mapping):
+            raise FuturesPaperPolicyError("PAPER fee schedules must be a mapping")
         fees = {}
         for raw_symbol, schedule in fee_raw.items():
             normalized_symbol = str(raw_symbol or "").strip().upper()

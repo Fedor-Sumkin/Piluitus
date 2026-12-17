@@ -94,3 +94,11 @@ Verification limits:
 - Removed the HTTP manual PAPER start route. A process cannot bypass strategy warm-up through the operator API; automatic startup remains the supported activation path.
 
 - Full-regression test failures exposed three stale test/config consumers still reading non-secret account IDs, WebSocket heartbeat tuning and Order Flow unit maps from environment variables. Updated them to read or patch the central JSON settings contract. The dormant stream compatibility helper now reads typed `FUTURES_ORDER_FLOW_UNITS` rather than the removed JSON-string environment key.
+
+
+## Follow-up — PAPER commission readiness
+
+- The configured `FUTURES_PAPER.fees` map may be empty before contract discovery. After a successful metadata refresh, the runtime derives a per-contract exchange-fee schedule only when the exact MOEX fee fields are present and sourced; it uses the higher of the buy/sell and scalper values for each side as the conservative bound.
+- An empty map is now treated as a pre-refresh/incomplete readiness state rather than a malformed PAPER policy. This does **not** make fees optional: `fee_for(symbol)`, sizing and execution still reject every contract without a verified RUB schedule.
+- The user-provided Strateg broker turnover tariff remains a separate 0.01% component. No zero exchange fee or invented fixed fee is substituted when MOEX metadata is absent.
+- Added policy, readiness and contract-refresh regression coverage for both successful dynamic fee population and missing-MOEX-fee fail-closed behavior.

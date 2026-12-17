@@ -360,3 +360,22 @@ def test_provisional_execution_and_exit_profiles_remain_blocked_without_opt_in()
     assert result["ready_contract_count"] == 0
     assert "VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
     assert "VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID" in result["contracts"][0]["reasons"]
+
+
+
+def test_empty_dynamic_fee_map_blocks_contract_readiness_without_invalidating_policy():
+    config = _config()
+    config["fees"] = {}
+    rows = [{
+        "symbol": "SI-3.27@RTSX",
+        "paper_readiness": True,
+        "readiness_reasons": [],
+    }]
+
+    result = build_futures_paper_readiness(config, rows, _sessions())
+
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    assert "configuration_error" not in result
+    assert result["contracts"][0]["verified_fees"] is False
+    assert "VERIFIED_FEE_SCHEDULE_MISSING" in result["contracts"][0]["reasons"]

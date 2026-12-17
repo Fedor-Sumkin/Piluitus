@@ -70,6 +70,15 @@ def test_enabled_config_requires_all_values_and_verified_fees():
 "round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
 
 
+def test_empty_fee_map_is_valid_before_metadata_refresh_but_blocks_contract_use():
+    config = _config(fees={})
+
+    assert config.enabled is True
+    assert dict(config.fees) == {}
+    with pytest.raises(FuturesPaperPolicyError, match="verified RUB exchange-fee schedule is missing"):
+        config.fee_for("SI-3.27@RTSX")
+
+
 def test_position_size_obeys_stop_risk_margin_and_quantity_step():
     result = calculate_futures_paper_position_size(
         config=_config(), contract=_contract(), direction="BUY",

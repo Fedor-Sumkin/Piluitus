@@ -2080,3 +2080,129 @@ def test_http_api_rejects_cross_site_state_changes():
         )
         assert accepted.status_code == 200
         assert accepted.json()["status"] == "DISARMED"
+
+
+
+def test_contract_refresh_populates_only_verified_moex_exchange_fee_schedules(tmp_path):
+    symbol = "RIH7@RTSX"
+    spec = FuturesContractSpec(
+        symbol=symbol,
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("1"),
+        tick_value=Decimal("1"),
+        tick_value_source="MOEX_ISS",
+        price_cost=Decimal("10"),
+        price_cost_source="MOEX_ISS",
+        is_tradable=True,
+        metadata_source="FINAM+MOEX",
+        exchange_buy_sell_fee=Decimal("0.20"),
+        exchange_scalper_fee=Decimal("0.35"),
+        exchange_fee_source="MOEX_ISS_FORTS",
+    )
+
+    class FeeBroker:
+        async def get_futures_contract_specs(self):
+            return [spec]
+
+    paper_config = {
+        "enabled": True,
+        "starting_equity": "50000",
+        "risk_per_trade_pct": "0.0025",
+        "max_daily_loss_pct": "0.01",
+        "max_margin_utilization_pct": "0.20",
+        "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "broker_commission": {
+            "mode": "TURNOVER_RATE",
+            "rate": "0.0001",
+            "currency": "RUB",
+            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED",
+            "verified": True,
+        },
+        "fees": {},
+    }
+    runtime = FuturesRuntime(
+        paper_config=paper_config,
+        market_data_config={
+            "research_journal_path": str(tmp_path / "research.sqlite3"),
+            "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+        },
+    )
+    runtime._connected = True
+    runtime.broker = FeeBroker()
+
+    # Before discovery, the policy loads but cannot price any contract.
+    from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
+    policy_before_refresh = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
+    try:
+        policy_before_refresh.fee_for(symbol)
+    except FuturesPaperPolicyError:
+        pass
+    else:
+        raise AssertionError("a contract without refreshed exchange fees must be blocked")
+
+    result = asyncio.run(runtime.refresh_contracts())
+
+    assert result["paper_fee_symbols_from_moex_iss"] == [symbol]
+    schedule = runtime._paper_config["fees"][symbol]
+    assert schedule == {
+        "currency": "RUB",
+        "round_trip_per_contract": "0.70",
+        "execution_per_contract": "0.35",
+        "exit_per_contract": "0.35",
+        "source": "MOEX_ISS_FORTS_RFUD_BUYSELLFEE_SCALPERFEE_UPPER_BOUND",
+        "verified": True,
+    }
+    policy_after_refresh = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
+    assert policy_after_refresh.fee_for(symbol).round_trip_per_contract == Decimal("0.70")
+
+
+def test_contract_refresh_does_not_invent_exchange_fees_when_moex_values_are_missing(tmp_path):
+    symbol = "RIH7@RTSX"
+    spec = FuturesContractSpec(
+        symbol=symbol,
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("1"),
+        tick_value=Decimal("1"),
+        is_tradable=True,
+        metadata_source="FINAM+MOEX",
+    )
+
+    class FeeMissingBroker:
+        async def get_futures_contract_specs(self):
+            return [spec]
+
+    paper_config = {
+        "enabled": True,
+        "starting_equity": "50000",
+        "risk_per_trade_pct": "0.0025",
+        "max_daily_loss_pct": "0.01",
+        "max_margin_utilization_pct": "0.20",
+        "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {},
+    }
+    runtime = FuturesRuntime(
+        paper_config=paper_config,
+        market_data_config={
+            "research_journal_path": str(tmp_path / "research.sqlite3"),
+            "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+        },
+    )
+    runtime._connected = True
+    runtime.broker = FeeMissingBroker()
+
+    result = asyncio.run(runtime.refresh_contracts())
+
+    assert result["paper_fee_symbols_from_moex_iss"] == []
+    assert runtime._paper_config["fees"] == {}
+    from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
+    policy = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
+    try:
+        policy.fee_for(symbol)
+    except FuturesPaperPolicyError:
+        pass
+    else:
+        raise AssertionError("missing MOEX fee data must block the contract")
