@@ -98,7 +98,7 @@ from monitoring.log_routing import (
 )
 
 
-_RUN_LOG_MAX_BYTES = 15 * 1024 * 1024
+_RUN_LOG_MAX_BYTES = 10 * 1024 * 1024
 _THEMATIC_LOG_KINDS = ("shadow", "vllm", "market", "execution")
 
 
@@ -202,6 +202,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
                     0.0 if kind == "errors" else _log_fsync_interval_seconds()
                 ),
                 max_bytes=_RUN_LOG_MAX_BYTES,
+                backup_count=9,
             )
             created_handlers.append(handler)
             handler.setLevel(logging.INFO)
@@ -267,7 +268,7 @@ logger.info(
     _log_fsync_interval_seconds(),
 )
 logger.info(
-    "[LOG ROTATION] max_bytes=%d (15 MiB) for every run log",
+    "[LOG ROTATION] max_bytes=%d (10 MiB) per run-log segment",
     _RUN_LOG_MAX_BYTES,
 )
 logger.info(

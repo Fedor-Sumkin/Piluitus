@@ -4,19 +4,12 @@ Run with: python futures_main.py
 The legacy combined application remains untouched until the migration is verified.
 """
 import logging
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-
-class _FuturesOperationalFilter(logging.Filter):
-    """Allow warnings/errors plus INFO from Futures runtime lifecycle components."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if record.levelno >= logging.WARNING:
-            return True
-        return record.name.startswith((
-            "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics", "uvicorn.error"
-        ))
+from monitoring.futures_logging import (
+    FuturesOperationalFilter as _FuturesOperationalFilter,
+    build_futures_file_handlers,
+)
 
 
 def _configure_futures_logging() -> None:
@@ -50,18 +43,12 @@ def _configure_futures_logging() -> None:
 
     if log_dir is not None:
         try:
-            rotating = RotatingFileHandler(
-                log_dir / "futures.log",
-                maxBytes=5 * 1024 * 1024,
-                backupCount=2,
-                encoding="utf-8",
-            )
-            rotating.addFilter(_FuturesOperationalFilter())
-            rotating.setFormatter(formatter)
-            rotating._piluitus_futures_handler = True
-            root.addHandler(rotating)
+            text_handler, jsonl_handler = build_futures_file_handlers(log_dir)
+            for handler in (text_handler, jsonl_handler):
+                handler._piluitus_futures_handler = True
+                root.addHandler(handler)
         except OSError:
-            root.warning("Futures rotating log file is unavailable; console logging remains active.")
+            root.warning("Futures file logging is unavailable; console logging remains active.")
 
 
 _configure_futures_logging()

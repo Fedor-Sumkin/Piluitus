@@ -24,6 +24,7 @@ class DurableFileHandler(logging.FileHandler):
         *,
         sync_interval_seconds: float = 1.0,
         max_bytes: int = 0,
+        backup_count: int = 0,
     ) -> None:
         super().__init__(
             filename,
@@ -34,11 +35,13 @@ class DurableFileHandler(logging.FileHandler):
         )
         self.sync_interval_seconds = max(0.0, float(sync_interval_seconds))
         self.max_bytes = max(0, int(max_bytes))
+        self.backup_count = max(0, int(backup_count))
         self._initial_filename = Path(self.baseFilename)
-        self._rollover_index = 1
+        self._rollover_index = self._latest_rollover_index()
         self._last_fsync_at = 0.0
         self._last_fsync_warning_at = 0.0
         self._last_rollover_warning_at = 0.0
+        self._last_oversize_warning_at = 0.0
         self._closing = False
 
     def flush(self) -> None:
@@ -81,6 +84,41 @@ class DurableFileHandler(logging.FileHandler):
         except Exception:
             pass
         setattr(self, attribute, now)
+
+    def _latest_rollover_index(self) -> int:
+        """Return the largest existing numbered segment to avoid reusing names."""
+        base = self._initial_filename
+        prefix = f"{base.stem}_part"
+        latest = 1
+        try:
+            for candidate in base.parent.glob(f"{prefix}*{base.suffix}"):
+                suffix = candidate.stem[len(prefix):]
+                if suffix.isdigit() and candidate.is_file():
+                    latest = max(latest, int(suffix))
+        except OSError:
+            pass
+        return latest
+
+    def _prune_rollovers(self) -> None:
+        """Retain at most backup_count newest numbered segments (the base stays)."""
+        if self.backup_count <= 0:
+            return
+        base = self._initial_filename
+        prefix = f"{base.stem}_part"
+        numbered: list[tuple[int, Path]] = []
+        try:
+            for candidate in base.parent.glob(f"{prefix}*{base.suffix}"):
+                suffix = candidate.stem[len(prefix):]
+                if suffix.isdigit() and candidate.is_file():
+                    numbered.append((int(suffix), candidate))
+        except OSError:
+            return
+        numbered.sort(key=lambda item: item[0])
+        for _, candidate in numbered[:-self.backup_count]:
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                continue
 
     def _next_rollover_target(self) -> tuple[int, Path]:
         index = self._rollover_index + 1
@@ -132,6 +170,7 @@ class DurableFileHandler(logging.FileHandler):
                     exc,
                     attribute="_last_rollover_warning_at",
                 )
+        self._prune_rollovers()
         return True
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -152,11 +191,22 @@ class DurableFileHandler(logging.FileHandler):
                         errors=self.stream.errors or "strict",
                     )
                 )
+                if encoded_size > self.max_bytes:
+                    self._write_handler_warning(
+                        "Запись журнала превышает лимит файла; запись пропущена",
+                        ValueError("record exceeds max_bytes"),
+                        attribute="_last_oversize_warning_at",
+                    )
+                    return
                 current_size = os.fstat(self.stream.fileno()).st_size
                 if current_size > 0 and current_size + encoded_size > self.max_bytes:
-                    # If rollover fails, keep writing to the existing file.
-                    # Preserving the record is more important than enforcing the cap.
-                    self._rollover()
+                    if not self._rollover():
+                        self._write_handler_warning(
+                            "Ротация не удалась; запись пропущена для соблюдения лимита",
+                            OSError("log rollover failed"),
+                            attribute="_last_rollover_warning_at",
+                        )
+                        return
 
             self.stream.write(payload)
             self.flush()
