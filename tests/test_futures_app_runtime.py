@@ -405,9 +405,11 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
 
     runtime.paper_worker._processor = capture_processor_error
     try:
-        runtime._on_market_event(_valid_book_event(time.monotonic()))
+        accepted = runtime._on_market_event(_valid_book_event(time.monotonic()))
         pending_worker_status = runtime.paper_worker.status()
-        assert pending_worker_status["counts"]["latency_pending"] == 1
+        assert accepted is True, pending_worker_status
+        assert pending_worker_status["running"] is True, pending_worker_status
+        assert pending_worker_status["counts"]["latency_pending"] == 1, pending_worker_status
         assert pending_worker_status["counts"]["signals_processed"] == 0
         assert pending_worker_status["pending_entry_symbols"] == [symbol]
 
