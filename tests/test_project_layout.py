@@ -95,7 +95,8 @@ def test_futures_configuration_has_no_equity_or_vllm_runtime_surface():
     import json
     settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
     assert settings["FUTURES_PAPER"]["enabled"] is True
-    assert settings["FUTURES_MARKET_DATA"]["auto_start_paper"] is False
+    assert settings["FUTURES_MARKET_DATA"]["auto_start_paper"] is True
+    assert settings["FUTURES_MARKET_DATA"]["auto_start_min_strategy_contracts"] == 2
     assert not any(key.startswith(("PILUITUS_AI_", "PILUITUS_PAPER_", "PILUITUS_M1_", "VLLM_")) for key in settings)
     source = (PROJECT_ROOT / "config.py").read_text(encoding="utf-8")
     for legacy_name in ("TICKERS_TO_TRADE", "LOT_SIZES", "RSS_FEEDS", "VLLM_ENDPOINT", "TRADE_DEPOSIT"):

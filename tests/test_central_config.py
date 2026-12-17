@@ -71,12 +71,13 @@ def test_futures_order_flow_units_are_not_kept_as_json_environment_string():
     assert "PILUITUS_FUTURES_ORDER_FLOW_UNITS_JSON" not in values
 
 
-def test_futures_paper_requires_operator_start_and_legacy_ai_settings_are_absent():
+def test_futures_paper_auto_starts_after_data_warmup_and_legacy_ai_settings_are_absent():
     values = json.loads((Path(config.BASE_DIR) / "config" / "settings.json").read_text(encoding="utf-8"))
     paper = values["FUTURES_PAPER"]
     market = values["FUTURES_MARKET_DATA"]
     assert paper["enabled"] is True
-    assert market["auto_start_paper"] is False
+    assert market["auto_start_paper"] is True
+    assert market["auto_start_min_strategy_contracts"] == 2
     assert paper["broker_commission"]["rate"] == "0.0001"
     assert paper["broker_commission"]["source"] == "FINAM_TARIFF_STRATEG_USER_PROVIDED"
     for profiles in (paper["execution_profiles"], paper["exit_profiles"]):
