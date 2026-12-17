@@ -49,8 +49,7 @@ def _get_config_value(name: str, default: object = None) -> str | object:
     key = str(name)
     if _SECRET_ENV_NAME.search(key):
         return os.environ.get(key, default)
-    if key in os.environ:  # temporary compatibility with existing deployments
-        return os.environ[key]
+    # Non-secret operational settings are JSON-only; environment variables are reserved for secrets.
     configured = _SETTINGS_VALUES.get(key)
     if configured is not None and str(configured) != "":
         return str(configured)

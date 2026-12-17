@@ -19,9 +19,11 @@ def test_config_values_are_used_when_no_environment_override(monkeypatch):
     assert config._get_config_value("APP_PORT", "8000") == config._SETTINGS_VALUES["APP_PORT"]
 
 
-def test_legacy_environment_override_is_preserved_during_migration(monkeypatch):
+def test_non_secret_environment_values_do_not_override_central_json(monkeypatch):
     monkeypatch.setenv("APP_PORT", "7777")
-    assert config._get_config_value("APP_PORT", "8000") == "7777"
+    monkeypatch.setenv("FUTURES_FINAM_DEMO", "true")
+    assert config._get_config_value("APP_PORT", "8000") == config._SETTINGS_VALUES["APP_PORT"]
+    assert config.get_futures_finam_demo() is False
 
 
 def test_secrets_are_never_loaded_from_settings_json(monkeypatch):
