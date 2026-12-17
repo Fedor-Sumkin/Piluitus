@@ -248,4 +248,13 @@ CI verification and operational validation are recorded after the package run be
 - SQLite diagnostics report row counts and JSON payload bytes by table, actual total/largest shard bytes and any previously-created shards already larger than the new cap.
 - Kept five-second soak samples and 60-second runtime metrics because they are essential statistical/operational records, not noise.
 
-Live Finam checks and the operational soak remain separate workstation steps. CI verification is recorded after the package run.
+Verification:
+- GitHub Actions run #2181 (run ID 50098915256), code commit 5b66afb3f051ae2bc44f50f43e6675e5e852867c: **success**.
+- Futures smoke suite: **413 passed, 751 deselected, 1 warning in 22.87 seconds**. The full Futures research-journal test module, including legacy compaction, ran in this smoke suite.
+- Dependency consistency (pip check) and compileall passed.
+- The standard push workflow skips full regression; no full-regression result is claimed here.
+
+Operational caveats:
+- No local/connected Finam soak was run as part of this logging package.
+- Previously generated SQLite shards above 10 MiB are not rewritten or deleted automatically. They are reported in journal status as oversized legacy shards; all newly created shards obey the 10 MiB cap.
+- Live Finam checks and the actual two-hour PAPER soak remain separate workstation steps.
