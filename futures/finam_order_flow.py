@@ -1,8 +1,8 @@
 """Strict bridge from Finam market events to the futures order-flow shadow model.
 
-Finam book sizes are exchange lots. Conversion is accepted only when the
-contract's verified lot size is supplied explicitly. Trade-size conversion is
-separately configured because feed quantity semantics must not be guessed.
+Verified unit mappings are converted to contracts. Provisional mappings are
+kept in RAW_FEED_UNITS for dimensionless Research features only; they are never
+valid inputs to PAPER execution or monetary calculations.
 """
 from __future__ import annotations
 
@@ -43,9 +43,16 @@ class FinamOrderFlowShadow:
             if not symbol:
                 continue
             unit = str(raw_spec.get("quantity_unit") or "").strip().upper()
+            trade_unit = str(
+                raw_spec.get("trade_quantity_unit")
+                or ("CONTRACTS" if unit == "CONTRACTS" else "RAW_FEED_UNITS")
+            ).strip().upper()
             book_multiplier = self._positive_int(raw_spec.get("book_lot_size"))
             trade_multiplier = self._positive_int(raw_spec.get("trade_size_multiplier"))
-            if not unit or book_multiplier is None:
+            if unit not in {"CONTRACTS", "RAW_FEED_UNITS"} or book_multiplier is None:
+                continue
+            if trade_multiplier is not None and trade_unit not in {"CONTRACTS", "RAW_FEED_UNITS"}:
+                self._rejected["invalid_trade_quantity_unit"] += 1
                 continue
             try:
                 raw_bands = raw_spec.get("price_tick_bands") or ()
@@ -74,6 +81,7 @@ class FinamOrderFlowShadow:
                 continue
             self._units[symbol] = {
                 "quantity_unit": unit,
+                "trade_quantity_unit": trade_unit if trade_multiplier is not None else "UNKNOWN",
                 "book_lot_size": book_multiplier,
                 "trade_size_multiplier": trade_multiplier,
                 "price_tick": raw_spec.get("price_tick"),
@@ -368,11 +376,19 @@ class FinamOrderFlowShadow:
             now_monotonic=now,
             max_book_age_sec=self._max_book_age,
             max_trade_age_sec=self._max_trade_age,
+            trade_quantity_unit=spec.get("trade_quantity_unit", "UNKNOWN"),
         )
 
     def diagnostics(self) -> dict[str, Any]:
         return {
             "configured_symbols": len(self._units),
+            "unit_profiles": {
+                symbol: {
+                    "book_quantity_unit": spec["quantity_unit"],
+                    "trade_quantity_unit": spec["trade_quantity_unit"],
+                }
+                for symbol, spec in self._units.items()
+            },
             "active_books": len(self._books),
             "buffered_trades": sum(len(items) for items in self._trades.values()),
             "rejected": dict(self._rejected),

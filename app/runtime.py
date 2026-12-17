@@ -45,8 +45,15 @@ def validate_order_flow_units(
     raw: str | Mapping[str, Any] | None,
     *,
     allow_provisional: bool = False,
+    allow_provisional_research: bool | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """Validate exact-symbol unit mappings, including opt-in provisional PAPER assumptions."""
+    """Validate unit mappings; provisional scales are explicitly Research-only.
+
+    allow_provisional remains a compatibility alias for older callers. It
+    never grants PAPER eligibility or labels provisional quantities as contracts.
+    """
+    if allow_provisional_research is None:
+        allow_provisional_research = allow_provisional
     if isinstance(raw, Mapping):
         value: Any = dict(raw)
     elif isinstance(raw, str) and raw.strip():
@@ -87,8 +94,9 @@ def validate_order_flow_units(
         elif not finam_symbol.split("@", 1)[1] or any(ch.isspace() for ch in finam_symbol):
             reasons.append("EXACT_FINAM_SYMBOL_INVALID")
 
-        if str(raw_spec.get("quantity_unit") or "").strip().upper() != "CONTRACTS":
-            reasons.append("NORMALIZED_QUANTITY_UNIT_MUST_BE_CONTRACTS")
+        declared_unit = str(raw_spec.get("quantity_unit") or "").strip().upper()
+        if declared_unit not in {"CONTRACTS", "RAW_FEED_UNITS"}:
+            reasons.append("NORMALIZED_QUANTITY_UNIT_INVALID")
 
         def positive_integer(field: str) -> int | None:
             raw_number = raw_spec.get(field)
@@ -107,7 +115,7 @@ def validate_order_flow_units(
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_INTEGER_REQUIRED")
         book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
         book_evidence_valid = book_evidence == "CONTROLLED_RECONCILIATION" or (
-            allow_provisional
+            allow_provisional_research
             and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
         )
         if not book_evidence:
@@ -169,7 +177,7 @@ def validate_order_flow_units(
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
             trade_evidence_valid = trade_evidence == "CONTROLLED_RECONCILIATION" or (
-                allow_provisional
+                allow_provisional_research
                 and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
             )
             if not trade_evidence:
@@ -182,18 +190,39 @@ def validate_order_flow_units(
         if reasons:
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
             continue
+        book_verified = book_evidence == "CONTROLLED_RECONCILIATION"
+        book_provisional = book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+        trade_verified = trade_multiplier is not None and trade_evidence == "CONTROLLED_RECONCILIATION"
+        trade_provisional = (
+            trade_multiplier is not None
+            and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+        )
+        book_unit = "CONTRACTS" if book_verified else "RAW_FEED_UNITS"
+        trade_unit = (
+            "CONTRACTS" if trade_verified
+            else "RAW_FEED_UNITS" if trade_provisional
+            else "UNKNOWN"
+        )
+        unit_status = (
+            "VERIFIED" if book_verified and trade_verified
+            else "PROVISIONAL" if book_provisional or trade_provisional
+            else "PARTIAL"
+        )
         normalized = dict(raw_spec)
         normalized.update({
             "finam_symbol": finam_symbol,
-            "quantity_unit": "CONTRACTS",
+            "quantity_unit": book_unit,
+            "trade_quantity_unit": trade_unit,
             "book_lot_size": book_multiplier,
             "book_lot_size_evidence": book_evidence,
             "price_tick": str(price_tick),
-            "unit_mapping_status": (
-                "PROVISIONAL"
-                if "PROVISIONAL_" in book_evidence or "PROVISIONAL_" in trade_evidence
-                else "VERIFIED"
+            "book_unit_status": "VERIFIED" if book_verified else "PROVISIONAL",
+            "trade_unit_status": (
+                "VERIFIED" if trade_verified
+                else "PROVISIONAL" if trade_provisional
+                else "UNKNOWN"
             ),
+            "unit_mapping_status": unit_status,
         })
         if normalized_bands:
             normalized["price_tick_bands"] = normalized_bands
@@ -263,8 +292,9 @@ class FuturesRuntime:
         self._session_calendars = dict(session_calendars or {})
         self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
-        self._allow_provisional_contract_units = (
-            self._market_data_config.get("allow_provisional_contract_units") is True
+        self._allow_provisional_research_units = (
+            self._market_data_config.get("allow_provisional_market_data_units_for_research") is True
+            or self._market_data_config.get("allow_provisional_contract_units") is True
         )
         if isinstance(order_flow_units, Mapping):
             self._configured_order_flow_units = dict(order_flow_units)
@@ -367,13 +397,13 @@ class FuturesRuntime:
         self.registry = FuturesContractRegistry()
         self.units, self._invalid_unit_mappings = validate_order_flow_units(
             order_flow_units,
-            allow_provisional=self._allow_provisional_contract_units,
+            allow_provisional_research=self._allow_provisional_research_units,
         )
         self._provisional_unit_symbols = {
             str(item.get("finam_symbol") or "").strip().upper()
             for item in self.units.values()
             if isinstance(item, Mapping)
-            and item.get("unit_mapping_status") == "PROVISIONAL"
+            and item.get("unit_mapping_status") != "VERIFIED"
         }
         self.research = FuturesResearchShadow(self.units) if self.units else None
         self.diagnostics = FuturesResearchDiagnostics(history_limit=100)
@@ -999,9 +1029,10 @@ class FuturesRuntime:
             discovery_diagnostics=discovery,
         )
 
-        # A provisional 1:1 conversion is allowed only for exact RTSX symbols
-        # with explicit PAPER entry/exit profiles. It is not a verified Finam
-        # WebSocket quantity contract and must be calibrated before strategy use.
+        # Research may retain raw Finam feed scales for dimensionless Order Flow
+        # features. The 1:1 multiplier below is only a transport placeholder:
+        # resulting quantities remain RAW_FEED_UNITS and can never be treated
+        # as contracts or admitted to PAPER execution.
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
@@ -1031,7 +1062,8 @@ class FuturesRuntime:
                 evidence = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
                 raw_units[root] = {
                     "finam_symbol": symbol,
-                    "quantity_unit": "CONTRACTS",
+                    "quantity_unit": "RAW_FEED_UNITS",
+                    "trade_quantity_unit": "RAW_FEED_UNITS",
                     "book_lot_size": 1,
                     "book_lot_size_evidence": evidence,
                     "trade_size_multiplier": 1,
@@ -1050,13 +1082,13 @@ class FuturesRuntime:
 
         self.units, self._invalid_unit_mappings = validate_order_flow_units(
             raw_units,
-            allow_provisional=self._allow_provisional_contract_units,
+            allow_provisional_research=self._allow_provisional_research_units,
         )
         self._provisional_unit_symbols = {
             str(item.get("finam_symbol") or "").strip().upper()
             for item in self.units.values()
             if isinstance(item, Mapping)
-            and item.get("unit_mapping_status") == "PROVISIONAL"
+            and item.get("unit_mapping_status") != "VERIFIED"
         }
         self.research = FuturesResearchShadow(self.units) if self.units else None
 
@@ -2239,6 +2271,16 @@ class FuturesRuntime:
             row_reasons = list(contract.reasons)
             if session.get("status") == "UNKNOWN":
                 row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
+            book_units_verified = bool(
+                exact_mapping
+                and unit_spec.get("book_unit_status") == "VERIFIED"
+                and unit_spec.get("quantity_unit") == "CONTRACTS"
+            )
+            trade_units_verified = bool(
+                exact_mapping
+                and unit_spec.get("trade_unit_status") == "VERIFIED"
+                and unit_spec.get("trade_quantity_unit") == "CONTRACTS"
+            )
             rows.append({
                 "symbol": spec.symbol,
                 "paper_selected": exact_mapping,
@@ -2246,7 +2288,9 @@ class FuturesRuntime:
                 "price_cost_verified": bool(
                     spec.has_verified_price_cost and spec.price_cost is not None and spec.price_cost > 0
                 ),
-                "provisional_market_data_units": spec.symbol in self._provisional_unit_symbols,
+                "book_units_verified": book_units_verified,
+                "trade_units_verified": trade_units_verified,
+                "provisional_market_data_units": not (book_units_verified and trade_units_verified),
                 "readiness_reasons": list(dict.fromkeys(row_reasons)),
                 "exchange_date": exchange_date.isoformat() if exchange_date else None,
                 "session_status": session.get("status"),
@@ -2438,6 +2482,25 @@ class FuturesRuntime:
                 "unit_mapping": {
                     "valid_symbols": sorted(self.units),
                     "provisional_symbols": sorted(self._provisional_unit_symbols),
+                    "profiles": [
+                        {
+                            "symbol": str(unit_spec.get("finam_symbol") or ""),
+                            "book_quantity_unit": unit_spec.get("quantity_unit", "UNKNOWN"),
+                            "book_status": unit_spec.get("book_unit_status", "UNKNOWN"),
+                            "book_evidence": unit_spec.get("book_lot_size_evidence", ""),
+                            "trade_quantity_unit": unit_spec.get("trade_quantity_unit", "UNKNOWN"),
+                            "trade_status": unit_spec.get("trade_unit_status", "UNKNOWN"),
+                            "trade_evidence": unit_spec.get("trade_size_multiplier_evidence", ""),
+                            "research_mode": (
+                                "RELATIVE_ONLY"
+                                if unit_spec.get("unit_mapping_status") != "VERIFIED"
+                                else "VERIFIED_QUANTITIES"
+                            ),
+                            "paper_eligible": unit_spec.get("unit_mapping_status") == "VERIFIED",
+                        }
+                        for unit_spec in self.units.values()
+                        if isinstance(unit_spec, Mapping)
+                    ],
                     "invalid": list(self._invalid_unit_mappings),
                     "trade_size_unconfigured": sorted(
                         root for root, spec in self.units.items()

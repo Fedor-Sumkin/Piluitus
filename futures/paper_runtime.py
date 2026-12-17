@@ -116,6 +116,19 @@ class FuturesPaperRuntime:
                 None, None, None, None,
             )
 
+        flow = getattr(observation, "order_flow", None)
+        if flow is None or getattr(flow, "valid", False) is not True:
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("ORDER_FLOW_INVALID",), None, None, None, None
+            )
+        if (
+            getattr(flow, "quantity_unit", None) != "CONTRACTS"
+            or getattr(flow, "trade_quantity_unit", None) != "CONTRACTS"
+        ):
+            return FuturesPaperPipelineResult(
+                "BLOCKED", ("PAPER_ORDER_FLOW_UNITS_UNVERIFIED",), None, None, None, None
+            )
+
         symbol = str(getattr(observation, "symbol", "") or "").strip().upper()
         spec = self.registry.get(symbol)
         if spec is None:

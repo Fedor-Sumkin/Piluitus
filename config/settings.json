@@ -116,9 +116,10 @@
     "metadata_refresh_interval_sec": 21600,
     "session_refresh_interval_sec": 300,
     "automation_poll_interval_sec": 5,
-    "allow_provisional_contract_units": true,
     "research_journal_market_event_aggregation_sec": 15,
-    "queue_put_timeout_sec": 1
+    "queue_put_timeout_sec": 1,
+    "allow_provisional_market_data_units_for_research": true,
+    "allow_provisional_market_data_units_for_paper": false
   },
   "FUTURES_ORDER_FLOW_UNITS": {},
   "FUTURES_FINAM_DEMO": false,

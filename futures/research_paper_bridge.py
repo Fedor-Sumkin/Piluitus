@@ -91,6 +91,8 @@ class FuturesResearchPaperBridge:
             or observation.structure is None
             or flow is None
             or not flow.valid
+            or getattr(flow, "quantity_unit", None) != "CONTRACTS"
+            or getattr(flow, "trade_quantity_unit", None) != "CONTRACTS"
         ):
             reasons = []
             if scenario is None:
@@ -107,6 +109,11 @@ class FuturesResearchPaperBridge:
                 reasons.append("MARKET_STRUCTURE_MISSING")
             if flow is None or not flow.valid:
                 reasons.append("ORDER_FLOW_INVALID")
+            elif (
+                getattr(flow, "quantity_unit", None) != "CONTRACTS"
+                or getattr(flow, "trade_quantity_unit", None) != "CONTRACTS"
+            ):
+                reasons.append("PAPER_ORDER_FLOW_UNITS_UNVERIFIED")
             return FuturesPaperPipelineResult(
                 "SHADOW_ONLY",
                 tuple(dict.fromkeys(reasons or ["RESEARCH_OBSERVATION_NOT_ELIGIBLE"])),

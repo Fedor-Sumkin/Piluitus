@@ -44,7 +44,10 @@ def _observation(status="SHADOW_READY"):
     return FuturesResearchObservation(
         symbol="SI-3.27@RTSX", status=status, reason="TEST",
         closed_bar_count=10, structure=SimpleNamespace(context=object()),
-        order_flow=SimpleNamespace(valid=True), scenario=scenario,
+        order_flow=SimpleNamespace(
+            valid=True, quantity_unit="CONTRACTS", trade_quantity_unit="CONTRACTS"
+        ),
+        scenario=scenario,
     )
 
 
@@ -170,3 +173,29 @@ def test_naive_signal_time_is_rejected(tmp_path):
         assert "timezone-aware" in str(exc)
     else:
         raise AssertionError("naive signal_time must be rejected")
+
+
+
+def test_raw_feed_unit_observation_remains_shadow_only(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    bridge = FuturesResearchPaperBridge(FuturesPaperPipeline(store=store))
+    observation = _observation()
+    observation = FuturesResearchObservation(
+        symbol=observation.symbol,
+        status=observation.status,
+        reason=observation.reason,
+        closed_bar_count=observation.closed_bar_count,
+        structure=observation.structure,
+        order_flow=SimpleNamespace(
+            valid=True, quantity_unit="RAW_FEED_UNITS",
+            trade_quantity_unit="RAW_FEED_UNITS",
+        ),
+        scenario=observation.scenario,
+    )
+
+    result = _run(bridge, observation)
+
+    assert result.status == "SHADOW_ONLY"
+    assert "PAPER_ORDER_FLOW_UNITS_UNVERIFIED" in result.reasons
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()

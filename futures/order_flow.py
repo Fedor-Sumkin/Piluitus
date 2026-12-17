@@ -224,6 +224,8 @@ class OrderFlowSnapshot:
     depth_bid: Decimal
     depth_ask: Decimal
     source: str
+    trade_quantity_unit: str = "UNKNOWN"
+    normalized_order_flow_imbalance: float | None = None
 
 
 def _ratio(numerator: Decimal, denominator: Decimal) -> float | None:
@@ -260,6 +262,7 @@ def build_order_flow_snapshot(
     previous_trade: TradePrint | Mapping[str, Any] | None = None,
     price_tick: Decimal | str | float | None = None,
     price_tick_bands: tuple[PriceTickBand, ...] | list[PriceTickBand] | None = None,
+    trade_quantity_unit: str = "UNKNOWN",
     now_monotonic: float,
     max_book_age_sec: float = 1.5,
     max_trade_age_sec: float = 3.0,
@@ -403,6 +406,12 @@ def build_order_flow_snapshot(
     trade_imbalance = _ratio(trade_delta, buy + sell)
     classified_ratio = float(classified / total_traded) if total_traded > 0 else 0.0
     valid = book_reason == "OK"
+    ofi = _event_ofi(current, previous) if valid else None
+    normalized_ofi = (
+        ofi / float(total_depth)
+        if ofi is not None and total_depth > 0
+        else None
+    )
     return OrderFlowSnapshot(
         symbol=current.symbol,
         quantity_unit=current.quantity_unit,
@@ -412,7 +421,7 @@ def build_order_flow_snapshot(
         spread_ticks=spread_ticks,
         microprice=microprice,
         queue_imbalance=queue_imbalance if valid else None,
-        order_flow_imbalance=_event_ofi(current, previous) if valid else None,
+        order_flow_imbalance=ofi,
         buy_aggressor_quantity=buy,
         sell_aggressor_quantity=sell,
         unknown_aggressor_quantity=unknown,
@@ -427,4 +436,6 @@ def build_order_flow_snapshot(
         depth_bid=depth_bid,
         depth_ask=depth_ask,
         source=current.source,
+        trade_quantity_unit=str(trade_quantity_unit or "UNKNOWN").strip().upper(),
+        normalized_order_flow_imbalance=normalized_ofi,
     )

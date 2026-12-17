@@ -49,7 +49,10 @@ def _observation():
     return FuturesResearchObservation(
         symbol="SI-3.27@RTSX", status="SHADOW_READY", reason="TEST",
         closed_bar_count=10, structure=SimpleNamespace(context=object()),
-        order_flow=SimpleNamespace(valid=True), scenario=scenario,
+        order_flow=SimpleNamespace(
+            valid=True, quantity_unit="CONTRACTS", trade_quantity_unit="CONTRACTS"
+        ),
+        scenario=scenario,
     )
 
 

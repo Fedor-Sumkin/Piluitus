@@ -114,11 +114,35 @@ def build_futures_paper_readiness(
         if symbol_counts.get(symbol, 0) > 1:
             row_reasons.append("DUPLICATE_CONTRACT_READINESS_ROW")
         provisional_units = raw.get("provisional_market_data_units") is True
-        allow_provisional_units = (
-            config.get("allow_provisional_market_data_units_for_paper") is True
-        )
-        if provisional_units and not allow_provisional_units:
+
+        # Legacy callers without explicit unit flags are inferred only when the
+        # row is non-provisional and its contract/book gate is already ready.
+        # The live runtime always supplies both flags explicitly.
+        if "book_units_verified" in raw:
+            book_units_verified = raw.get("book_units_verified") is True
+            if not isinstance(raw.get("book_units_verified"), bool):
+                row_reasons.append("BOOK_UNIT_VERIFICATION_FLAG_INVALID")
+                book_units_verified = False
+        else:
+            book_units_verified = contract_book_ready and not provisional_units
+        if "trade_units_verified" in raw:
+            trade_units_verified = raw.get("trade_units_verified") is True
+            if not isinstance(raw.get("trade_units_verified"), bool):
+                row_reasons.append("TRADE_UNIT_VERIFICATION_FLAG_INVALID")
+                trade_units_verified = False
+        else:
+            trade_units_verified = contract_book_ready and not provisional_units
+
+        if not book_units_verified:
+            row_reasons.append("BOOK_QUANTITY_UNITS_UNVERIFIED")
+        if not trade_units_verified:
+            row_reasons.append("TRADE_QUANTITY_UNITS_UNVERIFIED")
+        if provisional_units or not (book_units_verified and trade_units_verified):
             row_reasons.append("PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER")
+        if config.get("allow_provisional_market_data_units_for_paper") is True:
+            # There is deliberately no override: a configuration switch must
+            # never turn a raw feed scale into contract-denominated execution.
+            row_reasons.append("PROVISIONAL_PAPER_UNIT_OVERRIDE_UNSUPPORTED")
         fee_verified = False
         if policy.enabled:
             try:
@@ -229,6 +253,9 @@ def build_futures_paper_readiness(
         contract_ready = bool(
             policy.enabled and contract_book_ready
             and symbol_counts.get(symbol, 0) == 1
+            and book_units_verified and trade_units_verified
+            and not provisional_units
+            and config.get("allow_provisional_market_data_units_for_paper") is not True
             and fee_verified and session_status.get("ready") is True
             and execution_accepted and exit_accepted
             and not row_reasons
@@ -239,6 +266,8 @@ def build_futures_paper_readiness(
             "symbol": symbol,
             "ready": contract_ready,
             "contract_and_book_ready": contract_book_ready,
+            "book_units_verified": book_units_verified,
+            "trade_units_verified": trade_units_verified,
             "verified_fees": fee_verified,
             "verified_session_calendar": session_status.get("ready") is True,
             "verified_execution_profile": execution_verified,
@@ -249,7 +278,9 @@ def build_futures_paper_readiness(
             "exit_profile_accepted": exit_accepted,
             "provisional_market_data_units": provisional_units,
             "market_data_units_accepted_for_paper": (
-                not provisional_units or allow_provisional_units
+                book_units_verified and trade_units_verified
+                and not provisional_units
+                and config.get("allow_provisional_market_data_units_for_paper") is not True
             ),
             "session_calendar_source": session_status.get("source"),
             "session_timezone": session_status.get("timezone"),

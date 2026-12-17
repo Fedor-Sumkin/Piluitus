@@ -40,6 +40,7 @@ class ScenarioPolicy:
     min_abs_queue_imbalance: float = 0.15
     min_abs_trade_imbalance: float = 0.20
     min_abs_ofi: float = 1.0
+    min_abs_normalized_ofi: float = 0.02
     min_classified_trade_ratio: float = 0.60
     require_fresh_trades: bool = True
     max_structure_age_sec: float = 5.0
@@ -84,7 +85,15 @@ def _flow_support(snapshot: OrderFlowSnapshot, direction: Direction, policy: Sce
     else:
         evidence.append("QUEUE_IMBALANCE_SUPPORTS_DIRECTION")
 
-    if snapshot.order_flow_imbalance is None or sign * snapshot.order_flow_imbalance < policy.min_abs_ofi:
+    if snapshot.quantity_unit == "RAW_FEED_UNITS":
+        # Raw feed scales are not contract quantities. Normalize OFI by current
+        # visible depth so a constant unknown multiplier cancels out.
+        ofi_value = snapshot.normalized_order_flow_imbalance
+        ofi_threshold = policy.min_abs_normalized_ofi
+    else:
+        ofi_value = snapshot.order_flow_imbalance
+        ofi_threshold = policy.min_abs_ofi
+    if ofi_value is None or sign * ofi_value < ofi_threshold:
         blockers.append("OFI_NOT_SUPPORTIVE")
     else:
         evidence.append("OFI_SUPPORTS_DIRECTION")
