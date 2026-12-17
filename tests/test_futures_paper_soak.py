@@ -45,6 +45,14 @@ def healthy(now=100):
             "worker": {"counts": {"errors": 0, "position_management_errors": 0}},
         },
         "ledger_audit": {"consistent": True},
+        "contract_readiness": {
+            "status": "READY_FOR_EXPLICIT_START",
+            "market_data_ready": True,
+            "contracts": [
+                {"symbol": symbol, "ready": True, "selected_for_paper": True}
+                for symbol in SYMBOLS
+            ],
+        },
         "paper_activity": {"orders": 2, "fills": 3, "realized_pnl": "0", "fees_total": "2"},
     }
 
@@ -142,3 +150,47 @@ def test_soak_rejects_invalid_timing_and_queue_configuration():
         FuturesPaperSoakMonitor(sample_interval_sec=0)
     with pytest.raises(FuturesPaperSoakError):
         FuturesPaperSoakMonitor(max_sample_gap_sec=2, sample_interval_sec=5)
+
+
+
+def test_soak_rechecks_contract_readiness_on_every_sample():
+    target = monitor()
+    target.start(symbols=SYMBOLS, now=100, started_at=START)
+    observe(target, 100, 0)
+    payload = healthy()
+    payload["contract_readiness"]["contracts"][1]["ready"] = False
+
+    result = target.observe(
+        **payload, now=105, observed_at=START + timedelta(seconds=5)
+    )
+
+    assert result["status"] == "FAILED"
+    assert result["reasons"] == ["SOAK_CONTRACT_NOT_READY:SIH7@RTSX"]
+
+
+def test_soak_requires_selected_contracts_to_remain_selected():
+    target = monitor()
+    target.start(symbols=SYMBOLS, now=100, started_at=START)
+    payload = healthy()
+    payload["contract_readiness"]["contracts"][0]["selected_for_paper"] = False
+
+    result = target.observe(**payload, now=100, observed_at=START)
+
+    assert result["status"] == "FAILED"
+    assert result["reasons"] == ["SOAK_CONTRACT_NOT_READY:RIH7@RTSX"]
+
+
+def test_soak_pass_can_be_revoked_when_final_diagnostic_audit_fails():
+    target = monitor()
+    target.start(symbols=SYMBOLS, now=100, started_at=START)
+    observe(target, 100, 0)
+    observe(target, 105, 5)
+    assert observe(target, 110, 10)["status"] == "PASSED"
+
+    result = target.invalidate_pass(
+        "SOAK_DIAGNOSTIC_JOURNAL_WRITE_FAILED",
+        finished_at=START + timedelta(seconds=11),
+    )
+
+    assert result["status"] == "FAILED"
+    assert result["reasons"] == ["SOAK_DIAGNOSTIC_JOURNAL_WRITE_FAILED"]

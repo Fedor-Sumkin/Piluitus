@@ -183,10 +183,28 @@ CI:
 Conditional completion: final software readiness audit is complete once CI is green. Operational PAPER acceptance remains blocked until the operator verifies packages 1–3 on the connected Finam workstation and confirms at least one selected contract reaches `READY_FOR_EXPLICIT_START` with current market data. Before starting the PAPER soak, confirm the journal and state DB paths are writable and the initial portfolio is empty or intentionally initialized.
 
 
+## Long-running PAPER soak — package 5 preparation
+
+Implemented soak acceptance controls:
+- Requires at least two unique selected `SYMBOL@MIC` contracts, a running local PAPER worker, connected real-time market feed, and a consistent PAPER ledger.
+- Each five-second sample rechecks contract readiness (including contract metadata, fee/session policy and market-data readiness), per-symbol feed freshness, clean local consumer delivery counters, bounded queue depth, PAPER worker health and read-only routing state.
+- The run fails closed on disconnect, sample gaps above 15 seconds, feed/queue loss, stale or rejected events, metadata/calendar/readiness degradation, ledger inconsistency, worker errors, diagnostic journal loss or sample persistence failure.
+- Every sample is written to SQLite `system_metrics` as `FUTURES_PAPER_SOAK_SAMPLE`, including selected contract readiness, per-symbol health, queue/delivery counters, ledger audit and PAPER activity. The runtime verifies the journal is running, checks queue-drop/write-error counters and drains/validates accepted samples before retaining a `PASSED` result.
+- Provider-side sequence gaps are explicitly reported as unavailable when Finam does not provide sequence identifiers; the soak validates the local WebSocket consumer path only.
+- Default soak duration remains 2 hours, sample interval 5 seconds, maximum sample gap 15 seconds, minimum 2 selected contracts. Stopping early yields `STOPPED`, never `PASSED`.
+
+Verification:
+- Added regression coverage for repeated contract-readiness checks, non-selected/unready contract failures, sample journal persistence, journal-not-running refusal and journal enqueue/write integrity.
+- Full regression / smoke CI results are recorded after the package commit.
+- No long soak was run on test fixtures or synthetic feeds and no live Finam data is claimed. Start the operational soak only after packages 1–3 are validated on the connected workstation and the PAPER dashboard reports at least two selected contracts `READY_FOR_EXPLICIT_START` with clean live feed diagnostics.
+
+Conditional completion: soak harness changes are ready after CI is green. The real two-hour PAPER soak and statistical acceptance remain pending operator execution on the connected Finam workstation.
+
+
 ## Next priorities
 
 1. On 18 December 2026, verify package 1 against a live Finam feed: book/trade freshness, exact subscriptions and recovery after a stale/rejected book.
 2. Verify package 2 with a read-only snapshot from the selected Finam account: exact `SYMBOL@MIC`, Futures allowlist, exclusion counts, mismatch history and proof that the PAPER ledger remains unchanged.
 3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, MOEX ISS fees, side-specific margin and the active `Стратег` tariff.
 4. Review the final readiness status on the connected workstation; confirm one or more exact contracts reach `READY_FOR_EXPLICIT_START`, with no unreviewed blockers.
-5. Only after the operational gates pass, start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.
+5. Run the operational two-hour PAPER soak only after the live feed/account/contract acceptance gates pass; review the persisted five-second samples, per-contract feed integrity, event-delivery, queue, worker and ledger diagnostics.

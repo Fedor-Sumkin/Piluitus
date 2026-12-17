@@ -22,6 +22,8 @@ SMOKE_MODULES = {
     "test_futures_portfolio_risk.py",
     "test_futures_reconciliation.py",
     "test_futures_session_calendar.py",
+    "test_futures_paper_soak.py",
+    "test_futures_paper_soak_runtime.py",
     "test_project_layout.py",
 }
 

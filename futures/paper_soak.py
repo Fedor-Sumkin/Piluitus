@@ -139,6 +139,19 @@ class FuturesPaperSoakMonitor:
             self._state["finished_at"] = self._aware(finished_at, "finished_at").isoformat()
         return self.status()
 
+    def invalidate_pass(
+        self, reason: str, *, finished_at: datetime
+    ) -> dict[str, Any]:
+        """Revoke PASSED when asynchronous diagnostic persistence fails its final audit."""
+        if self._state["status"] == "PASSED":
+            clean = str(reason or "").strip() or "PAPER_SOAK_FINAL_AUDIT_FAILED"
+            self._state["status"] = "FAILED"
+            self._state["reasons"] = [clean]
+            self._state["finished_at"] = self._aware(
+                finished_at, "finished_at"
+            ).isoformat()
+        return self.status()
+
     @staticmethod
     def _counter(report: Mapping[str, Any], key: str, feed: str) -> int:
         value = report.get(key)
@@ -152,6 +165,7 @@ class FuturesPaperSoakMonitor:
         market_status: Mapping[str, Any],
         paper_status: Mapping[str, Any],
         ledger_audit: Mapping[str, Any],
+        contract_readiness: Mapping[str, Any],
         paper_activity: Mapping[str, Any],
         now: float,
         observed_at: datetime,
@@ -186,6 +200,27 @@ class FuturesPaperSoakMonitor:
             return self.fail("SOAK_PAPER_WORKER_NOT_RUNNING_OR_ROUTED", finished_at=stamp)
         if ledger_audit.get("consistent") is not True:
             return self.fail("SOAK_PAPER_LEDGER_INCONSISTENT", finished_at=stamp)
+        if (
+            not isinstance(contract_readiness, Mapping)
+            or contract_readiness.get("status") != "READY_FOR_EXPLICIT_START"
+            or contract_readiness.get("market_data_ready") is not True
+        ):
+            return self.fail("SOAK_CONTRACT_READINESS_NOT_READY", finished_at=stamp)
+        contract_rows = contract_readiness.get("contracts")
+        if not isinstance(contract_rows, (list, tuple)):
+            return self.fail("SOAK_CONTRACT_READINESS_ROWS_MISSING", finished_at=stamp)
+        selected_rows = {
+            str(row.get("symbol") or "").strip().upper(): row
+            for row in contract_rows if isinstance(row, Mapping)
+        }
+        for symbol in self._state["symbols"]:
+            row = selected_rows.get(symbol)
+            if (
+                not isinstance(row, Mapping)
+                or row.get("ready") is not True
+                or row.get("selected_for_paper") is not True
+            ):
+                return self.fail(f"SOAK_CONTRACT_NOT_READY:{symbol}", finished_at=stamp)
         try:
             queue_depth = self._counter(market_status, "queue_depth", "queue")
         except FuturesPaperSoakError as exc:

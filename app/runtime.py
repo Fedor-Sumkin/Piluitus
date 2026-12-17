@@ -362,6 +362,7 @@ class FuturesRuntime:
         )
         self._paper_soak_task: asyncio.Task | None = None
         self._paper_soak_last_audit_monotonic = 0.0
+        self._paper_soak_journal_baseline: dict[str, int] | None = None
         self.broker: Any | None = None
         self.registry = FuturesContractRegistry()
         self.units, self._invalid_unit_mappings = validate_order_flow_units(
@@ -1935,24 +1936,124 @@ class FuturesRuntime:
             "execution_routed": False,
         }
 
+    @staticmethod
+    def _soak_journal_counter(status: Mapping[str, Any], key: str) -> int | None:
+        counts = status.get("counts")
+        value = counts.get(key) if isinstance(counts, Mapping) else None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+        return value
+
+    def _paper_soak_journal_failure(self, status: Mapping[str, Any]) -> str | None:
+        baseline = self._paper_soak_journal_baseline
+        if baseline is None:
+            return "SOAK_DIAGNOSTIC_JOURNAL_NOT_STARTED"
+        if status.get("running") is not True:
+            return "SOAK_DIAGNOSTIC_JOURNAL_NOT_RUNNING"
+        for key in ("queue_dropped", "write_errors", "written"):
+            current = self._soak_journal_counter(status, key)
+            if current is None or current < baseline[key]:
+                return f"SOAK_DIAGNOSTIC_JOURNAL_COUNTER_INVALID:{key}"
+            if key in {"queue_dropped", "write_errors"} and current > baseline[key]:
+                return f"SOAK_DIAGNOSTIC_JOURNAL_{key.upper()}_INCREASED"
+        return None
+
     def _sample_paper_soak(self) -> dict[str, Any]:
-        if self._paper_soak_monitor.status()["status"] != "RUNNING":
-            return self._paper_soak_monitor.status()
+        monitor_status = self._paper_soak_monitor.status()
+        if monitor_status["status"] != "RUNNING":
+            return monitor_status
         now_monotonic = time.monotonic()
+        observed_at = datetime.now(timezone.utc)
         if now_monotonic - self._paper_soak_last_audit_monotonic >= 60:
             self._refresh_paper_ledger_audit()
             self._paper_soak_last_audit_monotonic = now_monotonic
         try:
+            journal_status = self.research_journal.status()
+            journal_failure = self._paper_soak_journal_failure(journal_status)
+            if journal_failure:
+                return self._paper_soak_monitor.fail(
+                    journal_failure, finished_at=observed_at
+                )
+
             market_status = self.market_manager.status() if self.market_manager else {}
             paper_status = self._paper_status()
-            return self._paper_soak_monitor.observe(
+            readiness = self._paper_readiness()
+            paper_activity = self._paper_soak_activity()
+            selected_symbols = set(monitor_status.get("symbols") or ())
+            readiness_rows = [
+                dict(row) for row in readiness.get("contracts", [])
+                if isinstance(row, Mapping)
+                and str(row.get("symbol") or "").strip().upper() in selected_symbols
+            ]
+            worker = paper_status.get("worker", {})
+            sample_number = int(monitor_status.get("sample_count", 0)) + 1
+            sample_payload = {
+                "sample_number": sample_number,
+                "observed_at": observed_at.isoformat(),
+                "run_started_at": monitor_status.get("started_at"),
+                "elapsed_sec": round(
+                    max(0.0, now_monotonic - float(self._paper_soak_monitor._started_monotonic or now_monotonic)),
+                    3,
+                ),
+                "symbols": sorted(selected_symbols),
+                "contract_readiness": {
+                    "status": readiness.get("status"),
+                    "market_data_ready": readiness.get("market_data_ready"),
+                    "ready_contract_count": readiness.get("ready_contract_count"),
+                    "contracts": readiness_rows,
+                },
+                "market_data": {
+                    "status": market_status.get("status"),
+                    "connected": market_status.get("connected"),
+                    "queue_depth": market_status.get("queue_depth"),
+                    "queue_diagnostics": market_status.get("queue_diagnostics", {}),
+                    "counts": market_status.get("counts", {}),
+                    "symbol_health": {
+                        symbol: market_status.get("symbol_health", {}).get(symbol, {})
+                        for symbol in sorted(selected_symbols)
+                    } if isinstance(market_status.get("symbol_health"), Mapping) else {},
+                    "delivery_integrity": market_status.get("delivery_integrity", {}),
+                },
+                "paper": {
+                    "status": paper_status.get("status"),
+                    "worker_started": paper_status.get("worker_started"),
+                    "execution_routed": paper_status.get("execution_routed"),
+                    "worker": {
+                        "counts": worker.get("counts", {}),
+                        "running": worker.get("running"),
+                    } if isinstance(worker, Mapping) else {},
+                    "activity": paper_activity,
+                },
+                "ledger_audit": dict(self._paper_ledger_audit),
+                "journal_before_sample": {
+                    "queue_depth": journal_status.get("queue_depth"),
+                    "counts": journal_status.get("counts", {}),
+                    "last_error": journal_status.get("last_error"),
+                },
+            }
+            if not self.research_journal.record_system_metrics(
+                "FUTURES_PAPER_SOAK_SAMPLE", sample_payload
+            ):
+                return self._paper_soak_monitor.fail(
+                    "SOAK_DIAGNOSTIC_JOURNAL_ENQUEUE_FAILED", finished_at=observed_at
+                )
+            journal_after = self.research_journal.status()
+            journal_failure = self._paper_soak_journal_failure(journal_after)
+            if journal_failure:
+                return self._paper_soak_monitor.fail(
+                    journal_failure, finished_at=observed_at
+                )
+
+            result = self._paper_soak_monitor.observe(
                 market_status=market_status,
                 paper_status=paper_status,
                 ledger_audit=self._paper_ledger_audit,
-                paper_activity=self._paper_soak_activity(),
+                contract_readiness=readiness,
+                paper_activity=paper_activity,
                 now=now_monotonic,
-                observed_at=datetime.now(timezone.utc),
+                observed_at=observed_at,
             )
+            return result
         except Exception as exc:
             logger.exception("Futures PAPER soak sample failed (%s)", type(exc).__name__)
             return self._paper_soak_monitor.fail(
@@ -1960,11 +2061,54 @@ class FuturesRuntime:
                 finished_at=datetime.now(timezone.utc),
             )
 
+    async def _verify_paper_soak_journal(self) -> dict[str, Any]:
+        """Drain and verify every accepted soak sample before a run can remain PASSED."""
+        baseline = self._paper_soak_journal_baseline
+        if baseline is None:
+            reason = "SOAK_DIAGNOSTIC_JOURNAL_NOT_STARTED"
+            status = self._paper_soak_monitor.status()
+            if status["status"] == "PASSED":
+                return self._paper_soak_monitor.invalidate_pass(
+                    reason, finished_at=datetime.now(timezone.utc)
+                )
+            return self._paper_soak_monitor.fail(
+                reason, finished_at=datetime.now(timezone.utc)
+            )
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(self.research_journal.queue.join), timeout=10.0
+            )
+            journal_status = self.research_journal.status()
+            reason = self._paper_soak_journal_failure(journal_status)
+            written = self._soak_journal_counter(journal_status, "written")
+            expected = baseline["written"] + int(
+                self._paper_soak_monitor.status().get("sample_count", 0)
+            )
+            if reason is None and (written is None or written < expected):
+                reason = "SOAK_DIAGNOSTIC_JOURNAL_SAMPLES_NOT_DURABLE"
+        except asyncio.TimeoutError:
+            reason = "SOAK_DIAGNOSTIC_JOURNAL_FLUSH_TIMEOUT"
+        except Exception as exc:
+            logger.exception("Futures PAPER soak journal verification failed (%s)", type(exc).__name__)
+            reason = f"SOAK_DIAGNOSTIC_JOURNAL_VERIFY_ERROR:{type(exc).__name__}"
+
+        if reason:
+            current = self._paper_soak_monitor.status()
+            if current["status"] == "PASSED":
+                return self._paper_soak_monitor.invalidate_pass(
+                    reason, finished_at=datetime.now(timezone.utc)
+                )
+            return self._paper_soak_monitor.fail(
+                reason, finished_at=datetime.now(timezone.utc)
+            )
+        return self._paper_soak_monitor.status()
+
     async def _run_paper_soak(self) -> None:
         try:
             while self._paper_soak_monitor.status()["status"] == "RUNNING":
                 await asyncio.sleep(self._paper_soak_monitor.sample_interval_sec)
                 self._sample_paper_soak()
+            await self._verify_paper_soak_journal()
         except asyncio.CancelledError:
             raise
         finally:
@@ -1994,6 +2138,19 @@ class FuturesRuntime:
         self._refresh_paper_ledger_audit()
         if not self._paper_ledger_audit.get("consistent", False):
             raise RuntimeError("PAPER_SOAK_LEDGER_INCONSISTENT")
+        journal_status = self.research_journal.status()
+        if journal_status.get("running") is not True:
+            raise RuntimeError("PAPER_SOAK_DIAGNOSTIC_JOURNAL_NOT_RUNNING")
+        journal_counts = journal_status.get("counts", {})
+        journal_baseline = {}
+        for key in ("queue_dropped", "write_errors", "written"):
+            value = journal_counts.get(key) if isinstance(journal_counts, Mapping) else None
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise RuntimeError("PAPER_SOAK_DIAGNOSTIC_JOURNAL_COUNTERS_INVALID")
+            if key in {"queue_dropped", "write_errors"} and value:
+                raise RuntimeError("PAPER_SOAK_DIAGNOSTIC_JOURNAL_DEGRADED")
+            journal_baseline[key] = value
+        self._paper_soak_journal_baseline = journal_baseline
         self._paper_soak_monitor.start(
             symbols=symbols,
             now=time.monotonic(),
@@ -2003,6 +2160,8 @@ class FuturesRuntime:
         self._sample_paper_soak()
         if self._paper_soak_monitor.status()["status"] == "RUNNING":
             self._paper_soak_task = asyncio.create_task(self._run_paper_soak())
+        else:
+            await self._verify_paper_soak_journal()
         return self._paper_soak_monitor.status()
 
     async def stop_paper_soak(self) -> dict[str, Any]:
@@ -2015,7 +2174,7 @@ class FuturesRuntime:
             except asyncio.CancelledError:
                 pass
         self._paper_soak_task = None
-        return result
+        return await self._verify_paper_soak_journal()
 
     def _paper_readiness(self) -> dict[str, Any]:
         rows = []
