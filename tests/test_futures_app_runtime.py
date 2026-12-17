@@ -2062,6 +2062,15 @@ def test_http_api_rejects_cross_site_state_changes():
         )
         assert rejected.status_code == 403
 
+        manual_start = client.post(
+            "/api/v1/futures/paper/start",
+            headers={
+                "Origin": "http://testserver",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        assert manual_start.status_code == 404
+
         accepted = client.post(
             "/api/v1/futures/paper/stop",
             headers={

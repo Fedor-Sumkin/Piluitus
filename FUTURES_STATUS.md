@@ -272,3 +272,5 @@ Operational caveats:
 - No local/connected Finam soak was run as part of this logging package.
 - Previously generated SQLite shards above 10 MiB are not rewritten or deleted automatically. They are reported in journal status as oversized legacy shards; all newly created shards obey the 10 MiB cap.
 - Live Finam checks and the actual two-hour PAPER soak remain separate workstation steps.
+
+- No HTTP `/api/v1/futures/paper/start` endpoint is exposed. PAPER activation is controlled by automatic readiness/warm-up; the operator can stop it to pause automatic restart.

@@ -13,4 +13,8 @@ def test_finam_client_uses_separate_stream_and_order_book_components() -> None:
     assert callable(FinamBrokerClient.get_historical_m1_bars)
     assert callable(FinamBrokerClient.get_asset_schedule)
     assert not hasattr(FinamBrokerClient, "start_market_data_stream")
+    assert not hasattr(FinamBrokerClient, "place_order")
+    assert not hasattr(FinamBrokerClient, "market_close_all_positions")
+    assert not hasattr(FinamBrokerClient, "get_portfolio")
+    assert not hasattr(FinamBrokerClient, "get_securities")
     assert callable(FinamBrokerClient._extract_order_book_updates)

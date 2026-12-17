@@ -89,3 +89,6 @@ Verification limits:
 - A green smoke run does not replace a connected Finam session check or the continuous PAPER soak.
 
 - Follow-up cleanup removed the stale `JOURNAL_FILE` constant, three duplicate literal `symbol` keys in order-book event dictionaries and unused imports from the active Finam/Futures modules. No parser calculations, subscription behavior, contract conversions or PAPER execution rules changed.
+
+- Removed dormant stock-era `get_portfolio`/`get_securities`, the fail-closed `place_order` stub and `market_close_all_positions` from the active Futures Finam client. The client now exposes read-only data/account functionality only; boundary smoke tests assert these order/stock methods are absent.
+- Removed the HTTP manual PAPER start route. A process cannot bypass strategy warm-up through the operator API; automatic startup remains the supported activation path.
