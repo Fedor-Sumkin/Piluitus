@@ -1968,3 +1968,51 @@ def test_exchange_time_guard_is_enabled_by_default_and_can_be_explicitly_disable
     disabled = FuturesRuntime(market_data_config={"validate_exchange_timestamps": False})
     assert enabled.status()["research"]["exchange_time_validation"]["enabled"] is True
     assert disabled.status()["research"]["exchange_time_validation"]["enabled"] is False
+
+
+
+def test_runtime_session_refresh_reports_non_trade_finam_intervals() -> None:
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol: str):
+            return {
+                "symbol": symbol,
+                "sessions": [
+                    {
+                        "type": "TRADE",
+                        "interval": {
+                            "start_time": "2026-12-15T10:00:00+03:00",
+                            "end_time": "2026-12-15T12:00:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "CLEARING",
+                        "interval": {
+                            "start_time": "2026-12-15T12:00:00+03:00",
+                            "end_time": "2026-12-15T13:00:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "TRADE",
+                        "interval": {
+                            "start_time": "2026-12-15T13:00:00+03:00",
+                            "end_time": "2026-12-15T18:50:00+03:00",
+                        },
+                    },
+                ],
+            }
+
+    runtime = FuturesRuntime(finam_token="test-token")
+    runtime._connected = True
+    runtime.broker = ScheduleBroker()
+
+    result = asyncio.run(runtime._refresh_finam_session_calendars(("RIH7@RTSX",)))
+
+    assert result["loaded"] == 1
+    assert result["blocked"] == 0
+    assert result["excluded_session_types"] == {"CLEARING": 1}
+    assert runtime._automatic_data_state["session_profiles_excluded_types"] == {
+        "CLEARING": 1
+    }
+    assert runtime._session_calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc)
+    )["status"] == "CLOSED"

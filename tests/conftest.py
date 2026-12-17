@@ -42,6 +42,7 @@ SMOKE_TESTS = {
         "test_paper_start_requires_explicit_ready_config_and_stop_disarms",
         "test_market_events_are_validated_against_active_exact_subscriptions",
         "test_paper_readiness_is_blocked_until_live_market_feed_is_healthy",
+        "test_runtime_session_refresh_reports_non_trade_finam_intervals",
     },
     "test_futures_contract_registry.py": {
         "test_registry_blocks_unknown_tick_value_margin_and_last_trade_date",

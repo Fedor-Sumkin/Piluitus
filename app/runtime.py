@@ -543,6 +543,7 @@ class FuturesRuntime:
             "last_error": None,
             "session_profiles_loaded": 0,
             "session_profiles_blocked": 0,
+            "session_profiles_excluded_types": {},
         }
 
     async def startup(self) -> dict[str, Any]:
@@ -638,6 +639,7 @@ class FuturesRuntime:
         profiles = dict(self._session_calendars)
         loaded = 0
         blocked: list[dict[str, str]] = []
+        excluded_session_types: dict[str, int] = {}
         for symbol, outcome in zip(requested, outcomes):
             if isinstance(outcome, BaseException):
                 blocked.append({"symbol": symbol, "reason": type(outcome).__name__})
@@ -649,6 +651,17 @@ class FuturesRuntime:
             if profile is not None:
                 profiles[result_symbol] = profile
                 loaded += 1
+                exclusions = profile.get("excluded_session_types", {})
+                if isinstance(exclusions, Mapping):
+                    for raw_type, raw_count in exclusions.items():
+                        session_type = str(raw_type or "").strip().upper()
+                        if (
+                            session_type and isinstance(raw_count, int)
+                            and not isinstance(raw_count, bool) and raw_count > 0
+                        ):
+                            excluded_session_types[session_type] = (
+                                excluded_session_types.get(session_type, 0) + raw_count
+                            )
             else:
                 blocked.append({
                     "symbol": result_symbol,
@@ -663,11 +676,14 @@ class FuturesRuntime:
         self._automatic_data_state.update({
             "session_profiles_loaded": loaded,
             "session_profiles_blocked": len(blocked),
+            "session_profiles_excluded_types": dict(sorted(excluded_session_types.items())),
             "last_session_refresh_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info(
-            "[FUTURES AUTO SESSIONS] requested=%d loaded=%d blocked=%d symbols=%s",
+            "[FUTURES AUTO SESSIONS] requested=%d loaded=%d blocked=%d "
+            "excluded_types=%s symbols=%s",
             len(requested), loaded, len(blocked),
+            dict(sorted(excluded_session_types.items())),
             ",".join(requested[:20]) or "NONE",
         )
         for item in blocked[:20]:
@@ -679,6 +695,7 @@ class FuturesRuntime:
             "loaded": loaded,
             "blocked": len(blocked),
             "blocked_symbols": blocked,
+            "excluded_session_types": dict(sorted(excluded_session_types.items())),
             "requested": len(requested),
         }
 

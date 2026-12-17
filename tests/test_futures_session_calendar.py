@@ -239,6 +239,7 @@ def test_finam_schedule_profile_handles_overnight_protobuf_timestamps():
 
     profile = finam_schedule_to_calendar_profile({
         "sessions": [{
+            "type": "TRADE",
             "interval": {"start_time": proto(start), "end_time": proto(end)}
         }]
     })
@@ -253,6 +254,7 @@ def test_finam_schedule_rejects_timezone_naive_timestamps():
     from futures.session_calendar import finam_schedule_to_calendar_profile
 
     payload = {"sessions": [{
+        "type": "TRADE",
         "interval": {
             "start_time": "2026-12-15T10:00:00",
             "end_time": "2026-12-15T18:00:00",
@@ -271,6 +273,7 @@ def test_finam_schedule_profile_preserves_second_and_microsecond_boundaries():
     profile = finam_schedule_to_calendar_profile({
         "symbol": "RIH7@RTSX",
         "sessions": [{
+            "type": "TRADE",
             "interval": {
                 "start_time": "2026-12-15T10:00:15.125+03:00",
                 "end_time": "2026-12-15T10:00:16.250+03:00",
@@ -304,6 +307,7 @@ def test_finam_schedule_profile_preserves_protobuf_timestamp_nanos_to_microsecon
 
     profile = finam_schedule_to_calendar_profile({
         "sessions": [{
+            "type": "TRADE",
             "interval": {
                 "start_time": {"seconds": 1797325215, "nanos": 123000000},
                 "end_time": {"seconds": 1797325216, "nanos": 456000000},
@@ -321,6 +325,7 @@ def test_finam_schedule_rejects_unrepresentable_submicrosecond_timestamp():
     with pytest.raises(ValueError) as exc:
         finam_schedule_to_calendar_profile({
             "sessions": [{
+                "type": "TRADE",
                 "interval": {
                     "start_time": {"seconds": 1797325215, "nanos": 1},
                     "end_time": {"seconds": 1797325216, "nanos": 0},
@@ -345,3 +350,97 @@ def test_manual_calendar_profiles_accept_seconds_without_rounding():
     assert result["status"] == "OPEN"
     assert result["session_start"] == "2026-12-07T10:00:15+03:00"
 
+
+
+
+def test_finam_schedule_uses_only_trade_intervals_and_reports_other_types():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    profile = finam_schedule_to_calendar_profile({
+        "symbol": "RIH7@RTSX",
+        "sessions": [
+            {
+                "type": "TRADE",
+                "interval": {
+                    "start_time": "2026-12-15T10:00:00+03:00",
+                    "end_time": "2026-12-15T12:00:00+03:00",
+                },
+            },
+            {
+                "type": "AUCTION",
+                "interval": {
+                    "start_time": "2026-12-15T12:00:00+03:00",
+                    "end_time": "2026-12-15T12:15:00+03:00",
+                },
+            },
+            {
+                "type": "UNKNOWN_SESSION_TYPE",
+                "interval": {
+                    "start_time": "2026-12-15T12:15:00+03:00",
+                    "end_time": "2026-12-15T12:20:00+03:00",
+                },
+            },
+            {
+                "type": "CLEARING",
+                "interval": {
+                    "start_time": "2026-12-15T12:20:00+03:00",
+                    "end_time": "2026-12-15T13:00:00+03:00",
+                },
+            },
+            {
+                "type": "TRADE",
+                "interval": {
+                    "start_time": "2026-12-15T13:00:00+03:00",
+                    "end_time": "2026-12-15T18:50:00+03:00",
+                },
+            },
+        ],
+    })
+
+    windows = profile["special_sessions"]["2026-12-15"]
+    assert [(item["start"], item["end"]) for item in windows] == [
+        ("10:00:00", "12:00:00"),
+        ("13:00:00", "18:50:00"),
+    ]
+    assert profile["excluded_session_types"] == {
+        "AUCTION": 1, "CLEARING": 1, "UNKNOWN_SESSION_TYPE": 1
+    }
+
+    calendar = FuturesSessionCalendar({"RIH7@RTSX": profile})
+    assert calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 8, 30, tzinfo=timezone.utc)
+    )["status"] == "OPEN"
+    assert calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc)
+    )["status"] == "CLOSED"
+
+
+def test_finam_schedule_requires_explicit_session_type():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    with pytest.raises(ValueError) as exc:
+        finam_schedule_to_calendar_profile({
+            "sessions": [{
+                "interval": {
+                    "start_time": "2026-12-15T10:00:00+03:00",
+                    "end_time": "2026-12-15T18:00:00+03:00",
+                },
+            }],
+        })
+    assert str(exc.value) == "FINAM_SCHEDULE_SESSION_TYPE_MISSING"
+
+
+def test_finam_schedule_with_no_trade_intervals_fails_closed():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    with pytest.raises(ValueError) as exc:
+        finam_schedule_to_calendar_profile({
+            "sessions": [{
+                "type": "CLEARING",
+                "interval": {
+                    "start_time": "2026-12-15T10:00:00+03:00",
+                    "end_time": "2026-12-15T18:00:00+03:00",
+                },
+            }],
+        })
+    assert str(exc.value) == "FINAM_SCHEDULE_TRADE_INTERVALS_MISSING"

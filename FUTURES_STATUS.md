@@ -133,10 +133,31 @@ Verification:
 Conditional completion: code and CI are complete. A read-only check against the actual selected Finam account remains pending for 18 December 2026. Confirm that the broker returns exact MIC-qualified symbols and that the observed account composition matches the configured Futures scope.
 
 
+## Contract metadata, trading sessions and execution economics — package 3
+
+Implementation:
+- Contract discovery remains Futures-only and requires exact `SYMBOL@RTSX` identities. Finam `GetAsset` / `GetAssetParams` supply instrument and account-specific trading facts; MOEX ISS `RFUD` supplies the exchange-side price step, tick value, last-trading/expiry dates and published FORTS fee fields.
+- Contract readiness blocks missing or conflicting price tick / tick value, variable tick bands without a verified price-cost conversion, quantity step, long/short initial margin, tradability, expiry or last-trade date. Entry economics applies the configured near-expiry exclusion window (five calendar days by default).
+- Exchange fee schedules are produced only from the exact contract's MOEX ISS data. For conservative PAPER estimates the greater of `BUYSELLFEE` and `SCALPERFEE` is charged on each simulated side; negotiated and contract-exercise fees are retained separately and are not substituted for ordinary market fills.
+- The configured Finam `Стратег` broker commission is `0.0001` (0.01%) of turnover in RUB. It is calculated as trade price × Finam `price_cost` × filled contracts × tariff rate; sizing estimates include both sides, stop distance and slippage. PAPER blocks when price_cost or a verified exchange fee schedule is missing.
+- Trading calendars are downloaded from authenticated Finam `GET /v1/assets/{symbol}/schedule` for each exact instrument. No generic MOEX hours are hardcoded. Only sessions explicitly marked `TRADE` can open the PAPER entry gate; `AUCTION`, `CLEARING` and unknown session types are excluded and counted in diagnostics. A missing session type or a response without a `TRADE` interval blocks that contract. The source timestamps must be timezone-aware and are normalized to `Europe/Moscow`.
+- Entry pipeline and exit manager both resolve the exact contract calendar; unknown and closed windows do not produce simulated fills. Schedule refresh is periodic and stale Finam schedules are removed on refresh failure.
+
+Exchange-calendar context:
+- MOEX announced that from **14 July 2026** FORTS weekday trading spans **06:50–23:50 Moscow time**, with a 10-minute opening auction and morning, main and evening trading periods. This is a market-wide timetable, not a substitute for each contract's Finam schedule and is deliberately not copied into runtime constants.
+
+Verification:
+- Added regression coverage for mixed TRADE / non-TRADE schedules, absent session types, no-trade schedules and runtime exclusion diagnostics.
+- Full regression / smoke CI results are recorded after the package commit below.
+- Actual live Finam schedule payloads, selected contract metadata, account tariff and current MOEX ISS values still require operator verification on **18 December 2026**. No live order route is enabled.
+
+Conditional completion: implementation is complete once CI is green; live contract/session/fee acceptance remains pending the connected Finam check on 18 December 2026.
+
+
 ## Next priorities
 
 1. On 18 December 2026, verify package 1 against a live Finam feed: book/trade freshness, exact subscriptions and recovery after a stale/rejected book.
 2. Verify package 2 with a read-only snapshot from the selected Finam account: exact `SYMBOL@MIC`, Futures allowlist, exclusion counts, mismatch history and proof that the PAPER ledger remains unchanged.
-3. Continue to priority 3: exact contracts, exchange sessions and fee/margin economics.
+3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, MOEX ISS fees, side-specific margin and the active `Стратег` tariff.
 4. Perform the final PAPER readiness audit only after the above gates are complete.
 5. Start the long PAPER soak with per-contract feed, event-delivery, latency, queue and ledger diagnostics; do not treat green CI as soak evidence.

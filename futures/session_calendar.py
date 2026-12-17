@@ -73,9 +73,21 @@ def finam_schedule_to_calendar_profile(
         raise ValueError("FINAM_SCHEDULE_TIMEZONE_INVALID") from None
 
     dated_sessions: dict[str, list[dict[str, Any]]] = {}
+    excluded_session_types: dict[str, int] = {}
     for item in sessions:
         if not isinstance(item, Mapping):
             raise ValueError("FINAM_SCHEDULE_SESSION_INVALID")
+        session_type = str(item.get("type") or "").strip().upper()
+        if not session_type:
+            raise ValueError("FINAM_SCHEDULE_SESSION_TYPE_MISSING")
+        # Finam exposes the session class as a string, not an enum. Only an
+        # explicit TRADE interval may open the PAPER entry gate. Auctions,
+        # clearing and any future/unknown type are diagnostic-only.
+        if session_type != "TRADE":
+            excluded_session_types[session_type] = (
+                excluded_session_types.get(session_type, 0) + 1
+            )
+            continue
         interval = item.get("interval")
         if not isinstance(interval, Mapping):
             raise ValueError("FINAM_SCHEDULE_INTERVAL_INVALID")
@@ -93,7 +105,7 @@ def finam_schedule_to_calendar_profile(
         })
 
     if not dated_sessions:
-        raise ValueError("FINAM_SCHEDULE_EMPTY")
+        raise ValueError("FINAM_SCHEDULE_TRADE_INTERVALS_MISSING")
     return {
         "timezone": timezone_name,
         "source": "FINAM_ASSET_SCHEDULE",
@@ -101,6 +113,7 @@ def finam_schedule_to_calendar_profile(
         "weekly_sessions": {},
         "holidays": [],
         "special_sessions": dated_sessions,
+        "excluded_session_types": dict(sorted(excluded_session_types.items())),
     }
 
 
