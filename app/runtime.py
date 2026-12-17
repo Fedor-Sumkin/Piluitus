@@ -385,8 +385,13 @@ class FuturesRuntime:
             flush_interval_sec=self._market_data_config.get("research_journal_flush_interval_sec", 1.0),
             retention_days=positive_config_integer("research_journal_retention_days", 30),
             max_file_bytes=positive_config_integer("research_journal_max_file_bytes", 15 * 1024 * 1024),
+            market_event_aggregation_interval_sec=self._market_data_config.get(
+                "research_journal_market_event_aggregation_sec", 15.0
+            ),
         )
-        self._system_metrics_interval_sec = max(5.0, float(self._market_data_config.get("system_metrics_interval_sec", 15)))
+        self._system_metrics_interval_sec = max(
+            30.0, float(self._market_data_config.get("system_metrics_interval_sec", 60))
+        )
         self._last_system_metrics_monotonic = 0.0
         volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
         try:
@@ -505,10 +510,10 @@ class FuturesRuntime:
             return default
 
         self._automatic_start_enabled = config_bool("automatic_start", True)
-        # PAPER is always operator-started unless auto-start is explicitly enabled.
-        self._automatic_paper_start_enabled = config_bool("auto_start_paper", False)
+        # PAPER is local-only; start automatically after data, ledger and strategy gates pass.
+        self._automatic_paper_start_enabled = config_bool("auto_start_paper", True)
         self._automatic_paper_min_strategy_contracts = config_positive_integer(
-            "auto_start_min_strategy_contracts", 1
+            "auto_start_min_strategy_contracts", 2
         )
         self._paper_auto_start_state = {
             "enabled": self._automatic_paper_start_enabled,
@@ -2308,18 +2313,47 @@ class FuturesRuntime:
             return
         self._last_system_metrics_monotonic = now
         market = self.market_manager.status() if self.market_manager else {}
-        counts = market.get("counts", {}) if isinstance(market, Mapping) else {}
+        market_counts = market.get("counts", {}) if isinstance(market, Mapping) else {}
+        worker = self.paper_worker.status()
+        journal = self.research_journal.status()
+        journal_counts = journal.get("counts", {}) if isinstance(journal, Mapping) else {}
         self.research_journal.record_system_metrics("FUTURES_RUNTIME", {
             "process_id": __import__("os").getpid(),
             "thread_count": threading.active_count(),
-            "market_status": market.get("status"),
-            "market_connected": bool(market.get("connected")),
-            "market_queue_depth": market.get("queue_depth", 0),
-            "market_queue_capacity": market.get("queue_capacity"),
-            "market_counts": counts,
-            "feed_validation": dict(self._feed_validation),
-            "paper_worker": self.paper_worker.status(),
-            "journal": self.research_journal.status(),
+            "market": {
+                "status": market.get("status"),
+                "connected": bool(market.get("connected")),
+                "queue_depth": market.get("queue_depth", 0),
+                "counts": {
+                    key: market_counts.get(key, 0)
+                    for key in (
+                        "received_order_book", "received_trades",
+                        "processed_order_book", "processed_trades", "rejected", "stale_dropped",
+                    ) if key in market_counts
+                },
+            },
+            "feed_validation": {
+                key: self._feed_validation.get(key, 0)
+                for key in ("received", "accepted", "malformed", "unexpected_symbol")
+            },
+            "paper": {
+                "running": bool(worker.get("running")),
+                "counts": dict(worker.get("counts", {})),
+                "execution_routed": False,
+            },
+            "ledger": {
+                "available": bool(self._paper_ledger_audit.get("available")),
+                "consistent": bool(self._paper_ledger_audit.get("consistent")),
+                "issue_count": len(self._paper_ledger_audit.get("issues", [])),
+            },
+            "journal": {
+                "running": bool(journal.get("running")),
+                "queue_depth": journal.get("queue_depth", 0),
+                "written": journal_counts.get("written", 0),
+                "queue_dropped": journal_counts.get("queue_dropped", 0),
+                "write_errors": journal_counts.get("write_errors", 0),
+                "last_error": journal.get("last_error"),
+            },
         })
 
     def status(self) -> dict[str, Any]:

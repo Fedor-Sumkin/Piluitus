@@ -15,6 +15,15 @@ main{border:1px solid var(--line);border-radius:16px;background:var(--surface);o
 button{border:1px solid #3269a6;border-radius:9px;padding:10px 15px;background:#1d4778;color:white;font:inherit;font-weight:650;cursor:pointer}
 button.secondary{border-color:var(--line);background:#172337;color:var(--text)}button.warn{border-color:#805a29;background:#49351e}button:disabled{opacity:.42;cursor:not-allowed}
 .metrics{display:flex;flex-wrap:wrap;gap:0;padding:14px 20px;border-bottom:1px solid var(--line)}
+.health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.health-card{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;padding:12px 14px;background:#0f1928;min-width:0}
+.health-card[data-state=good]{border-left-color:var(--green)}
+.health-card[data-state=bad]{border-left-color:var(--red)}
+.health-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.health-name{font-weight:650}.health-state{font-size:12px;color:var(--muted);white-space:nowrap}
+.health-detail{font-size:12px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+.health-summary{font-size:12px;color:var(--muted)}
+@media(max-width:760px){.health-grid{grid-template-columns:1fr}}
 .metric{padding:3px 22px 3px 0;margin-right:22px;border-right:1px solid var(--line)}.metric:last-child{border:0}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
 .content{padding:22px 24px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
 .muted{color:var(--muted)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
@@ -44,6 +53,10 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 <div class="metric"><small>Стаканов обработано</small><strong id="bookCount">0</strong></div>
 <div class="metric"><small>Сделок обработано</small><strong id="tradeCount">0</strong></div>
 <div class="metric"><small>Очередь событий</small><strong id="queueDepth">0</strong></div>
+</section>
+<section class="content">
+<div class="section-title"><div><h2>Состояние подсистем</h2><div class="muted">Текущий статус, что работает и где есть блокировки.</div></div><span class="health-summary" id="healthSummary">Ожидаем диагностику</span></div>
+<div class="health-grid" id="subsystemGrid"><div class="health-card" data-state="wait">Получаем статусы подсистем…</div></div>
 </section>
 <section class="content" id="portfolioSection">
 <div class="section-title"><div><h2>Виртуальный счёт PAPER</h2><div class="muted">Баланс и PnL учитывают только полностью завершённые сделки; открытый PnL не включён.</div></div><span class="pill" id="portfolioCurrency">RUB</span></div>
@@ -76,10 +89,13 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 </section>
 <details><summary>Техническая информация и файлы для анализа</summary><div class="diagnostics">
 <p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="exchangeTimestampDiagnostic">Контроль биржевого времени: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
-<p>Журнал: <strong>data/futures/futures.log</strong></p><p>Объёмы: <strong>data/futures/volume_diagnostics.sqlite3</strong></p>
+<p>Операционный текстовый лог: <strong>logs/futures/futures.log</strong> · текущий файл 5 МиБ + 2 архива.</p>
+<p>Статистика и события: <strong>logs/futures/research_*.sqlite3</strong> · структурированные записи, 30 дней хранения.</p>
+<p>Сырые принятые сообщения стакана/сделок поштучно не сохраняются; отклонения агрегируются по контракту, типу события и причине.</p>
+<p>Контроль объёмов: ограниченная выборка по контракту в памяти приложения; используется для проверки единиц стакана и сделок.</p>
 </div></details>
 </main>
-<footer>Для анализа пришлите futures.log и, при необходимости, volume_diagnostics.sqlite3. Не отправляйте .env или FINAM_TOKEN.</footer>
+<footer>Для анализа пришлите logs/futures/futures.log и research_*.sqlite3. Не отправляйте .env или FINAM_TOKEN.</footer>
 </div>
 <script>
 (() => {
@@ -182,6 +198,68 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
       body.appendChild(row);
     }
   }
+  function renderSubsystems(data) {
+    const finam=data.finam||{}, market=data.market_data||{}, contracts=data.contracts||{};
+    const research=data.research||{}, paper=data.paper||{}, readiness=paper.readiness||{};
+    const auto=paper.auto_start||{}, ledger=paper.ledger_audit||{}, automation=data.automation||{};
+    const journal=data.diagnostic_journal||{}, jc=journal.counts||{}, fc=market.counts||{};
+    const units=research.unit_mapping||{};
+    const selected=(readiness.contracts||[]).filter(row=>row&&row.selected_for_paper===true);
+    const readyCount=Number(readiness.ready_contract_count||0);
+    const reasons=values=>[...new Set((values||[]).map(x=>String(x||"")).filter(Boolean))].slice(0,2).join("; ");
+    const cards=[], add=(name,state,label,detail)=>cards.push({name,state,label,detail:String(detail||"—")});
+    const finamState=finam.jwt_available===true?"good":(["NOT_CONFIGURED","AUTH_FAILED"].includes(finam.status)?"bad":"wait");
+    add("Авторизация Finam",finamState,finam.jwt_available?"Подключён":(finam.status||"Ожидание"),
+      finam.error?"Ошибка: "+finam.error:"JWT-сессия и доступ к API.");
+    const feedReady=market.connected===true&&readiness.market_data_ready===true;
+    add("Поток стакана и сделок",market.status==="FAILED"?"bad":(feedReady?"good":"wait"),
+      feedReady?"Данные свежие":(market.status||"Не запущен"),
+      "Подписок: "+String((market.symbols||[]).length)+" · очередь: "+String(market.queue_depth??0)+
+      " · отклонено: "+String(fc.rejected??0)+(market.error?" · "+market.error:""));
+    const reasonList=[...(readiness.reasons||[])];for(const row of selected)reasonList.push(...(row.reasons||[]));
+    const hard=reasonList.some(value=>/ERROR|INVALID|CONFLICT|INCONSISTENT|FAILED|UNAVAILABLE/.test(String(value).toUpperCase()));
+    const contractsReady=readiness.status==="READY_FOR_EXPLICIT_START"&&readyCount>0;
+    add("Контракты и экономика",contractsReady?"good":(hard?"bad":"wait"),
+      contractsReady?"Готовы":(readiness.status||"Ожидание"),
+      "Допущено: "+readyCount+" · каталог: "+String(contracts.count??0)+" · заблокировано: "+
+      String(contracts.blocked_count??0)+(reasons(reasonList)?" · "+reasons(reasonList):""));
+    const strat=auto.status==="RUNNING"?"good":(["START_BLOCKED","READINESS_ERROR"].includes(auto.status)?"bad":"wait");
+    add("Стратегия и прогрев",strat,research.enabled?(auto.status||"Подготовка"):"Не настроена",
+      "Карт единиц: "+String((units.valid_symbols||[]).length)+" · "+String(auto.message||"Ожидается конфигурация потока заявок."));
+    const calendarErrors=reasonList.filter(value=>/SESSION|SCHEDULE|CALENDAR|FEE|MARGIN|TICK|PRICE_COST|EXPIR|ECONOMIC/.test(String(value).toUpperCase()));
+    const calendarsReady=contractsReady&&selected.length>0&&selected.every(row=>row.ready===true);
+    add("Расписания Finam",calendarsReady?"good":(calendarErrors.length?"bad":"wait"),
+      calendarsReady?"Проверены":(String(automation.session_profiles_loaded??0)+" загружено"),
+      "Расписаний: "+String(automation.session_profiles_loaded??0)+" · заблокировано: "+
+      String(automation.session_profiles_blocked??0)+(reasons(calendarErrors)?" · "+reasons(calendarErrors):""));
+    const ps=paper.worker_started?"good":(["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(auto.status)?"bad":"wait");
+    add("PAPER-симулятор",ps,paper.worker_started?"Работает":(auto.status||"Ожидание"),
+      String(auto.message||"Автоматически стартует после готовности рынка и прогрева стратегии."));
+    const ls=ledger.consistent===true?"good":(ledger.available===false?"bad":"wait");
+    add("Виртуальный ledger",ls,ledger.consistent?"Согласован":"Нужна проверка",
+      "Замечаний: "+String((ledger.issues||[]).length)+(reasons(ledger.issues||[])?" · "+reasons(ledger.issues||[]):""));
+    const journalHealthy=journal.running===true&&Number(jc.queue_dropped||0)===0&&Number(jc.write_errors||0)===0&&!journal.last_error;
+    add("Диагностический журнал SQLite",journalHealthy?"good":(journal.running?"bad":"wait"),
+      journalHealthy?"Запись работает":(journal.running?"Есть ошибки":"Не запущен"),
+      "Очередь: "+String(journal.queue_depth??0)+" · записано: "+String(jc.written??0)+
+      " · потери: "+String(jc.queue_dropped??0)+" · ошибки: "+String(jc.write_errors??0)+
+      (journal.last_error?" · "+journal.last_error:""));
+    const routeSafe=paper.execution_routed===false&&paper.order_submission_enabled===false;
+    add("Реальные заявки Finam",routeSafe?"good":"bad",routeSafe?"Отключены":"Проверить",
+      "Все сделки выполняются только в локальном виртуальном счёте.");
+    const grid=$("subsystemGrid");grid.replaceChildren();
+    for(const card of cards){
+      const el=document.createElement("div");el.className="health-card";el.dataset.state=card.state;
+      const head=document.createElement("div");head.className="health-head";
+      const name=document.createElement("span");name.className="health-name";name.textContent=card.name;
+      const status=document.createElement("span");status.className="health-state";status.textContent=card.label;
+      const detail=document.createElement("div");detail.className="health-detail";detail.textContent=card.detail;
+      head.append(name,status);el.append(head,detail);grid.appendChild(el);
+    }
+    const errors=cards.filter(card=>card.state==="bad").length, waiting=cards.filter(card=>card.state==="wait").length;
+    $("healthSummary").textContent=errors+" ошибок · "+waiting+" ожидание · "+(cards.length-errors-waiting)+" работают";
+  }
+
   function render(data) {
     const finam = data.finam || {};
     const market = data.market_data || {};
@@ -213,7 +291,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $("paperAutoState").textContent = autoLabel;
     $("paperAutoState").className = "pill " + autoColor;
 
-    $("systemMessage").textContent = automation.message || "Автоматическая инициализация выполняется.";
+    $("systemMessage").textContent = autoStart.message || automation.message || "Автоматическая инициализация выполняется.";
     $("contractCount").textContent = String(contracts.count ?? 0);
     $("subscribedCount").textContent = String((market.symbols || []).length);
     $("bookCount").textContent = String(counts.processed_order_book ?? 0);
@@ -225,6 +303,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
     renderContracts(market, automation);
     renderPortfolio(portfolio);
+    renderSubsystems(data);
 
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
     $("readinessSummary").firstChild.textContent = String(autoStart.message ||

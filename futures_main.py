@@ -8,6 +8,17 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
+class _FuturesOperationalFilter(logging.Filter):
+    """Allow warnings/errors plus INFO from Futures runtime lifecycle components."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        return record.name.startswith((
+            "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics", "uvicorn.error"
+        ))
+
+
 def _configure_futures_logging() -> None:
     log_dir = Path(__file__).resolve().parent / "logs" / "futures"
     try:
@@ -16,16 +27,23 @@ def _configure_futures_logging() -> None:
         log_dir = None
 
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
-    # Keep routine HTTP polling and every successful metadata request out of
-    # the operator console; application-level summaries and real failures remain.
-    for logger_name in ("httpx", "httpcore", "uvicorn.access"):
+    root.setLevel(logging.WARNING)
+    for logger_name in (
+        "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics", "uvicorn.error"
+    ):
+        logging.getLogger(logger_name).setLevel(logging.INFO)
+    for logger_name in (
+        "httpx", "httpcore", "uvicorn.access", "websockets", "grpc", "grpc.aio",
+        "FinamCore", "Piluitus.FinamGateway", "Piluitus.Market",
+        "Piluitus.MarketDataManager", "Piluitus.ExecutionLayer",
+    ):
         logging.getLogger(logger_name).setLevel(logging.WARNING)
     if any(getattr(handler, "_piluitus_futures_handler", False) for handler in root.handlers):
         return
 
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     stream = logging.StreamHandler()
+    stream.addFilter(_FuturesOperationalFilter())
     stream.setFormatter(formatter)
     stream._piluitus_futures_handler = True
     root.addHandler(stream)
@@ -34,10 +52,11 @@ def _configure_futures_logging() -> None:
         try:
             rotating = RotatingFileHandler(
                 log_dir / "futures.log",
-                maxBytes=15 * 1024 * 1024,
-                backupCount=3,
+                maxBytes=5 * 1024 * 1024,
+                backupCount=2,
                 encoding="utf-8",
             )
+            rotating.addFilter(_FuturesOperationalFilter())
             rotating.setFormatter(formatter)
             rotating._piluitus_futures_handler = True
             root.addHandler(rotating)

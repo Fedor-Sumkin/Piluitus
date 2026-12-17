@@ -213,3 +213,25 @@ Conditional completion: soak harness changes are ready after CI is green. The re
 3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, MOEX ISS fees, side-specific margin and the active `Стратег` tariff.
 4. Review the final readiness status on the connected workstation; confirm one or more exact contracts reach `READY_FOR_EXPLICIT_START`, with no unreviewed blockers.
 5. Run the operational two-hour PAPER soak only after the live feed/account/contract acceptance gates pass; review the persisted five-second samples, per-contract feed integrity, event-delivery, queue, worker and ledger diagnostics.
+
+
+## Logging, operational dashboard and automatic PAPER — 17 December 2026
+
+Implemented in this package:
+
+- **Text log (logs/futures/futures.log) is the operational log.** It contains application lifecycle summaries and warnings/errors. SDK/WebSocket/HTTP chatter is filtered; rotation is 5 MiB with two backups (15 MiB maximum for the three text files).
+- **SQLite (logs/futures/research_*.sqlite3) is the structured research/statistics journal**, not a replacement for the text log. It stores completed strategy observations, PAPER lifecycle/trade events, compact runtime metrics and detailed five-second soak samples. Retention remains 30 days and each shard remains capped at 15 MiB.
+- Accepted raw ORDER_BOOK/trade messages are no longer persisted one-by-one with full depth payloads. Their processing latencies remain measured; feed counters and per-symbol health are sampled separately. Non-accepted events are coalesced by exact symbol, event type and outcome into compact diagnostic rows (15-second windows); raw depth/payload and credentials are not copied.
+- Routine FUTURES_RUNTIME snapshots are reduced to health counters and compact worker/ledger/journal state and are recorded once per 60 seconds. Five-second soak samples remain detailed because they are the long-run acceptance dataset.
+- Volume diagnostics remain a bounded in-memory per-contract/per-feed sample store.
+
+Dashboard:
+- The main screen now shows live subsystem cards for Finam authorization, market feed, contract/economic readiness, strategy warm-up, Finam schedules, PAPER worker, ledger consistency, SQLite journal health and broker-order safety state.
+- Each card exposes current state and relevant blocker/error summary; status refresh remains every five seconds.
+
+Automatic PAPER:
+- auto_start_paper defaults to true and is enabled in the supplied settings. Minimum warm-up is two selected strategy contracts, each with the strategy's required closed-bar history (currently eight closed bars).
+- PAPER starts automatically only after exact contract identity/specification, economics, Finam TRADE calendar, selected order-flow mapping, fresh connected market data and ledger integrity all pass, followed by strategy warm-up. It remains a local simulator; broker order submission/routing remains false.
+- The dashboard stop action pauses automatic PAPER restart for the remainder of the current application run. Restarting the process returns to automatic readiness checks; it does not restore an armed worker.
+
+CI verification and operational validation are recorded after the package run below. Connected Finam/account validation and the real two-hour PAPER soak remain operator steps; no live data acceptance is claimed by this code change.

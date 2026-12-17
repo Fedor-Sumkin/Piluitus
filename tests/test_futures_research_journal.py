@@ -33,16 +33,11 @@ def test_research_journal_persists_all_research_streams_and_redacts_secrets(tmp_
     status = journal.close(timeout_sec=5)
     assert status["running"] is False
     assert status["counts"]["written"] >= 4
+    assert status["counts"]["market_events_accepted"] == 1
     assert status["event_processing_ms"]["p50"] == 1.25
 
     with sqlite3.connect(journal._shard_path(1)) as connection:
-        market = connection.execute(
-            "SELECT symbol,event_type,outcome,payload_json FROM market_events"
-        ).fetchone()
-        assert market[:3] == ("RIH7@RTSX", "ORDER_BOOK", "ACCEPTED")
-        market_payload = json.loads(market[3])
-        assert market_payload["access_token"] == "<redacted>"
-        assert "must-not-be-persisted" not in market[3]
+        assert connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM paper_events").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM system_metrics").fetchone()[0] == 1
         runtime_payload = connection.execute(
@@ -72,13 +67,9 @@ def test_research_journal_rotates_each_sqlite_file_below_size_limit(tmp_path):
     )
     journal.start()
     for number in range(600):
-        journal.record_market_event({
-            "event_type": "ORDER_BOOK",
-            "symbol": "RIH7@RTSX",
-            "timestamp": "2026-12-16T07:00:00Z",
-            "bid_levels": [[100 - level, number + level] for level in range(20)],
-            "ask_levels": [[101 + level, number + level] for level in range(20)],
-        }, "ACCEPTED")
+        journal.record_system_metrics("ROTATION_TEST", {
+            "sample": number, "diagnostic_payload": "x" * 1500,
+        })
 
     status = journal.close(timeout_sec=10)
     shards = journal._list_shards()
@@ -90,8 +81,40 @@ def test_research_journal_rotates_each_sqlite_file_below_size_limit(tmp_path):
         assert shard.stat().st_size <= max_bytes
         with sqlite3.connect(shard) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            total_rows += connection.execute("SELECT COUNT(*) FROM market_events").fetchone()[0]
+            total_rows += connection.execute(
+                "SELECT COUNT(*) FROM system_metrics WHERE component='ROTATION_TEST'"
+            ).fetchone()[0]
     assert total_rows == 600
+
+
+def test_research_journal_aggregates_rejected_events_without_raw_payload(tmp_path):
+    journal = FuturesResearchJournal(
+        tmp_path / "research.sqlite3", flush_interval_sec=0.01,
+        market_event_aggregation_interval_sec=3600,
+    )
+    journal.start()
+    for number in range(10):
+        journal.record_market_event({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "timestamp": "2026-12-16T07:00:00Z",
+            "bid_levels": [[100, number + 1]],
+            "access_token": "must-not-be-stored",
+            "_processing_latency_ms": 2.5, "_exchange_event_age_sec": 1.7,
+        }, "REJECTED_STALE_EXCHANGE_TIMESTAMP")
+    status = journal.close(timeout_sec=5)
+    assert status["counts"]["market_events_nonaccepted"] == 10
+    assert status["event_processing_ms"]["p50"] == 2.5
+    with sqlite3.connect(journal._shard_path(1)) as connection:
+        rows = connection.execute(
+            "SELECT symbol,event_type,outcome,payload_json FROM market_events"
+        ).fetchall()
+    assert sum(json.loads(row[3])["sample_count"] for row in rows) == 10
+    assert all(row[:3] == (
+        "RIH7@RTSX", "ORDER_BOOK", "REJECTED_STALE_EXCHANGE_TIMESTAMP"
+    ) for row in rows)
+    assert all("bid_levels" not in row[3] for row in rows)
+    assert all("access_token" not in row[3] and "must-not-be-stored" not in row[3] for row in rows)
+    assert all(json.loads(row[3])["raw_event_payload_stored"] is False for row in rows)
 
 
 def test_research_journal_migrates_existing_unsplit_database(tmp_path):

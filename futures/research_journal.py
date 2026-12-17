@@ -97,6 +97,7 @@ class FuturesResearchJournal:
         queue_capacity: int = 20000, batch_size: int = 250,
         flush_interval_sec: float = 1.0, retention_days: int = 30,
         max_file_bytes: int = _DEFAULT_MAX_FILE_BYTES,
+        market_event_aggregation_interval_sec: float = 15.0,
     ) -> None:
         if isinstance(queue_capacity, bool) or not isinstance(queue_capacity, int) or queue_capacity < 1:
             raise ValueError("queue_capacity must be a positive integer")
@@ -108,6 +109,13 @@ class FuturesResearchJournal:
             raise ValueError("retention_days must be a positive integer")
         if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int) or max_file_bytes < 65536:
             raise ValueError("max_file_bytes must be an integer of at least 65536 bytes")
+        try:
+            event_aggregation_interval = float(market_event_aggregation_interval_sec)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("market_event_aggregation_interval_sec must be finite and positive") from None
+        if not math.isfinite(event_aggregation_interval) or event_aggregation_interval <= 0:
+            raise ValueError("market_event_aggregation_interval_sec must be finite and positive")
+        self.market_event_aggregation_interval_sec = event_aggregation_interval
         self.path = Path(storage_path).expanduser()
         self.max_file_bytes = max_file_bytes
         self.max_pages = max_file_bytes // _SQLITE_PAGE_BYTES
@@ -127,6 +135,8 @@ class FuturesResearchJournal:
         self._connection: sqlite3.Connection | None = None
         self._active_index = 0
         self._active_row_count = 0
+        self._market_event_aggregates: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._market_event_last_flush: dict[tuple[str, str, str], float] = {}
 
     def _shard_path(self, index: int) -> Path:
         return self.path.with_name(f"{self.path.stem}_{index:06d}{self.path.suffix or '.sqlite3'}")
@@ -190,26 +200,102 @@ class FuturesResearchJournal:
                 return None
         return str(value)
 
-    def record_market_event(self, event: Mapping[str, Any], outcome: str = "CONSUMER_RECEIVED") -> bool:
-        if not isinstance(event, Mapping):
-            return False
-        payload = _json_safe(dict(event))
-        raw_latency = event.get("_processing_latency_ms")
-        try:
-            latency = float(raw_latency)
-            if math.isfinite(latency) and latency >= 0:
-                with self._lock:
-                    self._event_latencies_ms.append(latency)
-        except (TypeError, ValueError, OverflowError):
-            pass
-        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").upper()
-        kind = str(event.get("event_type") or "UNKNOWN").upper()
-        event_at = self._event_timestamp(event, kind)
-        values = (
-            _utc_now(), event_at, symbol[:128], kind[:64], str(outcome)[:64],
+    def _market_event_row(
+        self, key: tuple[str, str, str], aggregate: Mapping[str, Any]
+    ) -> tuple[Any, ...]:
+        symbol, kind, outcome = key
+        payload = {
+            "aggregated": True,
+            "sample_count": int(aggregate.get("count", 0)),
+            "first_seen_at": aggregate.get("first_seen_at"),
+            "last_seen_at": aggregate.get("last_seen_at"),
+            "last_processing_latency_ms": aggregate.get("last_processing_latency_ms"),
+            "last_exchange_event_age_sec": aggregate.get("last_exchange_event_age_sec"),
+            "raw_event_payload_stored": False,
+        }
+        return (
+            str(aggregate.get("last_seen_at") or _utc_now()),
+            aggregate.get("event_at"), symbol[:128], kind[:64], outcome[:64],
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         )
-        return self._submit("market_events", values)
+
+    def record_market_event(
+        self, event: Mapping[str, Any], outcome: str = "CONSUMER_RECEIVED"
+    ) -> bool:
+        """Measure every event; persist only compact summaries of rejected events."""
+        if not isinstance(event, Mapping):
+            return False
+        if not self._started or self._stopping.is_set():
+            with self._lock:
+                self._counts["not_running"] += 1
+            return False
+
+        raw_latency = event.get("_processing_latency_ms")
+        latency: float | None = None
+        try:
+            candidate = float(raw_latency)
+            if math.isfinite(candidate) and candidate >= 0:
+                latency = candidate
+        except (TypeError, ValueError, OverflowError):
+            pass
+        try:
+            age_candidate = float(event.get("_exchange_event_age_sec"))
+            age = age_candidate if math.isfinite(age_candidate) else None
+        except (TypeError, ValueError, OverflowError):
+            age = None
+
+        symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
+        kind = str(event.get("event_type") or "UNKNOWN").strip().upper()
+        outcome_key = str(outcome or "UNKNOWN").strip().upper()
+        event_at = self._event_timestamp(event, kind)
+        observed_at = _utc_now()
+
+        with self._lock:
+            if latency is not None:
+                self._event_latencies_ms.append(latency)
+            self._counts["market_events_seen"] += 1
+            if outcome_key == "ACCEPTED":
+                self._counts["market_events_accepted"] += 1
+                return True
+
+            self._counts["market_events_nonaccepted"] += 1
+            key = (symbol, kind, outcome_key)
+            aggregate = self._market_event_aggregates.get(key)
+            if aggregate is None:
+                aggregate = {
+                    "count": 0, "first_seen_at": observed_at,
+                    "last_seen_at": observed_at, "event_at": event_at,
+                    "last_processing_latency_ms": latency,
+                    "last_exchange_event_age_sec": age,
+                }
+                self._market_event_aggregates[key] = aggregate
+            aggregate["count"] += 1
+            aggregate["last_seen_at"] = observed_at
+            aggregate["event_at"] = event_at
+            if latency is not None:
+                aggregate["last_processing_latency_ms"] = latency
+            if age is not None:
+                aggregate["last_exchange_event_age_sec"] = age
+            now = time.monotonic()
+            last_flush = self._market_event_last_flush.get(key)
+            if last_flush is None or now - last_flush >= self.market_event_aggregation_interval_sec:
+                flushed = dict(aggregate)
+                self._market_event_aggregates.pop(key, None)
+                self._market_event_last_flush[key] = now
+            else:
+                flushed = None
+
+        if flushed is None:
+            return True
+        return self._submit("market_events", self._market_event_row(key, flushed))
+
+    def _flush_pending_market_event_aggregates(self) -> None:
+        """Persist the final compact anomaly summaries during orderly shutdown."""
+        with self._lock:
+            pending = list(self._market_event_aggregates.items())
+            self._market_event_aggregates.clear()
+        for key, aggregate in pending:
+            self._submit("market_events", self._market_event_row(key, aggregate))
 
     def record_strategy_decision(self, observation: Any) -> bool:
         scenario = getattr(observation, "scenario", None)
@@ -610,6 +696,7 @@ class FuturesResearchJournal:
             }
 
     def close(self, timeout_sec: float = 10.0) -> dict[str, Any]:
+        self._flush_pending_market_event_aggregates()
         self._stopping.set()
         thread = self._thread
         if thread is not None:
