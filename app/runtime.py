@@ -1042,9 +1042,22 @@ class FuturesRuntime:
                         ]
                         ranked_rejections.sort(key=lambda item: (-item[1], item[0]))
                         order_flow_rejections = dict(ranked_rejections[:8])
+                    feed_rejection_fields = (
+                        "malformed_json", "malformed_envelope",
+                        "unsupported_subscription", "invalid_event_type",
+                        "unconfigured_symbol", "queue_saturated",
+                        "processing_rejected_order_book", "processing_rejected_trades",
+                        "processing_errors_order_book", "processing_errors_trades",
+                    )
+                    feed_rejection_breakdown = {
+                        key: int(counts.get(key, 0) or 0)
+                        for key in feed_rejection_fields
+                        if int(counts.get(key, 0) or 0) > 0
+                    }
                     logger.info(
                         "[FUTURES AUTO FEED] state=%s connected=%s symbols=%d queue=%d "
                         "book_processed=%d trades_processed=%d rejected=%d stale_dropped=%d "
+                        "feed_rejection_breakdown=%s "
                         "feed_research_rejected=%d feed_rejection_reasons=%s "
                         "order_flow_rejections=%s session_profiles_loaded=%d session_profiles_blocked=%d",
                         latest.get("status", "NOT_STARTED"),
@@ -1055,6 +1068,7 @@ class FuturesRuntime:
                         int(counts.get("processed_trades", 0) or 0),
                         int(counts.get("rejected", 0) or 0),
                         int(counts.get("stale_dropped", 0) or 0),
+                        feed_rejection_breakdown,
                         int(self._feed_validation.get("research_rejected", 0) or 0),
                         dict(self._feed_validation.get("research_rejection_reasons", {})),
                         order_flow_rejections,
@@ -1253,6 +1267,8 @@ class FuturesRuntime:
             "status", "reason", "sample_count", "snapshot_count",
             "multiplier", "calibration_id",
         )
+        endpoint_fields = ("metadata", "orderbook", "trades")
+        request_status_fields = ("status", "http_status", "error_type")
         rows: list[dict[str, Any]] = []
         verified_book = 0
         verified_trade = 0
@@ -1267,6 +1283,36 @@ class FuturesRuntime:
             reference_reason = str(result.get("reason") or "").strip()[:160]
             if reference_reason:
                 row["reason"] = reference_reason
+            # Preserve compact, non-sensitive endpoint diagnostics. The request
+            # layer never stores URLs, headers, response bodies, or credentials.
+            raw_requests = result.get("request_diagnostics")
+            request_summary: dict[str, dict[str, Any]] = {}
+            if isinstance(raw_requests, Mapping):
+                for endpoint in endpoint_fields:
+                    raw_endpoint = raw_requests.get(endpoint)
+                    if isinstance(raw_endpoint, Mapping):
+                        request_summary[endpoint] = {
+                            field: raw_endpoint[field]
+                            for field in request_status_fields
+                            if field in raw_endpoint
+                        }
+            if request_summary:
+                row["request_diagnostics"] = request_summary
+            for field in (
+                "book_available", "trades_available", "trades_truncated",
+                "lot_volume_source", "moex_initial_margin_time",
+            ):
+                if field in result:
+                    row[field] = result[field]
+            if "moex_initial_margin" in result:
+                row["moex_initial_margin"] = result["moex_initial_margin"]
+            if "retry_after_sec" in result:
+                try:
+                    row["retry_after_sec"] = round(
+                        max(0.0, min(3600.0, float(result["retry_after_sec"]))), 1
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    pass
             components: dict[str, dict[str, Any]] = {}
             for name in ("book", "trade"):
                 raw = result.get(name)

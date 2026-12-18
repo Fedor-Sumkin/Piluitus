@@ -2381,6 +2381,14 @@ def test_unit_calibration_poll_summary_distinguishes_book_trade_and_paper_eligib
             {
                 "symbol": "SIH7@RTSX",
                 "status": "READY",
+                "book_available": False,
+                "trades_available": True,
+                "request_diagnostics": {
+                    "metadata": {"status": "HTTP_ERROR", "http_status": 500},
+                    "orderbook": {"status": "OK", "http_status": 200},
+                    "trades": {"status": "OK", "http_status": 200},
+                },
+                "retry_after_sec": 60,
                 "book": {
                     "status": "VERIFIED",
                     "multiplier": "10",
@@ -2433,6 +2441,13 @@ def test_unit_calibration_poll_summary_distinguishes_book_trade_and_paper_eligib
         "WAITING_FOR_MATCHED_FINAM_TRADES"
     )
     assert "evidence_hash" not in summary["results"][0]["book"]
+    diagnostics = summary["results"][0]["request_diagnostics"]
+    assert diagnostics["metadata"] == {"status": "HTTP_ERROR", "http_status": 500}
+    assert diagnostics["orderbook"] == {"status": "OK", "http_status": 200}
+    assert diagnostics["trades"] == {"status": "OK", "http_status": 200}
+    assert summary["results"][0]["book_available"] is False
+    assert summary["results"][0]["trades_available"] is True
+    assert summary["results"][0]["retry_after_sec"] == 60
 
 
 def test_unit_calibration_poll_status_is_explicitly_not_run_before_first_poll():
