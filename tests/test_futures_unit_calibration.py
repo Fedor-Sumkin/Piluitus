@@ -776,3 +776,57 @@ def test_moex_connection_failure_records_safe_nested_os_error(monkeypatch):
         assert diagnostics["error_errno"] == 11001
         assert diagnostics["error_detail"] == "[Errno 11001] getaddrinfo failed"
         assert "https://" not in diagnostics["error_detail"]
+
+
+
+def test_moex_unit_reference_retries_transient_server_errors(monkeypatch):
+    from futures.moex_iss import fetch_moex_futures_unit_reference
+
+    class FakeResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                import httpx
+                request = httpx.Request("GET", "https://iss.moex.com/test")
+                response = httpx.Response(self.status_code, request=request)
+                raise httpx.HTTPStatusError("server error", request=request, response=response)
+
+        def json(self):
+            return self._payload
+
+    class RetryingClient:
+        calls = {}
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None):
+            endpoint = "metadata" if url.endswith(".json") else "orderbook" if url.endswith("/orderbook.json") else "trades"
+            self.calls[endpoint] = self.calls.get(endpoint, 0) + 1
+            if self.calls[endpoint] == 1:
+                return FakeResponse(503, {})
+            if endpoint == "metadata":
+                payload = {"securities": {"columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP"], "data": []}}
+            elif endpoint == "orderbook":
+                payload = {"orderbook": {"columns": [], "data": []}, "dataversion": {"columns": [], "data": []}}
+            else:
+                payload = {"trades": {"columns": [], "data": []}}
+            return FakeResponse(200, payload)
+
+    monkeypatch.setattr("futures.moex_iss.httpx.AsyncClient", RetryingClient)
+    outcome = asyncio.run(fetch_moex_futures_unit_reference("CRH7@RTSX"))
+
+    assert outcome["request_diagnostics"]["metadata"]["status"] == "OK"
+    assert outcome["request_diagnostics"]["metadata"]["attempts"] == 2
+    assert outcome["request_diagnostics"]["orderbook"]["attempts"] == 2
+    assert outcome["request_diagnostics"]["trades"]["attempts"] == 2
+    assert RetryingClient.calls == {"metadata": 2, "orderbook": 2, "trades": 2}
