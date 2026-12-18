@@ -52,6 +52,8 @@ def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
         if message:
             details["error_detail"] = message
     return details
+
+
 def canonical_moex_futures_secid(symbol: str) -> str:
     """Restore MOEX's canonical case for compact exchange trading symbols."""
     code = str(symbol or "").strip().upper()
