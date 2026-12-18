@@ -1286,3 +1286,30 @@ def test_trade_queue_saturation_is_reported_as_unenqueued_data():
     assert trades["not_enqueued"] == 1
     assert trades["queue_saturated"] == 1
     assert trades["loss_detected"] is True
+
+def test_enqueue_assigns_per_symbol_sequence_without_fabricating_receive_time():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    clock = 123.456
+
+    async def scenario():
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": clock,
+            "trade_id": "one",
+        }, replaceable=False)
+        await manager._enqueue({
+            "event_type": "INSTRUMENT_TRADE",
+            "symbol": "RIH7@RTSX",
+            "received_monotonic": clock,
+            "trade_id": "two",
+        }, replaceable=False)
+        first = manager.queue.get_nowait()
+        second = manager.queue.get_nowait()
+        assert first["received_monotonic"] == clock
+        assert second["received_monotonic"] == clock
+        assert first["receive_sequence"] == 1
+        assert second["receive_sequence"] == 2
+
+    asyncio.run(scenario())

@@ -549,3 +549,48 @@ def test_research_clears_acceptance_marker_when_order_flow_ingestion_fails():
     }
     assert engine.ingest(event) is None
     assert engine.last_ingest_accepted is False
+
+def test_trade_bar_builder_accepts_multiple_prints_from_one_frame():
+    builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+    base = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+
+    def event(seconds, price, sequence):
+        return {
+            "event_type": "INSTRUMENT_TRADE",
+            "symbol": "SIH7@RTSX",
+            "price": str(price),
+            "size": "1",
+            "trade_id": f"same-frame-{sequence}",
+            "timestamp": (base + timedelta(seconds=seconds)).isoformat(),
+            "received_monotonic": 100.0,
+            "receive_sequence": sequence,
+        }
+
+    assert builder.ingest(event(5, 100, 1)) is None
+    assert builder.ingest(event(5, 102, 2)) is None
+    closed = builder.ingest(event(62, 101, 3))
+    assert closed is not None
+    assert (closed.open, closed.high, closed.low, closed.close) == (100, 102, 100, 102)
+
+
+def test_trade_bar_builder_rejects_repeated_receive_sequence():
+    builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+    base = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    first = {
+        "event_type": "INSTRUMENT_TRADE", "symbol": "SIH7@RTSX",
+        "price": "100", "size": "1", "trade_id": "sequence-a",
+        "timestamp": base.isoformat(), "received_monotonic": 100.0,
+        "receive_sequence": 5,
+    }
+    builder.ingest(first)
+    duplicate_sequence = {
+        **first, "price": "101", "trade_id": "sequence-b",
+        "timestamp": (base + timedelta(seconds=1)).isoformat(),
+        "received_monotonic": 100.1,
+    }
+    try:
+        builder.ingest(duplicate_sequence)
+    except ValueError as exc:
+        assert "receive sequence must increase" in str(exc)
+    else:
+        raise AssertionError("repeated receive sequence was accepted")

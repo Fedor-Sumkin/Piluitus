@@ -493,3 +493,51 @@ def test_trade_size_none_falls_back_to_quantity():
         self.assertIsNone(self.shadow.ingest_order_book(older))
         self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
         self.assertEqual(self.shadow.last_rejection_reason, "OUT_OF_ORDER_EXCHANGE_TIMESTAMP")
+
+def test_order_flow_accepts_same_frame_books_with_increasing_receive_sequence():
+    shadow = FinamOrderFlowShadow({
+        "SIH7@RTSX": {
+            "quantity_unit": "CONTRACTS", "book_lot_size": 1,
+            "trade_size_multiplier": 1, "price_tick": "1",
+        }
+    })
+    stamp = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc).isoformat()
+    first = {
+        "event_type": "ORDER_BOOK", "symbol": "SIH7@RTSX",
+        "bid_levels": [[100, 2], [99, 2]], "ask_levels": [[101, 2], [102, 2]],
+        "book_valid": True, "order_book_timestamp": stamp,
+        "received_monotonic": 100.0, "receive_sequence": 1,
+    }
+    assert shadow.ingest_order_book(first) is not None
+    second = {
+        **first, "bid_levels": [[100, 3], [99, 2]],
+        "receive_sequence": 2,
+    }
+    assert shadow.ingest_order_book(second) is not None
+    assert shadow.latest_book("SIH7@RTSX").bids[0].quantity == 3
+    assert shadow.diagnostics()["rejected"].get("out_of_order_book", 0) == 0
+
+
+def test_order_flow_accepts_same_frame_trades_with_increasing_receive_sequence():
+    shadow = FinamOrderFlowShadow({
+        "SIH7@RTSX": {
+            "quantity_unit": "CONTRACTS", "book_lot_size": 1,
+            "trade_size_multiplier": 1, "price_tick": "1",
+        }
+    })
+    stamp = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc).isoformat()
+    book = {
+        "event_type": "ORDER_BOOK", "symbol": "SIH7@RTSX",
+        "bid_levels": [[100, 2]], "ask_levels": [[101, 2]],
+        "book_valid": True, "order_book_timestamp": stamp,
+        "received_monotonic": 100.0, "receive_sequence": 1,
+    }
+    assert shadow.ingest_order_book(book) is not None
+    common = {
+        "event_type": "INSTRUMENT_TRADE", "symbol": "SIH7@RTSX",
+        "price": "101", "size": "1", "side": "BUY",
+        "timestamp": stamp, "received_monotonic": 100.1,
+    }
+    assert shadow.ingest_trade({**common, "trade_id": "frame-a", "receive_sequence": 2}) is not None
+    assert shadow.ingest_trade({**common, "trade_id": "frame-b", "receive_sequence": 3}) is not None
+    assert shadow.diagnostics()["buffered_trades"] == 2

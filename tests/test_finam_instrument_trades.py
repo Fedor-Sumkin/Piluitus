@@ -94,3 +94,17 @@ class FinamInstrumentTradesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_normalizes_numeric_protobuf_side_and_integer_fallback_trade_id():
+    envelope = {
+        "type": "DATA", "subscription_type": "INSTRUMENT_TRADES",
+        "payload": {"symbol": "RIH7@RTSX", "trades": [
+            {"id": 12345, "price": "100", "size": "2", "side": 1},
+            {"id": 12346, "price": "101", "size": "3", "side": 2},
+            {"id": 12347, "price": "102", "size": "4", "side": 0},
+        ]},
+        "_received_monotonic": 50.0,
+    }
+    trades = FinamBrokerClient._extract_instrument_trades(envelope)
+    assert [row["trade_id"] for row in trades] == ["12345", "12346", "12347"]
+    assert [row["side"] for row in trades] == ["SIDE_BUY", "SIDE_SELL", None]
