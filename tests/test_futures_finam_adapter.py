@@ -972,3 +972,84 @@ def test_futures_finam_client_does_not_inherit_legacy_equity_stream_mixin():
     assert hasattr(FinamBrokerClient, "_extract_order_book_updates")
     assert hasattr(FinamBrokerClient, "_extract_instrument_trades")
 
+
+
+
+def test_futures_discovery_uses_full_active_catalog_after_primary_assets_http_500(monkeypatch):
+    import asyncio
+    import httpx
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+    primary_requests = []
+
+    class AsyncClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, *, headers, params=None):
+            primary_requests.append(url)
+            request = httpx.Request("GET", url)
+            return httpx.Response(500, request=request)
+
+    async def get_all_assets(*, only_active=True, max_pages=50):
+        assert only_active is True
+        assert max_pages == 50
+        client._finam_all_assets_diagnostics = {
+            "pages_scanned": 1,
+            "asset_count": 1,
+            "page_limit": 50,
+            "pagination_truncated": False,
+            "complete": True,
+            "stop_reason": "END_OF_CATALOG",
+        }
+        return [{
+            "symbol": "Si-3.27@RTSX",
+            "ticker": "Si-3.27",
+            "mic": "RTSX",
+            "type": "FUTURE",
+        }]
+
+    async def get_asset(symbol, account_id=None):
+        assert symbol == "SI-3.27@RTSX"
+        assert account_id == "READONLY-ACCOUNT"
+        return valid_asset()
+
+    async def get_asset_params(symbol, account_id=None):
+        assert symbol == "SI-3.27@RTSX"
+        assert account_id == "READONLY-ACCOUNT"
+        return valid_params()
+
+    async def moex_metadata(symbol):
+        return {
+            "symbol": symbol,
+            "price_tick": Decimal("1"),
+            "last_trade_date": "2027-03-18",
+            "metadata_source": "MOEX_ISS_FORTS_RFUD",
+        }
+
+    monkeypatch.setattr(
+        "exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient
+    )
+    client.get_all_assets = get_all_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+    monkeypatch.setattr(
+        "futures.moex_iss.fetch_moex_futures_security", moex_metadata
+    )
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+
+    assert primary_requests == ["https://api.finam.ru/v1/assets"]
+    assert len(specs) == 1
+    assert specs[0].symbol == "SI-3.27@RTSX"
+    diagnostics = client._futures_contract_discovery_diagnostics
+    assert diagnostics["catalog_source"] == "ASSETS_ALL_ACTIVE_FALLBACK"
+    assert diagnostics["catalog_complete"] is True
+    assert diagnostics["catalog_pagination"]["complete"] is True
+    assert diagnostics["status"] == "COMPLETE"
