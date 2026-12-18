@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -591,8 +592,7 @@ def test_moex_security_metadata_does_not_require_last_trade_date_for_unit_calibr
     assert reviewed["lot_volume"] == 1000
 
 
-@pytest.mark.asyncio
-async def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_row(monkeypatch):
+def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_row(monkeypatch):
     from futures.moex_iss import fetch_moex_futures_unit_reference
 
     class FakeResponse:
@@ -637,7 +637,7 @@ async def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_
             return FakeResponse({"trades": {"columns": [], "data": []}})
 
     monkeypatch.setattr("futures.moex_iss.httpx.AsyncClient", FakeClient)
-    outcome = await fetch_moex_futures_unit_reference("CRH7@RTSX")
+    outcome = asyncio.run(fetch_moex_futures_unit_reference("CRH7@RTSX"))
 
     assert outcome["status"] == "REFERENCE_READY"
     assert outcome["reason"] is None
@@ -650,8 +650,7 @@ async def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_
     assert outcome["book"] is None
 
 
-@pytest.mark.asyncio
-async def test_unit_calibration_backoff_suppresses_repeated_failed_moex_polls(monkeypatch, tmp_path):
+def test_unit_calibration_backoff_suppresses_repeated_failed_moex_polls(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from app.runtime import FuturesRuntime
     from futures.contracts import FuturesContractSpec
@@ -689,8 +688,8 @@ async def test_unit_calibration_backoff_suppresses_repeated_failed_moex_polls(mo
         }
 
     monkeypatch.setattr("app.runtime.fetch_moex_futures_unit_reference", unavailable)
-    first = await runtime._refresh_unit_calibration()
-    second = await runtime._refresh_unit_calibration()
+    first = asyncio.run(runtime._refresh_unit_calibration())
+    second = asyncio.run(runtime._refresh_unit_calibration())
 
     assert first["completed"] == 1
     assert first["results"][0]["reason"] == "MOEX_LOT_VOLUME_MISSING"
