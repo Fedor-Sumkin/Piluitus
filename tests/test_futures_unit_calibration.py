@@ -229,7 +229,7 @@ def test_trade_units_promote_only_after_unique_closed_bucket_matches(tmp_path):
             "ticker": SECID,
             "price": "100.00",
             "size": 2,
-            "side": "BUY",
+            "side": "SIDE_BUY",
             "trade_id": f"finam-{index}",
             "timestamp": timestamp.isoformat(),
             "received_monotonic": index + 1,
@@ -263,7 +263,7 @@ def test_trade_units_reject_wrong_board_and_unmatched_quantity(tmp_path):
     timestamp = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
     engine.observe_finam_event({
         "event_type": "INSTRUMENT_TRADE", "symbol": SYMBOL,
-        "price": "100", "size": 2, "side": "BUY",
+        "price": "100", "size": 2, "side": "SIDE_BUY",
         "trade_id": "f-1", "timestamp": timestamp.isoformat(),
         "received_monotonic": 1,
     })
@@ -367,6 +367,18 @@ def test_moex_orderbook_parser_requires_exact_board_timestamp_and_sequence():
     assert parsed["timestamp"] == "2026-12-18T07:00:00+00:00"
     assert parsed["bids"][0]["price"] == "100"
     assert parsed["asks"][0]["quantity"] == 4
+
+    incomplete_timestamp = {
+        **payload,
+        "orderbook": {
+            **payload["orderbook"],
+            "data": [
+                *payload["orderbook"]["data"][:-1],
+                ["RIH7", "RFUD", "S", 102, 5, 123, None],
+            ],
+        },
+    }
+    assert parse_moex_futures_orderbook(incomplete_timestamp, SECID) is None
 
     payload["orderbook"]["data"][0][1] = "OTHER"
     assert parse_moex_futures_orderbook(payload, SECID) is None

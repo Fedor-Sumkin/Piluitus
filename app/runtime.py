@@ -1256,18 +1256,31 @@ class FuturesRuntime:
                 book_result = self.unit_calibrator.record_source_unavailable(
                     symbol, "MOEX_ORDERBOOK_SNAPSHOT_UNAVAILABLE", component="BOOK"
                 )
-            trade_result = self.unit_calibrator.observe_moex_trades(
-                symbol, outcome.get("trades", ()),
-                secid=str(metadata.get("symbol") or ""),
-                board=str(metadata.get("board") or ""),
-                lot_volume=lot_volume,
-                fingerprint=fingerprint,
-                reference_source=str(outcome.get("source") or ""),
-                incomplete_before_timestamp=(
-                    outcome.get("oldest_trade_timestamp")
-                    if outcome.get("trades_truncated") is True else None
-                ),
-            )
+            if outcome.get("trades_available") is not True:
+                trade_result = self.unit_calibrator.record_source_unavailable(
+                    symbol, "MOEX_TRADE_PRINTS_UNAVAILABLE", component="TRADE"
+                )
+            elif (
+                outcome.get("trades_truncated") is True
+                and not outcome.get("oldest_trade_timestamp")
+            ):
+                trade_result = self.unit_calibrator.record_source_unavailable(
+                    symbol, "MOEX_TRUNCATED_TRADE_BATCH_WITHOUT_TIMESTAMP",
+                    component="TRADE",
+                )
+            else:
+                trade_result = self.unit_calibrator.observe_moex_trades(
+                    symbol, outcome.get("trades", ()),
+                    secid=str(metadata.get("symbol") or ""),
+                    board=str(metadata.get("board") or ""),
+                    lot_volume=lot_volume,
+                    fingerprint=fingerprint,
+                    reference_source=str(outcome.get("source") or ""),
+                    incomplete_before_timestamp=(
+                        outcome.get("oldest_trade_timestamp")
+                        if outcome.get("trades_truncated") is True else None
+                    ),
+                )
             completed.append({
                 "symbol": symbol,
                 "status": outcome.get("status"),

@@ -58,9 +58,9 @@ def _timestamp(value: Any) -> datetime | None:
 
 def _side(value: Any) -> str | None:
     normalized = str(value or "").strip().upper()
-    if normalized in {"B", "BUY", "BID", "BUYER"}:
+    if normalized in {"B", "BUY", "BID", "BUYER", "SIDE_BUY"}:
         return "BUY"
-    if normalized in {"S", "SELL", "ASK", "SELLER"}:
+    if normalized in {"S", "SELL", "ASK", "SELLER", "SIDE_SELL"}:
         return "SELL"
     return None
 
@@ -618,7 +618,11 @@ class FuturesUnitCalibrationEngine:
                 for item in ratios
             ])
             if candidate is None:
-                reason = error or "BOOK_MULTIPLIER_UNSTABLE"
+                reason = (
+                    "BOOK_MULTIPLIER_UNSTABLE"
+                    if error == "CALIBRATION_MULTIPLIER_UNSTABLE"
+                    else error or "BOOK_MULTIPLIER_UNSTABLE"
+                )
                 revoked = self._revoke_if_conflict(
                     symbol, "BOOK", fingerprint, secid, lot_volume, reason,
                     sample_count=samples, snapshot_count=snapshots,
@@ -772,7 +776,11 @@ class FuturesUnitCalibrationEngine:
                 ],
             )
             if candidate is None:
-                reason = error or "TRADE_MULTIPLIER_UNSTABLE"
+                reason = (
+                    "TRADE_MULTIPLIER_UNSTABLE"
+                    if error == "CALIBRATION_MULTIPLIER_UNSTABLE"
+                    else error or "TRADE_MULTIPLIER_UNSTABLE"
+                )
                 revoked = self._revoke_if_conflict(
                     key, "TRADE", fingerprint, str(secid).strip().upper(),
                     lot_volume, reason, sample_count=samples,

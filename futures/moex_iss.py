@@ -249,7 +249,9 @@ def parse_moex_futures_orderbook(
         if row.get("SEQNUM") not in (None, "")
     ]
     # A single SEQNUM must identify every level in the same atomic snapshot.
-    if sequence_values and len(set(sequence_values)) != 1:
+    if sequence_values and (
+        len(sequence_values) != len(valid) or len(set(sequence_values)) != 1
+    ):
         return None
     sequence = sequence_values[0] if sequence_values else None
     version_date = date_value
@@ -278,7 +280,7 @@ def parse_moex_futures_orderbook(
                 parsed = None
         if parsed:
             timestamps.append(parsed)
-    if timestamps and len(set(timestamps)) == 1:
+    if len(timestamps) == len(valid) and len(set(timestamps)) == 1:
         snapshot_timestamp = timestamps[0]
 
     if snapshot_timestamp is None or sequence in (None, ""):
@@ -417,11 +419,20 @@ async def fetch_moex_futures_unit_reference(
             if trades_payload else []
         )
         metadata_ready = bool(metadata and metadata.get("lot_volume"))
-        oldest_trade_timestamp = (
-            min((row["timestamp"] for row in trades), default=None)
-        )
+        raw_trade_rows = _iss_records(trades_payload, "trades") if trades_payload else []
+        raw_trade_timestamps = []
+        for row in raw_trade_rows:
+            if (
+                str(row.get("SECID") or "").strip().upper() != request_secid.upper()
+                or str(row.get("BOARDNAME") or row.get("BOARDID") or "").strip().upper() != "RFUD"
+            ):
+                continue
+            timestamp = _moex_timestamp(row.get("TRADEDATE"), row.get("TRADETIME"))
+            if timestamp is not None:
+                raw_trade_timestamps.append(timestamp)
+        oldest_trade_timestamp = min(raw_trade_timestamps, default=None)
         bounded_limit = max(100, min(int(trade_limit), 5000))
-        trades_truncated = bool(len(trades) >= bounded_limit)
+        trades_truncated = bool(len(raw_trade_rows) >= bounded_limit)
         return {
             "symbol": normalized,
             "status": "REFERENCE_READY" if metadata_ready else "REFERENCE_INCOMPLETE",
