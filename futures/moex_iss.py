@@ -7,12 +7,23 @@ never inferred from MINSTEP or contract size.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import ssl
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
 import httpx
+
+
+def _moex_ssl_context() -> ssl.SSLContext:
+    """Create a verified TLS context using system roots plus optional private CA."""
+    context = ssl.create_default_context()
+    ca_bundle = os.environ.get("MOEX_ISS_CA_BUNDLE", "").strip()
+    if ca_bundle:
+        context.load_verify_locations(cafile=ca_bundle)
+    return context
 
 
 def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
@@ -34,7 +45,11 @@ def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
     if isinstance(errno, int) and not isinstance(errno, bool):
         details["error_errno"] = errno
     root_message = str(root).lower()
-    if errno == 11001 or "getaddrinfo failed" in root_message or "name or service not known" in root_message:
+    if isinstance(root, ssl.SSLCertVerificationError):
+        details["error_category"] = "TLS_CERTIFICATE_VERIFY"
+    elif isinstance(root, ssl.SSLError):
+        details["error_category"] = "TLS_HANDSHAKE"
+    elif errno == 11001 or "getaddrinfo failed" in root_message or "name or service not known" in root_message:
         details["error_category"] = "DNS_RESOLUTION"
     elif isinstance(root, (TimeoutError,)):
         details["error_category"] = "NETWORK_TIMEOUT"
@@ -200,6 +215,7 @@ async def fetch_moex_futures_security(
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(timeout_sec, connect=3.0),
             headers={"Accept": "application/json", "User-Agent": "PILUITUS-futures-metadata/1.0"},
+            verify=_moex_ssl_context(),
         ) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
@@ -441,6 +457,7 @@ async def fetch_moex_futures_unit_reference(
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(timeout_sec, connect=3.0),
             headers=headers,
+            verify=_moex_ssl_context(),
         ) as client:
             responses = await asyncio.gather(
                 request_with_retry(client, "metadata", base + ".json", {

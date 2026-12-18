@@ -64,7 +64,7 @@ class FinamOrderBookMixin:
             return False
         self._order_book_state.pop(state_key, None)
         self._crossed_bbo_since.pop(state_key, None)
-        self._crossed_bbo_resubscribe_at.pop(state_key, None)
+        # Keep the last resubscribe timestamp; invalidation must not reset cooldown.
         self._order_book_snapshot_required.add(state_key)
         self._order_book_stream_resync_requested.add(state_key)
         self._order_book_stream_invalidation_count = (

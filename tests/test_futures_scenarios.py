@@ -49,6 +49,26 @@ class FuturesScenarioTests(unittest.TestCase):
         self.assertEqual(result.direction, "BUY")
         self.assertFalse(result.blockers)
 
+    def test_failed_breakout_opposing_the_trend_blocks_continuation_candidate(self) -> None:
+        result = assess_futures_scenario(
+            self.snapshot,
+            MarketStructureContext("TREND", "BUY", failed_breakout_direction="BUY",
+                                   source="bar-structure"),
+        )
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.reason, "CONFLICTING_STRUCTURE_SIGNALS")
+        self.assertIn("CONFLICTING_STRUCTURE_SIGNALS", result.blockers)
+
+    def test_failed_breakout_aligned_with_trend_does_not_create_false_conflict(self) -> None:
+        result = assess_futures_scenario(
+            self.snapshot,
+            MarketStructureContext("TREND", "BUY", failed_breakout_direction="SELL",
+                                   source="bar-structure"),
+        )
+        self.assertEqual(result.setup, "TREND_CONTINUATION")
+        self.assertEqual(result.direction, "BUY")
+
+
     def test_confirmed_pullback_is_distinguished_from_trend_continuation(self) -> None:
         result = assess_futures_scenario(
             self.snapshot,

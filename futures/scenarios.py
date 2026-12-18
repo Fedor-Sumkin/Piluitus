@@ -127,6 +127,18 @@ def assess_futures_scenario(
             (), ("STALE_MARKET_STRUCTURE",), snapshot.source, structure.source,
         )
 
+    # failed_breakout_direction is the direction of the failed move; its
+    # reversal candidate is opposite. Do not mask conflicting reversal evidence.
+    if trend is not None and failed is not None:
+        reversal_direction: Direction = "SELL" if failed == "BUY" else "BUY"
+        if reversal_direction != trend:
+            return FuturesScenario(
+                snapshot.symbol, None, None, "BLOCKED",
+                "CONFLICTING_STRUCTURE_SIGNALS",
+                (), ("CONFLICTING_STRUCTURE_SIGNALS",),
+                snapshot.source, structure.source,
+            )
+
     candidate: tuple[SetupName, Direction] | None = None
     if regime == "TREND" and trend is not None and structure.pullback_confirmed:
         candidate = ("PULLBACK_CONTINUATION", trend)

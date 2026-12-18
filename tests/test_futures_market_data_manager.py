@@ -20,6 +20,8 @@ class FakeBroker:
     def __init__(self):
         self._order_book_state = {}
         self._order_book_snapshot_required = set()
+        self._order_book_stream_resync_requested = set()
+        self._crossed_bbo_resubscribe_at = {}
         self._crossed_bbo_since = {}
         self.connect_calls = 0
 
@@ -61,6 +63,50 @@ class FakeConnection:
 
     async def __aexit__(self, *_):
         return False
+
+
+def test_resubscribe_uses_exponential_backoff_and_resets_after_snapshot():
+    from exchange.finam_stream_utils import _order_book_state_key_for_symbol
+
+    symbol = "RIH7@RTSX"
+    state_key = _order_book_state_key_for_symbol(symbol)
+    broker = FakeBroker()
+    broker._order_book_stream_resync_requested.add(state_key)
+    broker._order_book_snapshot_required.add(state_key)
+    broker._order_book_state[state_key] = {"bids": {}, "asks": {}}
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+    manager.symbols = (symbol,)
+    socket = FakeWebSocket()
+
+    async def scenario():
+        assert await manager._resubscribe_invalidated_order_books(socket, now_monotonic=100.0) == 1
+        assert manager._order_book_resync_attempts[state_key] == 1
+        broker._order_book_stream_resync_requested.add(state_key)
+        assert await manager._resubscribe_invalidated_order_books(socket, now_monotonic=110.0) == 0
+        assert await manager._resubscribe_invalidated_order_books(socket, now_monotonic=119.9) == 0
+        assert await manager._resubscribe_invalidated_order_books(socket, now_monotonic=120.0) == 1
+        assert manager._order_book_resync_attempts[state_key] == 2
+        broker._order_book_snapshot_required.discard(state_key)
+        await manager._resubscribe_invalidated_order_books(socket, now_monotonic=121.0)
+        assert state_key not in manager._order_book_resync_attempts
+        assert state_key not in broker._crossed_bbo_resubscribe_at
+
+    asyncio.run(scenario())
+
+
+def test_application_rejections_do_not_masquerade_as_transport_delivery_loss():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("RIH7@RTSX",)
+    manager._counts["order_book"] = 5
+    manager._counts["enqueued_order_book"] = 5
+    manager._counts["processed_order_book"] = 3
+    manager._counts["processing_rejected_order_book"] = 2
+    integrity = manager.status()["delivery_integrity"]
+    assert integrity["status"] == "CLEAN"
+    assert integrity["order_book"]["application_rejected"] == 2
+    assert integrity["order_book"]["application_filtered"] == 2
+    assert integrity["order_book"]["loss_events"] == 0
+    assert integrity["order_book"]["delivery_complete"] is True
 
 
 def test_finam_symbols_require_exact_mic_and_are_deduplicated():

@@ -789,7 +789,8 @@ def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
     assert runtime._on_market_event(event) is True
     assert runtime.status()["research"]["feed_validation"] == {
         "received": 1, "accepted": 1, "unexpected_symbol": 0, "malformed": 0,
-        "research_rejected": 0, "last_research_rejection_reason": None,
+        "duplicate_trade_id": 0, "research_rejected": 0,
+        "last_research_rejection_reason": None,
         "research_rejection_reasons": {},
     }
 
@@ -823,6 +824,36 @@ def test_research_rejected_trade_does_not_count_as_accepted_feed_event() -> None
     assert counters["received"] == 1
     assert counters["accepted"] == 0
     assert counters["malformed"] == 1
+
+
+def test_duplicate_provider_trade_is_not_counted_as_malformed_feed_data() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7",
+        "symbol": "RIH7@RTSX", "price": "100", "size": "1",
+        "side": "BUY", "trade_id": "same-provider-trade",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "received_monotonic": time.monotonic(),
+    }
+    assert runtime._on_market_event(event) is True
+    duplicate = {**event, "received_monotonic": event["received_monotonic"] + 0.01}
+    assert runtime._on_market_event(duplicate) is False
+    counters = runtime.status()["research"]["feed_validation"]
+    assert counters["malformed"] == 0
+    assert counters["duplicate_trade_id"] == 1
+    assert counters["research_rejected"] == 1
 
 
 def test_invalid_book_update_invalidates_previous_fresh_snapshot() -> None:
@@ -873,7 +904,8 @@ def test_market_events_are_validated_against_active_exact_subscriptions() -> Non
     counters = runtime.status()["research"]["feed_validation"]
     assert counters == {
         "received": 3, "accepted": 1, "unexpected_symbol": 1, "malformed": 1,
-        "research_rejected": 0, "last_research_rejection_reason": None,
+        "duplicate_trade_id": 0, "research_rejected": 0,
+        "last_research_rejection_reason": None,
         "research_rejection_reasons": {},
     }
 
@@ -2467,6 +2499,7 @@ def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_rea
             "malformed": 2,
             "unexpected_symbol": 3,
             "research_rejected": 15,
+            "duplicate_trade_id": 6,
         },
         {
             "rejected_stale_order_book": 4,
@@ -2482,6 +2515,7 @@ def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_rea
             "unexpected_symbol": 3,
             "research_rejected": 15,
         },
+        "deduplication": {"duplicate_trade_id": 6},
         "exchange_timestamps": {
             "rejected_stale_order_book": 4,
             "rejected_stale_trades": 5,
@@ -2491,5 +2525,6 @@ def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_rea
     }
     assert FuturesRuntime._build_feed_rejection_diagnostics({}, {}) == {
         "event_validation": {},
+        "deduplication": {},
         "exchange_timestamps": {},
     }

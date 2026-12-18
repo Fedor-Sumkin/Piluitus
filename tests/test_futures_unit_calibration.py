@@ -650,6 +650,22 @@ def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_row(mo
     assert outcome["book"] is None
 
 
+def test_moex_tls_uses_system_trust_and_classifies_certificate_failures():
+    import ssl
+
+    from futures.moex_iss import _moex_ssl_context, _request_failure_diagnostics
+
+    context = _moex_ssl_context()
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    try:
+        raise ssl.SSLCertVerificationError("self-signed certificate in certificate chain")
+    except ssl.SSLCertVerificationError as exc:
+        diagnostics = _request_failure_diagnostics(exc)
+    assert diagnostics["error_category"] == "TLS_CERTIFICATE_VERIFY"
+    assert diagnostics["error_type"] == "SSLCertVerificationError"
+
+
 def test_unit_calibration_backoff_suppresses_repeated_failed_moex_polls(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from app.runtime import FuturesRuntime

@@ -122,7 +122,9 @@ class FuturesMarketDataManager:
         self._subscription_generation: int | None = None
         self._order_book_resync_count = 0
         self._order_book_resync_last: dict[str, Any] | None = None
-        self._order_book_resync_cooldown_sec = 10.0
+        self._order_book_resync_base_cooldown_sec = 10.0
+        self._order_book_resync_max_cooldown_sec = 120.0
+        self._order_book_resync_attempts: dict[str, int] = {}
 
     async def start(self, symbols: Iterable[str]) -> dict[str, Any]:
         if self._stream_task and not self._stream_task.done():
@@ -209,6 +211,13 @@ class FuturesMarketDataManager:
         if not isinstance(last_resync, dict):
             last_resync = {}
             self.broker._crossed_bbo_resubscribe_at = last_resync
+        attempts = self._order_book_resync_attempts
+        # A provider snapshot is the only success signal; clear backoff only
+        # after the parser removes the key from snapshot_required.
+        for recovered_key in tuple(attempts):
+            if recovered_key not in snapshot_required:
+                attempts.pop(recovered_key, None)
+                last_resync.pop(recovered_key, None)
 
         completed = 0
         for state_key in sorted(tuple(pending)):
@@ -219,8 +228,13 @@ class FuturesMarketDataManager:
             if len(matching_symbols) != 1:
                 continue
             symbol = matching_symbols[0]
+            attempt = int(attempts.get(state_key, 0)) + 1
+            cooldown = min(
+                self._order_book_resync_base_cooldown_sec * (2 ** min(attempt - 1, 10)),
+                self._order_book_resync_max_cooldown_sec,
+            )
             last_at = float(last_resync.get(state_key, 0.0) or 0.0)
-            if now - last_at < self._order_book_resync_cooldown_sec:
+            if now - last_at < cooldown:
                 continue
 
             await ws.send(json.dumps({
@@ -238,12 +252,15 @@ class FuturesMarketDataManager:
             snapshot_required.add(state_key)
             book_state.pop(state_key, None)
             last_resync[state_key] = now
+            attempts[state_key] = attempt
             pending.discard(state_key)
             self._order_book_resync_count += 1
             self._order_book_resync_last = {
                 "symbol": symbol,
                 "state_key": state_key,
                 "requested_at_monotonic": now,
+                "attempt": attempt,
+                "cooldown_sec": cooldown,
                 "snapshot_required": True,
                 "broker_acknowledged": False,
             }
@@ -739,7 +756,9 @@ class FuturesMarketDataManager:
             pending = max(
                 0, enqueued - processed - stale - session - rejected - errors - replaced
             )
-            loss_events = not_enqueued + stale + session + rejected + errors
+            # Intentional filters are distinct from transport/consumer failures.
+            loss_events = not_enqueued + errors
+            application_filtered = stale + session + rejected
             return {
                 "received": received,
                 "enqueued": enqueued,
@@ -748,6 +767,8 @@ class FuturesMarketDataManager:
                 "stale_dropped": stale,
                 "session_dropped": session,
                 "processing_rejected": rejected,
+                "application_rejected": rejected,
+                "application_filtered": application_filtered,
                 "processing_errors": errors,
                 "queue_saturated": saturated,
                 "pending": pending,
@@ -824,6 +845,7 @@ class FuturesMarketDataManager:
                     self.broker, "_order_book_snapshot_required", set()
                 )),
                 "completed": self._order_book_resync_count,
+                "attempts_by_state": dict(self._order_book_resync_attempts),
                 "last": self._order_book_resync_last,
             },
             "ready_for_paper": not ready_reasons and all_symbols_ready,
@@ -836,7 +858,7 @@ class FuturesMarketDataManager:
                 "order_book": order_book_delivery,
                 "trades": trades_delivery,
                 "source_sequence_gap_detection": "UNAVAILABLE_WITHOUT_PROVIDER_SEQUENCE",
-                "scope": "local WebSocket consumer delivery only; upstream omissions are not observable here",
+                "scope": "local WebSocket consumer delivery; stale/session/application filters are reported separately; upstream omissions are not observable here",
             },
             "feed_health": {
                 "order_book": book_health,

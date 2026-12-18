@@ -437,6 +437,17 @@ class FuturesRuntime:
             "rejected_future": 0,
             "rejected_missing_or_invalid": 0,
             "last_event_age_sec": None,
+            "event_age_buckets": {
+                "order_book": {
+                    "FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
+                    "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0,
+                },
+                "trades": {
+                    "FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
+                    "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0,
+                },
+            },
+            "max_event_age_sec": {"order_book": None, "trades": None},
             "last_event_type": None,
             "last_symbol": None,
             "last_rejection": None,
@@ -583,7 +594,8 @@ class FuturesRuntime:
         self._active_market_symbols: frozenset[str] = frozenset()
         self._feed_validation = {
             "received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0,
-            "research_rejected": 0, "last_research_rejection_reason": None,
+            "duplicate_trade_id": 0, "research_rejected": 0,
+            "last_research_rejection_reason": None,
             "research_rejection_reasons": {},
         }
         self.paper_control = FuturesPaperOperatorControl()
@@ -1063,7 +1075,8 @@ class FuturesRuntime:
                         "feed_rejection_breakdown=%s "
                         "feed_research_rejected=%d feed_rejection_reasons=%s "
                         "order_flow_rejections=%s feed_event_rejections=%s "
-                        "exchange_time_rejections=%s session_profiles_loaded=%d session_profiles_blocked=%d",
+                        "exchange_time_rejections=%s exchange_event_age_buckets=%s exchange_event_age_max_sec=%s "
+                        "session_profiles_loaded=%d session_profiles_blocked=%d",
                         latest.get("status", "NOT_STARTED"),
                         bool(latest.get("connected")),
                         len(latest.get("symbols", [])),
@@ -1078,6 +1091,8 @@ class FuturesRuntime:
                         order_flow_rejections,
                         feed_rejection_diagnostics["event_validation"],
                         feed_rejection_diagnostics["exchange_timestamps"],
+                        dict(self._exchange_time_validation.get("event_age_buckets", {})),
+                        dict(self._exchange_time_validation.get("max_event_age_sec", {})),
                         int(self._automatic_data_state.get("session_profiles_loaded", 0)),
                         int(self._automatic_data_state.get("session_profiles_blocked", 0)),
                     )
@@ -1280,6 +1295,9 @@ class FuturesRuntime:
             "event_validation": positive_counts(
                 feed_validation,
                 ("malformed", "unexpected_symbol", "research_rejected"),
+            ),
+            "deduplication": positive_counts(
+                feed_validation, ("duplicate_trade_id",),
             ),
             "exchange_timestamps": positive_counts(
                 exchange_time_validation,
@@ -1989,6 +2007,25 @@ class FuturesRuntime:
             self._exchange_time_validation["last_event_type"] = kind
             self._exchange_time_validation["last_symbol"] = symbol
             self._exchange_time_validation["last_rejection"] = None
+            age_kind = "order_book" if kind == "ORDER_BOOK" else "trades"
+            if event_age_sec < 0:
+                age_bucket = "FUTURE"
+            elif event_age_sec <= 1:
+                age_bucket = "0_TO_1_SEC"
+            elif event_age_sec <= 3:
+                age_bucket = "1_TO_3_SEC"
+            elif event_age_sec <= 10:
+                age_bucket = "3_TO_10_SEC"
+            elif event_age_sec <= 30:
+                age_bucket = "10_TO_30_SEC"
+            else:
+                age_bucket = "OVER_30_SEC"
+            self._exchange_time_validation["event_age_buckets"][age_kind][age_bucket] += 1
+            if event_age_sec >= 0:
+                previous_max = self._exchange_time_validation["max_event_age_sec"][age_kind]
+                self._exchange_time_validation["max_event_age_sec"][age_kind] = round(
+                    max(float(previous_max or 0.0), event_age_sec), 3
+                )
             if event_age_sec < -self._max_exchange_future_skew_sec:
                 self._exchange_time_validation["rejected_future"] += 1
                 self._exchange_time_validation["last_rejection"] = "FUTURE_EXCHANGE_TIMESTAMP"
@@ -2025,7 +2062,10 @@ class FuturesRuntime:
                 )
                 rejection_reason = str(rejection_reason or "UNSPECIFIED_RESEARCH_REJECTION")[:160]
                 event["_research_rejection_reason"] = rejection_reason
-                self._feed_validation["malformed"] += 1
+                if rejection_reason == "DUPLICATE_TRADE_ID":
+                    self._feed_validation["duplicate_trade_id"] += 1
+                elif rejection_reason.startswith("MALFORMED_EVENT:"):
+                    self._feed_validation["malformed"] += 1
                 self._feed_validation["research_rejected"] += 1
                 self._feed_validation["last_research_rejection_reason"] = rejection_reason
                 reason_counts = self._feed_validation["research_rejection_reasons"]
