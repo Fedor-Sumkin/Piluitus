@@ -826,7 +826,11 @@ def test_moex_unit_reference_retries_transient_server_errors(monkeypatch):
             return False
 
         async def get(self, url, params=None):
-            endpoint = "metadata" if url.endswith(".json") else "orderbook" if url.endswith("/orderbook.json") else "trades"
+            endpoint = (
+                "orderbook" if url.endswith("/orderbook.json")
+                else "trades" if url.endswith("/trades.json")
+                else "metadata"
+            )
             self.calls[endpoint] = self.calls.get(endpoint, 0) + 1
             if self.calls[endpoint] == 1:
                 return FakeResponse(503, {})
