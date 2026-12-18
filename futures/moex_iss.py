@@ -33,6 +33,13 @@ def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
     errno = getattr(root, "errno", None)
     if isinstance(errno, int) and not isinstance(errno, bool):
         details["error_errno"] = errno
+    root_message = str(root).lower()
+    if errno == 11001 or "getaddrinfo failed" in root_message or "name or service not known" in root_message:
+        details["error_category"] = "DNS_RESOLUTION"
+    elif isinstance(root, (TimeoutError,)):
+        details["error_category"] = "NETWORK_TIMEOUT"
+    elif isinstance(root, OSError):
+        details["error_category"] = "NETWORK_SOCKET"
 
     message = str(root).strip()
     if message:
@@ -408,21 +415,43 @@ async def fetch_moex_futures_unit_reference(
         "Accept": "application/json",
         "User-Agent": "PILUITUS-futures-unit-calibration/1.0",
     }
+    request_diagnostics: dict[str, dict[str, Any]] = {}
+    request_attempts: dict[str, int] = {}
+
+    async def request_with_retry(client: httpx.AsyncClient, source: str, url: str, params: dict[str, str]):
+        # MOEX documents temporary 5xx responses as retryable. Retry network
+        # failures once as well (including transient DNS/socket failures), but
+        # keep the total delay bounded and never retry client-side 4xx errors.
+        for attempt in range(1, 3):
+            request_attempts[source] = attempt
+            try:
+                response = await client.get(url, params=params)
+            except httpx.RequestError:
+                if attempt >= 2:
+                    raise
+                await asyncio.sleep(0.15 * attempt)
+                continue
+            if 500 <= response.status_code <= 599 and attempt < 2:
+                await asyncio.sleep(0.15 * attempt)
+                continue
+            return response
+        raise RuntimeError("MOEX request retry loop exhausted")
+
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(timeout_sec, connect=3.0),
             headers=headers,
         ) as client:
             responses = await asyncio.gather(
-                client.get(base + ".json", params={
+                request_with_retry(client, "metadata", base + ".json", {
                     **common, "iss.only": "securities",
                 }),
-                client.get(base + "/orderbook.json", params={
+                request_with_retry(client, "orderbook", base + "/orderbook.json", {
                     **common, "iss.only": "orderbook,dataversion",
                     "orderbook.columns": "SECID,BOARDID,BUYSELL,PRICE,QUANTITY,SEQNUM,UPDATETIME",
                     "dataversion.columns": "data_version,seqnum,trade_date,trade_session_date",
                 }),
-                client.get(base + "/trades.json", params={
+                request_with_retry(client, "trades", base + "/trades.json", {
                     "iss.meta": "off", "iss.only": "trades",
                     "trades.columns": (
                         "TRADENO,BOARDNAME,SECID,TRADEDATE,TRADETIME,"
@@ -434,11 +463,12 @@ async def fetch_moex_futures_unit_reference(
                 return_exceptions=True,
             )
 
-        request_diagnostics: dict[str, dict[str, Any]] = {}
-
         def decode_response(response: Any, source: str) -> dict[str, Any] | None:
             if isinstance(response, BaseException):
-                request_diagnostics[source] = _request_failure_diagnostics(response)
+                request_diagnostics[source] = {
+                    **_request_failure_diagnostics(response),
+                    "attempts": request_attempts.get(source, 1),
+                }
                 return None
             try:
                 response.raise_for_status()
@@ -446,10 +476,14 @@ async def fetch_moex_futures_unit_reference(
                 request_diagnostics[source] = {
                     "status": "HTTP_ERROR",
                     "http_status": getattr(exc.response, "status_code", None),
+                    "attempts": request_attempts.get(source, 1),
                 }
                 return None
             except httpx.RequestError as exc:
-                request_diagnostics[source] = _request_failure_diagnostics(exc)
+                request_diagnostics[source] = {
+                    **_request_failure_diagnostics(exc),
+                    "attempts": request_attempts.get(source, 1),
+                }
                 return None
             try:
                 payload = response.json()
@@ -457,6 +491,7 @@ async def fetch_moex_futures_unit_reference(
                 request_diagnostics[source] = {
                     "status": "INVALID_JSON",
                     "http_status": getattr(response, "status_code", None),
+                    "attempts": request_attempts.get(source, 1),
                 }
                 return None
             if not isinstance(payload, dict):
@@ -468,6 +503,7 @@ async def fetch_moex_futures_unit_reference(
             request_diagnostics[source] = {
                 "status": "OK",
                 "http_status": getattr(response, "status_code", None),
+                "attempts": request_attempts.get(source, 1),
             }
             return payload
 
