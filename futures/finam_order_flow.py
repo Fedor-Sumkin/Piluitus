@@ -47,8 +47,8 @@ class FinamOrderFlowShadow:
                 raw_spec.get("trade_quantity_unit")
                 or ("CONTRACTS" if unit == "CONTRACTS" else "RAW_FEED_UNITS")
             ).strip().upper()
-            book_multiplier = self._positive_int(raw_spec.get("book_lot_size"))
-            trade_multiplier = self._positive_int(raw_spec.get("trade_size_multiplier"))
+            book_multiplier = self._positive_decimal(raw_spec.get("book_lot_size"))
+            trade_multiplier = self._positive_decimal(raw_spec.get("trade_size_multiplier"))
             if unit not in {"CONTRACTS", "RAW_FEED_UNITS"} or book_multiplier is None:
                 continue
             if trade_multiplier is not None and trade_unit not in {"CONTRACTS", "RAW_FEED_UNITS"}:
@@ -128,13 +128,13 @@ class FinamOrderFlowShadow:
         self._max_trade_age = float(trade_age)
 
     @staticmethod
-    def _positive_int(value: Any) -> int | None:
+    def _positive_decimal(value: Any) -> Decimal | None:
         try:
             number = Decimal(str(value))
-            if not number.is_finite() or number <= 0 or number != number.to_integral_value():
+            if not number.is_finite() or number <= 0:
                 return None
-            return int(number)
-        except Exception:
+            return number
+        except (ArithmeticError, TypeError, ValueError):
             return None
 
     @staticmethod
@@ -218,6 +218,11 @@ class FinamOrderFlowShadow:
                     if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
                         raise ValueError("Finam book size is not a positive whole exchange lot")
                     quantity = raw_quantity * spec["book_lot_size"]
+                    if (
+                        spec["quantity_unit"] == "CONTRACTS"
+                        and quantity != quantity.to_integral_value()
+                    ):
+                        raise ValueError("calibrated book size does not produce whole contracts")
                     result.append({"price": price, "quantity": str(quantity)})
                 except (ArithmeticError, TypeError, ValueError):
                     raise ValueError("malformed Finam depth quantity") from None
@@ -306,6 +311,11 @@ class FinamOrderFlowShadow:
             if not raw_quantity.is_finite() or raw_quantity <= 0 or raw_quantity != raw_quantity.to_integral_value():
                 raise ValueError("Finam futures trade size must be a positive whole number")
             quantity = raw_quantity * spec["trade_size_multiplier"]
+            if (
+                spec["trade_quantity_unit"] == "CONTRACTS"
+                and quantity != quantity.to_integral_value()
+            ):
+                raise ValueError("calibrated trade size does not produce whole contracts")
             trade = TradePrint.from_mapping({
                 "symbol": symbol,
                 "price": event.get("price"),

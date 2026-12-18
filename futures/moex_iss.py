@@ -6,6 +6,7 @@ never inferred from MINSTEP or contract size.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -158,3 +159,284 @@ async def fetch_moex_futures_security(
         return parse_moex_futures_security(payload, normalized) if isinstance(payload, dict) else None
     except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError):
         return None
+
+
+def _iss_records(payload: Any, block_name: str) -> list[dict[str, Any]]:
+    block = payload.get(block_name) if isinstance(payload, dict) else None
+    if not isinstance(block, dict):
+        return []
+    columns, rows = block.get("columns"), block.get("data")
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        return []
+    records = []
+    for row in rows:
+        if isinstance(row, dict):
+            records.append(dict(row))
+        elif isinstance(row, (list, tuple)) and len(row) == len(columns):
+            records.append(dict(zip(columns, row)))
+    return records
+
+
+def _moex_timestamp(date_value: Any, time_value: Any):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    if date_value in (None, "") or time_value in (None, ""):
+        return None
+    try:
+        combined = datetime.fromisoformat(
+            f"{str(date_value).strip()}T{str(time_value).strip()}"
+        )
+    except ValueError:
+        try:
+            combined = datetime.fromisoformat(str(time_value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if combined.tzinfo is None:
+        combined = combined.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+    return combined.astimezone(ZoneInfo("UTC")).isoformat()
+
+
+def parse_moex_futures_orderbook(
+    payload: dict[str, Any], expected_symbol: str
+) -> dict[str, Any] | None:
+    """Parse one exact RFUD book snapshot; timestamps and sequence are mandatory."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    expected = str(expected_symbol or "").strip().upper()
+    rows = _iss_records(payload, "orderbook")
+    if not rows:
+        return None
+    valid = []
+    for row in rows:
+        secid = str(row.get("SECID") or "").strip().upper()
+        board = str(row.get("BOARDID") or "").strip().upper()
+        if secid != expected or board != "RFUD":
+            return None
+        side = str(row.get("BUYSELL") or "").strip().upper()
+        if side not in {"B", "BUY", "S", "SELL"}:
+            return None
+        try:
+            price = Decimal(str(row.get("PRICE")))
+            quantity = Decimal(str(row.get("QUANTITY")))
+            if (
+                not price.is_finite() or price <= 0
+                or not quantity.is_finite() or quantity <= 0
+                or quantity != quantity.to_integral_value()
+            ):
+                return None
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        valid.append((row, side, price, int(quantity)))
+    if not valid:
+        return None
+
+    date_value = None
+    securities = _iss_records(payload, "securities")
+    for record in securities:
+        if (
+            str(record.get("SECID") or "").strip().upper() == expected
+            and str(record.get("BOARDID") or "").strip().upper() == "RFUD"
+        ):
+            date_value = record.get("TRADEDATE")
+            break
+
+    dataversion = _iss_records(payload, "dataversion")
+    sequence_values = [
+        str(row.get("SEQNUM")).strip()
+        for row, _, _, _ in valid
+        if row.get("SEQNUM") not in (None, "")
+    ]
+    # A single SEQNUM must identify every level in the same atomic snapshot.
+    if sequence_values and len(set(sequence_values)) != 1:
+        return None
+    sequence = sequence_values[0] if sequence_values else None
+    version_date = date_value
+    if dataversion:
+        version = dataversion[0]
+        if sequence is None:
+            raw_sequence = version.get("SEQNUM", version.get("seqnum"))
+            sequence = str(raw_sequence).strip() if raw_sequence not in (None, "") else None
+        version_date = version.get(
+            "TRADEDATE", version.get("trade_date", version.get("tradedate", date_value))
+        )
+    snapshot_timestamp = None
+    # SEQNUM is a version/sequence identifier, not a wall-clock timestamp.
+    # Use the exchange-published UPDATETIME with dataversion.trade_date.
+    timestamps = []
+    for row, _, _, _ in valid:
+        update_time = row.get("UPDATETIME")
+        parsed = _moex_timestamp(version_date, update_time)
+        if parsed is None and update_time not in (None, ""):
+            try:
+                parsed_dt = datetime.fromisoformat(str(update_time).replace("Z", "+00:00"))
+                if parsed_dt.tzinfo is None:
+                    parsed_dt = parsed_dt.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+                parsed = parsed_dt.astimezone(ZoneInfo("UTC")).isoformat()
+            except ValueError:
+                parsed = None
+        if parsed:
+            timestamps.append(parsed)
+    if timestamps and len(set(timestamps)) == 1:
+        snapshot_timestamp = timestamps[0]
+
+    if snapshot_timestamp is None or sequence in (None, ""):
+        return None
+
+    bids, asks = [], []
+    for _, side, price, quantity in valid:
+        target = bids if side in {"B", "BUY"} else asks
+        target.append({"price": str(price), "quantity": quantity})
+    bids.sort(key=lambda item: Decimal(item["price"]), reverse=True)
+    asks.sort(key=lambda item: Decimal(item["price"]))
+    if not bids or not asks or Decimal(bids[0]["price"]) >= Decimal(asks[0]["price"]):
+        return None
+    return {
+        "secid": expected,
+        "board": "RFUD",
+        "timestamp": snapshot_timestamp,
+        "sequence": str(sequence),
+        "bids": bids,
+        "asks": asks,
+        "source": "MOEX_ISS_FORTS_RFUD",
+    }
+
+
+def parse_moex_futures_trades(
+    payload: dict[str, Any], expected_symbol: str
+) -> list[dict[str, Any]]:
+    """Parse exact-board MOEX prints; QUANTITY remains exchange lots."""
+    expected = str(expected_symbol or "").strip().upper()
+    result = []
+    for row in _iss_records(payload, "trades"):
+        secid = str(row.get("SECID") or "").strip().upper()
+        board = str(row.get("BOARDNAME") or row.get("BOARDID") or "").strip().upper()
+        if secid != expected or board != "RFUD":
+            continue
+        trade_id = row.get("TRADENO")
+        timestamp = _moex_timestamp(row.get("TRADEDATE"), row.get("TRADETIME"))
+        try:
+            price = Decimal(str(row.get("PRICE")))
+            quantity = Decimal(str(row.get("QUANTITY")))
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+        side = str(row.get("BUYSELL") or "").strip().upper()
+        if (
+            trade_id in (None, "") or timestamp is None
+            or not price.is_finite() or price <= 0
+            or not quantity.is_finite() or quantity <= 0
+            or quantity != quantity.to_integral_value()
+            or side not in {"B", "BUY", "S", "SELL"}
+        ):
+            continue
+        result.append({
+            "trade_id": str(trade_id),
+            "timestamp": timestamp,
+            "price": str(price),
+            "quantity_lots": int(quantity),
+            "side": side,
+        })
+    return result
+
+
+async def fetch_moex_futures_unit_reference(
+    symbol: str, *, timeout_sec: float = 6.0, trade_limit: int = 5000
+) -> dict[str, Any]:
+    """Fetch metadata, one live book snapshot and recent trades from independent MOEX ISS."""
+    normalized = str(symbol or "").strip().upper()
+    if normalized.count("@") != 1 or normalized.split("@", 1)[1] != "RTSX":
+        return {"symbol": normalized, "status": "BLOCKED", "reason": "EXACT_RTSX_SYMBOL_REQUIRED"}
+    request_secid = canonical_moex_futures_secid(normalized.split("@", 1)[0])
+    if not request_secid:
+        return {"symbol": normalized, "status": "BLOCKED", "reason": "MOEX_SECID_NOT_SUPPORTED"}
+    base = (
+        "https://iss.moex.com/iss/engines/futures/markets/forts/"
+        f"boards/RFUD/securities/{quote(request_secid, safe='')}"
+    )
+    common = {
+        "iss.meta": "off",
+        "securities.columns": (
+            "SECID,BOARDID,DECIMALS,MINSTEP,STEPPRICE,LOTVOLUME,"
+            "INITIALMARGIN,LASTTRADEDATE,LASTDELDATE"
+        ),
+    }
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "PILUITUS-futures-unit-calibration/1.0",
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec, connect=3.0),
+            headers=headers,
+        ) as client:
+            responses = await asyncio.gather(
+                client.get(base + ".json", params={
+                    **common, "iss.only": "securities",
+                }),
+                client.get(base + "/orderbook.json", params={
+                    **common, "iss.only": "orderbook,dataversion",
+                    "orderbook.columns": "SECID,BOARDID,BUYSELL,PRICE,QUANTITY,SEQNUM,UPDATETIME",
+                    "dataversion.columns": "data_version,seqnum,trade_date,trade_session_date",
+                }),
+                client.get(base + "/trades.json", params={
+                    "iss.meta": "off", "iss.only": "trades",
+                    "trades.columns": (
+                        "TRADENO,BOARDNAME,SECID,TRADEDATE,TRADETIME,"
+                        "PRICE,QUANTITY,BUYSELL"
+                    ),
+                    "limit": str(max(100, min(int(trade_limit), 5000))),
+                    "reversed": "1",
+                }),
+                return_exceptions=True,
+            )
+
+        def decode_response(response: Any) -> dict[str, Any] | None:
+            if isinstance(response, BaseException):
+                return None
+            try:
+                response.raise_for_status()
+                payload = response.json()
+            except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError):
+                return None
+            return payload if isinstance(payload, dict) else None
+
+        metadata_payload, book_payload, trades_payload = (
+            decode_response(response) for response in responses
+        )
+        metadata = (
+            parse_moex_futures_security(metadata_payload, request_secid.upper())
+            if metadata_payload else None
+        )
+        book = (
+            parse_moex_futures_orderbook(book_payload, request_secid.upper())
+            if book_payload else None
+        )
+        trades = (
+            parse_moex_futures_trades(trades_payload, request_secid.upper())
+            if trades_payload else []
+        )
+        metadata_ready = bool(metadata and metadata.get("lot_volume"))
+        oldest_trade_timestamp = (
+            min((row["timestamp"] for row in trades), default=None)
+        )
+        bounded_limit = max(100, min(int(trade_limit), 5000))
+        trades_truncated = bool(len(trades) >= bounded_limit)
+        return {
+            "symbol": normalized,
+            "status": "REFERENCE_READY" if metadata_ready else "REFERENCE_INCOMPLETE",
+            "metadata": metadata,
+            "book": ({**book, "symbol": normalized} if book else None),
+            "trades": trades,
+            "source": "MOEX_ISS_FORTS_RFUD",
+            "book_available": book is not None,
+            "trades_available": trades_payload is not None,
+            "trades_truncated": trades_truncated,
+            "oldest_trade_timestamp": oldest_trade_timestamp,
+            "reason": None if metadata_ready else "MOEX_LOT_VOLUME_UNAVAILABLE",
+        }
+    except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError, OverflowError) as exc:
+        return {
+            "symbol": normalized, "status": "REFERENCE_UNAVAILABLE",
+            "reason": f"MOEX_ISS_{type(exc).__name__}",
+        }
