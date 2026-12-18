@@ -394,3 +394,86 @@ def test_pipeline_rejects_malformed_candidate_fields_before_access(tmp_path):
                 session_open=True,
                 now_monotonic=100.5,
             )
+
+
+
+def test_strateg_turnover_commission_is_preserved_through_entry_mark_and_exit(tmp_path):
+    from dataclasses import replace
+
+    from futures.paper_execution import simulate_futures_market_order
+
+    contract = replace(
+        make_contract(),
+        price_cost=Decimal("10"),
+        price_cost_source="OFFICIAL_TEST",
+    )
+    candidate = replace(
+        make_candidate(),
+        contract=contract,
+        fee_round_trip_per_contract=Decimal("4.21"),
+        broker_commission_rate=Decimal("0.0001"),
+    )
+    store = FuturesPaperStateStore(tmp_path / "paper-strateg.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+
+    entry = run(pipeline, candidate, make_book())
+
+    assert entry.status == "PAPER_FILLED"
+    # Two contracts filled at 102 after one tick of adverse slippage:
+    # exchange fee 2.00 + 0.01% * (102 * RUB 10 price cost) per contract.
+    assert [fill.fee for fill in entry.report.fills] == [Decimal("4.204")]
+    assert store.portfolio_totals()["fees_total"] == Decimal("4.204")
+
+    from futures.portfolio_risk import mark_to_market_portfolio
+
+    mark = mark_to_market_portfolio(
+        store=store,
+        contracts={contract.symbol: contract},
+        books={contract.symbol: make_book(received=100.5)},
+        exit_fee_per_contract={contract.symbol: Decimal("2")},
+        starting_equity=Decimal("100000"),
+        broker_commission_rate=Decimal("0.0001"),
+        now_monotonic=100.6,
+    )
+    assert mark.positions[0].mark_price == Decimal("100")
+    assert mark.positions[0].estimated_exit_fee == Decimal("4.2")
+    assert mark.positions[0].gross_unrealized_pnl == Decimal("-40")
+    assert mark.positions[0].net_unrealized_pnl == Decimal("-48.404")
+    assert mark.equity == Decimal("99951.596")
+
+    close_order_id = "strateg-close-order"
+    store.record_order(
+        order_id=close_order_id,
+        symbol=contract.symbol,
+        side="SELL",
+        quantity=2,
+    )
+    close_report = simulate_futures_market_order(
+        spec=contract,
+        book=make_book(received=100.5),
+        side="SELL",
+        quantity=2,
+        fee_per_contract=Decimal("2"),
+        broker_commission_rate=Decimal("0.0001"),
+        slippage_ticks=Decimal("1"),
+        now_monotonic=100.6,
+    )
+    assert close_report.status == "FILLED"
+    assert close_report.fills[0].price == Decimal("99")
+    assert close_report.total_fee == Decimal("4.198")
+    pipeline.execution.commit_report(
+        spec=contract,
+        order_id=close_order_id,
+        report=close_report,
+    )
+
+    totals = store.portfolio_totals()
+    completed = store.completed_trade_totals()
+    assert store.list_positions() == ()
+    assert totals["fees_total"] == Decimal("8.402")
+    assert totals["realized_pnl"] == Decimal("-68.402")
+    assert completed == {
+        "count": 1,
+        "realized_pnl": Decimal("-68.402"),
+    }
+    assert store.audit_ledger().consistent
