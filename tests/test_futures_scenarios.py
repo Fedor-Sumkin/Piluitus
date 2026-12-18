@@ -3,6 +3,10 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
+import pytest
+
+pytestmark = pytest.mark.smoke
+
 from futures.order_flow import build_order_flow_snapshot
 from futures.scenarios import (
     MarketStructureContext,

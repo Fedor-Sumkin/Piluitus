@@ -4,6 +4,8 @@ import asyncio
 import json
 import time
 
+import pytest
+
 from app.market_data import FuturesMarketDataManager, validate_finam_symbols
 
 
@@ -65,6 +67,7 @@ class FakeConnection:
         return False
 
 
+@pytest.mark.smoke
 def test_resubscribe_uses_exponential_backoff_and_resets_after_snapshot():
     from exchange.finam_stream_utils import _order_book_state_key_for_symbol
 
@@ -94,6 +97,7 @@ def test_resubscribe_uses_exponential_backoff_and_resets_after_snapshot():
     asyncio.run(scenario())
 
 
+@pytest.mark.smoke
 def test_application_rejections_do_not_masquerade_as_transport_delivery_loss():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("RIH7@RTSX",)

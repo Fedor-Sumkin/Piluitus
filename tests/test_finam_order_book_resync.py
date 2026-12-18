@@ -4,6 +4,10 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock
 
+import pytest
+
+pytestmark = pytest.mark.smoke
+
 from finam_client import FinamBrokerClient
 
 
@@ -60,6 +64,19 @@ class FinamOrderBookResyncTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(refreshed)
         self.assertTrue(queue.empty())
+
+    def test_invalidation_preserves_the_resubscribe_cooldown_timestamp(self):
+        from exchange.finam_stream_utils import _order_book_state_key_for_symbol
+
+        client = FinamBrokerClient(token="test-token")
+        symbol = "RIH7@RTSX"
+        state_key = _order_book_state_key_for_symbol(symbol)
+        client._crossed_bbo_resubscribe_at[state_key] = 123.0
+
+        self.assertTrue(client.invalidate_order_book_stream_state(
+            symbol, reason="REJECTED_STALE_EXCHANGE_TIMESTAMP"
+        ))
+        self.assertEqual(client._crossed_bbo_resubscribe_at[state_key], 123.0)
 
     async def test_empty_rest_snapshot_never_erases_existing_book(self):
         client = FinamBrokerClient(token="test-token")

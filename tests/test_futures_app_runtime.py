@@ -826,6 +826,7 @@ def test_research_rejected_trade_does_not_count_as_accepted_feed_event() -> None
     assert counters["malformed"] == 1
 
 
+@pytest.mark.smoke
 def test_duplicate_provider_trade_is_not_counted_as_malformed_feed_data() -> None:
     import time
 

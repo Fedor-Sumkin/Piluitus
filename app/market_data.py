@@ -200,7 +200,7 @@ class FuturesMarketDataManager:
     ) -> int:
         """Restart exact active book subscriptions after a rejected delta chain."""
         pending = getattr(self.broker, "_order_book_stream_resync_requested", None)
-        if not isinstance(pending, set) or not pending:
+        if not isinstance(pending, set):
             return 0
         now = time.monotonic() if now_monotonic is None else float(now_monotonic)
         snapshot_required = getattr(self.broker, "_order_book_snapshot_required", None)
