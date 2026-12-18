@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, localcontext
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 import sqlite3
 import threading
@@ -42,17 +43,57 @@ def _positive_quantity(value: Any) -> int | None:
 
 
 def _timestamp(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        result = value
-    elif isinstance(value, str) and value.strip():
-        try:
-            result = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-        except ValueError:
+    """Parse the same provider timestamp shapes accepted by the Finam stream validator."""
+    try:
+        if isinstance(value, datetime):
+            result = value
+        elif isinstance(value, Mapping):
+            seconds_raw = value.get("seconds")
+            nanos_raw = value.get("nanos", 0)
+            if seconds_raw is None:
+                return None
+            seconds = float(seconds_raw)
+            nanos = float(nanos_raw or 0.0)
+            if not isfinite(seconds) or not isfinite(nanos):
+                return None
+            result = datetime.fromtimestamp(
+                seconds + nanos / 1_000_000_000.0, tz=timezone.utc
+            )
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            epoch = float(value)
+            if not isfinite(epoch):
+                return None
+            if epoch >= 1e18:
+                epoch /= 1_000_000_000.0
+            elif epoch >= 1e15:
+                epoch /= 1_000_000.0
+            elif epoch >= 1e12:
+                epoch /= 1_000.0
+            result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        elif isinstance(value, str) and value.strip():
+            raw = value.strip()
+            try:
+                epoch = float(raw)
+            except ValueError:
+                result = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            else:
+                if not isfinite(epoch):
+                    return None
+                if epoch >= 1e18:
+                    epoch /= 1_000_000_000.0
+                elif epoch >= 1e15:
+                    epoch /= 1_000_000.0
+                elif epoch >= 1e12:
+                    epoch /= 1_000.0
+                result = datetime.fromtimestamp(epoch, tz=timezone.utc)
+        else:
             return None
-    else:
+    except (OSError, OverflowError, TypeError, ValueError):
         return None
     if result.tzinfo is None or result.utcoffset() is None:
-        return None
+        # Match the Finam stream validator: provider timestamps without an
+        # explicit offset are interpreted as UTC, never as the host timezone.
+        result = result.replace(tzinfo=timezone.utc)
     return result.astimezone(timezone.utc)
 
 

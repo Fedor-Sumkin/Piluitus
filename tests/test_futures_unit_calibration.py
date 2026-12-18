@@ -15,6 +15,7 @@ from futures.moex_iss import (
     parse_moex_futures_orderbook,
     parse_moex_futures_trades,
 )
+from futures.unit_calibration import _timestamp
 
 pytestmark = pytest.mark.smoke
 
@@ -69,6 +70,22 @@ def _moex_book(timestamp: datetime, sequence: int, *, multiplier: int = 10):
             {"price": "102", "quantity": 5 * multiplier},
         ],
     }
+
+
+def test_finam_timestamp_formats_match_provider_validation():
+    expected = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    epoch = expected.timestamp()
+    assert _timestamp(expected.isoformat()) == expected
+    assert _timestamp(epoch) == expected
+    assert _timestamp(epoch * 1000) == expected
+    assert _timestamp(epoch * 1_000_000) == expected
+    assert _timestamp(epoch * 1_000_000_000) == expected
+    assert _timestamp({
+        "seconds": int(epoch),
+        "nanos": int((epoch - int(epoch)) * 1_000_000_000),
+    }) == expected
+    assert _timestamp("2026-12-18T10:00:00") == expected
+    assert _timestamp(float("inf")) is None
 
 
 def test_book_units_promote_only_after_independent_multi_snapshot_reconciliation(tmp_path):
