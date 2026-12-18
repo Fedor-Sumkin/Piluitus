@@ -418,11 +418,11 @@ def _response_body_diagnostics(response: Any) -> dict[str, Any]:
     encoding = str(getattr(response, "encoding", None) or "utf-8")
     preview = body[:1024].decode(encoding, errors="replace")
     preview = re.sub(r"<[^>]{0,256}>", " ", preview)
-    preview = re.sub(r"https?://[^\\s'\\"<>]+", "[url]", preview, flags=re.IGNORECASE)
-    preview = re.sub(r"(?i)\\bBearer\\s+[^\\s,;]+", "Bearer [redacted]", preview)
+    preview = re.sub(r"https?://[^\s'\"<>]+", "[url]", preview, flags=re.IGNORECASE)
+    preview = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]", preview)
     preview = re.sub(
-        r"(?i)\\b(token|authorization|password|secret)=([^\\s,;&]+)",
-        r"\\1=[redacted]", preview,
+        r"(?i)\b(token|authorization|password|secret)=([^\s,;&]+)",
+        r"\1=[redacted]", preview,
     )
     preview = " ".join("".join(ch if ch.isprintable() else " " for ch in preview).split())
     headers = getattr(response, "headers", {}) or {}
@@ -439,7 +439,6 @@ def _response_body_diagnostics(response: Any) -> dict[str, Any]:
         "body_sha256": hashlib.sha256(body).hexdigest() if body else None,
         "body_preview": preview[:240] or None,
     }
-
 
 async def fetch_moex_futures_unit_reference(
     symbol: str, *, timeout_sec: float = 6.0, trade_limit: int = 5000
