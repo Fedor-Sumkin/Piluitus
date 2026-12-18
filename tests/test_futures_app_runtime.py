@@ -2453,3 +2453,40 @@ def test_unit_calibration_poll_summary_distinguishes_book_trade_and_paper_eligib
 def test_unit_calibration_poll_status_is_explicitly_not_run_before_first_poll():
     runtime = FuturesRuntime()
     assert runtime.status()["unit_calibration_poll"] == {"status": "NOT_RUN"}
+
+
+
+def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_reasons():
+    diagnostics = FuturesRuntime._build_feed_rejection_diagnostics(
+        {
+            "received": 100,
+            "accepted": 80,
+            "malformed": 2,
+            "unexpected_symbol": 3,
+            "research_rejected": 15,
+        },
+        {
+            "rejected_stale_order_book": 4,
+            "rejected_stale_trades": 5,
+            "rejected_future": 1,
+            "rejected_missing_or_invalid": 2,
+        },
+    )
+
+    assert diagnostics == {
+        "event_validation": {
+            "malformed": 2,
+            "unexpected_symbol": 3,
+            "research_rejected": 15,
+        },
+        "exchange_timestamps": {
+            "rejected_stale_order_book": 4,
+            "rejected_stale_trades": 5,
+            "rejected_future": 1,
+            "rejected_missing_or_invalid": 2,
+        },
+    }
+    assert FuturesRuntime._build_feed_rejection_diagnostics({}, {}) == {
+        "event_validation": {},
+        "exchange_timestamps": {},
+    }
