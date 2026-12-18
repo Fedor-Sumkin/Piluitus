@@ -23,7 +23,10 @@ from futures.unit_calibration import (
 )
 from futures.moex_iss import fetch_moex_futures_unit_reference
 from futures.paper_readiness import build_futures_paper_readiness
-from futures.session_calendar import FuturesSessionCalendar, finam_schedule_to_calendar_profile
+from futures.session_calendar import (
+    FuturesSessionCalendar, finam_schedule_diagnostics,
+    finam_schedule_to_calendar_profile,
+)
 from futures.finam_account import fetch_finam_account_snapshot
 from futures.reconciliation import reconcile_futures_account
 from decimal import Decimal
@@ -734,15 +737,25 @@ class FuturesRuntime:
             async with semaphore:
                 payload = await get_schedule(symbol)
             if not isinstance(payload, Mapping):
-                return symbol, None, "FINAM_SCHEDULE_UNAVAILABLE"
+                return (
+                    symbol, None, "FINAM_SCHEDULE_UNAVAILABLE",
+                    {"payload_type": type(payload).__name__},
+                )
+            provider_diagnostics = finam_schedule_diagnostics(payload)
             reported_symbol = str(payload.get("symbol") or "").strip().upper()
             if reported_symbol != symbol:
-                return symbol, None, "FINAM_SCHEDULE_SYMBOL_MISMATCH"
+                return (
+                    symbol, None, "FINAM_SCHEDULE_SYMBOL_MISMATCH",
+                    provider_diagnostics,
+                )
             try:
                 profile = finam_schedule_to_calendar_profile(payload)
             except (TypeError, ValueError, OverflowError) as exc:
-                return symbol, None, str(exc) or "FINAM_SCHEDULE_INVALID"
-            return symbol, profile, None
+                return (
+                    symbol, None, str(exc) or "FINAM_SCHEDULE_INVALID",
+                    provider_diagnostics,
+                )
+            return symbol, profile, None, provider_diagnostics
 
         outcomes = await asyncio.gather(
             *(fetch_one(symbol) for symbol in requested),
@@ -750,16 +763,20 @@ class FuturesRuntime:
         )
         profiles = dict(self._session_calendars)
         loaded = 0
-        blocked: list[dict[str, str]] = []
+        blocked: list[dict[str, Any]] = []
         excluded_session_types: dict[str, int] = {}
         for symbol, outcome in zip(requested, outcomes):
             if isinstance(outcome, BaseException):
-                blocked.append({"symbol": symbol, "reason": type(outcome).__name__})
+                blocked.append({
+                    "symbol": symbol,
+                    "reason": type(outcome).__name__,
+                    "provider_diagnostics": {},
+                })
                 existing = profiles.get(symbol)
                 if isinstance(existing, Mapping) and existing.get("source") == "FINAM_ASSET_SCHEDULE":
                     profiles.pop(symbol, None)
                 continue
-            result_symbol, profile, reason = outcome
+            result_symbol, profile, reason, provider_diagnostics = outcome
             if profile is not None:
                 profiles[result_symbol] = profile
                 loaded += 1
@@ -778,6 +795,7 @@ class FuturesRuntime:
                 blocked.append({
                     "symbol": result_symbol,
                     "reason": str(reason or "FINAM_SCHEDULE_UNAVAILABLE"),
+                    "provider_diagnostics": provider_diagnostics,
                 })
                 existing = profiles.get(result_symbol)
                 if isinstance(existing, Mapping) and existing.get("source") == "FINAM_ASSET_SCHEDULE":
@@ -789,6 +807,14 @@ class FuturesRuntime:
             "session_profiles_loaded": loaded,
             "session_profiles_blocked": len(blocked),
             "session_profiles_excluded_types": dict(sorted(excluded_session_types.items())),
+            "session_profiles_blocked_details": [
+                {
+                    "symbol": item["symbol"],
+                    "reason": item["reason"],
+                    "provider_diagnostics": item.get("provider_diagnostics", {}),
+                }
+                for item in blocked[:20]
+            ],
             "last_session_refresh_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info(
@@ -799,9 +825,15 @@ class FuturesRuntime:
             ",".join(requested[:20]) or "NONE",
         )
         for item in blocked[:20]:
+            provider_diagnostics = item.get("provider_diagnostics", {})
             logger.warning(
-                "[FUTURES AUTO SESSIONS] schedule unavailable symbol=%s reason=%s",
-                item["symbol"], item["reason"],
+                "[FUTURES AUTO SESSIONS] schedule unavailable symbol=%s reason=%s "
+                "provider_sessions=%s provider_session_types=%s provider_interval_shapes=%s",
+                item["symbol"],
+                item["reason"],
+                provider_diagnostics.get("session_count", "unknown"),
+                provider_diagnostics.get("session_types", {}),
+                provider_diagnostics.get("interval_shapes", {}),
             )
         return {
             "loaded": loaded,

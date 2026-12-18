@@ -2317,3 +2317,52 @@ def test_research_order_book_rejection_does_not_reset_valid_provider_delta_chain
     assert runtime._feed_validation["last_research_rejection_reason"] == (
         "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
     )
+
+
+
+def test_runtime_blocks_unknown_finam_session_labels_and_exposes_provider_diagnostics() -> None:
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol: str):
+            return {
+                "symbol": symbol,
+                "sessions": [
+                    {
+                        "type": "TRADE_SESSION",
+                        "interval": {
+                            "start_time": "2026-12-15T10:00:00+03:00",
+                            "end_time": "2026-12-15T18:50:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "CLEARING",
+                        "interval": {
+                            "start_time": "2026-12-15T18:50:00+03:00",
+                            "end_time": "2026-12-15T19:00:00+03:00",
+                        },
+                    },
+                ],
+            }
+
+    runtime = FuturesRuntime(finam_token="test-token")
+    runtime._connected = True
+    runtime.broker = ScheduleBroker()
+
+    result = asyncio.run(
+        runtime._refresh_finam_session_calendars(("RIH7@RTSX",))
+    )
+
+    assert result["loaded"] == 0
+    assert result["blocked"] == 1
+    blocked = result["blocked_symbols"][0]
+    assert blocked["reason"] == "FINAM_SCHEDULE_TRADE_INTERVALS_MISSING"
+    assert blocked["provider_diagnostics"]["session_types"] == {
+        "CLEARING": 1, "TRADE_SESSION": 1,
+    }
+    assert runtime._automatic_data_state["session_profiles_loaded"] == 0
+    assert runtime._automatic_data_state["session_profiles_blocked"] == 1
+    assert runtime._automatic_data_state["session_profiles_blocked_details"][0][
+        "provider_diagnostics"
+    ]["interval_shapes"] == {"start_time+end_time": 2}
+    assert runtime._session_calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
+    )["is_open"] is False

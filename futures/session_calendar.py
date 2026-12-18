@@ -55,6 +55,51 @@ def _finam_schedule_datetime(value: object) -> datetime:
     return parsed
 
 
+def finam_schedule_diagnostics(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Summarize provider session labels and interval shapes without trusting them.
+
+    This is observability only. It never marks an interval as tradable.
+    """
+    sessions = payload.get("sessions") if isinstance(payload, Mapping) else None
+    if not isinstance(sessions, list):
+        return {
+            "session_count": 0,
+            "session_types": {},
+            "interval_shapes": {},
+        }
+
+    session_types: dict[str, int] = {}
+    interval_shapes: dict[str, int] = {}
+    for item in sessions[:500]:
+        if not isinstance(item, Mapping):
+            session_type = "<NON_OBJECT>"
+            interval_shape = "<NON_OBJECT>"
+        else:
+            raw_type = str(item.get("type") or "").strip().upper()
+            session_type = "".join(
+                char for char in raw_type if char.isprintable()
+            )[:64] or "<MISSING>"
+            interval = item.get("interval")
+            if isinstance(interval, Mapping):
+                fields = sorted(
+                    key for key in ("start_time", "end_time")
+                    if key in interval
+                )
+                interval_shape = "+".join(fields) if fields else "<EMPTY_OBJECT>"
+            elif interval is None:
+                interval_shape = "<MISSING>"
+            else:
+                interval_shape = f"<{type(interval).__name__.upper()}>"
+        session_types[session_type] = session_types.get(session_type, 0) + 1
+        interval_shapes[interval_shape] = interval_shapes.get(interval_shape, 0) + 1
+
+    return {
+        "session_count": len(sessions),
+        "session_types": dict(sorted(session_types.items())),
+        "interval_shapes": dict(sorted(interval_shapes.items())),
+    }
+
+
 def finam_schedule_to_calendar_profile(
     payload: Mapping[str, Any],
     *,

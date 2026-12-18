@@ -444,3 +444,41 @@ def test_finam_schedule_with_no_trade_intervals_fails_closed():
             }],
         })
     assert str(exc.value) == "FINAM_SCHEDULE_TRADE_INTERVALS_MISSING"
+
+
+
+def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types():
+    from futures.session_calendar import finam_schedule_diagnostics
+
+    summary = finam_schedule_diagnostics({
+        "sessions": [
+            {
+                "type": "TRADE_SESSION",
+                "interval": {
+                    "start_time": "2026-12-15T10:00:00+03:00",
+                    "end_time": "2026-12-15T18:50:00+03:00",
+                },
+            },
+            {
+                "type": "CLEARING",
+                "interval": {"start_time": "x"},
+            },
+            {
+                "interval": None,
+            },
+        ],
+    })
+
+    assert summary == {
+        "session_count": 3,
+        "session_types": {
+            "<MISSING>": 1,
+            "CLEARING": 1,
+            "TRADE_SESSION": 1,
+        },
+        "interval_shapes": {
+            "<MISSING>": 1,
+            "start_time": 1,
+            "start_time+end_time": 1,
+        },
+    }
