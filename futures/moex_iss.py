@@ -36,24 +36,22 @@ def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
 
     message = str(root).strip()
     if message:
-        # Exception messages may contain request URLs or auth fragments. They
-        # are not useful for diagnosis and must never be copied into logs.
+        # Keep low-level DNS/socket diagnostics while removing URLs and
+        # credential-like fragments before the message reaches operational logs.
         message = re.sub(
-            r"https?://[^\\s'\\"<>]+", "[url]", message, flags=re.IGNORECASE
+            r"""https?://[^\s'"<>]+""", "[url]", message, flags=re.IGNORECASE
         )
         message = re.sub(
-            r"(?i)\\bBearer\\s+[^\\s,;]+", "Bearer [redacted]", message
+            r"""(?i)\bBearer\s+[^\s,;]+""", "Bearer [redacted]", message
         )
         message = re.sub(
-            r"(?i)\\b(token|authorization|password)=([^\\s,;&]+)",
-            r"\\1=[redacted]", message,
+            r"""(?i)\b(token|authorization|password)=([^\s,;&]+)""",
+            r"""\1=[redacted]""", message,
         )
         message = " ".join(message.split())[:180]
         if message:
             details["error_detail"] = message
     return details
-
-
 def canonical_moex_futures_secid(symbol: str) -> str:
     """Restore MOEX's canonical case for compact exchange trading symbols."""
     code = str(symbol or "").strip().upper()
