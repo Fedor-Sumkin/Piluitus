@@ -45,6 +45,7 @@ from futures.paper_policy import (
 )
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 from monitoring.futures_logging import futures_log_status
+from monitoring.futures_resources import FuturesResourceMonitor
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
@@ -509,6 +510,16 @@ class FuturesRuntime:
             30.0, float(self._market_data_config.get("system_metrics_interval_sec", 60))
         )
         self._last_system_metrics_monotonic = 0.0
+        self.resource_monitor = FuturesResourceMonitor(
+            sample_interval_sec=calibration_positive_float(
+                "resource_sample_interval_sec", 5.0
+            ),
+            window_sec=calibration_positive_float("resource_window_sec", 3600.0),
+        )
+        self._resource_persist_interval_sec = max(
+            30.0, calibration_positive_float("resource_persist_interval_sec", 60.0)
+        )
+        self._resource_monitor_task: asyncio.Task | None = None
         volume_storage_path = str(self._market_data_config.get("diagnostics_storage_path", "") or "").strip()
         try:
             max_diagnostic_rows = int(self._market_data_config.get("max_diagnostic_contract_rows", 100))
@@ -679,6 +690,15 @@ class FuturesRuntime:
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
         self.research_journal.start()
+        # Resource sampling is independent of market-data automation so it remains
+        # available during connection retries and even when auto-start is disabled.
+        self.resource_monitor.sample()
+        resource_task = self._resource_monitor_task
+        if resource_task is None or resource_task.done():
+            self._resource_monitor_task = asyncio.create_task(
+                self._run_resource_monitor(),
+                name="futures-process-resource-monitor",
+            )
         if not self._automatic_start_enabled:
             self._automatic_data_state.update({
                 "enabled": False,
@@ -3100,6 +3120,26 @@ class FuturesRuntime:
                 readiness["status"] = "BLOCKED"
         return readiness
 
+    async def _run_resource_monitor(self) -> None:
+        """Sample process/host resources and persist one compact snapshot per minute."""
+        next_persist_monotonic = 0.0
+        while not self._closed:
+            snapshot = self.resource_monitor.sample()
+            now = time.monotonic()
+            if now >= next_persist_monotonic:
+                try:
+                    accepted = self.research_journal.record_system_metrics(
+                        "FUTURES_PROCESS_RESOURCES", snapshot
+                    )
+                    if not accepted:
+                        logger.warning(
+                            "Futures resource metrics were not queued for persistence."
+                        )
+                except Exception:
+                    logger.exception("Could not persist Futures resource metrics.")
+                next_persist_monotonic = now + self._resource_persist_interval_sec
+            await asyncio.sleep(self.resource_monitor.sample_interval_sec)
+
     def _record_system_metrics(self) -> None:
         now = time.monotonic()
         if now - self._last_system_metrics_monotonic < self._system_metrics_interval_sec:
@@ -3257,6 +3297,7 @@ class FuturesRuntime:
             "paper": self._paper_status(),
             "market_data": market_status,
             "diagnostic_journal": self.research_journal.status(),
+            "resources": self.resource_monitor.status(),
             "operational_logs": futures_log_status(),
             "automation": {
                 **self._automatic_data_state,
@@ -3276,6 +3317,20 @@ class FuturesRuntime:
             if self._close_complete:
                 return
             self._closed = True
+            resource_task = self._resource_monitor_task
+            if resource_task is not None and not resource_task.done():
+                resource_task.cancel()
+                try:
+                    await resource_task
+                except asyncio.CancelledError:
+                    pass
+            self._resource_monitor_task = None
+            try:
+                self.research_journal.record_system_metrics(
+                    "FUTURES_PROCESS_RESOURCES_FINAL", self.resource_monitor.status()
+                )
+            except Exception:
+                logger.exception("Could not persist final Futures resource metrics.")
             automatic_task = self._automatic_data_task
             if automatic_task is not None and not automatic_task.done():
                 automatic_task.cancel()
