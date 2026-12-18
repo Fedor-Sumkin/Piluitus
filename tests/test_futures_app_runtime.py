@@ -869,6 +869,7 @@ def test_market_events_are_validated_against_active_exact_subscriptions() -> Non
     counters = runtime.status()["research"]["feed_validation"]
     assert counters == {
         "received": 3, "accepted": 1, "unexpected_symbol": 1, "malformed": 1,
+        "research_rejected": 0, "last_research_rejection_reason": None,
     }
 
 
