@@ -737,3 +737,42 @@ def test_research_classifies_duplicate_trade_ids_separately_from_malformed_event
     counts = engine.diagnostics()["counts"]
     assert counts["duplicate_trade_id"] == 1
     assert counts.get("malformed_event", 0) == 0
+
+
+
+def test_moex_connection_failure_records_safe_nested_os_error(monkeypatch):
+    import httpx
+
+    from futures.moex_iss import fetch_moex_futures_unit_reference
+
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None):
+            try:
+                raise OSError(11001, "getaddrinfo failed")
+            except OSError as cause:
+                raise httpx.ConnectError(
+                    "All connection attempts failed",
+                    request=httpx.Request("GET", url),
+                ) from cause
+
+    monkeypatch.setattr("futures.moex_iss.httpx.AsyncClient", FailingClient)
+    outcome = asyncio.run(fetch_moex_futures_unit_reference("CRH7@RTSX"))
+
+    assert outcome["status"] == "REFERENCE_INCOMPLETE"
+    for endpoint in ("metadata", "orderbook", "trades"):
+        diagnostics = outcome["request_diagnostics"][endpoint]
+        assert diagnostics["status"] == "REQUEST_FAILED"
+        assert diagnostics["error_type"] == "ConnectError"
+        assert diagnostics["cause_type"] == "OSError"
+        assert diagnostics["error_errno"] == 11001
+        assert diagnostics["error_detail"] == "[Errno 11001] getaddrinfo failed"
+        assert "https://" not in diagnostics["error_detail"]
