@@ -171,6 +171,7 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $(statusId).textContent = label;
   }
   function formatBytes(value) {
+    if(value==null||value==="")return "—";
     const bytes=Number(value);
     if(!Number.isFinite(bytes)||bytes<0)return "—";
     if(bytes<1024)return bytes.toFixed(0)+" Б";
@@ -179,10 +180,12 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     return n.toFixed(1)+" "+units[i];
   }
   function formatRate(value) {
+    if(value==null||value==="")return "—";
     const rate=Number(value);
     return Number.isFinite(rate)?formatBytes(rate)+"/с":"—";
   }
   function formatPercent(value) {
+    if(value==null||value==="")return "—";
     const number=Number(value);
     return Number.isFinite(number)?number.toFixed(1)+"%":"—";
   }
@@ -221,15 +224,18 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     $("resourceDiskMeta").textContent="Из "+formatBytes(host.disk_total_bytes)+
       " · занято "+formatPercent(host.disk_percent);
     $("resourceWindow").textContent=formatPercent(window.cpu_capacity_avg_percent)+" CPU avg";
+    const observed=Number(window.observed_sec||0);
+    const observedLabel=observed<60?Math.round(observed)+" сек":
+      observed<3600?Math.floor(observed/60)+" мин "+Math.round(observed%60)+" сек":
+      Math.floor(observed/3600)+" ч "+Math.floor((observed%3600)/60)+" мин";
     $("resourceWindowMeta").textContent=String(window.sample_count??0)+" измерений · "+
-      formatBytes(window.rss_avg_bytes)+" средняя RAM · окно "+
-      formatBytes(window.observed_sec)+" секунды";
+      formatBytes(window.rss_avg_bytes)+" средняя RAM · накоплено "+observedLabel;
     const marketQueue=Number(market?.queue_depth??0), marketCapacity=Number(market?.queue_capacity??0);
     const journalQueue=Number(journal?.queue_depth??0), journalCapacity=Number(journal?.queue_capacity??0);
     $("resourceMarketQueue").textContent=marketQueue+" / "+(marketCapacity||"—");
     $("resourceJournalQueue").textContent=journalQueue+" / "+(journalCapacity||"—");
     const eventP95=journal?.event_processing_ms?.p95;
-    $("resourceEventLatency").textContent=Number.isFinite(Number(eventP95))?
+    $("resourceEventLatency").textContent=eventP95!=null&&Number.isFinite(Number(eventP95))?
       Number(eventP95).toFixed(2)+" мс":"—";
     $("resourceUpdated").textContent="Измерено "+
       (resources.last_sample_at?new Date(resources.last_sample_at).toLocaleTimeString():"—")+
