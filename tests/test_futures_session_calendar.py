@@ -479,6 +479,6 @@ def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types(
         "interval_shapes": {
             "<MISSING>": 1,
             "start_time": 1,
-            "start_time+end_time": 1,
+            "end_time+start_time": 1,
         },
     }
