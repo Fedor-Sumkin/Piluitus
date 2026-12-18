@@ -1305,7 +1305,7 @@ class FuturesRuntime:
         endpoint_fields = ("metadata", "orderbook", "trades")
         request_status_fields = (
             "status", "http_status", "error_type", "cause_type",
-            "error_errno", "error_detail",
+            "error_errno", "error_category", "error_detail", "attempts",
         )
         rows: list[dict[str, Any]] = []
         verified_book = 0
