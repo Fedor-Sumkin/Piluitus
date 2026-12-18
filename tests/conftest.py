@@ -75,6 +75,8 @@ SMOKE_TESTS = {
         "test_invalid_provider_book_is_rejected",
         "test_out_of_order_book_invalidates_previous_snapshot",
         "test_non_increasing_book_receive_clock_is_rejected",
+        "test_order_flow_accepts_same_frame_books_with_increasing_receive_sequence",
+        "test_order_flow_accepts_same_frame_trades_with_increasing_receive_sequence",
     },
     "test_futures_market_data_manager.py": {
         "test_market_manager_handshakes_and_subscribes_to_book_and_trades",
@@ -84,6 +86,7 @@ SMOKE_TESTS = {
         "test_reconnect_refreshes_jwt_and_replays_all_subscriptions",
         "test_market_queue_saturation_fails_closed_instead_of_blocking_forever",
         "test_delivery_integrity_distinguishes_coalesced_book_snapshots_from_trade_loss",
+        "test_enqueue_assigns_per_symbol_sequence_without_fabricating_receive_time",
     },
     "test_futures_paper_execution.py": {
         "test_market_buy_sweeps_only_available_depth_and_reports_partial_fill",
@@ -118,6 +121,11 @@ SMOKE_TESTS = {
         "test_disconnect_reset_discards_book_structure_and_bar_continuity",
         "test_unconfigured_symbol_is_not_processed",
         "test_research_rejects_malformed_trade_without_marking_it_accepted",
+        "test_trade_bar_builder_accepts_multiple_prints_from_one_frame",
+        "test_trade_bar_builder_rejects_repeated_receive_sequence",
+    },
+    "test_finam_instrument_trades.py": {
+        "test_normalizes_numeric_protobuf_side_and_integer_fallback_trade_id",
     },
     "test_futures_runtime_reconciliation.py": {
         "test_runtime_performs_read_only_account_reconciliation_and_persists_audit",
