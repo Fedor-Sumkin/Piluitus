@@ -10,7 +10,6 @@ from monitoring.futures_logging import (
     FuturesOperationalFilter as _FuturesOperationalFilter,
     build_futures_file_handlers,
 )
-from monitoring.futures_server import run_futures_uvicorn
 
 
 def _configure_futures_logging() -> None:
@@ -73,8 +72,12 @@ app = create_app(runtime_options={
 
 
 if __name__ == "__main__":
-    run_futures_uvicorn(
+    import uvicorn
+
+    uvicorn.run(
         app,
         host=Settings.APP_HOST,
         port=Settings.APP_PORT,
+        reload=False,
+        log_config=None,
     )

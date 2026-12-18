@@ -6,6 +6,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from app.factory import create_app
 from app.market_data import validate_finam_symbols
 from app.runtime import FuturesRuntime, load_order_flow_units
@@ -2456,6 +2458,7 @@ def test_unit_calibration_poll_status_is_explicitly_not_run_before_first_poll():
 
 
 
+@pytest.mark.smoke
 def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_reasons():
     diagnostics = FuturesRuntime._build_feed_rejection_diagnostics(
         {

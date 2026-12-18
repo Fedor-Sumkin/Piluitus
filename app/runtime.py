@@ -1054,16 +1054,12 @@ class FuturesRuntime:
                         for key in feed_rejection_fields
                         if int(counts.get(key, 0) or 0) > 0
                     }
-                    feed_rejection_diagnostics = self._build_feed_rejection_diagnostics(
-                        self._feed_validation, self._exchange_time_validation,
-                    )
                     logger.info(
                         "[FUTURES AUTO FEED] state=%s connected=%s symbols=%d queue=%d "
                         "book_processed=%d trades_processed=%d rejected=%d stale_dropped=%d "
                         "feed_rejection_breakdown=%s "
                         "feed_research_rejected=%d feed_rejection_reasons=%s "
-                        "order_flow_rejections=%s feed_event_rejections=%s "
-                        "exchange_time_rejections=%s session_profiles_loaded=%d session_profiles_blocked=%d",
+                        "order_flow_rejections=%s session_profiles_loaded=%d session_profiles_blocked=%d",
                         latest.get("status", "NOT_STARTED"),
                         bool(latest.get("connected")),
                         len(latest.get("symbols", [])),
@@ -1076,8 +1072,6 @@ class FuturesRuntime:
                         int(self._feed_validation.get("research_rejected", 0) or 0),
                         dict(self._feed_validation.get("research_rejection_reasons", {})),
                         order_flow_rejections,
-                        feed_rejection_diagnostics["event_validation"],
-                        feed_rejection_diagnostics["exchange_timestamps"],
                         int(self._automatic_data_state.get("session_profiles_loaded", 0)),
                         int(self._automatic_data_state.get("session_profiles_blocked", 0)),
                     )
@@ -1262,35 +1256,6 @@ class FuturesRuntime:
         }
 
     @staticmethod
-    def _build_feed_rejection_diagnostics(
-        feed_validation: Mapping[str, Any],
-        exchange_time_validation: Mapping[str, Any],
-    ) -> dict[str, dict[str, int]]:
-        """Expose why events returned False without conflating transport counters."""
-        def positive_counts(source: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, int]:
-            return {
-                name: value
-                for name in fields
-                if isinstance((value := source.get(name)), int)
-                and not isinstance(value, bool)
-                and value > 0
-            }
-
-        return {
-            "event_validation": positive_counts(
-                feed_validation,
-                ("malformed", "unexpected_symbol", "research_rejected"),
-            ),
-            "exchange_timestamps": positive_counts(
-                exchange_time_validation,
-                (
-                    "rejected_stale_order_book", "rejected_stale_trades",
-                    "rejected_future", "rejected_missing_or_invalid",
-                ),
-            ),
-        }
-
-    @staticmethod
     def _build_unit_calibration_poll_summary(
         results: list[Mapping[str, Any]],
         *,
@@ -1303,10 +1268,7 @@ class FuturesRuntime:
             "multiplier", "calibration_id",
         )
         endpoint_fields = ("metadata", "orderbook", "trades")
-        request_status_fields = (
-            "status", "http_status", "error_type", "cause_type",
-            "error_errno", "error_detail",
-        )
+        request_status_fields = ("status", "http_status", "error_type")
         rows: list[dict[str, Any]] = []
         verified_book = 0
         verified_trade = 0

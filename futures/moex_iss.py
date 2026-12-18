@@ -15,45 +15,6 @@ from urllib.parse import quote
 import httpx
 
 
-def _request_failure_diagnostics(exc: BaseException) -> dict[str, Any]:
-    """Return bounded, credential-safe details for a failed public ISS request."""
-    root: BaseException = exc
-    for _ in range(5):
-        nested = root.__cause__ or root.__context__
-        if not isinstance(nested, BaseException):
-            break
-        root = nested
-
-    details: dict[str, Any] = {
-        "status": "REQUEST_FAILED",
-        "error_type": type(exc).__name__,
-    }
-    if root is not exc:
-        details["cause_type"] = type(root).__name__
-    errno = getattr(root, "errno", None)
-    if isinstance(errno, int) and not isinstance(errno, bool):
-        details["error_errno"] = errno
-
-    message = str(root).strip()
-    if message:
-        # Keep low-level DNS/socket diagnostics while removing URLs and
-        # credential-like fragments before the message reaches operational logs.
-        message = re.sub(
-            r"""https?://[^\s'"<>]+""", "[url]", message, flags=re.IGNORECASE
-        )
-        message = re.sub(
-            r"""(?i)\bBearer\s+[^\s,;]+""", "Bearer [redacted]", message
-        )
-        message = re.sub(
-            r"""(?i)\b(token|authorization|password)=([^\s,;&]+)""",
-            r"""\1=[redacted]""", message,
-        )
-        message = " ".join(message.split())[:180]
-        if message:
-            details["error_detail"] = message
-    return details
-
-
 def canonical_moex_futures_secid(symbol: str) -> str:
     """Restore MOEX's canonical case for compact exchange trading symbols."""
     code = str(symbol or "").strip().upper()
@@ -438,7 +399,10 @@ async def fetch_moex_futures_unit_reference(
 
         def decode_response(response: Any, source: str) -> dict[str, Any] | None:
             if isinstance(response, BaseException):
-                request_diagnostics[source] = _request_failure_diagnostics(response)
+                request_diagnostics[source] = {
+                    "status": "REQUEST_FAILED",
+                    "error_type": type(response).__name__,
+                }
                 return None
             try:
                 response.raise_for_status()
@@ -449,7 +413,10 @@ async def fetch_moex_futures_unit_reference(
                 }
                 return None
             except httpx.RequestError as exc:
-                request_diagnostics[source] = _request_failure_diagnostics(exc)
+                request_diagnostics[source] = {
+                    "status": "REQUEST_FAILED",
+                    "error_type": type(exc).__name__,
+                }
                 return None
             try:
                 payload = response.json()
