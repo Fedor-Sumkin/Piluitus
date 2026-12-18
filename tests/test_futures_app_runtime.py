@@ -2366,3 +2366,69 @@ def test_runtime_blocks_unknown_finam_session_labels_and_exposes_provider_diagno
     assert runtime._session_calendar.resolve(
         "RIH7@RTSX", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
     )["is_open"] is False
+
+
+
+def test_unit_calibration_poll_summary_distinguishes_book_trade_and_paper_eligibility():
+    summary = FuturesRuntime._build_unit_calibration_poll_summary(
+        [
+            {
+                "symbol": "SIH7@RTSX",
+                "status": "READY",
+                "book": {
+                    "status": "VERIFIED",
+                    "multiplier": "10",
+                    "sample_count": 24,
+                    "snapshot_count": 3,
+                    "calibration_id": "book-proof",
+                    "evidence_hash": "not-copied-to-summary",
+                },
+                "trade": {
+                    "status": "BLOCKED",
+                    "reason": "WAITING_FOR_MATCHED_FINAM_TRADES",
+                    "sample_count": 0,
+                },
+            },
+            {
+                "symbol": "CRH7@RTSX",
+                "status": "READY",
+                "book": {
+                    "status": "COLLECTING",
+                    "reason": "BOOK_TIMESTAMP_MISMATCH",
+                    "sample_count": 4,
+                    "snapshot_count": 1,
+                },
+                "trade": {
+                    "status": "VERIFIED",
+                    "multiplier": "1",
+                    "sample_count": 15,
+                    "snapshot_count": 15,
+                    "calibration_id": "trade-proof",
+                },
+            },
+            {
+                "symbol": "RIH7@RTSX",
+                "status": "READY",
+                "book": {"status": "VERIFIED", "multiplier": "1"},
+                "trade": {"status": "VERIFIED", "multiplier": "1"},
+            },
+        ],
+        requested=3,
+        applied={"changed": True},
+    )
+
+    assert summary["requested"] == 3
+    assert summary["completed"] == 3
+    assert summary["book_verified"] == 2
+    assert summary["trade_verified"] == 2
+    assert summary["paper_ready"] == 1
+    assert summary["unit_profiles_changed"] is True
+    assert summary["results"][0]["trade"]["reason"] == (
+        "WAITING_FOR_MATCHED_FINAM_TRADES"
+    )
+    assert "evidence_hash" not in summary["results"][0]["book"]
+
+
+def test_unit_calibration_poll_status_is_explicitly_not_run_before_first_poll():
+    runtime = FuturesRuntime()
+    assert runtime.status()["unit_calibration_poll"] == {"status": "NOT_RUN"}

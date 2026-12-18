@@ -365,6 +365,7 @@ class FuturesRuntime:
         self._unit_calibration_max_symbols = min(
             20, calibration_positive_integer("unit_calibration_max_symbols", 5)
         )
+        self._unit_calibration_last_poll: dict[str, Any] = {"status": "NOT_RUN"}
         self._base_order_flow_units: dict[str, dict[str, Any]] = {}
         self._current_moex_lot_volume: dict[str, int] = {}
 
@@ -1213,6 +1214,58 @@ class FuturesRuntime:
             "invalid_mappings": invalid,
         }
 
+    @staticmethod
+    def _build_unit_calibration_poll_summary(
+        results: list[Mapping[str, Any]],
+        *,
+        requested: int,
+        applied: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Create a compact, stable summary for status, logs and journal records."""
+        component_fields = (
+            "status", "reason", "sample_count", "snapshot_count",
+            "multiplier", "calibration_id",
+        )
+        rows: list[dict[str, Any]] = []
+        verified_book = 0
+        verified_trade = 0
+        paper_ready = 0
+        for result in results:
+            if not isinstance(result, Mapping):
+                continue
+            row: dict[str, Any] = {
+                "symbol": str(result.get("symbol") or "")[:64],
+                "reference_status": str(result.get("status") or "UNKNOWN")[:48],
+            }
+            components: dict[str, dict[str, Any]] = {}
+            for name in ("book", "trade"):
+                raw = result.get(name)
+                component = (
+                    {
+                        field: raw[field]
+                        for field in component_fields
+                        if field in raw
+                    }
+                    if isinstance(raw, Mapping) else {"status": "UNAVAILABLE"}
+                )
+                components[name] = component
+                row[name] = component
+            book_verified = components["book"].get("status") == "VERIFIED"
+            trade_verified = components["trade"].get("status") == "VERIFIED"
+            verified_book += int(book_verified)
+            verified_trade += int(trade_verified)
+            paper_ready += int(book_verified and trade_verified)
+            rows.append(row)
+        return {
+            "requested": max(0, int(requested)),
+            "completed": len(rows),
+            "book_verified": verified_book,
+            "trade_verified": verified_trade,
+            "paper_ready": paper_ready,
+            "unit_profiles_changed": bool(applied.get("changed")),
+            "results": rows,
+        }
+
     async def _refresh_unit_calibration(self) -> dict[str, Any]:
         """Poll MOEX ISS independently and update per-contract Book/Trade proofs."""
         if (
@@ -1323,16 +1376,33 @@ class FuturesRuntime:
                 "trade": trade_result,
             })
         applied = self._apply_unit_calibrations()
+        summary = self._build_unit_calibration_poll_summary(
+            completed, requested=len(symbols), applied=applied,
+        )
+        summary.update({
+            "status": "POLL_COMPLETED",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+        })
+        self._unit_calibration_last_poll = summary
+        logger.info(
+            "[FUTURES UNIT CALIBRATION] poll requested=%d completed=%d "
+            "book_verified=%d trade_verified=%d paper_ready=%d profiles_changed=%s "
+            "results=%s",
+            summary["requested"],
+            summary["completed"],
+            summary["book_verified"],
+            summary["trade_verified"],
+            summary["paper_ready"],
+            summary["unit_profiles_changed"],
+            summary["results"],
+        )
         if completed:
             self.research_journal.record_runtime_event(
                 "INFO", "FUTURES_UNIT_CALIBRATION_POLL",
-                {"symbols": completed, "applied": applied},
+                {"summary": summary, "symbols": completed, "applied": applied},
             )
         return {
-            "status": "POLL_COMPLETED",
-            "requested": len(symbols),
-            "completed": len(completed),
-            "unit_profiles_changed": applied["changed"],
+            **summary,
             "results": completed,
         }
 
@@ -2885,6 +2955,7 @@ class FuturesRuntime:
                 spec.symbol: contract_fingerprint(spec)
                 for spec in self.registry.all_specs()
             }),
+            "unit_calibration_poll": dict(self._unit_calibration_last_poll),
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
