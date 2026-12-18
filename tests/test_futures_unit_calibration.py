@@ -561,3 +561,180 @@ def test_unit_calibration_profile_requires_both_independent_components(tmp_path)
     assert runtime.units["RIH7"]["book_unit_status"] == "VERIFIED"
     assert runtime.units["RIH7"]["trade_unit_status"] == "VERIFIED"
     assert runtime.units["RIH7"]["unit_mapping_status"] == "VERIFIED"
+
+def test_moex_security_metadata_does_not_require_last_trade_date_for_unit_calibration():
+    from futures.moex_iss import parse_moex_futures_security
+    from futures.moex_reference import get_moex_contract_reference
+
+    payload = {
+        "securities": {
+            "columns": [
+                "SECID", "BOARDID", "DECIMALS", "MINSTEP", "STEPPRICE",
+                "LOTVOLUME", "INITIALMARGIN", "IMTIME", "LASTTRADEDATE",
+            ],
+            "data": [[
+                "CRH7", "RFUD", 3, "0.001", "1",
+                None, "1218.99", "2026-12-18 10:00:00", None,
+            ]],
+        },
+    }
+    parsed = parse_moex_futures_security(payload, "CRH7")
+    assert parsed is not None
+    assert parsed["last_trade_date"] == ""
+    assert parsed["price_tick"] == Decimal("0.001")
+    assert parsed["tick_value"] == Decimal("1")
+    assert parsed["initial_margin"] == Decimal("1218.99")
+    assert parsed["initial_margin_time"] == "2026-12-18 10:00:00"
+
+    reviewed = get_moex_contract_reference("CRH7@RTSX")
+    assert reviewed is not None
+    assert reviewed["lot_volume"] == 1000
+
+
+@pytest.mark.asyncio
+async def test_moex_unit_reference_uses_reviewed_lot_volume_only_for_exact_live_row(monkeypatch):
+    from futures.moex_iss import fetch_moex_futures_unit_reference
+
+    class FakeResponse:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None):
+            if url.endswith("/CRH7.json"):
+                return FakeResponse({
+                    "securities": {
+                        "columns": [
+                            "SECID", "BOARDID", "DECIMALS", "MINSTEP",
+                            "STEPPRICE", "LOTVOLUME", "INITIALMARGIN",
+                            "IMTIME", "LASTTRADEDATE",
+                        ],
+                        "data": [[
+                            "CRH7", "RFUD", 3, "0.001", "1",
+                            None, "1218.99", "2026-12-18 10:00:00", None,
+                        ]],
+                    },
+                })
+            if url.endswith("/orderbook.json"):
+                return FakeResponse({"orderbook": {"columns": [], "data": []}})
+            return FakeResponse({"trades": {"columns": [], "data": []}})
+
+    monkeypatch.setattr("futures.moex_iss.httpx.AsyncClient", FakeClient)
+    outcome = await fetch_moex_futures_unit_reference("CRH7@RTSX")
+
+    assert outcome["status"] == "REFERENCE_READY"
+    assert outcome["reason"] is None
+    assert outcome["metadata"]["symbol"] == "CRH7"
+    assert outcome["metadata"]["board"] == "RFUD"
+    assert outcome["metadata"]["lot_volume"] == 1000
+    assert outcome["metadata"]["lot_volume_source"] == "MOEX_REVIEWED_CONTRACT_REFERENCE"
+    assert outcome["metadata"]["initial_margin"] == Decimal("1218.99")
+    assert outcome["request_diagnostics"]["metadata"]["status"] == "OK"
+    assert outcome["book"] is None
+
+
+@pytest.mark.asyncio
+async def test_unit_calibration_backoff_suppresses_repeated_failed_moex_polls(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from app.runtime import FuturesRuntime
+    from futures.contracts import FuturesContractSpec
+
+    runtime = FuturesRuntime(market_data_config={
+        "unit_calibration_database_path": str(tmp_path / "units.sqlite3"),
+        "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+    })
+    spec = FuturesContractSpec(
+        symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("1"),
+        contract_size=Decimal("1"), quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("100"), initial_margin_short=Decimal("100"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 17),
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        tick_value_source="FINAM_GET_ASSET_PARAMS",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = SimpleNamespace(
+        status=lambda: {"status": "RUNNING", "connected": True}
+    )
+    runtime.subscription_symbols = lambda: ("RIH7@RTSX",)
+    runtime.diagnostic_subscription_symbols = lambda: ()
+    calls = []
+
+    async def unavailable(_symbol):
+        calls.append(_symbol)
+        return {
+            "status": "REFERENCE_INCOMPLETE",
+            "metadata": None,
+            "reason": "MOEX_LOT_VOLUME_MISSING",
+            "request_diagnostics": {"metadata": {"status": "OK"}},
+        }
+
+    monkeypatch.setattr("app.runtime.fetch_moex_futures_unit_reference", unavailable)
+    first = await runtime._refresh_unit_calibration()
+    second = await runtime._refresh_unit_calibration()
+
+    assert first["completed"] == 1
+    assert first["results"][0]["reason"] == "MOEX_LOT_VOLUME_MISSING"
+    assert first["results"][0]["retry_after_sec"] >= 30
+    assert second["status"] == "BACKOFF"
+    assert second["reason"] == "MOEX_SOURCE_RETRY_BACKOFF"
+    assert calls == ["RIH7@RTSX"]
+
+
+def test_research_classifies_duplicate_trade_ids_separately_from_malformed_events():
+    from futures.research import FuturesResearchShadow
+
+    engine = FuturesResearchShadow({
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "trade_size_multiplier": 1,
+            "price_tick": "10",
+        }
+    })
+    first = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": "BUY",
+        "trade_id": "provider-trade-duplicate",
+        "timestamp": "2026-12-18T10:00:00+00:00",
+        "received_monotonic": 100.0,
+    }
+    assert engine.ingest(first) is None
+    assert engine.last_ingest_accepted is True
+
+    duplicate = {
+        **first,
+        "price": "999",
+        "timestamp": "2026-12-18T10:00:01+00:00",
+        "received_monotonic": 101.0,
+    }
+    assert engine.ingest(duplicate) is None
+    assert engine.last_ingest_accepted is False
+    assert engine.last_ingest_rejection_reason == "DUPLICATE_TRADE_ID"
+    counts = engine.diagnostics()["counts"]
+    assert counts["duplicate_trade_id"] == 1
+    assert counts.get("malformed_event", 0) == 0

@@ -360,12 +360,14 @@ class FuturesRuntime:
             ),
         )
         self._unit_calibration_poll_interval_sec = max(
-            10.0, calibration_positive_float("unit_calibration_poll_interval_sec", 15.0)
+            30.0, calibration_positive_float("unit_calibration_poll_interval_sec", 60.0)
         )
         self._unit_calibration_max_symbols = min(
             20, calibration_positive_integer("unit_calibration_max_symbols", 5)
         )
         self._unit_calibration_last_poll: dict[str, Any] = {"status": "NOT_RUN"}
+        self._unit_calibration_failures: dict[str, int] = {}
+        self._unit_calibration_retry_after: dict[str, float] = {}
         self._base_order_flow_units: dict[str, dict[str, Any]] = {}
         self._current_moex_lot_volume: dict[str, int] = {}
 
@@ -1297,6 +1299,20 @@ class FuturesRuntime:
             "results": rows,
         }
 
+    def _defer_unit_calibration_retry(self, symbol: str) -> float:
+        """Apply bounded exponential backoff to an unavailable contract reference."""
+        key = str(symbol or "").strip().upper()
+        failures = min(10, self._unit_calibration_failures.get(key, 0) + 1)
+        self._unit_calibration_failures[key] = failures
+        delay = min(900.0, 30.0 * (2 ** min(failures - 1, 5)))
+        self._unit_calibration_retry_after[key] = time.monotonic() + delay
+        return delay
+
+    def _clear_unit_calibration_retry(self, symbol: str) -> None:
+        key = str(symbol or "").strip().upper()
+        self._unit_calibration_failures.pop(key, None)
+        self._unit_calibration_retry_after.pop(key, None)
+
     async def _refresh_unit_calibration(self) -> dict[str, Any]:
         """Poll MOEX ISS independently and update per-contract Book/Trade proofs."""
         if (
@@ -1308,12 +1324,37 @@ class FuturesRuntime:
         market_status = self.market_manager.status()
         if market_status.get("status") != "RUNNING" or market_status.get("connected") is not True:
             return {"status": "SKIPPED", "reason": "MARKET_DATA_NOT_RUNNING"}
-        symbols = tuple(sorted(
+        requested_symbols = tuple(sorted(
             set(self.subscription_symbols())
             | set(self.diagnostic_subscription_symbols())
         ))[:self._unit_calibration_max_symbols]
-        if not symbols:
+        if not requested_symbols:
             return {"status": "WAITING", "reason": "NO_RTSX_CALIBRATION_SYMBOLS"}
+
+        now_monotonic = time.monotonic()
+        symbols = tuple(
+            symbol for symbol in requested_symbols
+            if self._unit_calibration_retry_after.get(symbol, 0.0) <= now_monotonic
+        )
+        deferred_count = len(requested_symbols) - len(symbols)
+        if not symbols:
+            next_retry = min(
+                self._unit_calibration_retry_after.get(symbol, now_monotonic)
+                for symbol in requested_symbols
+            )
+            result = {
+                "status": "BACKOFF",
+                "reason": "MOEX_SOURCE_RETRY_BACKOFF",
+                "requested": len(requested_symbols),
+                "completed": 0,
+                "deferred": deferred_count,
+                "retry_after_sec": round(max(0.0, next_retry - now_monotonic), 1),
+                "book_verified": 0,
+                "trade_verified": 0,
+                "paper_ready": 0,
+            }
+            self._unit_calibration_last_poll = result
+            return result
 
         semaphore = asyncio.Semaphore(2)
 
@@ -1336,18 +1377,32 @@ class FuturesRuntime:
                     if isinstance(outcome, BaseException) else "MOEX_REFERENCE_PAYLOAD_INVALID"
                 )
                 self.unit_calibrator.record_source_unavailable(symbol, reason)
-                completed.append({"symbol": symbol, "status": "BLOCKED", "reason": reason})
+                retry_delay = self._defer_unit_calibration_retry(symbol)
+                completed.append({
+                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
+                    "retry_after_sec": retry_delay,
+                    "request_diagnostics": (
+                        outcome.get("request_diagnostics", {})
+                        if isinstance(outcome, Mapping) else {}
+                    ),
+                })
                 continue
             metadata = outcome.get("metadata")
             if not isinstance(metadata, Mapping):
                 self._current_moex_lot_volume.pop(symbol, None)
                 reason = str(outcome.get("reason") or "MOEX_REFERENCE_METADATA_UNAVAILABLE")
                 self.unit_calibrator.record_source_unavailable(symbol, reason)
-                completed.append({"symbol": symbol, "status": "BLOCKED", "reason": reason})
+                retry_delay = self._defer_unit_calibration_retry(symbol)
+                completed.append({
+                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
+                    "retry_after_sec": retry_delay,
+                    "request_diagnostics": outcome.get("request_diagnostics", {}),
+                })
                 continue
             lot_volume = metadata.get("lot_volume")
             if (
-                metadata.get("metadata_source") != "MOEX_ISS_FORTS_RFUD"
+                metadata.get("lot_volume_conflict") is True
+                or metadata.get("metadata_source") != "MOEX_ISS_FORTS_RFUD"
                 or str(metadata.get("symbol") or "").strip().upper() != symbol.split("@", 1)[0]
                 or metadata.get("board") != "RFUD"
                 or isinstance(lot_volume, bool) or not isinstance(lot_volume, int)
@@ -1355,9 +1410,18 @@ class FuturesRuntime:
                 or metadata.get("price_tick") != spec.price_tick
             ):
                 self._current_moex_lot_volume.pop(symbol, None)
-                reason = "MOEX_CONTRACT_REFERENCE_DOES_NOT_MATCH_FINAM_SPEC"
+                reason = (
+                    "MOEX_LOT_VOLUME_REFERENCE_CONFLICT"
+                    if metadata.get("lot_volume_conflict") is True
+                    else "MOEX_CONTRACT_REFERENCE_DOES_NOT_MATCH_FINAM_SPEC"
+                )
                 self.unit_calibrator.record_source_unavailable(symbol, reason)
-                completed.append({"symbol": symbol, "status": "BLOCKED", "reason": reason})
+                retry_delay = self._defer_unit_calibration_retry(symbol)
+                completed.append({
+                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
+                    "retry_after_sec": retry_delay,
+                    "request_diagnostics": outcome.get("request_diagnostics", {}),
+                })
                 continue
             fingerprint = contract_fingerprint(spec)
             self._current_moex_lot_volume[symbol] = lot_volume
@@ -1400,16 +1464,35 @@ class FuturesRuntime:
                         if outcome.get("trades_truncated") is True else None
                     ),
                 )
+            source_complete = (
+                isinstance(book, Mapping) and outcome.get("trades_available") is True
+            )
+            if source_complete:
+                self._clear_unit_calibration_retry(symbol)
+                retry_delay = 0.0
+            else:
+                retry_delay = self._defer_unit_calibration_retry(symbol)
             completed.append({
                 "symbol": symbol,
                 "status": outcome.get("status"),
+                "reason": outcome.get("reason"),
+                "lot_volume_source": metadata.get("lot_volume_source"),
+                "moex_initial_margin": (
+                    str(metadata.get("initial_margin"))
+                    if metadata.get("initial_margin") is not None else None
+                ),
+                "moex_initial_margin_time": metadata.get("initial_margin_time"),
+                "request_diagnostics": outcome.get("request_diagnostics", {}),
+                "retry_after_sec": retry_delay,
                 "book": book_result,
                 "trade": trade_result,
             })
         applied = self._apply_unit_calibrations()
         summary = self._build_unit_calibration_poll_summary(
-            completed, requested=len(symbols), applied=applied,
+            completed, requested=len(requested_symbols), applied=applied,
         )
+        summary["deferred"] = deferred_count
+        summary["unit_calibration_poll_interval_sec"] = self._unit_calibration_poll_interval_sec
         summary.update({
             "status": "POLL_COMPLETED",
             "observed_at": datetime.now(timezone.utc).isoformat(),

@@ -121,7 +121,7 @@
     "allow_provisional_market_data_units_for_research": true,
     "allow_provisional_market_data_units_for_paper": false,
     "unit_calibration_database_path": "data/futures/unit_calibration.sqlite3",
-    "unit_calibration_poll_interval_sec": 15,
+    "unit_calibration_poll_interval_sec": 60,
     "unit_calibration_max_symbols": 5,
     "unit_calibration_min_book_snapshots": 3,
     "unit_calibration_min_book_level_matches": 12,

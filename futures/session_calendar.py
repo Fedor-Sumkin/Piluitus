@@ -12,6 +12,14 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
+# Finam serializes session type as a string. Admit only exact labels that
+# denote MOEX derivatives trading phases; auctions, clearing, closed intervals,
+# and future/unknown labels remain non-tradable.
+MOEX_TRADING_SESSION_TYPES = frozenset({
+    "TRADE", "EARLY_TRADING", "CORE_TRADING", "LATE_TRADING",
+})
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesSessionWindow:
     session_date: date
@@ -124,10 +132,10 @@ def finam_schedule_to_calendar_profile(
         session_type = str(item.get("type") or "").strip().upper()
         if not session_type:
             raise ValueError("FINAM_SCHEDULE_SESSION_TYPE_MISSING")
-        # Finam exposes the session class as a string, not an enum. Only an
-        # explicit TRADE interval may open the PAPER entry gate. Auctions,
-        # clearing and any future/unknown type are diagnostic-only.
-        if session_type != "TRADE":
+        # Do not use substring matching or a permissive default. Finam sends
+        # the session class as a string; only this exact allowlist is accepted.
+        # Opening auctions, clearing, closed and unknown phases stay excluded.
+        if session_type not in MOEX_TRADING_SESSION_TYPES:
             excluded_session_types[session_type] = (
                 excluded_session_types.get(session_type, 0) + 1
             )
@@ -154,6 +162,7 @@ def finam_schedule_to_calendar_profile(
         "timezone": timezone_name,
         "source": "FINAM_ASSET_SCHEDULE",
         "verified": True,
+        "session_type_policy": "MOEX_TRADING_SESSION_TYPES_V1",
         "weekly_sessions": {},
         "holidays": [],
         "special_sessions": dated_sessions,

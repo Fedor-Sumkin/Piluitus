@@ -64,9 +64,9 @@ def parse_moex_futures_security(
                 return None
         except (InvalidOperation, TypeError, ValueError, OverflowError):
             return None
+        # Expiry metadata is useful for registry validation, but is not a
+        # prerequisite for volume-unit calibration. Keep the exact RFUD row.
         last_trade_date = str(record.get("LASTTRADEDATE") or "").strip()
-        if not last_trade_date:
-            return None
 
         # STEPPRICE is the exchange-published monetary value of one minimum
         # price step. Keep it independent from MINSTEP and contract size.
@@ -112,7 +112,9 @@ def parse_moex_futures_security(
             "price_tick": tick,
             "tick_value": tick_value,
             "lot_volume": lot_volume,
+            "lot_volume_source": "MOEX_ISS_FORTS_RFUD" if lot_volume is not None else None,
             "initial_margin": initial_margin,
+            "initial_margin_time": str(record.get("IMTIME") or "").strip() or None,
             "buy_sell_fee": optional_nonnegative_fee("BUYSELLFEE"),
             "scalper_fee": optional_nonnegative_fee("SCALPERFEE"),
             "negotiated_fee": optional_nonnegative_fee("NEGOTIATEDFEE"),
@@ -144,7 +146,7 @@ async def fetch_moex_futures_security(
         "iss.only": "securities",
         "securities.columns": (
             "SECID,BOARDID,SHORTNAME,SECNAME,DECIMALS,MINSTEP,STEPPRICE,"
-            "LOTVOLUME,INITIALMARGIN,LASTTRADEDATE,LASTDELDATE,"
+            "LOTVOLUME,INITIALMARGIN,IMTIME,LASTTRADEDATE,LASTDELDATE,"
             "BUYSELLFEE,SCALPERFEE,NEGOTIATEDFEE,EXERCISEFEE"
         ),
     }
@@ -360,7 +362,7 @@ async def fetch_moex_futures_unit_reference(
         "iss.meta": "off",
         "securities.columns": (
             "SECID,BOARDID,DECIMALS,MINSTEP,STEPPRICE,LOTVOLUME,"
-            "INITIALMARGIN,LASTTRADEDATE,LASTDELDATE"
+            "INITIALMARGIN,IMTIME,HIGHLIMIT,LOWLIMIT,LASTTRADEDATE,LASTDELDATE"
         ),
     }
     headers = {
@@ -393,23 +395,90 @@ async def fetch_moex_futures_unit_reference(
                 return_exceptions=True,
             )
 
-        def decode_response(response: Any) -> dict[str, Any] | None:
+        request_diagnostics: dict[str, dict[str, Any]] = {}
+
+        def decode_response(response: Any, source: str) -> dict[str, Any] | None:
             if isinstance(response, BaseException):
+                request_diagnostics[source] = {
+                    "status": "REQUEST_FAILED",
+                    "error_type": type(response).__name__,
+                }
                 return None
             try:
                 response.raise_for_status()
-                payload = response.json()
-            except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError):
+            except httpx.HTTPStatusError as exc:
+                request_diagnostics[source] = {
+                    "status": "HTTP_ERROR",
+                    "http_status": getattr(exc.response, "status_code", None),
+                }
                 return None
-            return payload if isinstance(payload, dict) else None
+            except httpx.RequestError as exc:
+                request_diagnostics[source] = {
+                    "status": "REQUEST_FAILED",
+                    "error_type": type(exc).__name__,
+                }
+                return None
+            try:
+                payload = response.json()
+            except (ValueError, TypeError):
+                request_diagnostics[source] = {
+                    "status": "INVALID_JSON",
+                    "http_status": getattr(response, "status_code", None),
+                }
+                return None
+            if not isinstance(payload, dict):
+                request_diagnostics[source] = {
+                    "status": "INVALID_PAYLOAD",
+                    "http_status": getattr(response, "status_code", None),
+                }
+                return None
+            request_diagnostics[source] = {
+                "status": "OK",
+                "http_status": getattr(response, "status_code", None),
+            }
+            return payload
 
-        metadata_payload, book_payload, trades_payload = (
-            decode_response(response) for response in responses
-        )
+        metadata_payload = decode_response(responses[0], "metadata")
+        book_payload = decode_response(responses[1], "orderbook")
+        trades_payload = decode_response(responses[2], "trades")
         metadata = (
             parse_moex_futures_security(metadata_payload, request_secid.upper())
             if metadata_payload else None
         )
+
+        # Some public MOEX views omit LOTVOLUME even while returning the exact
+        # RFUD security row. Use a reviewed family value only if the live row's
+        # tick matches it; live Book and Trade observations remain mandatory.
+        if metadata is not None:
+            from futures.moex_reference import get_moex_contract_reference
+
+            metadata = dict(metadata)
+            reviewed = get_moex_contract_reference(normalized)
+            reviewed_lot_volume = reviewed.get("lot_volume") if reviewed else None
+            if metadata.get("lot_volume") is None:
+                if (
+                    isinstance(reviewed_lot_volume, int)
+                    and not isinstance(reviewed_lot_volume, bool)
+                    and reviewed_lot_volume > 0
+                    and reviewed.get("price_tick") == metadata.get("price_tick")
+                ):
+                    metadata["lot_volume"] = reviewed_lot_volume
+                    metadata["lot_volume_source"] = (
+                        "MOEX_REVIEWED_CONTRACT_REFERENCE"
+                    )
+                    metadata["lot_volume_reference_source"] = reviewed.get("source")
+            else:
+                metadata["lot_volume_source"] = "MOEX_ISS_FORTS_RFUD"
+                if (
+                    isinstance(reviewed_lot_volume, int)
+                    and not isinstance(reviewed_lot_volume, bool)
+                    and reviewed_lot_volume > 0
+                    and reviewed.get("price_tick") == metadata.get("price_tick")
+                    and reviewed_lot_volume != metadata.get("lot_volume")
+                ):
+                    metadata["lot_volume_conflict"] = True
+                    metadata["reviewed_lot_volume"] = reviewed_lot_volume
+
         book = (
             parse_moex_futures_orderbook(book_payload, request_secid.upper())
             if book_payload else None
@@ -418,7 +487,13 @@ async def fetch_moex_futures_unit_reference(
             parse_moex_futures_trades(trades_payload, request_secid.upper())
             if trades_payload else []
         )
-        metadata_ready = bool(metadata and metadata.get("lot_volume"))
+        metadata_ready = bool(
+            metadata
+            and isinstance(metadata.get("lot_volume"), int)
+            and not isinstance(metadata.get("lot_volume"), bool)
+            and metadata["lot_volume"] > 0
+            and metadata.get("lot_volume_conflict") is not True
+        )
         raw_trade_rows = _iss_records(trades_payload, "trades") if trades_payload else []
         raw_trade_timestamps = []
         for row in raw_trade_rows:
@@ -444,7 +519,15 @@ async def fetch_moex_futures_unit_reference(
             "trades_available": trades_payload is not None,
             "trades_truncated": trades_truncated,
             "oldest_trade_timestamp": oldest_trade_timestamp,
-            "reason": None if metadata_ready else "MOEX_LOT_VOLUME_UNAVAILABLE",
+            "request_diagnostics": request_diagnostics,
+            "reason": (
+                None if metadata_ready else
+                "MOEX_METADATA_RESPONSE_UNAVAILABLE" if metadata_payload is None else
+                "MOEX_SECURITY_ROW_MISSING_OR_INVALID" if metadata is None else
+                "MOEX_LOT_VOLUME_REFERENCE_CONFLICT"
+                if metadata.get("lot_volume_conflict") is True else
+                "MOEX_LOT_VOLUME_MISSING"
+            ),
         }
     except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError, OverflowError) as exc:
         return {

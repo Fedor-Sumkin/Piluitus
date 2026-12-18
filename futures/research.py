@@ -102,6 +102,10 @@ class FuturesResearchObservation:
     requested_execution_latency_ms: Decimal | None = None
 
 
+class DuplicateTradeEvent(ValueError):
+    """A valid but already-seen provider trade; not a malformed market event."""
+
+
 class FuturesTradeBarBuilder:
     """Build sparse, completed bars from prints; never synthesize empty minutes."""
 
@@ -174,7 +178,7 @@ class FuturesTradeBarBuilder:
         trade_id = raw_trade_id.strip() if isinstance(raw_trade_id, str) else None
         trade_id = trade_id or None
         if trade_id is not None and trade_id in self._trade_id_sets[symbol]:
-            raise ValueError("duplicate trade id")
+            raise DuplicateTradeEvent("duplicate trade id")
         previous_received = self._last_received.get(symbol)
         previous_receive_sequence = self._last_receive_sequence.get(symbol, 0)
         if previous_received is not None:
@@ -382,6 +386,13 @@ class FuturesResearchShadow:
                 except (ValueError, ArithmeticError):
                     self._latest_structure.pop(symbol, None)
                     self._counts["structure_rejected"] += 1
+        except DuplicateTradeEvent:
+            # Duplicate provider prints are an expected idempotency condition,
+            # not a malformed payload. Keep them separately measurable.
+            self._last_ingest_accepted = False
+            self._last_ingest_rejection_reason = "DUPLICATE_TRADE_ID"
+            self._counts["duplicate_trade_id"] += 1
+            return None
         except (ValueError, TypeError, ArithmeticError) as exc:
             # A failure anywhere in normalized ingestion must never leave a
             # stale success marker from an earlier stage of this event.

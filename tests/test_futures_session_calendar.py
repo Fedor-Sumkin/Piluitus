@@ -482,3 +482,67 @@ def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types(
             "end_time+start_time": 1,
         },
     }
+
+def test_finam_schedule_accepts_only_explicit_moex_trading_session_classes():
+    from futures.session_calendar import finam_schedule_to_calendar_profile
+
+    profile = finam_schedule_to_calendar_profile({
+        "symbol": "SIH7@RTSX",
+        "sessions": [
+            {"type": "EARLY_TRADING", "interval": {
+                "start_time": "2026-12-18T07:00:00+03:00",
+                "end_time": "2026-12-18T09:00:00+03:00",
+            }},
+            {"type": "CORE_TRADING", "interval": {
+                "start_time": "2026-12-18T09:00:00+03:00",
+                "end_time": "2026-12-18T18:50:00+03:00",
+            }},
+            {"type": "LATE_TRADING", "interval": {
+                "start_time": "2026-12-18T19:05:00+03:00",
+                "end_time": "2026-12-18T23:50:00+03:00",
+            }},
+            {"type": "OPENING_AUCTION", "interval": {
+                "start_time": "2026-12-18T08:50:00+03:00",
+                "end_time": "2026-12-18T09:00:00+03:00",
+            }},
+            {"type": "CLEARING", "interval": {
+                "start_time": "2026-12-18T18:50:00+03:00",
+                "end_time": "2026-12-18T19:05:00+03:00",
+            }},
+            {"type": "CLOSED", "interval": {
+                "start_time": "2026-12-18T23:50:00+03:00",
+                "end_time": "2026-12-19T07:00:00+03:00",
+            }},
+            {"type": "FUTURE_UNKNOWN_LABEL", "interval": {
+                "start_time": "2026-12-18T06:00:00+03:00",
+                "end_time": "2026-12-18T07:00:00+03:00",
+            }},
+        ],
+    })
+
+    assert profile["session_type_policy"] == "MOEX_TRADING_SESSION_TYPES_V1"
+    assert profile["special_sessions"]["2026-12-18"] == [
+        {"start": "07:00:00", "end": "09:00:00", "end_day_offset": 0},
+        {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
+        {"start": "19:05:00", "end": "23:50:00", "end_day_offset": 0},
+    ]
+    assert profile["excluded_session_types"] == {
+        "CLEARING": 1,
+        "CLOSED": 1,
+        "FUTURE_UNKNOWN_LABEL": 1,
+        "OPENING_AUCTION": 1,
+    }
+
+    calendar = FuturesSessionCalendar({"SIH7@RTSX": profile})
+    assert calendar.resolve(
+        "SIH7@RTSX", datetime(2026, 12, 18, 5, 0, tzinfo=timezone.utc)
+    )["is_open"] is True
+    assert calendar.resolve(
+        "SIH7@RTSX", datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
+    )["is_open"] is True
+    assert calendar.resolve(
+        "SIH7@RTSX", datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)
+    )["is_open"] is True
+    assert calendar.resolve(
+        "SIH7@RTSX", datetime(2026, 12, 18, 16, 0, tzinfo=timezone.utc)
+    )["is_open"] is False
