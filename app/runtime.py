@@ -1262,6 +1262,9 @@ class FuturesRuntime:
                 "symbol": str(result.get("symbol") or "")[:64],
                 "reference_status": str(result.get("status") or "UNKNOWN")[:48],
             }
+            reference_reason = str(result.get("reason") or "").strip()[:160]
+            if reference_reason:
+                row["reason"] = reference_reason
             components: dict[str, dict[str, Any]] = {}
             for name in ("book", "trade"):
                 raw = result.get(name)
@@ -1271,7 +1274,10 @@ class FuturesRuntime:
                         for field in component_fields
                         if field in raw
                     }
-                    if isinstance(raw, Mapping) else {"status": "UNAVAILABLE"}
+                    if isinstance(raw, Mapping) else (
+                        {"status": "BLOCKED", "reason": reference_reason}
+                        if reference_reason else {"status": "UNAVAILABLE"}
+                    )
                 )
                 components[name] = component
                 row[name] = component

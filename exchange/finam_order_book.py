@@ -363,6 +363,34 @@ class FinamOrderBookMixin:
             received = float(received)
         except (TypeError, ValueError, OverflowError):
             received = time.monotonic()
+        def normalize_trade_side(raw_side: Any) -> str | None:
+            if raw_side is None:
+                return None
+            if isinstance(raw_side, bool):
+                raise ValueError("Finam trade side enum cannot be boolean")
+            if isinstance(raw_side, int):
+                enum_values = {0: None, 1: "SIDE_BUY", 2: "SIDE_SELL"}
+                if raw_side not in enum_values:
+                    raise ValueError("unsupported Finam trade side enum")
+                return enum_values[raw_side]
+            if isinstance(raw_side, str):
+                return raw_side.strip().upper() or None
+            raise ValueError("Finam trade side must be a string or protobuf enum integer")
+
+        def normalize_trade_id(item: dict[str, Any]) -> str | None:
+            raw_id = item.get("trade_id")
+            if raw_id is None:
+                raw_id = item.get("tradeId")
+            if raw_id is None:
+                raw_id = item.get("id")
+            if raw_id is None or raw_id == "":
+                return None
+            if isinstance(raw_id, str):
+                return raw_id.strip() or None
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+                return str(raw_id)
+            raise ValueError("Finam trade id must be a scalar string or integer")
+
         result: list[dict[str, Any]] = []
         for item in candidates:
             if not isinstance(item, dict):
@@ -396,10 +424,12 @@ class FinamOrderBookMixin:
                 "event_type": "INSTRUMENT_TRADE",
                 "ticker": symbol.split("@", 1)[0].upper(),
                 "symbol": symbol.upper(),
-                "trade_id": item.get("trade_id") or item.get("tradeId") or item.get("id"),
+                "trade_id": normalize_trade_id(item),
                 "price": price,
                 "size": size,
-                "side": item.get("side") or item.get("tradeSide"),
+                "side": normalize_trade_side(
+                    item.get("side") if item.get("side") is not None else item.get("tradeSide")
+                ),
                 "timestamp": (
                     item.get("timestamp")
                     or item.get("tradeTimestamp")

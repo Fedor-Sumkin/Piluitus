@@ -90,6 +90,7 @@ class FuturesMarketDataManager:
         }
         self._last_processed_lag_sec: float | None = None
         self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
+        self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
         self._stream_task: asyncio.Task | None = None
@@ -150,6 +151,7 @@ class FuturesMarketDataManager:
             raise RuntimeError("Finam JWT is not available")
         self._stop = asyncio.Event()
         self._stream_generation += 1
+        self._symbol_receive_sequence.clear()
         self._disconnect_invalidated = False
         self._drain_queue()
         self._error = None
@@ -491,6 +493,11 @@ class FuturesMarketDataManager:
             self._counts["rejected"] += 1
             self._counts["unconfigured_symbol"] += 1
             return
+        # Events from one DATA frame share the same true receive clock. Keep it
+        # unchanged for freshness, and carry ordering in a separate per-symbol sequence.
+        receive_sequence = self._symbol_receive_sequence.get(symbol, 0) + 1
+        self._symbol_receive_sequence[symbol] = receive_sequence
+        event["receive_sequence"] = receive_sequence
         event["_stream_generation"] = self._stream_generation
         kind = str(event.get("event_type") or "").upper()
         if kind == "ORDER_BOOK":

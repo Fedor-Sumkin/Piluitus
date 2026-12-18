@@ -131,6 +131,7 @@ class FuturesTradeBarBuilder:
             lambda: deque(maxlen=self.history_bars)
         )
         self._last_received: dict[str, float] = {}
+        self._last_receive_sequence: dict[str, int] = {}
         self._last_event_time: dict[str, datetime] = {}
         self._trade_ids: dict[str, deque[str]] = defaultdict(deque)
         self._trade_id_sets: dict[str, set[str]] = defaultdict(set)
@@ -154,6 +155,17 @@ class FuturesTradeBarBuilder:
             received = float(event.get("received_monotonic") or 0.0)
         except (InvalidOperation, TypeError, ValueError):
             raise ValueError("trade price or receive timestamp is invalid") from None
+        raw_receive_sequence = event.get("receive_sequence")
+        if raw_receive_sequence is None:
+            receive_sequence = 0
+        elif (
+            isinstance(raw_receive_sequence, bool)
+            or not isinstance(raw_receive_sequence, int)
+            or raw_receive_sequence < 1
+        ):
+            raise ValueError("trade receive sequence must be a positive integer")
+        else:
+            receive_sequence = raw_receive_sequence
         if not price.is_finite() or price <= 0 or not isfinite(received) or received <= 0:
             raise ValueError("trade price or receive timestamp is invalid")
         raw_trade_id = event.get("trade_id")
@@ -164,8 +176,23 @@ class FuturesTradeBarBuilder:
         if trade_id is not None and trade_id in self._trade_id_sets[symbol]:
             raise ValueError("duplicate trade id")
         previous_received = self._last_received.get(symbol)
-        if previous_received is not None and received <= previous_received:
-            raise ValueError("trade receive timestamps must increase")
+        previous_receive_sequence = self._last_receive_sequence.get(symbol, 0)
+        if previous_received is not None:
+            if received < previous_received:
+                raise ValueError("trade receive timestamps must not move backwards")
+            if received == previous_received and not (
+                receive_sequence > 0
+                and previous_receive_sequence > 0
+                and receive_sequence > previous_receive_sequence
+            ):
+                raise ValueError(
+                    "repeated trade receive timestamp requires an increasing receive_sequence"
+                )
+            if (
+                receive_sequence > 0 and previous_receive_sequence > 0
+                and receive_sequence <= previous_receive_sequence
+            ):
+                raise ValueError("trade receive sequence must increase")
         event_time = _event_datetime(event.get("timestamp"))
         previous_event_time = self._last_event_time.get(symbol)
         # Exchange feeds may timestamp multiple distinct prints at the same
@@ -179,6 +206,7 @@ class FuturesTradeBarBuilder:
         if active is not None and bucket < active["bucket"]:
             raise ValueError("out-of-order exchange trade timestamp")
         self._last_received[symbol] = received
+        self._last_receive_sequence[symbol] = receive_sequence
         self._last_event_time[symbol] = event_time
         if active is None:
             self._active[symbol] = {
@@ -238,6 +266,7 @@ class FuturesTradeBarBuilder:
         self._active.clear()
         self._closed.clear()
         self._last_received.clear()
+        self._last_receive_sequence.clear()
         self._last_event_time.clear()
         self._trade_ids.clear()
         self._trade_id_sets.clear()
@@ -357,7 +386,11 @@ class FuturesResearchShadow:
             # A failure anywhere in normalized ingestion must never leave a
             # stale success marker from an earlier stage of this event.
             self._last_ingest_accepted = False
-            self._last_ingest_rejection_reason = f"MALFORMED_EVENT:{type(exc).__name__}"
+            detail = " ".join(str(exc).split())[:96]
+            self._last_ingest_rejection_reason = (
+                f"MALFORMED_EVENT:{type(exc).__name__}:{detail}"
+                if detail else f"MALFORMED_EVENT:{type(exc).__name__}"
+            )
             self._counts["malformed_event"] += 1
             return None
 

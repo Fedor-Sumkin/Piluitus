@@ -93,6 +93,7 @@ class FinamOrderFlowShadow:
             }
         self._books: dict[str, OrderBookState] = {}
         self._previous_books: dict[str, OrderBookState] = {}
+        self._last_book_order: dict[str, tuple[float, int]] = {}
         try:
             window_value = Decimal(str(trade_window))
             book_age = Decimal(str(max_book_age_sec))
@@ -127,6 +128,7 @@ class FinamOrderFlowShadow:
         )
         self._trade_id_sets: dict[str, set[str]] = defaultdict(set)
         self._last_trade_received: dict[str, float] = {}
+        self._last_trade_sequence: dict[str, int] = {}
         self._last_trade_event_time: dict[str, datetime] = {}
         self._max_book_age = float(book_age)
         self._max_trade_age = float(trade_age)
@@ -172,6 +174,15 @@ class FinamOrderFlowShadow:
             value = float(seconds + nanos / Decimal("1000000000"))
         return value
 
+    @staticmethod
+    def _receive_sequence(event: Mapping[str, Any]) -> int:
+        raw = event.get("receive_sequence")
+        if raw is None:
+            return 0
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+            raise ValueError("receive_sequence must be a positive integer")
+        return raw
+
     @property
     def configured_symbols(self) -> frozenset[str]:
         return frozenset(self._units)
@@ -182,21 +193,25 @@ class FinamOrderFlowShadow:
         if key:
             self._books.pop(key, None)
             self._previous_books.pop(key, None)
+            self._last_book_order.pop(key, None)
             # A broken book invalidates the combined order-flow context too.
             self._trades.pop(key, None)
             self._trade_ids.pop(key, None)
             self._trade_id_sets.pop(key, None)
             self._last_trade_received.pop(key, None)
+            self._last_trade_sequence.pop(key, None)
             self._last_trade_event_time.pop(key, None)
 
     def reset_books(self) -> None:
         """Invalidate all book and trade state after a feed interruption."""
         self._books.clear()
         self._previous_books.clear()
+        self._last_book_order.clear()
         self._trades.clear()
         self._trade_ids.clear()
         self._trade_id_sets.clear()
         self._last_trade_received.clear()
+        self._last_trade_sequence.clear()
         self._last_trade_event_time.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
@@ -258,6 +273,11 @@ class FinamOrderFlowShadow:
             self.invalidate_book(symbol)
             return self._reject_book("invalid_receive_timestamp", "INVALID_RECEIVE_TIMESTAMP")
         try:
+            receive_sequence = self._receive_sequence(event)
+        except ValueError:
+            self.invalidate_book(symbol)
+            return self._reject_book("invalid_receive_sequence", "INVALID_RECEIVE_SEQUENCE")
+        try:
             event_time = self._event_time(
                 event.get("order_book_timestamp") or event.get("bid_timestamp") or event.get("ask_timestamp")
             )
@@ -268,11 +288,23 @@ class FinamOrderFlowShadow:
             )
 
         previous = self._books.get(symbol)
-        if previous is not None and received <= previous.received_monotonic:
-            self.invalidate_book(symbol)
-            return self._reject_book(
-                "out_of_order_book", "NON_INCREASING_RECEIVE_TIMESTAMP"
+        previous_order = self._last_book_order.get(symbol)
+        if previous_order is not None:
+            previous_received, previous_sequence = previous_order
+            receive_clock_regressed = received < previous_received
+            duplicate_receive_clock = received == previous_received and not (
+                receive_sequence > 0 and previous_sequence > 0
+                and receive_sequence > previous_sequence
             )
+            sequence_regressed = (
+                receive_sequence > 0 and previous_sequence > 0
+                and receive_sequence <= previous_sequence
+            )
+            if receive_clock_regressed or duplicate_receive_clock or sequence_regressed:
+                self.invalidate_book(symbol)
+                return self._reject_book(
+                    "out_of_order_book", "NON_INCREASING_RECEIVE_TIMESTAMP_OR_SEQUENCE"
+                )
 
         book = {
             "symbol": symbol,
@@ -311,6 +343,7 @@ class FinamOrderFlowShadow:
         if not state.valid:
             self.invalidate_book(symbol)
             return self._reject_book("malformed_book", "EMPTY_OR_CROSSED_NORMALIZED_BOOK")
+        self._last_book_order[symbol] = (received, receive_sequence)
         if previous is not None:
             self._previous_books[symbol] = previous
         self._books[symbol] = state
@@ -334,6 +367,11 @@ class FinamOrderFlowShadow:
             received = float("nan")
         if not isfinite(received) or received <= 0:
             self._rejected["invalid_receive_timestamp"] += 1
+            return None
+        try:
+            receive_sequence = self._receive_sequence(event)
+        except ValueError:
+            self._rejected["invalid_receive_sequence"] += 1
             return None
         try:
             event_time = self._event_time(event.get("timestamp"))
@@ -368,8 +406,24 @@ class FinamOrderFlowShadow:
         seen_ids = self._trade_id_sets[symbol]
         # Compare against a durable in-memory watermark, not only the current
         # rolling buffer: clearing a broken tape must not erase sequence history.
+        previous_receive_sequence = self._last_trade_sequence.get(symbol, 0)
+        receive_clock_regressed = (
+            last_received is not None and trade.received_monotonic < last_received
+        )
+        duplicate_receive_clock = (
+            last_received is not None
+            and trade.received_monotonic == last_received
+            and not (
+                receive_sequence > 0 and previous_receive_sequence > 0
+                and receive_sequence > previous_receive_sequence
+            )
+        )
+        sequence_regressed = (
+            receive_sequence > 0 and previous_receive_sequence > 0
+            and receive_sequence <= previous_receive_sequence
+        )
         if (
-            (last_received is not None and trade.received_monotonic <= last_received)
+            receive_clock_regressed or duplicate_receive_clock or sequence_regressed
             or (last_event_time is not None and trade.event_time < last_event_time)
             or (trade.trade_id is not None and trade.trade_id in seen_ids)
         ):
@@ -378,6 +432,7 @@ class FinamOrderFlowShadow:
             return None
         recent_trades.append(trade)
         self._last_trade_received[symbol] = trade.received_monotonic
+        self._last_trade_sequence[symbol] = receive_sequence
         self._last_trade_event_time[symbol] = trade.event_time
         if trade.trade_id is not None:
             id_buffer = self._trade_ids[symbol]
