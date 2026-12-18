@@ -575,7 +575,10 @@ class FuturesRuntime:
         self._closed = False
         self.market_manager: FuturesMarketDataManager | None = None
         self._active_market_symbols: frozenset[str] = frozenset()
-        self._feed_validation = {"received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0}
+        self._feed_validation = {
+            "received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0,
+            "research_rejected": 0, "last_research_rejection_reason": None,
+        }
         self.paper_control = FuturesPaperOperatorControl()
         self.paper_worker = FuturesPaperWorker()
         self._paper_lifecycle_lock = threading.RLock()
@@ -1717,8 +1720,18 @@ class FuturesRuntime:
         if self.research is not None:
             observation = self.research.ingest(research_event)
             if not self.research.last_ingest_accepted:
+                rejection_reason = getattr(
+                    self.research, "last_ingest_rejection_reason", None
+                )
+                rejection_reason = str(rejection_reason or "UNSPECIFIED_RESEARCH_REJECTION")[:160]
+                event["_research_rejection_reason"] = rejection_reason
                 self._feed_validation["malformed"] += 1
-                self._invalidate_rejected_order_book(event, "REJECTED_RESEARCH_VALIDATION")
+                self._feed_validation["research_rejected"] += 1
+                self._feed_validation["last_research_rejection_reason"] = rejection_reason
+                # The parser has already reconstructed and validated its own
+                # provider delta chain. A downstream Research rejection only
+                # invalidates shadow state; resetting the upstream chain here
+                # creates needless unsubscribe/resubscribe loops and stalls books.
                 return finish("REJECTED_RESEARCH_VALIDATION")
         self._feed_validation["accepted"] += 1
         if observation is not None:

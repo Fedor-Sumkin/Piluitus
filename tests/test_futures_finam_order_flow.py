@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from futures.finam_order_flow import FinamOrderFlowShadow
 
@@ -459,3 +459,37 @@ def test_trade_size_none_falls_back_to_quantity():
     assert result is not None
     assert result.buy_aggressor_quantity == 2
     assert shadow.diagnostics()["buffered_trades"] == 1
+
+
+
+    def test_small_book_event_timestamp_regression_within_provider_tolerance_is_clamped(self) -> None:
+        first = self.book_event(100.0)
+        self.assertIsNotNone(self.shadow.ingest_order_book(first))
+        previous_time = self.shadow.latest_book("SI-3.27@RTSX").event_time
+
+        slightly_older = self.book_event(100.1)
+        slightly_older["order_book_timestamp"] = (
+            datetime.fromisoformat(self.stamp) - timedelta(milliseconds=10)
+        ).isoformat()
+        result = self.shadow.ingest_order_book(slightly_older)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(
+            self.shadow.latest_book("SI-3.27@RTSX").event_time,
+            previous_time,
+        )
+        self.assertEqual(
+            self.shadow.diagnostics()["rejected"]["tolerated_book_timestamp_regression"],
+            1,
+        )
+        self.assertIsNone(self.shadow.last_rejection_reason)
+
+    def test_material_book_event_timestamp_regression_remains_rejected_with_reason(self) -> None:
+        first = self.book_event(100.0)
+        self.assertIsNotNone(self.shadow.ingest_order_book(first))
+        older = self.book_event(100.1)
+        older["order_book_timestamp"] = "2020-01-01T00:00:00Z"
+
+        self.assertIsNone(self.shadow.ingest_order_book(older))
+        self.assertIsNone(self.shadow.latest_book("SI-3.27@RTSX"))
+        self.assertEqual(self.shadow.last_rejection_reason, "OUT_OF_ORDER_EXCHANGE_TIMESTAMP")

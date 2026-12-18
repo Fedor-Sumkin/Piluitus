@@ -22,6 +22,9 @@ from futures.order_flow import (
     build_order_flow_snapshot,
 )
 
+# Keep aligned with the Finam parser's provider timestamp reorder tolerance.
+_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
+
 
 class FinamOrderFlowShadow:
     """In-memory per-contract shadow aggregator; never emits trading signals."""
@@ -36,6 +39,7 @@ class FinamOrderFlowShadow:
     ) -> None:
         self._units: dict[str, dict[str, Any]] = {}
         self._rejected: dict[str, int] = defaultdict(int)
+        self._last_rejection_reason: str | None = None
         for raw_symbol, raw_spec in contract_units.items():
             if not isinstance(raw_spec, Mapping):
                 continue
@@ -127,6 +131,16 @@ class FinamOrderFlowShadow:
         self._max_book_age = float(book_age)
         self._max_trade_age = float(trade_age)
 
+    @property
+    def last_rejection_reason(self) -> str | None:
+        """Specific reason why the most recent order-book event was rejected."""
+        return self._last_rejection_reason
+
+    def _reject_book(self, counter: str, reason: str) -> None:
+        self._last_rejection_reason = reason
+        self._rejected[counter] += 1
+        return None
+
     @staticmethod
     def _positive_decimal(value: Any) -> Decimal | None:
         try:
@@ -186,23 +200,24 @@ class FinamOrderFlowShadow:
         self._last_trade_event_time.clear()
 
     def ingest_order_book(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
+        self._last_rejection_reason = None
         if not isinstance(event, Mapping):
-            self._rejected["malformed_book"] += 1
-            return None
+            return self._reject_book("malformed_book", "MALFORMED_BOOK_EVENT")
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         spec = self._units.get(symbol)
         if spec is None:
-            self._rejected["unconfigured_book_unit"] += 1
-            return None
+            return self._reject_book("unconfigured_book_unit", "UNCONFIGURED_BOOK_UNIT")
         if not bool(event.get("book_valid", True)):
             self.invalidate_book(symbol)
-            self._rejected["invalid_provider_book"] += 1
-            return None
+            provider_reason = str(event.get("book_reason") or "INVALID_PROVIDER_BOOK").strip().upper()
+            return self._reject_book(
+                "invalid_provider_book",
+                f"INVALID_PROVIDER_BOOK:{provider_reason[:80]}",
+            )
         bid_raw, ask_raw = event.get("bid_levels"), event.get("ask_levels")
         if not isinstance(bid_raw, list) or not isinstance(ask_raw, list):
             self.invalidate_book(symbol)
-            self._rejected["missing_depth_levels"] += 1
-            return None
+            return self._reject_book("missing_depth_levels", "MISSING_DEPTH_LEVELS")
 
         def levels(rows: list[Any]) -> list[dict[str, Any]]:
             result = []
@@ -233,8 +248,7 @@ class FinamOrderFlowShadow:
             asks = levels(ask_raw)
         except (TypeError, ValueError):
             self.invalidate_book(symbol)
-            self._rejected["malformed_book"] += 1
-            return None
+            return self._reject_book("malformed_book", "MALFORMED_BOOK_DEPTH")
 
         try:
             received = float(event.get("received_monotonic"))
@@ -242,16 +256,24 @@ class FinamOrderFlowShadow:
             received = float("nan")
         if not isfinite(received) or received <= 0:
             self.invalidate_book(symbol)
-            self._rejected["invalid_receive_timestamp"] += 1
-            return None
+            return self._reject_book("invalid_receive_timestamp", "INVALID_RECEIVE_TIMESTAMP")
         try:
             event_time = self._event_time(
                 event.get("order_book_timestamp") or event.get("bid_timestamp") or event.get("ask_timestamp")
             )
         except (ArithmeticError, TypeError, ValueError, OverflowError):
             self.invalidate_book(symbol)
-            self._rejected["invalid_event_timestamp"] += 1
-            return None
+            return self._reject_book(
+                "invalid_event_timestamp", "INVALID_EXCHANGE_EVENT_TIMESTAMP"
+            )
+
+        previous = self._books.get(symbol)
+        if previous is not None and received <= previous.received_monotonic:
+            self.invalidate_book(symbol)
+            return self._reject_book(
+                "out_of_order_book", "NON_INCREASING_RECEIVE_TIMESTAMP"
+            )
+
         book = {
             "symbol": symbol,
             "bids": bids,
@@ -266,25 +288,36 @@ class FinamOrderFlowShadow:
             state = OrderBookState.from_mapping(book)
         except (OrderFlowDataError, TypeError, ValueError):
             self.invalidate_book(symbol)
-            self._rejected["malformed_book"] += 1
-            return None
+            return self._reject_book("malformed_book", "MALFORMED_NORMALIZED_BOOK")
+
+        if previous is not None:
+            regression_sec = (previous.event_time - state.event_time).total_seconds()
+            if regression_sec > _BOOK_EVENT_REORDER_TOLERANCE_SEC:
+                self.invalidate_book(symbol)
+                return self._reject_book(
+                    "out_of_order_book", "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+                )
+            if regression_sec > 0:
+                # The transport parser already accepted this sub-20ms jitter.
+                # Clamp the normalized shadow timestamp to preserve monotonicity.
+                self._rejected["tolerated_book_timestamp_regression"] += 1
+                book["timestamp"] = previous.event_time
+                try:
+                    state = OrderBookState.from_mapping(book)
+                except (OrderFlowDataError, TypeError, ValueError):
+                    self.invalidate_book(symbol)
+                    return self._reject_book("malformed_book", "MALFORMED_CLAMPED_BOOK")
+
         if not state.valid:
             self.invalidate_book(symbol)
-            self._rejected["malformed_book"] += 1
-            return None
-        previous = self._books.get(symbol)
+            return self._reject_book("malformed_book", "EMPTY_OR_CROSSED_NORMALIZED_BOOK")
         if previous is not None:
-            # Never let a delayed/replayed snapshot roll the live book backwards.
-            if (
-                state.received_monotonic <= previous.received_monotonic
-                or state.event_time < previous.event_time
-            ):
-                self.invalidate_book(symbol)
-                self._rejected["out_of_order_book"] += 1
-                return None
             self._previous_books[symbol] = previous
         self._books[symbol] = state
-        return self.snapshot(symbol, now_monotonic=received)
+        result = self.snapshot(symbol, now_monotonic=received)
+        if result is None:
+            self._last_rejection_reason = "ORDER_FLOW_SNAPSHOT_UNAVAILABLE"
+        return result
 
     def ingest_trade(self, event: Mapping[str, Any]) -> OrderFlowSnapshot | None:
         if not isinstance(event, Mapping):
@@ -401,5 +434,6 @@ class FinamOrderFlowShadow:
             },
             "active_books": len(self._books),
             "buffered_trades": sum(len(items) for items in self._trades.values()),
+            "last_rejection_reason": self._last_rejection_reason,
             "rejected": dict(self._rejected),
         }

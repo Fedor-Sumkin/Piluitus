@@ -273,26 +273,38 @@ class FuturesResearchShadow:
         self._latest_structure: dict[str, MarketStructureResult] = {}
         self._counts: dict[str, int] = defaultdict(int)
         self._last_ingest_accepted = False
+        self._last_ingest_rejection_reason: str | None = None
 
     @property
     def last_ingest_accepted(self) -> bool:
         """Whether the most recent event passed Research data validation."""
         return self._last_ingest_accepted
 
+    @property
+    def last_ingest_rejection_reason(self) -> str | None:
+        """Specific validation reason for the last rejected market event."""
+        return self._last_ingest_rejection_reason
+
     def ingest(self, event: Mapping[str, Any]) -> FuturesResearchObservation | None:
         self._last_ingest_accepted = False
+        self._last_ingest_rejection_reason = None
         kind = str(event.get("event_type") or "").strip().upper()
         symbol = str(event.get("symbol") or event.get("ticker") or event.get("security_code") or "").strip().upper()
         if not symbol:
             self._counts["missing_symbol"] += 1
+            self._last_ingest_rejection_reason = "MISSING_SYMBOL"
             return None
         if symbol not in self._configured_symbols:
             self._counts["unconfigured_symbol"] += 1
+            self._last_ingest_rejection_reason = "UNCONFIGURED_SYMBOL"
             return None
         try:
             if kind == "ORDER_BOOK":
                 snapshot = self.order_flow.ingest_order_book(event)
                 if snapshot is None:
+                    self._last_ingest_rejection_reason = (
+                        self.order_flow.last_rejection_reason or "ORDER_FLOW_BOOK_REJECTED"
+                    )
                     return None
             elif kind == "INSTRUMENT_TRADE":
                 raw_size = event.get("size")
@@ -325,6 +337,7 @@ class FuturesResearchShadow:
                     )
             else:
                 self._counts["unsupported_event"] += 1
+                self._last_ingest_rejection_reason = "UNSUPPORTED_EVENT_TYPE"
                 return None
 
             history = self.bars.closed_bars(symbol)
@@ -340,18 +353,22 @@ class FuturesResearchShadow:
                 except (ValueError, ArithmeticError):
                     self._latest_structure.pop(symbol, None)
                     self._counts["structure_rejected"] += 1
-        except (ValueError, TypeError, ArithmeticError):
+        except (ValueError, TypeError, ArithmeticError) as exc:
             # A failure anywhere in normalized ingestion must never leave a
             # stale success marker from an earlier stage of this event.
             self._last_ingest_accepted = False
+            self._last_ingest_rejection_reason = f"MALFORMED_EVENT:{type(exc).__name__}"
             self._counts["malformed_event"] += 1
             return None
 
         if snapshot is None:
+            if not self._last_ingest_accepted:
+                self._last_ingest_rejection_reason = "ORDER_FLOW_SNAPSHOT_UNAVAILABLE"
             self.forward.invalidate(symbol)
             self._counts["unconfigured_or_incomplete"] += 1
             return None
         self._last_ingest_accepted = True
+        self._last_ingest_rejection_reason = None
         try:
             received_monotonic = float(event.get("received_monotonic") or 0.0)
         except (TypeError, ValueError, OverflowError):

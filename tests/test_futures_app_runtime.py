@@ -2282,3 +2282,37 @@ def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
     assert runtime._on_market_event(event) is False
     assert len(captured) == 1
     assert captured[0]["trade_id"] == "provider-trade-42"
+
+
+
+def test_research_order_book_rejection_does_not_reset_valid_provider_delta_chain() -> None:
+    class InvalidatingBroker(FakeBroker):
+        def __init__(self) -> None:
+            super().__init__(token="test-token", is_demo=True)
+            self.invalidations = []
+
+        def invalidate_order_book_stream_state(self, symbol, *, reason):
+            self.invalidations.append((symbol, reason))
+            return True
+
+    class RejectingResearch:
+        last_ingest_accepted = False
+        last_ingest_rejection_reason = "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+
+        def ingest(self, event):
+            return None
+
+    runtime = FuturesRuntime()
+    broker = InvalidatingBroker()
+    runtime.broker = broker
+    runtime.research = RejectingResearch()
+    runtime.research_journal.record_market_event = lambda *_args, **_kwargs: None
+
+    event = _valid_book_event(time.monotonic())
+    assert runtime._on_market_event(event) is False
+    assert broker.invalidations == []
+    assert event["_research_rejection_reason"] == "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+    assert runtime._feed_validation["research_rejected"] == 1
+    assert runtime._feed_validation["last_research_rejection_reason"] == (
+        "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+    )
