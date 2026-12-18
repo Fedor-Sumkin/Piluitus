@@ -850,3 +850,28 @@ def test_moex_unit_reference_retries_transient_server_errors(monkeypatch):
     assert outcome["request_diagnostics"]["orderbook"]["attempts"] == 2
     assert outcome["request_diagnostics"]["trades"]["attempts"] == 2
     assert RetryingClient.calls == {"metadata": 2, "orderbook": 2, "trades": 2}
+
+
+
+def test_moex_invalid_json_diagnostics_capture_bounded_safe_response_details():
+    from types import SimpleNamespace
+    from futures.moex_iss import _response_body_diagnostics
+
+    body = (
+        b"<html><title>Gateway response</title>"
+        b"<p>Request blocked; authorization=private-value</p></html>"
+    )
+    response = SimpleNamespace(
+        content=body,
+        encoding="utf-8",
+        headers={"content-type": "text/html; charset=utf-8", "content-length": str(len(body))},
+    )
+    diagnostics = _response_body_diagnostics(response)
+
+    assert diagnostics["content_type"].startswith("text/html")
+    assert diagnostics["content_length"] == len(body)
+    assert diagnostics["body_bytes_received"] == len(body)
+    assert len(diagnostics["body_sha256"]) == 64
+    assert "Gateway response" in diagnostics["body_preview"]
+    assert "private-value" not in diagnostics["body_preview"]
+    assert len(diagnostics["body_preview"]) <= 240

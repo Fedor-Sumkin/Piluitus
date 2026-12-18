@@ -7,6 +7,7 @@ never inferred from MINSTEP or contract size.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import re
 import ssl
@@ -406,6 +407,40 @@ def parse_moex_futures_trades(
     return result
 
 
+def _response_body_diagnostics(response: Any) -> dict[str, Any]:
+    """Describe a bounded response sample without logging secrets or full bodies."""
+    raw = getattr(response, "content", b"") or b""
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8", errors="replace")
+    if not isinstance(raw, (bytes, bytearray)):
+        raw = b""
+    body = bytes(raw)
+    encoding = str(getattr(response, "encoding", None) or "utf-8")
+    preview = body[:1024].decode(encoding, errors="replace")
+    preview = re.sub(r"<[^>]{0,256}>", " ", preview)
+    preview = re.sub(r"https?://[^\\s'\\"<>]+", "[url]", preview, flags=re.IGNORECASE)
+    preview = re.sub(r"(?i)\\bBearer\\s+[^\\s,;]+", "Bearer [redacted]", preview)
+    preview = re.sub(
+        r"(?i)\\b(token|authorization|password|secret)=([^\\s,;&]+)",
+        r"\\1=[redacted]", preview,
+    )
+    preview = " ".join("".join(ch if ch.isprintable() else " " for ch in preview).split())
+    headers = getattr(response, "headers", {}) or {}
+    content_type = headers.get("content-type") if hasattr(headers, "get") else None
+    content_length = headers.get("content-length") if hasattr(headers, "get") else None
+    try:
+        parsed_length = int(content_length) if content_length is not None else len(body)
+    except (TypeError, ValueError, OverflowError):
+        parsed_length = len(body)
+    return {
+        "content_type": str(content_type)[:120] if content_type else None,
+        "content_length": max(0, parsed_length),
+        "body_bytes_received": len(body),
+        "body_sha256": hashlib.sha256(body).hexdigest() if body else None,
+        "body_preview": preview[:240] or None,
+    }
+
+
 async def fetch_moex_futures_unit_reference(
     symbol: str, *, timeout_sec: float = 6.0, trade_limit: int = 5000
 ) -> dict[str, Any]:
@@ -509,6 +544,7 @@ async def fetch_moex_futures_unit_reference(
                     "status": "INVALID_JSON",
                     "http_status": getattr(response, "status_code", None),
                     "attempts": request_attempts.get(source, 1),
+                    **_response_body_diagnostics(response),
                 }
                 return None
             if not isinstance(payload, dict):
@@ -565,14 +601,29 @@ async def fetch_moex_futures_unit_reference(
                     metadata["lot_volume_conflict"] = True
                     metadata["reviewed_lot_volume"] = reviewed_lot_volume
 
+        book_rows = _iss_records(book_payload, "orderbook") if book_payload else []
         book = (
             parse_moex_futures_orderbook(book_payload, request_secid.upper())
             if book_payload else None
         )
+        if book_payload is not None:
+            request_diagnostics["orderbook"].update({
+                "parse_status": "OK" if book is not None else "INVALID_ORDERBOOK_SNAPSHOT",
+                "raw_rows": len(book_rows),
+                "bid_levels": len(book.get("bids", [])) if book else 0,
+                "ask_levels": len(book.get("asks", [])) if book else 0,
+            })
+        raw_trade_rows = _iss_records(trades_payload, "trades") if trades_payload else []
         trades = (
             parse_moex_futures_trades(trades_payload, request_secid.upper())
             if trades_payload else []
         )
+        if trades_payload is not None:
+            request_diagnostics["trades"].update({
+                "raw_rows": len(raw_trade_rows),
+                "parsed_rows": len(trades),
+                "parse_status": "OK" if trades else "NO_VALID_TRADE_ROWS",
+            })
         metadata_ready = bool(
             metadata
             and isinstance(metadata.get("lot_volume"), int)
@@ -580,7 +631,6 @@ async def fetch_moex_futures_unit_reference(
             and metadata["lot_volume"] > 0
             and metadata.get("lot_volume_conflict") is not True
         )
-        raw_trade_rows = _iss_records(trades_payload, "trades") if trades_payload else []
         raw_trade_timestamps = []
         for row in raw_trade_rows:
             if (
@@ -605,6 +655,8 @@ async def fetch_moex_futures_unit_reference(
             "trades_available": trades_payload is not None,
             "trades_truncated": trades_truncated,
             "oldest_trade_timestamp": oldest_trade_timestamp,
+            "newest_trade_timestamp": max(raw_trade_timestamps, default=None),
+            "trade_timestamp_count": len(raw_trade_timestamps),
             "request_diagnostics": request_diagnostics,
             "reason": (
                 None if metadata_ready else

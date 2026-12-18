@@ -129,10 +129,7 @@
     "unit_calibration_min_trade_matches": 15,
     "unit_calibration_max_time_skew_sec": 1.5,
     "unit_calibration_trade_grace_sec": 5,
-    "unit_calibration_history_window_sec": 900,
-    "resource_sample_interval_sec": 5,
-    "resource_persist_interval_sec": 60,
-    "resource_window_sec": 3600
+    "unit_calibration_history_window_sec": 900
   },
   "FUTURES_ORDER_FLOW_UNITS": {},
   "FUTURES_FINAM_DEMO": false,

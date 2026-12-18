@@ -36,17 +36,6 @@ button.secondary{border-color:var(--line);background:#172337;color:var(--text)}b
 .health-summary{font-size:12px;color:var(--muted)}
 @media(max-width:760px){.health-grid,.activity-grid{grid-template-columns:1fr}.activity-card.full{grid-column:auto}}
 .metric{padding:3px 22px 3px 0;margin-right:22px;border-right:1px solid var(--line)}.metric:last-child{border:0}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
-.resource-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
-.resource-card{border:1px solid var(--line);border-radius:10px;padding:13px 14px;background:#0f1928;min-width:0}
-.resource-card small{display:block;color:var(--muted);font-size:12px}
-.resource-card strong{display:block;font-size:21px;font-variant-numeric:tabular-nums;margin-top:4px;overflow-wrap:anywhere}
-.resource-card span{display:block;color:var(--muted);font-size:11px;margin-top:4px;overflow-wrap:anywhere}
-.resource-runtime{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
-.resource-runtime div{border-top:1px solid var(--line);padding:10px 2px;color:var(--muted);font-size:12px}
-.resource-runtime strong{display:block;color:var(--text);font-size:14px;margin-top:3px;font-variant-numeric:tabular-nums}
-.resource-note{margin-top:10px;color:var(--muted);font-size:12px}
-@media(max-width:900px){.resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.resource-grid{grid-template-columns:1fr 1fr}.resource-runtime{grid-template-columns:1fr 1fr}}
 .content{padding:22px 24px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
 .muted{color:var(--muted)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
 .pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#24344a;color:#c5d5e8;font-size:12px}.pill.good{background:#183c32;color:#8ce0bb}.pill.bad{background:#492b2b;color:#ffaaaa}.pill.wait{background:#493b24;color:#f1ce87}
@@ -75,25 +64,6 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
 <div class="metric"><small>Стаканов обработано</small><strong id="bookCount">0</strong></div>
 <div class="metric"><small>Сделок обработано</small><strong id="tradeCount">0</strong></div>
 <div class="metric"><small>Очередь событий</small><strong id="queueDepth">0</strong></div>
-</section>
-<section class="content" id="resourcePanel">
-<div class="section-title"><div><h2>Ресурсы агента</h2><div class="muted">Метрики процесса Piluitus отдельно от общей нагрузки компьютера · обновление каждые 5 секунд.</div></div><span class="pill wait" id="resourceStatus">Сбор метрик</span></div>
-<div class="resource-grid">
-  <div class="resource-card"><small>CPU процесса · доля всей CPU-мощности</small><strong id="resourceCpu">—</strong><span id="resourceCpuMeta">Среднее, p95 и пик сессии</span></div>
-  <div class="resource-card"><small>RAM процесса</small><strong id="resourceRam">—</strong><span id="resourceRamMeta">Текущее и пиковое потребление</span></div>
-  <div class="resource-card"><small>Дисковый I/O процесса</small><strong id="resourceIo">—</strong><span id="resourceIoMeta">Чтение/запись · накопительно</span></div>
-  <div class="resource-card"><small>Потоки и системные дескрипторы</small><strong id="resourceThreads">—</strong><span id="resourceThreadsMeta">Потоки процесса · handles / file descriptors</span></div>
-  <div class="resource-card"><small>CPU всего хоста</small><strong id="resourceHostCpu">—</strong><span id="resourceHostCpuMeta">Все процессы и службы сервера</span></div>
-  <div class="resource-card"><small>Свободная RAM хоста</small><strong id="resourceHostRam">—</strong><span id="resourceHostRamMeta">Доступная / общая память</span></div>
-  <div class="resource-card"><small>Свободное место на диске</small><strong id="resourceDisk">—</strong><span id="resourceDiskMeta">Свободно / общий объём</span></div>
-  <div class="resource-card"><small>Рабочее окно — последние 60 минут</small><strong id="resourceWindow">—</strong><span id="resourceWindowMeta">Число измерений и период накопления</span></div>
-</div>
-<div class="resource-runtime">
-  <div>Очередь рыночных событий<strong id="resourceMarketQueue">—</strong></div>
-  <div>Очередь диагностической записи<strong id="resourceJournalQueue">—</strong></div>
-  <div>Задержка обработки событий, p95<strong id="resourceEventLatency">—</strong></div>
-</div>
-<div class="resource-note" id="resourceUpdated">Ожидаем первое измерение.</div>
 </section>
 <section class="content" id="activityPanel">
 <div class="section-title"><div><h2>Что происходит сейчас</h2><div class="muted">Текущий этап фоновой автоматизации, состояние PAPER и обнаруженные ошибки.</div></div><span class="pill wait" id="automationTaskState">Проверяем фоновые задачи</span></div>
@@ -169,79 +139,6 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
   function indicator(id, statusId, state, label) {
     $(id).dataset.state = state;
     $(statusId).textContent = label;
-  }
-  function formatBytes(value) {
-    if(value==null||value==="")return "—";
-    const bytes=Number(value);
-    if(!Number.isFinite(bytes)||bytes<0)return "—";
-    if(bytes<1024)return bytes.toFixed(0)+" Б";
-    const units=["КБ","МБ","ГБ","ТБ"];let n=bytes/1024, i=0;
-    while(n>=1024&&i<units.length-1){n/=1024;i++;}
-    return n.toFixed(1)+" "+units[i];
-  }
-  function formatRate(value) {
-    if(value==null||value==="")return "—";
-    const rate=Number(value);
-    return Number.isFinite(rate)?formatBytes(rate)+"/с":"—";
-  }
-  function formatPercent(value) {
-    if(value==null||value==="")return "—";
-    const number=Number(value);
-    return Number.isFinite(number)?number.toFixed(1)+"%":"—";
-  }
-  function renderResources(resources, market, journal) {
-    if(!resources||resources.available!==true){
-      $("resourceStatus").textContent="Метрики недоступны";
-      $("resourceStatus").className="pill wait";
-      $("resourceUpdated").textContent="Сбор ресурсов ещё не завершён"+
-        (resources&&resources.last_error?": "+String(resources.last_error):".");
-      return;
-    }
-    const process=resources.process||{}, host=resources.host||{}, window=resources.window||{};
-    $("resourceStatus").textContent="Сбор активен · PID "+String(process.pid??"—");
-    $("resourceStatus").className="pill good";
-    $("resourceCpu").textContent=formatPercent(process.cpu_capacity_percent);
-    $("resourceCpuMeta").textContent="p95 60 мин: "+formatPercent(window.cpu_capacity_p95_percent)+
-      " · пик сессии: "+formatPercent(window.session_peak_cpu_capacity_percent)+
-      " · "+String(host.cpu_count??"—")+" логич. CPU";
-    $("resourceRam").textContent=formatBytes(process.rss_bytes);
-    $("resourceRamMeta").textContent="Пик сессии: "+formatBytes(window.session_peak_rss_bytes)+
-      " · p95 60 мин: "+formatBytes(window.rss_p95_bytes);
-    $("resourceIo").textContent="Чтение "+formatRate(process.read_bytes_per_sec)+
-      " · запись "+formatRate(process.write_bytes_per_sec);
-    $("resourceIoMeta").textContent="Всего прочитано: "+formatBytes(process.read_bytes_total)+
-      " · записано: "+formatBytes(process.write_bytes_total)+
-      (process.io_available===false?" · счётчики недоступны":"");
-    $("resourceThreads").textContent=String(process.thread_count??"—")+" потоков";
-    $("resourceThreadsMeta").textContent=(process.handle_count==null?"Дескрипторы: н/д":
-      String(process.handle_count)+" "+String(process.handle_kind||"дескрипторов"));
-    $("resourceHostCpu").textContent=formatPercent(host.cpu_percent);
-    $("resourceHostCpuMeta").textContent="Общая загрузка всех логических CPU хоста";
-    $("resourceHostRam").textContent=formatBytes(host.memory_available_bytes);
-    $("resourceHostRamMeta").textContent="Из "+formatBytes(host.memory_total_bytes)+
-      " · занято "+formatPercent(host.memory_percent);
-    $("resourceDisk").textContent=formatBytes(host.disk_free_bytes);
-    $("resourceDiskMeta").textContent="Из "+formatBytes(host.disk_total_bytes)+
-      " · занято "+formatPercent(host.disk_percent);
-    $("resourceWindow").textContent=formatPercent(window.cpu_capacity_avg_percent)+" CPU avg";
-    const observed=Number(window.observed_sec||0);
-    const observedLabel=observed<60?Math.round(observed)+" сек":
-      observed<3600?Math.floor(observed/60)+" мин "+Math.round(observed%60)+" сек":
-      Math.floor(observed/3600)+" ч "+Math.floor((observed%3600)/60)+" мин";
-    $("resourceWindowMeta").textContent=String(window.sample_count??0)+" измерений · "+
-      formatBytes(window.rss_avg_bytes)+" средняя RAM · накоплено "+observedLabel;
-    const marketQueue=Number(market?.queue_depth??0), marketCapacity=Number(market?.queue_capacity??0);
-    const journalQueue=Number(journal?.queue_depth??0), journalCapacity=Number(journal?.queue_capacity??0);
-    $("resourceMarketQueue").textContent=marketQueue+" / "+(marketCapacity||"—");
-    $("resourceJournalQueue").textContent=journalQueue+" / "+(journalCapacity||"—");
-    const eventP95=journal?.event_processing_ms?.p95;
-    $("resourceEventLatency").textContent=eventP95!=null&&Number.isFinite(Number(eventP95))?
-      Number(eventP95).toFixed(2)+" мс":"—";
-    $("resourceUpdated").textContent="Измерено "+
-      (resources.last_sample_at?new Date(resources.last_sample_at).toLocaleTimeString():"—")+
-      " · uptime процесса "+Math.floor(Number(resources.uptime_sec||0)/3600)+" ч "+
-      Math.floor((Number(resources.uptime_sec||0)%3600)/60)+" мин"+
-      (resources.last_sample_age_sec>10?" · предупреждение: устаревшие метрики":"");
   }
   function age(feed) {
     return feed && Number.isFinite(Number(feed.age_sec))
@@ -620,7 +517,6 @@ footer{padding:13px 2px;color:var(--muted);font-size:12px}
     renderPortfolio(portfolio);
     renderCurrentActivity(data);
     renderSubsystems(data);
-    renderResources(data.resources, market, data.diagnostic_journal || {});
 
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
     $("readinessSummary").firstChild.textContent = String(autoStart.message ||
