@@ -582,6 +582,7 @@ class FuturesRuntime:
         self._feed_validation = {
             "received": 0, "accepted": 0, "unexpected_symbol": 0, "malformed": 0,
             "research_rejected": 0, "last_research_rejection_reason": None,
+            "research_rejection_reasons": {},
         }
         self.paper_control = FuturesPaperOperatorControl()
         self.paper_worker = FuturesPaperWorker()
@@ -1019,10 +1020,31 @@ class FuturesRuntime:
                 if now >= next_summary_log:
                     latest = self.market_manager.status() if self.market_manager else {}
                     counts = latest.get("counts", {}) if isinstance(latest, Mapping) else {}
+                    research_diagnostics = (
+                        self.research.diagnostics() if self.research is not None else {}
+                    )
+                    order_flow_diagnostics = (
+                        research_diagnostics.get("order_flow", {})
+                        if isinstance(research_diagnostics, Mapping) else {}
+                    )
+                    raw_order_flow_rejections = (
+                        order_flow_diagnostics.get("rejected", {})
+                        if isinstance(order_flow_diagnostics, Mapping) else {}
+                    )
+                    order_flow_rejections = {}
+                    if isinstance(raw_order_flow_rejections, Mapping):
+                        ranked_rejections = [
+                            (str(name)[:64], int(value))
+                            for name, value in raw_order_flow_rejections.items()
+                            if isinstance(value, int) and not isinstance(value, bool) and value > 0
+                        ]
+                        ranked_rejections.sort(key=lambda item: (-item[1], item[0]))
+                        order_flow_rejections = dict(ranked_rejections[:8])
                     logger.info(
                         "[FUTURES AUTO FEED] state=%s connected=%s symbols=%d queue=%d "
                         "book_processed=%d trades_processed=%d rejected=%d stale_dropped=%d "
-                        "session_profiles_loaded=%d session_profiles_blocked=%d",
+                        "feed_research_rejected=%d feed_rejection_reasons=%s "
+                        "order_flow_rejections=%s session_profiles_loaded=%d session_profiles_blocked=%d",
                         latest.get("status", "NOT_STARTED"),
                         bool(latest.get("connected")),
                         len(latest.get("symbols", [])),
@@ -1031,6 +1053,9 @@ class FuturesRuntime:
                         int(counts.get("processed_trades", 0) or 0),
                         int(counts.get("rejected", 0) or 0),
                         int(counts.get("stale_dropped", 0) or 0),
+                        int(self._feed_validation.get("research_rejected", 0) or 0),
+                        dict(self._feed_validation.get("research_rejection_reasons", {})),
+                        order_flow_rejections,
                         int(self._automatic_data_state.get("session_profiles_loaded", 0)),
                         int(self._automatic_data_state.get("session_profiles_blocked", 0)),
                     )
@@ -1830,6 +1855,11 @@ class FuturesRuntime:
                 self._feed_validation["malformed"] += 1
                 self._feed_validation["research_rejected"] += 1
                 self._feed_validation["last_research_rejection_reason"] = rejection_reason
+                reason_counts = self._feed_validation["research_rejection_reasons"]
+                reason_bucket = rejection_reason
+                if reason_bucket not in reason_counts and len(reason_counts) >= 64:
+                    reason_bucket = "OTHER_RESEARCH_REJECTIONS"
+                reason_counts[reason_bucket] = int(reason_counts.get(reason_bucket, 0) or 0) + 1
                 # The parser has already reconstructed and validated its own
                 # provider delta chain. A downstream Research rejection only
                 # invalidates shadow state; resetting the upstream chain here

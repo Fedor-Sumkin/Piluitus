@@ -787,6 +787,8 @@ def test_runtime_accepts_plural_instrument_trades_transport_alias() -> None:
     assert runtime._on_market_event(event) is True
     assert runtime.status()["research"]["feed_validation"] == {
         "received": 1, "accepted": 1, "unexpected_symbol": 0, "malformed": 0,
+        "research_rejected": 0, "last_research_rejection_reason": None,
+        "research_rejection_reasons": {},
     }
 
 
@@ -870,6 +872,7 @@ def test_market_events_are_validated_against_active_exact_subscriptions() -> Non
     assert counters == {
         "received": 3, "accepted": 1, "unexpected_symbol": 1, "malformed": 1,
         "research_rejected": 0, "last_research_rejection_reason": None,
+        "research_rejection_reasons": {},
     }
 
 
@@ -2317,6 +2320,9 @@ def test_research_order_book_rejection_does_not_reset_valid_provider_delta_chain
     assert runtime._feed_validation["last_research_rejection_reason"] == (
         "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
     )
+    assert runtime._feed_validation["research_rejection_reasons"] == {
+        "OUT_OF_ORDER_EXCHANGE_TIMESTAMP": 1,
+    }
 
 
 
