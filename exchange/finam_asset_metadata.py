@@ -1179,16 +1179,41 @@ class FinamAssetMetadataMixin:
                 except httpx.HTTPStatusError as auth_exc:
                     if auth_exc.response.status_code != 401:
                         raise
-                    # Finam access JWTs expire while a long-lived WebSocket may
-                    # continue streaming. Renew the JWT and retry this REST call once.
-                    logger.warning(
-                        "Finam отклонил REST JWT для расписания %s (HTTP 401); "
-                        "обновляем сессию и повторяем запрос один раз.",
-                        symbol,
-                    )
+                    metrics = self._asset_schedule_auth_metrics
+                    metrics["http_401_count"] += 1
+                    # A different in-flight REST request may already have rotated
+                    # the JWT. Reuse that token instead of counting/logging another
+                    refresh as though this request renewed the session itself.
+                    token_already_rotated = self.jwt_token != request_jwt
                     if not await self._refresh_auth_if_unchanged(request_jwt):
+                        metrics["refresh_failure_count"] += 1
+                        logger.warning(
+                            "Не удалось обновить REST JWT Finam для расписания %s "
+                            "после HTTP 401; новые входы остаются заблокированы.",
+                            symbol,
+                        )
                         raise
-                    payload = await self._request_asset_schedule(url, self.jwt_token)
+                    if token_already_rotated:
+                        metrics["refresh_reused_count"] += 1
+                        logger.info(
+                            "Finam schedule %s получил HTTP 401, но JWT уже обновлён "
+                            "параллельным запросом; повторяем с текущим токеном.",
+                            symbol,
+                        )
+                    else:
+                        metrics["refresh_success_count"] += 1
+                        logger.warning(
+                            "Finam отклонил REST JWT для расписания %s (HTTP 401); "
+                            "сессия обновлена, повторяем запрос один раз.",
+                            symbol,
+                        )
+                    try:
+                        payload = await self._request_asset_schedule(url, self.jwt_token)
+                    except httpx.HTTPStatusError as retry_exc:
+                        if retry_exc.response.status_code == 401:
+                            metrics["http_401_count"] += 1
+                            metrics["retry_401_count"] += 1
+                        raise
 
                 if not isinstance(payload, dict) or not isinstance(payload.get("sessions"), list):
                     self._asset_schedule_cache[cache_key] = (time.monotonic(), None)

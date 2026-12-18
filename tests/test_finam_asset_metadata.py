@@ -331,3 +331,152 @@ class FinamAssetMetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+    def test_get_asset_schedule_refreshes_expired_jwt_once(self):
+        import httpx
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "old-jwt"
+        calls = []
+
+        async def _request(url, jwt_token):
+            calls.append(jwt_token)
+            if len(calls) == 1:
+                request = httpx.Request("GET", url)
+                response = httpx.Response(401, request=request)
+                raise httpx.HTTPStatusError(
+                    "unauthorized", request=request, response=response
+                )
+            return {"symbol": "RIH7@RTSX", "sessions": []}
+
+        async def _refresh(rejected_token):
+            self.assertEqual(rejected_token, "old-jwt")
+            client.jwt_token = "new-jwt"
+            return True
+
+        client._request_asset_schedule = _request
+        client._refresh_auth_if_unchanged = _refresh
+
+        payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
+
+        self.assertEqual(calls, ["old-jwt", "new-jwt"])
+        self.assertEqual(payload["symbol"], "RIH7@RTSX")
+        self.assertEqual(client._asset_schedule_auth_metrics, {
+            "http_401_count": 1,
+            "refresh_success_count": 1,
+            "refresh_reused_count": 0,
+            "refresh_failure_count": 0,
+            "retry_401_count": 0,
+        })
+
+    def test_get_asset_schedule_reuses_jwt_refreshed_by_another_request(self):
+        import httpx
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "old-jwt"
+        calls = []
+
+        async def _request(url, jwt_token):
+            calls.append(jwt_token)
+            if len(calls) == 1:
+                # Model a concurrent REST call refreshing the same session.
+                client.jwt_token = "parallel-new-jwt"
+                request = httpx.Request("GET", url)
+                response = httpx.Response(401, request=request)
+                raise httpx.HTTPStatusError(
+                    "unauthorized", request=request, response=response
+                )
+            return {"symbol": "RIH7@RTSX", "sessions": []}
+
+        async def _refresh(rejected_token):
+            self.assertEqual(rejected_token, "old-jwt")
+            self.assertEqual(client.jwt_token, "parallel-new-jwt")
+            return True
+
+        client._request_asset_schedule = _request
+        client._refresh_auth_if_unchanged = _refresh
+
+        payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
+
+        self.assertEqual(calls, ["old-jwt", "parallel-new-jwt"])
+        self.assertEqual(payload["symbol"], "RIH7@RTSX")
+        self.assertEqual(client._asset_schedule_auth_metrics, {
+            "http_401_count": 1,
+            "refresh_success_count": 0,
+            "refresh_reused_count": 1,
+            "refresh_failure_count": 0,
+            "retry_401_count": 0,
+        })
+
+    def test_get_asset_schedule_fails_closed_after_one_refresh_retry_401(self):
+        import httpx
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "old-jwt"
+        calls = []
+
+        async def _request(url, jwt_token):
+            calls.append(jwt_token)
+            request = httpx.Request("GET", url)
+            response = httpx.Response(401, request=request)
+            raise httpx.HTTPStatusError(
+                "unauthorized", request=request, response=response
+            )
+
+        async def _refresh(rejected_token):
+            self.assertEqual(rejected_token, "old-jwt")
+            client.jwt_token = "new-jwt"
+            return True
+
+        client._request_asset_schedule = _request
+        client._refresh_auth_if_unchanged = _refresh
+
+        with self.assertLogs("Piluitus.FinamGateway", level="WARNING"):
+            payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
+
+        self.assertIsNone(payload)
+        self.assertEqual(calls, ["old-jwt", "new-jwt"])
+        self.assertEqual(client._asset_schedule_auth_metrics, {
+            "http_401_count": 2,
+            "refresh_success_count": 1,
+            "refresh_reused_count": 0,
+            "refresh_failure_count": 0,
+            "retry_401_count": 1,
+        })
+
+    def test_get_asset_schedule_records_failed_jwt_refresh_without_retry_loop(self):
+        import httpx
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "old-jwt"
+        calls = []
+
+        async def _request(url, jwt_token):
+            calls.append(jwt_token)
+            request = httpx.Request("GET", url)
+            response = httpx.Response(401, request=request)
+            raise httpx.HTTPStatusError(
+                "unauthorized", request=request, response=response
+            )
+
+        async def _refresh(rejected_token):
+            self.assertEqual(rejected_token, "old-jwt")
+            return False
+
+        client._request_asset_schedule = _request
+        client._refresh_auth_if_unchanged = _refresh
+
+        with self.assertLogs("Piluitus.FinamGateway", level="WARNING"):
+            payload = asyncio.run(client.get_asset_schedule("RIH7@RTSX"))
+
+        self.assertIsNone(payload)
+        self.assertEqual(calls, ["old-jwt"])
+        self.assertEqual(client._asset_schedule_auth_metrics, {
+            "http_401_count": 1,
+            "refresh_success_count": 0,
+            "refresh_reused_count": 0,
+            "refresh_failure_count": 1,
+            "retry_401_count": 0,
+        })

@@ -2962,6 +2962,13 @@ class FuturesRuntime:
                 "status": self._connection_status,
                 "jwt_available": self._connected,
                 "error": self._connection_error,
+                "schedule_auth": (
+                    dict(getattr(self.broker, "_asset_schedule_auth_metrics", {}))
+                    if self.broker is not None
+                    and isinstance(
+                        getattr(self.broker, "_asset_schedule_auth_metrics", {}), Mapping
+                    ) else {}
+                ),
                 "order_book_stream": {
                     "invalidation_count": getattr(
                         self.broker, "_order_book_stream_invalidation_count", 0

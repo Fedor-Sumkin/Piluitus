@@ -77,6 +77,13 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
         self._moex_asset_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._moex_asset_cache_ttl_sec = 6.0 * 60.0 * 60.0
         self._asset_schedule_locks: dict[str, asyncio.Lock] = {}
+        self._asset_schedule_auth_metrics: dict[str, int] = {
+            "http_401_count": 0,
+            "refresh_success_count": 0,
+            "refresh_reused_count": 0,
+            "refresh_failure_count": 0,
+            "retry_401_count": 0,
+        }
         # Per-symbol throttle for detailed crossed-BBO diagnostics.
         self._crossed_bbo_log_last_at: dict[str, float] = {}
         # Track a crossed-book episode from first detection until the next
