@@ -1183,7 +1183,7 @@ class FinamAssetMetadataMixin:
                     metrics["http_401_count"] += 1
                     # A different in-flight REST request may already have rotated
                     # the JWT. Reuse that token instead of counting/logging another
-                    refresh as though this request renewed the session itself.
+                    # refresh as though this request renewed the session itself.
                     token_already_rotated = self.jwt_token != request_jwt
                     if not await self._refresh_auth_if_unchanged(request_jwt):
                         metrics["refresh_failure_count"] += 1
