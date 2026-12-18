@@ -2362,7 +2362,7 @@ def test_runtime_blocks_unknown_finam_session_labels_and_exposes_provider_diagno
     assert runtime._automatic_data_state["session_profiles_blocked"] == 1
     assert runtime._automatic_data_state["session_profiles_blocked_details"][0][
         "provider_diagnostics"
-    ]["interval_shapes"] == {"start_time+end_time": 2}
+    ]["interval_shapes"] == {"end_time+start_time": 2}
     assert runtime._session_calendar.resolve(
         "RIH7@RTSX", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
     )["is_open"] is False
