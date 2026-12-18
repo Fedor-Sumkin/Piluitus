@@ -484,6 +484,15 @@ async def fetch_moex_futures_unit_reference(
             if 500 <= response.status_code <= 599 and attempt < 2:
                 await asyncio.sleep(0.15 * attempt)
                 continue
+            if attempt < 2:
+                try:
+                    response.json()
+                except (ValueError, TypeError):
+                    # HTTP 200 may still carry a transient proxy/WAF HTML
+                    # page or a truncated body. Retry once, then preserve the
+                    # final response details for safe diagnostics.
+                    await asyncio.sleep(0.15 * attempt)
+                    continue
             return response
         raise RuntimeError("MOEX request retry loop exhausted")
 
