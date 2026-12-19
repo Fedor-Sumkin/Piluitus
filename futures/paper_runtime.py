@@ -242,6 +242,7 @@ class FuturesPaperRuntime:
                 ),
                 available_margin=max(Decimal("0"), portfolio.available_equity),
                 entry_price=entry_price,
+                account_equity=portfolio.equity,
             )
         except (FuturesPaperPolicyError, AttributeError, TypeError) as exc:
             reason = "FUTURES_PAPER_SIZING_BLOCKED"

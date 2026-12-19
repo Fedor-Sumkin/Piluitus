@@ -280,6 +280,7 @@ def calculate_futures_paper_position_size(
     slippage_ticks_per_side: Decimal | str | int | float,
     available_margin: Decimal | str | int | float,
     entry_price: Decimal | str | int | float | None = None,
+    account_equity: Decimal | str | int | float | None = None,
 ) -> FuturesPaperSizingResult:
     """Size down using whole-tick conservative slippage and margin constraints."""
     if not config.enabled:
@@ -330,8 +331,17 @@ def calculate_futures_paper_position_size(
     if per_contract_risk <= 0:
         raise FuturesPaperPolicyError("estimated risk per contract must be positive")
 
-    risk_budget = config.starting_equity * config.risk_per_trade_pct
-    margin_budget = min(available, config.starting_equity * config.max_margin_utilization_pct)
+    # Position risk and portfolio margin limits must scale with current
+    # marked equity after realized and unrealized PnL, not remain fixed at
+    # the initial deposit. Keep the configured starting equity as a
+    # compatibility default for standalone sizing callers.
+    sizing_equity = _decimal(
+        config.starting_equity if account_equity is None else account_equity,
+        "account_equity",
+        positive=True,
+    )
+    risk_budget = sizing_equity * config.risk_per_trade_pct
+    margin_budget = min(available, sizing_equity * config.max_margin_utilization_pct)
     risk_quantity = int((risk_budget / per_contract_risk).to_integral_value(rounding=ROUND_DOWN))
     margin_quantity = int((margin_budget / margin).to_integral_value(rounding=ROUND_DOWN))
     raw_quantity = min(risk_quantity, margin_quantity)

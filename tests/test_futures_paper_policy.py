@@ -91,6 +91,27 @@ def test_position_size_obeys_stop_risk_margin_and_quantity_step():
     assert result.estimated_total_margin == Decimal("192000")
 
 
+def test_position_size_scales_risk_and_margin_budgets_with_current_equity():
+    result = calculate_futures_paper_position_size(
+        config=_config(), contract=_contract(), direction="BUY",
+        stop_distance_ticks=10, slippage_ticks_per_side="0.5",
+        available_margin="200000", account_equity="500000",
+    )
+    assert result.risk_budget == Decimal("2500")
+    assert result.margin_per_contract == Decimal("12000")
+    assert result.estimated_total_margin == Decimal("120000")
+    assert result.quantity == 10
+
+
+def test_position_size_rejects_non_positive_current_equity():
+    with pytest.raises(FuturesPaperPolicyError, match="account_equity"):
+        calculate_futures_paper_position_size(
+            config=_config(), contract=_contract(), direction="BUY",
+            stop_distance_ticks=10, slippage_ticks_per_side="0",
+            available_margin="200000", account_equity="0",
+        )
+
+
 def test_position_size_rounds_down_to_quantity_step():
     result = calculate_futures_paper_position_size(
         config=_config(), contract=_contract(quantity_step=5, minimum_quantity=5),
