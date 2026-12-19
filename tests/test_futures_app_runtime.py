@@ -374,11 +374,12 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         status="SHADOW_READY",
         reason="CONTROLLED_E2E_TEST",
         closed_bar_count=12,
-        structure=SimpleNamespace(reason="TEST_STRUCTURE"),
+        structure=SimpleNamespace(reason="TEST_STRUCTURE", atr=Decimal("10")),
         order_flow=SimpleNamespace(
-            valid=True, spread_ticks=Decimal("1"),
-            queue_imbalance=0.8, order_flow_imbalance=3.0,
-            trade_imbalance=0.5, classified_trade_ratio=1.0,
+            valid=True, quantity_unit="CONTRACTS", trade_quantity_unit="CONTRACTS",
+            spread_ticks=Decimal("1"), queue_imbalance=0.8,
+            order_flow_imbalance=3.0, trade_imbalance=0.5,
+            classified_trade_ratio=1.0,
         ),
         scenario=FuturesScenario(
             symbol=symbol, setup="TREND_CONTINUATION", direction="BUY",
@@ -388,14 +389,8 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         ),
     )
     original_ingest = runtime.research.ingest
-    # Refresh the executable snapshot after the startup/recovery checks above;
-    # freshness is deliberately measured at the actual entry event.
-    previous_book_event = _valid_book_event(time.monotonic())
-    original_ingest(previous_book_event)
-    # Windows monotonic clocks can have coarser observable resolution on some
-    # hosted runners; keep the two synthetic receive timestamps strictly ordered.
-    time.sleep(0.005)
-
+    # Use the fresh snapshot already established during readiness. The first
+    # event after worker start must be accepted as a new executable update.
     def controlled_ingest(event):
         original_ingest(event)
         book = runtime.research.latest_book(symbol)
@@ -1081,8 +1076,6 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
-            "trade_size_multiplier": 1,
-            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
@@ -1637,9 +1630,10 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         closed_bar_count=12,
         structure=SimpleNamespace(reason="TEST_STRUCTURE", atr=Decimal("10")),
         order_flow=SimpleNamespace(
-            valid=True, spread_ticks=Decimal("1"),
-            queue_imbalance=0.8, order_flow_imbalance=3.0,
-            trade_imbalance=0.5, classified_trade_ratio=1.0,
+            valid=True, quantity_unit="CONTRACTS", trade_quantity_unit="CONTRACTS",
+            spread_ticks=Decimal("1"), queue_imbalance=0.8,
+            order_flow_imbalance=3.0, trade_imbalance=0.5,
+            classified_trade_ratio=1.0,
         ),
         scenario=FuturesScenario(
             symbol=symbol, setup="TREND_CONTINUATION", direction="BUY",
