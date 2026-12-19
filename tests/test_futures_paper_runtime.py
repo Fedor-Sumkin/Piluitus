@@ -23,7 +23,9 @@ def _spec(**changes):
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("12000"), initial_margin_short=Decimal("12500"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18), is_tradable=True,
-        metadata_source="FINAM+MOEX",
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     values.update(changes)
     return FuturesContractSpec(**values)
