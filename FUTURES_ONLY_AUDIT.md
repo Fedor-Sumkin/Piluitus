@@ -98,17 +98,17 @@ Verification limits:
 
 ## Follow-up — PAPER commission readiness
 
-- The configured `FUTURES_PAPER.fees` map may be empty before contract discovery. After a successful metadata refresh, the runtime derives a per-contract exchange-fee schedule only when the exact MOEX fee fields are present and sourced; it uses the higher of the buy/sell and scalper values for each side as the conservative bound.
+- The configured `FUTURES_PAPER.fees` map is not auto-populated from an external exchange source. Finam `GetAsset` / `GetAssetParams` do not establish the complete exchange-fee schedule required for PAPER.
 - An empty map is now treated as a pre-refresh/incomplete readiness state rather than a malformed PAPER policy. This does **not** make fees optional: `fee_for(symbol)`, sizing and execution still reject every contract without a verified RUB schedule.
-- The user-provided Strateg broker turnover tariff remains a separate 0.01% component. No zero exchange fee or invented fixed fee is substituted when MOEX metadata is absent.
-- Added policy, readiness and contract-refresh regression coverage for both successful dynamic fee population and missing-MOEX-fee fail-closed behavior.
+- The user-provided Finam `Стратег` broker turnover tariff remains a separate 0.01% component. It does not prove exchange fees are zero or included; missing fee components continue to block PAPER.
+- Added policy, readiness and contract-refresh regression coverage ensuring no external exchange-fee schedule is invented and missing fee components fail closed.
 
 
 ## Follow-up — Order Flow unit mapping safety
 
-- Runtime may derive provisional 1:1 book/trade quantity mappings for RTSX to keep read-only Research diagnostics alive, but these assumptions must not silently authorize PAPER orders.
+- Runtime may retain provisional/raw Finam book/trade quantities for read-only Research diagnostics, but they are not verified contract units and cannot authorize PAPER orders.
 - Added `FUTURES_PAPER.allow_provisional_market_data_units_for_paper`, default `false`. A provisional mapping now blocks that contract from PAPER readiness with `PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER`; Research can still collect shadow/diagnostic data.
-- Enabling the setting explicitly allows calibration-only PAPER and produces a provisional-mode warning. Production readiness still requires controlled reconciliation of contract units.
+- The PAPER readiness path accepts only `CONTROLLED_RECONCILIATION` evidence. A provisional 1:1 assumption is never sufficient to authorize PAPER, even if it is enabled for Research diagnostics.
 - Added readiness tests for default blocking and explicit calibration opt-in.
 
 
@@ -155,3 +155,12 @@ Verification limits:
 - Corrected the scenario-change latency test to advance its mocked monotonic clock only in that test (the previous edit had updated a neighboring test fixture instead).
 - The manual start/disconnect integration test now spaces its consecutive synthetic book receive timestamps so they remain strictly increasing on Windows CI runners, matching the production feed clock contract.
 - The event-acceptance assertion includes runtime diagnostics on failure, without relaxing any event validation or PAPER safety gate.
+
+
+## Finam-only migration — 19 December 2026
+
+- Removed the unreachable legacy MOEX ISS/reference enrichment block from `exchange/finam_asset_metadata.py`. The active discovery path normalizes Finam `GetAsset` and `GetAssetParams` directly; no MOEX variables, fee fields or reference lookups remain in the function.
+- Removed MOEX-specific naming from the Finam session calendar. Finam exact-symbol schedule payloads remain the sole source of dated trading intervals; unknown session labels fail closed.
+- The user-provided `Стратег` 0.01% broker tariff is not treated as an exchange-fee schedule. No exchange fee is assumed to be zero. PAPER remains blocked until all applicable fee components are verified.
+- Finam WebSocket book/trade volume semantics remain raw/provisional for Research. Only controlled Finam-specific reconciliation can verify the conversion to contract quantities for PAPER.
+- The `futures` branch CI smoke workflow is green at `31ab4327`; subsequent migration commits require their own CI result. Full regression was skipped on the prior push run.
