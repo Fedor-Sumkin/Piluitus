@@ -36,7 +36,7 @@ def test_runtime_logs_and_databases_are_not_tracked() -> None:
         name = normalized.rsplit("/", 1)[-1].lower()
         if normalized.startswith(("logs/", "test-logs/")) and name != ".gitkeep":
             forbidden.append(path)
-        elif name.endswith((".log", ".jsonl", ".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite-shm")):
+        elif name.endswith((".log", ".jsonl", ".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal", ".db", ".db-wal", ".db-shm", ".db-journal")):
             forbidden.append(path)
 
     assert not forbidden, (

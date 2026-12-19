@@ -322,3 +322,10 @@ Finam readiness review:
 - Authenticated per-contract metadata, margin, tradability, expiry and dated TRADE schedule still require a live refresh on the connected workstation. Code-only review does not certify the user's current account data or contract eligibility.
 
 The above gates remain closed until the connected Finam diagnostics provide the required evidence. No long PAPER soak is started by this code package; Finam order routing remains disabled.
+
+## Repository runtime-state hygiene — 20 December 2026
+
+- Added explicit ignore rules for the durable local PAPER ledger and SQLite WAL/SHM/journal sidecars under `data/futures/`; these files are operational state and must never be committed.
+- Expanded the repository hygiene regression to reject SQLite journal/WAL/SHM sidecars and common `.db` artifacts anywhere in the tracked tree, in addition to logs and existing SQLite files.
+- The current branch tree contains no tracked `.venv/`, `logs/`, or PAPER database files; `test-logs/.gitkeep` is the only retained runtime-log placeholder.
+- This is repository hygiene only. It does not modify contract readiness, feed units, fees, risk, execution, accounting or PAPER activation policy.
