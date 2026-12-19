@@ -746,7 +746,7 @@ def test_futures_finam_client_does_not_inherit_legacy_equity_stream_mixin():
 
 
 
-def test_futures_discovery_uses_full_active_catalog_after_primary_assets_http_500(monkeypatch):
+def test_futures_discovery_uses_full_active_catalog_when_primary_assets_unavailable():
     import asyncio
     import httpx
     from finam_client import FinamBrokerClient
@@ -756,17 +756,11 @@ def test_futures_discovery_uses_full_active_catalog_after_primary_assets_http_50
     client.metadata_account_id = "READONLY-ACCOUNT"
     primary_requests = []
 
-    class AsyncClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return False
-
-        async def get(self, url, *, headers, params=None):
-            primary_requests.append(url)
-            request = httpx.Request("GET", url)
-            return httpx.Response(500, request=request)
+    async def get_assets():
+        # The account-available directory is unavailable; discovery must fall
+        # back to Finam's paginated active catalog without using another source.
+        primary_requests.append("ASSETS_UNAVAILABLE")
+        return []
 
     async def get_all_assets(*, only_active=True, max_pages=50):
         assert only_active is True
@@ -796,16 +790,14 @@ def test_futures_discovery_uses_full_active_catalog_after_primary_assets_http_50
         assert account_id == "READONLY-ACCOUNT"
         return valid_params()
 
-    monkeypatch.setattr(
-        "exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient
-    )
+    client.get_assets = get_assets
     client.get_all_assets = get_all_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
 
     specs = asyncio.run(client.get_futures_contract_specs())
 
-    assert primary_requests == ["https://api.finam.ru/v1/assets"]
+    assert primary_requests == ["ASSETS_UNAVAILABLE"]
     assert len(specs) == 1
     assert specs[0].symbol == "SI-3.27@RTSX"
     diagnostics = client._futures_contract_discovery_diagnostics
