@@ -56,7 +56,7 @@ SMOKE_TESTS = {
         "test_http_api_rejects_cross_site_state_changes",
     },
     "test_futures_contract_registry.py": {
-        "test_registry_blocks_unknown_tick_value_margin_and_last_trade_date",
+        "test_registry_blocks_unknown_tick_value_margin_and_expiration_date",
         "test_registry_requires_explicit_mic_even_when_root_is_unique",
         "test_registry_never_resolves_unknown_mic_to_another_venue",
         "test_registry_blocks_every_contract_when_finam_catalog_is_incomplete",
