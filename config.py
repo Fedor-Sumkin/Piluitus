@@ -103,21 +103,16 @@ def get_futures_market_data_config() -> dict[str, object]:
 
 
 def resolve_paper_book_size_unit(requested_unit: object, evidence_source: object) -> str:
-    """Fail closed unless a supported external source accompanies an explicit unit."""
+    """Normalize Futures book depth only after exact controlled reconciliation."""
     requested = str(requested_unit or "unknown").strip().lower()
     evidence = str(evidence_source or "").strip().upper()
-    if evidence == "DISABLED":
-        return "unknown"
-    if requested in {"lots", "unknown", "auto", ""} and evidence == "FINAM_SUPPORT":
+    if requested == "lots" and evidence == "CONTROLLED_RECONCILIATION":
         return "lots"
-    if requested == "lots" and evidence in {"BROKER_EXPORT", "CONTROLLED_RECONCILIATION"}:
-        return "lots"
-    if requested == "shares" and evidence in {"BROKER_EXPORT", "CONTROLLED_RECONCILIATION"}:
-        return "shares"
     return "unknown"
 
 
-PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT = "FINAM_SUPPORT"
+# No provider-documentation shortcut is assumed to define book quantity units.
+PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT = "UNKNOWN"
 
 _project_root_value = str(_get_config_value("PILUITUS_PROJECT_ROOT", "") or "").strip()
 PROJECT_ROOT = Path(_project_root_value).expanduser() if _project_root_value else BASE_DIR

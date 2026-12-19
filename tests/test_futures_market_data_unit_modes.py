@@ -77,6 +77,21 @@ def _snapshot_at_scale(scale: int):
     return snapshot
 
 
+def test_finam_support_label_cannot_verify_raw_order_flow_units():
+    raw = _provisional_units()
+    raw["SIH7"]["book_lot_size_evidence"] = "FINAM_SUPPORT"
+    raw["SIH7"]["trade_size_multiplier_evidence"] = "FINAM_SUPPORT"
+
+    accepted, rejected = validate_order_flow_units(
+        raw, allow_provisional_research=True,
+    )
+
+    assert accepted == {}
+    assert len(rejected) == 1
+    assert "BOOK_LOT_SIZE_EVIDENCE_NOT_ACCEPTED" in rejected[0]["reasons"]
+    assert "TRADE_SIZE_MULTIPLIER_EVIDENCE_NOT_ACCEPTED" in rejected[0]["reasons"]
+
+
 def test_provisional_unit_mapping_is_research_only_and_never_labels_raw_data_as_contracts():
     accepted, rejected = validate_order_flow_units(
         _provisional_units(), allow_provisional_research=True
