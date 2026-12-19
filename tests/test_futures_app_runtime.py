@@ -1070,8 +1070,6 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
-            "trade_size_multiplier": 1,
-            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
