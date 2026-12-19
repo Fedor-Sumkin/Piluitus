@@ -120,7 +120,7 @@ Verification:
 - Smoke suite: **361 passed, 779 deselected, 1 warning in 15.07 seconds**.
 - Dependency consistency and Futures runtime compilation passed.
 - GitHub Actions run `50074162533` (#2174), commit `9b074bf2d82577ac8ab0e2a6974b42a3d8ddc2b0`: **success** after restoring the standard workflow; smoke **389 passed, 767 deselected, 1 warning in 13.93 seconds**, and full regression correctly skipped.
-- The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
+- The active workflow runs both the Futures smoke lane and full non-legacy regression on pushes to `futures`; pull requests, manual dispatch and nightly runs also execute full regression.
 
 Conditional completion: implementation and CI are green. Real connected-Finam feed health, broker-side delivery/acknowledgements and recovery after a rejected book still require operator verification on 18 December 2026 when local PC access is available.
 
