@@ -124,7 +124,8 @@ def test_runtime_refuses_soak_without_two_ready_selected_contracts(tmp_path):
 
 def test_runtime_refuses_soak_without_running_diagnostic_journal(tmp_path):
     runtime = _runtime(tmp_path)
-    runtime.research_journal.close(timeout_sec=5)
+    closed = runtime.research_journal.close(timeout_sec=15)
+    assert closed["running"] is False
 
     async def scenario():
         try:
