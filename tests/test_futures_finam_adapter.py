@@ -44,6 +44,8 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.symbol == "SI-3.27@RTSX"
     assert spec.price_tick == Decimal("1")
     assert spec.contract_size == Decimal("1000")
+    assert spec.contract_size_source == "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE"
+    assert spec.has_verified_contract_size
     assert spec.initial_margin_long == Decimal("12000")
     assert spec.initial_margin_short == Decimal("12500")
     assert spec.expiration_date == date(2027, 3, 18)
@@ -54,6 +56,15 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.price_cost_source == "FINAM_GET_ASSET_PRICE_COST"
     assert spec.has_verified_price_cost
     assert spec.has_complete_pnl_spec
+
+
+def test_missing_contract_size_is_retained_as_unverified_not_invented():
+    asset = valid_asset(future_details={"expiration_date": "2027-03-18T00:00:00Z"})
+    spec = parse_finam_futures_contract(asset, valid_params())
+    assert spec is not None
+    assert spec.contract_size is None
+    assert spec.contract_size_source == "unknown"
+    assert not spec.has_verified_contract_size
 
 
 def test_parse_non_future_returns_none():
