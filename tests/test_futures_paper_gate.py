@@ -15,11 +15,11 @@ from futures.paper_gate import (
 def make_contract(**overrides):
     values = dict(
         symbol="Si-3.27",
-        exchange="MOEX",
+        exchange="RTSX",
         currency="RUB",
         price_tick=Decimal("1"),
         tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL_SPEC",
+        tick_value_source="FINAM_OFFICIAL_SPEC",
         quantity_step=1,
         minimum_quantity=1,
         initial_margin_long=Decimal("12000"),
