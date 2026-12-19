@@ -135,7 +135,7 @@ def finam_schedule_to_calendar_profile(
         # Do not use substring matching or a permissive default. Finam sends
         # the session class as a string; only this exact allowlist is accepted.
         # Opening auctions, clearing, closed and unknown phases stay excluded.
-        if session_type not in MOEX_TRADING_SESSION_TYPES:
+        if session_type not in FINAM_TRADING_SESSION_TYPES:
             excluded_session_types[session_type] = (
                 excluded_session_types.get(session_type, 0) + 1
             )
@@ -162,7 +162,7 @@ def finam_schedule_to_calendar_profile(
         "timezone": timezone_name,
         "source": "FINAM_ASSET_SCHEDULE",
         "verified": True,
-        "session_type_policy": "MOEX_TRADING_SESSION_TYPES_V1",
+        "session_type_policy": "FINAM_TRADING_SESSION_TYPES_V1",
         "weekly_sessions": {},
         "holidays": [],
         "special_sessions": dated_sessions,
