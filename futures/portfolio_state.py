@@ -411,14 +411,19 @@ class FuturesPaperStateStore:
             db.execute("BEGIN IMMEDIATE")
             existing = db.execute("SELECT * FROM fills WHERE fill_id=?", (fill_id,)).fetchone()
             if existing:
-                expected = (
-                    order_id, contract_symbol, side, quantity, str(fill_price), str(fill_fee)
-                )
-                stored = (
+                stored_identity = (
                     existing["order_id"], existing["symbol"], existing["side"],
-                    int(existing["quantity"]), existing["price"], existing["fee"],
+                    int(existing["quantity"]),
                 )
-                if stored != expected:
+                expected_identity = (order_id, contract_symbol, side, quantity)
+                try:
+                    same_amounts = (
+                        Decimal(existing["price"]) == fill_price
+                        and Decimal(existing["fee"]) == fill_fee
+                    )
+                except (InvalidOperation, TypeError, ValueError):
+                    same_amounts = False
+                if stored_identity != expected_identity or not same_amounts:
                     raise FuturesPaperStateError("fill_id already exists with different fill data")
                 row = db.execute("SELECT * FROM positions WHERE symbol=?", (contract_symbol,)).fetchone()
                 db.commit()
