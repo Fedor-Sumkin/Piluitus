@@ -2,7 +2,7 @@
 
 Updated: 2026-12-17  
 Active branch: `futures`  
-Purpose: dedicated Finam/MOEX futures scalping agent with local PAPER execution; LIVE order routing remains disabled.
+Purpose: dedicated Finam-only futures scalping agent with local PAPER execution; MOEX/ISS is not a Futures runtime dependency and LIVE order routing remains disabled.
 
 ## Verified baseline
 
@@ -95,7 +95,7 @@ The smoke selector uses whole small critical modules plus selected high-risk cas
 - `FINAM_ACCOUNT_ID` is optional and empty by default. The runtime first discovers the authorized account IDs from token session details and selects only an unambiguous account matching the configured production/demo mode. Only when multiple eligible accounts cannot be resolved should an account ID be placed in the ignored `config/settings.local.json`, not in `.env`.
 - The duplicate legacy `FINAM_DEMO` setting was removed. Compatibility consumers now derive their value from `FUTURES_FINAM_DEMO`, avoiding conflicting demo/production modes.
 - `FUTURES_SESSIONS` is intentionally empty: exact per-contract trading calendars are fetched from Finam's asset-schedule endpoint during startup and refreshed automatically. Static calendars would become stale.
-- `FUTURES_ORDER_FLOW_UNITS` is intentionally empty: after contract discovery, runtime builds contract-specific tick metadata dynamically. For the explicitly configured PAPER contracts, it may create a **provisional 1:1** book/trade-size conversion only when the exact symbol, contract economics, margin and execution/exit profiles pass their gates. This is a calibration assumption, not a confirmed Finam WebSocket unit mapping; the dashboard must show it as a warning until reconciled.
+- `FUTURES_ORDER_FLOW_UNITS` is intentionally empty. Raw Finam order-book/trade sizes remain provider-native and unverified; provisional assumptions may be used for Research diagnostics only. They are never promoted to contract units for PAPER without `CONTROLLED_RECONCILIATION` evidence.
 - The market-data queue enqueue timeout is now explicit at `queue_put_timeout_sec=1.0`. The unused `FINAM_METADATA_REQUEST_INTERVAL_SEC` setting was removed; the active catalog and session refresh periods are the explicit values under `FUTURES_MARKET_DATA`.
 
 ## Futures market-data reliability — package 1
@@ -150,15 +150,15 @@ Conditional completion: code and CI are complete. A read-only check against the 
 ## Contract metadata, trading sessions and execution economics — package 3
 
 Implementation:
-- Contract discovery remains Futures-only and requires exact `SYMBOL@RTSX` identities. Finam `GetAsset` / `GetAssetParams` supply instrument and account-specific trading facts; MOEX ISS `RFUD` supplies the exchange-side price step, tick value, last-trading/expiry dates and published FORTS fee fields.
+- Contract discovery is Finam-only and requires exact `SYMBOL@RTSX` identities. Finam `GetAsset` / `GetAssetParams` are the sole metadata source for the fields they actually expose: price step, price cost, contract size, expiry, tradability and account-specific initial margin. Missing or ambiguous fields remain unknown; no MOEX ISS/reference enrichment is permitted.
 - Contract readiness blocks missing or conflicting price tick / tick value, variable tick bands without a verified price-cost conversion, quantity step, long/short initial margin, tradability, expiry or last-trade date. Entry economics applies the configured near-expiry exclusion window (five calendar days by default).
-- Exchange fee schedules are produced only from the exact contract's MOEX ISS data. For conservative PAPER estimates the greater of `BUYSELLFEE` and `SCALPERFEE` is charged on each simulated side; negotiated and contract-exercise fees are retained separately and are not substituted for ordinary market fills.
-- The configured Finam `Стратег` broker commission is `0.0001` (0.01%) of turnover in RUB. It is calculated as trade price × Finam `price_cost` × filled contracts × tariff rate; sizing estimates include both sides, stop distance and slippage. PAPER blocks when price_cost or a verified exchange fee schedule is missing.
+- No exchange-fee schedule is currently inferred or populated from an external exchange source. The Finam `Стратег` broker tariff alone does not prove that exchange fees are zero or included. PAPER remains blocked until the complete applicable fee model is explicitly confirmed and configured per contract.
+- The user-provided Finam `Стратег` broker commission is `0.0001` (0.01%) of turnover in RUB. It is a broker-fee component, separate from any exchange fees. PAPER blocks when the verified price-cost conversion or complete applicable fee model is missing.
 - Trading calendars are downloaded from authenticated Finam `GET /v1/assets/{symbol}/schedule` for each exact instrument. No generic MOEX hours are hardcoded. Only sessions explicitly marked `TRADE` can open the PAPER entry gate; `AUCTION`, `CLEARING` and unknown session types are excluded and counted in diagnostics. A missing session type or a response without a `TRADE` interval blocks that contract. The source timestamps must be timezone-aware and are normalized to `Europe/Moscow`.
 - Entry pipeline and exit manager both resolve the exact contract calendar; unknown and closed windows do not produce simulated fills. Schedule refresh is periodic and stale Finam schedules are removed on refresh failure.
 
 Exchange-calendar context:
-- MOEX announced that from **14 July 2026** FORTS weekday trading spans **06:50–23:50 Moscow time**, with a 10-minute opening auction and morning, main and evening trading periods. This is a market-wide timetable, not a substitute for each contract's Finam schedule and is deliberately not copied into runtime constants.
+- Trading sessions, including any weekend/special sessions, are accepted only from the exact contract's authenticated Finam schedule. No market-wide timetable or weekday/weekend assumption is copied into runtime constants.
 
 Verification:
 - Added regression coverage for mixed TRADE / non-TRADE schedules, absent session types, no-trade schedules and runtime exclusion diagnostics.
@@ -167,7 +167,7 @@ Verification:
 - Smoke suite: **368 passed, 781 deselected, 1 warning in 15.66 seconds**.
 - Dependency consistency and Futures runtime compilation passed.
 - The temporary push trigger for full regression has been removed. Normal pushes again run smoke only; full regression remains on PR, manual dispatch and nightly.
-- Actual live Finam schedule payloads, selected contract metadata, account tariff and current MOEX ISS values still require operator verification on **18 December 2026**. No live order route is enabled.
+- Actual live Finam schedule payloads, selected contract metadata, market-data unit semantics and the complete fee model still require operator verification. No live order route is enabled.
 
 Conditional completion: implementation is complete once CI is green; live contract/session/fee acceptance remains pending the connected Finam check on 18 December 2026.
 
@@ -224,7 +224,7 @@ Conditional completion: soak harness changes are ready after CI is green. The re
 
 1. On 18 December 2026, verify package 1 against a live Finam feed: book/trade freshness, exact subscriptions and recovery after a stale/rejected book.
 2. Verify package 2 with a read-only snapshot from the selected Finam account: exact `SYMBOL@MIC`, Futures allowlist, exclusion counts, mismatch history and proof that the PAPER ledger remains unchanged.
-3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, MOEX ISS fees, side-specific margin and the active `Стратег` tariff.
+3. Verify package 3 on the connected Finam account: contract specs, `TRADE` schedule types, side-specific margin, market-data unit semantics and the complete fee model including the active `Стратег` tariff.
 4. Review the final readiness status on the connected workstation; confirm one or more exact contracts reach `READY_FOR_EXPLICIT_START`, with no unreviewed blockers.
 5. Run the operational two-hour PAPER soak only after the live feed/account/contract acceptance gates pass; review the persisted five-second samples, per-contract feed integrity, event-delivery, queue, worker and ledger diagnostics.
 
@@ -274,3 +274,12 @@ Operational caveats:
 - Live Finam checks and the actual two-hour PAPER soak remain separate workstation steps.
 
 - No HTTP `/api/v1/futures/paper/start` endpoint is exposed. PAPER activation is controlled by automatic readiness/warm-up; the operator can stop it to pause automatic restart.
+
+
+## Finam-only migration — 19 December 2026
+
+- The Futures runtime no longer calls MOEX ISS, reads MOEX reference tables or enriches contracts with external exchange fee schedules. Finam is the only market-data, instrument-metadata and session-schedule provider.
+- Removed the unreachable legacy MOEX/ISS enrichment block from `exchange/finam_asset_metadata.py`; contract discovery now returns the normalized Finam `GetAsset` / `GetAssetParams` result directly.
+- Renamed the Finam session-type allowlist and policy identifier to Finam-native names. Exact provider labels remain allowlisted; auctions, clearing, closed and unknown phases remain excluded.
+- Finam WebSocket `OrderBook` / `Trade` size units remain unverified. Raw values are retained for Research diagnostics only; PAPER requires controlled Finam-specific reconciliation.
+- Broker commission `Стратег` (0.01% turnover) remains distinct from exchange fees. Since the complete fee model is not confirmed, PAPER readiness must remain blocked.
