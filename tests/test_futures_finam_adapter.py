@@ -95,9 +95,8 @@ def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     assert spec.is_tradable is False
 
 
-def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(monkeypatch):
+def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account():
     import asyncio
-
     from finam_client import FinamBrokerClient
 
     client = FinamBrokerClient(token="unit-test-token")
@@ -106,106 +105,35 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(mon
 
     async def get_assets():
         return [
-            {
-                "type": "FUTURE",
-                "ticker": "SIH7",
-                "name": "Si-3.27",
-                "mic": "RTSX",
-                "symbol": "SIH7@RTSX",
-            },
-            {
-                "type": "STOCK",
-                "ticker": "SBER",
-                "mic": "MISX",
-                "symbol": "SBER@MISX",
-            },
+            {"type": "FUTURE", "ticker": "SIH7", "name": "Si-3.27", "mic": "RTSX", "symbol": "SIH7@RTSX"},
+            {"type": "STOCK", "ticker": "SBER", "mic": "MISX", "symbol": "SBER@MISX"},
         ]
 
     async def get_asset(symbol, account_id=None):
-        assert symbol == "SIH7@RTSX"
-        assert account_id == "READONLY-ACCOUNT"
+        assert symbol == "SIH7@RTSX" and account_id == "READONLY-ACCOUNT"
         return valid_asset()
 
     async def get_asset_params(symbol, account_id=None):
-        assert symbol == "SIH7@RTSX"
-        assert account_id == "READONLY-ACCOUNT"
+        assert symbol == "SIH7@RTSX" and account_id == "READONLY-ACCOUNT"
         return valid_params()
 
     client.get_assets = get_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
-
-    async def moex_metadata(symbol):
-        assert symbol == "SiH7"
-        return {
-            "symbol": "SI-3.27",
-            "price_tick": Decimal("1"),
-            "last_trade_date": "2027-03-18",
-            "expiration_date": "2027-03-19",
-            "metadata_source": "MOEX_ISS_FORTS_RFUD",
-        }
-
-    monkeypatch.setattr(
-        "futures.moex_iss.fetch_moex_futures_security", moex_metadata
-    )
     specs = asyncio.run(client.get_futures_contract_specs())
+
     assert len(specs) == 1
-    assert specs[0].symbol == "SI-3.27@RTSX"
-    assert specs[0].last_trade_date == date(2027, 3, 18)
-    assert specs[0].expiration_date == date(2027, 3, 19)
-    assert specs[0].is_tradable is True
-    assert specs[0].tick_value == Decimal("1")
-    assert specs[0].tick_value_source == "MOEX_OFFICIAL_FX_FUTURES_PARAMETERS"
-    diagnostics = client._futures_contract_discovery_diagnostics
-    assert diagnostics["moex_iss_lookup"]["iss_attempted"] == 1
-    assert diagnostics["moex_iss_lookup"]["iss_resolved"] == 1
-    assert diagnostics["moex_iss_lookup"]["reviewed_reference_matched"] == 1
-    counts = diagnostics["verified_spec_counts"]
+    spec = specs[0]
+    assert spec.symbol == "SI-3.27@RTSX"
+    assert spec.last_trade_date is None
+    assert spec.expiration_date == date(2027, 3, 18)
+    assert spec.is_tradable is True
+    assert spec.tick_value == Decimal("1")
+    assert spec.tick_value_source == "FINAM_GET_ASSET_PRICE_COST"
+    counts = client._futures_contract_discovery_diagnostics["verified_spec_counts"]
     assert counts["price_tick"] == 1
-    assert counts["tick_value"] == 1
-    assert counts["complete_pnl_spec"] == 1
-    assert counts["contract_size"] == 1
-    assert counts["long_initial_margin"] == 1
-    assert counts["short_initial_margin"] == 1
+    assert counts["price_cost"] == 1
     assert counts["complete_margin"] == 1
-    assert counts["quantity_step"] == 1
-    assert counts["tradable"] == 1
-    assert counts["price_tick_cross_checked"] == 1
-    assert counts["paper_metadata_ready"] == 1
-
-
-def test_moex_reference_only_contains_explicitly_supported_futures():
-    from futures.moex_reference import get_moex_contract_reference
-
-    si = get_moex_contract_reference("SIH7")
-    eu = get_moex_contract_reference("EUZ6")
-    cr = get_moex_contract_reference("CRZ6")
-    cny_perpetual = get_moex_contract_reference("CNYRUBF")
-    eur_perpetual = get_moex_contract_reference("EURRUBF")
-    usd_perpetual = get_moex_contract_reference("USDRUBF")
-    sber_perpetual = get_moex_contract_reference("SBERF")
-    gazp_perpetual = get_moex_contract_reference("GAZPF")
-    imoexf = get_moex_contract_reference("IMOEXF")
-
-    for reference in (si, eu, cr, cny_perpetual, eur_perpetual, usd_perpetual, sber_perpetual, gazp_perpetual, imoexf):
-        assert reference is not None
-    assert si["tick_value"] == Decimal("1")
-    assert si["contract_size"] == Decimal("1000")
-    assert eu["price_tick"] == Decimal("1")
-    assert eu["tick_value"] == Decimal("1")
-    assert cr["price_tick"] == Decimal("0.001")
-    assert cr["tick_value"] == Decimal("1")
-    assert cr["contract_size"] == Decimal("1000")
-    assert cny_perpetual["tick_value"] == Decimal("1")
-    assert eur_perpetual["tick_value"] == Decimal("10")
-    assert usd_perpetual["tick_value"] == Decimal("10")
-    assert sber_perpetual["contract_size"] == Decimal("100")
-    assert gazp_perpetual["tick_value"] == Decimal("1")
-    assert imoexf["price_tick"] == Decimal("0.5")
-    assert imoexf["tick_value"] == Decimal("5")
-    assert imoexf["is_perpetual"] is True
-    assert get_moex_contract_reference("UNKNOWNZ6") is None
-
 
 
 def test_get_all_assets_reads_active_paginated_catalog(monkeypatch):
@@ -341,18 +269,10 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     async def get_asset_params(symbol, account_id=None):
         return valid_params()
 
-    async def moex_metadata(symbol):
-        return {
-            "symbol": symbol, "price_tick": Decimal("1"),
-            "last_trade_date": "2027-03-18",
-            "metadata_source": "MOEX_ISS_FORTS_RFUD",
-        }
-
     client.get_assets = get_assets
     client.get_all_assets = get_all_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
-    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
 
     specs = asyncio.run(client.get_futures_contract_specs())
     assert len(specs) == 1
@@ -362,20 +282,6 @@ def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     assert diagnostics["future_candidate_count"] == 1
     assert diagnostics["status"] == "PARTIAL_CATALOG"
     assert "FINAM_ASSET_CATALOG_PAGINATION_TRUNCATED" in diagnostics["reasons"]
-
-def test_moex_iss_symbol_restores_canonical_currency_contract_case():
-    from futures.moex_iss import canonical_moex_futures_secid
-
-    assert canonical_moex_futures_secid("SIH7") == "SiH7"
-    assert canonical_moex_futures_secid("EUZ6") == "EuZ6"
-    assert canonical_moex_futures_secid("CRZ6") == "CRZ6"
-    assert canonical_moex_futures_secid("RIZ6") == "RIZ6"
-    assert canonical_moex_futures_secid("MMZ6") == "MMZ6"
-    assert canonical_moex_futures_secid("SI-3.27") == ""
-    assert canonical_moex_futures_secid("EU-12.26") == ""
-
-
-
 
 def test_finam_adapter_parses_fixed_price_tick_without_bands():
     from futures.finam_adapter import parse_finam_futures_contract
@@ -762,59 +668,6 @@ def test_finam_adapter_builds_symbol_only_from_explicit_ticker_and_mic():
 
 
 
-def test_tick_value_sources_reject_finam_exchange_and_reference_disagreement():
-    from futures.finam_adapter import tick_value_sources_conflict
-
-    assert not tick_value_sources_conflict(
-        Decimal("1"), Decimal("1"), Decimal("1")
-    )
-    assert tick_value_sources_conflict(
-        Decimal("2"), Decimal("1"), Decimal("1")
-    )
-    assert tick_value_sources_conflict(
-        Decimal("1"), Decimal("2"), Decimal("1")
-    )
-    assert tick_value_sources_conflict(
-        None, Decimal("2"), Decimal("1")
-    )
-
-
-def test_tick_value_sources_do_not_compare_fixed_values_to_variable_tick_ladders():
-    from futures.finam_adapter import tick_value_sources_conflict
-
-    assert not tick_value_sources_conflict(
-        Decimal("1"), Decimal("2"), Decimal("3"), variable_tick=True
-    )
-    assert not tick_value_sources_conflict(
-        None, None, None, variable_tick=False
-    )
-
-
-
-def test_tick_value_sources_ignore_only_insignificant_decimal_representation_noise():
-    from futures.finam_adapter import tick_value_sources_conflict
-
-    finam_rounding_noise = Decimal("1.0000000000000002")
-    reference_value = Decimal("1")
-
-    assert not tick_value_sources_conflict(
-        finam_rounding_noise, None, reference_value
-    )
-    assert not tick_value_sources_conflict(
-        None, finam_rounding_noise, reference_value
-    )
-    assert not tick_value_sources_conflict(
-        finam_rounding_noise, reference_value, reference_value
-    )
-    assert tick_value_sources_conflict(
-        Decimal("1.0000000001"), None, reference_value
-    )
-    assert tick_value_sources_conflict(
-        None, Decimal("1.0000000001"), reference_value
-    )
-
-
-
 def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_reference():
     from futures.contracts import FuturesContractSpec
     from futures.contract_registry import FuturesContractRegistry
@@ -831,7 +684,7 @@ def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_refere
         expiration_date=date(2027, 3, 18),
         last_trade_date=date(2027, 3, 18),
         is_tradable=False,
-        metadata_source="FINAM+MOEX_ISS_FORTS_RFUD",
+        metadata_source="FINAM_GET_ASSET+FINAM_GET_ASSET_PARAMS",
         metadata_conflicts=("TICK_VALUE_SOURCE_CONFLICT",),
     )
     registry = FuturesContractRegistry()
@@ -842,9 +695,8 @@ def test_tick_value_conflict_is_a_readiness_blocker_even_without_reviewed_refere
 
 
 
-def test_futures_discovery_diagnostics_report_partial_enrichment_and_conflicts(monkeypatch):
+def test_futures_discovery_diagnostics_report_partial_enrichment_without_external_metadata(monkeypatch):
     import asyncio
-    from decimal import Decimal
     from finam_client import FinamBrokerClient
 
     client = FinamBrokerClient(token="test-token")
@@ -865,36 +717,22 @@ def test_futures_discovery_diagnostics_report_partial_enrichment_and_conflicts(m
     async def get_asset_params(symbol, account_id=None):
         return valid_params()
 
-    async def moex_metadata(symbol):
-        assert symbol == "TEST"
-        return {
-            "symbol": "TEST",
-            "price_tick": Decimal("2"),
-            "tick_value": Decimal("1"),
-            "last_trade_date": "2027-03-18",
-            "expiration_date": "2027-03-19",
-            "metadata_source": "MOEX_ISS_FORTS_RFUD",
-        }
-
     client.get_assets = get_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
-    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
-
     specs = asyncio.run(client.get_futures_contract_specs())
     diagnostics = client._futures_contract_discovery_diagnostics
 
     assert len(specs) == 1
+    assert specs[0].symbol == "TEST@RTSX"
     assert diagnostics["status"] == "PARTIAL_METADATA"
     assert diagnostics["skipped_counts"] == {"ENRICHMENT_EXCEPTION:RuntimeError": 1}
     assert {"symbol": "FAIL@RTSX", "reason": "ENRICHMENT_EXCEPTION:RuntimeError"} in diagnostics["skipped"]
-    assert diagnostics["metadata_conflict_counts"] == {"PRICE_TICK_SOURCE_CONFLICT": 1}
-    assert diagnostics["metadata_conflicted_count"] == 1
-    assert diagnostics["metadata_conflicts"] == [{
-        "symbol": "TEST@RTSX",
-        "reasons": ["PRICE_TICK_SOURCE_CONFLICT"],
-    }]
+    assert diagnostics["metadata_conflict_counts"] == {}
+    assert diagnostics["metadata_conflicted_count"] == 0
+    assert diagnostics["metadata_conflicts"] == []
     assert diagnostics["metadata_source_counts"]
+
 
 def test_futures_finam_client_does_not_inherit_legacy_equity_stream_mixin():
     from exchange.finam_client import FinamBrokerClient
@@ -958,23 +796,12 @@ def test_futures_discovery_uses_full_active_catalog_after_primary_assets_http_50
         assert account_id == "READONLY-ACCOUNT"
         return valid_params()
 
-    async def moex_metadata(symbol):
-        return {
-            "symbol": symbol,
-            "price_tick": Decimal("1"),
-            "last_trade_date": "2027-03-18",
-            "metadata_source": "MOEX_ISS_FORTS_RFUD",
-        }
-
     monkeypatch.setattr(
         "exchange.finam_asset_metadata.httpx.AsyncClient", AsyncClient
     )
     client.get_all_assets = get_all_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
-    monkeypatch.setattr(
-        "futures.moex_iss.fetch_moex_futures_security", moex_metadata
-    )
 
     specs = asyncio.run(client.get_futures_contract_specs())
 
