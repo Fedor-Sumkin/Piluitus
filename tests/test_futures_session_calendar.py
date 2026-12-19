@@ -7,7 +7,7 @@ from futures.session_calendar import FuturesSessionCalendar
 def _profile(**changes):
     value = {
         "timezone": "Europe/Moscow",
-        "source": "MOEX_OFFICIAL_SCHEDULE",
+        "source": "FINAM_ASSET_SCHEDULE",
         "verified": True,
         "weekly_sessions": {
             "0": [{"start": "10:00", "end": "18:50"}, {"start": "19:00", "end": "03:50", "end_day_offset": 1}],
