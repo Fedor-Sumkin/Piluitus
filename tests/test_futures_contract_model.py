@@ -80,7 +80,7 @@ def test_entry_is_blocked_without_expiry_margin_or_tradeability():
         make_spec(is_tradable=False), today=date(2026, 12, 7)
     ) == (False, "CONTRACT_NOT_TRADABLE")
     assert validate_contract_for_entry(
-        make_spec(last_trade_date=None), today=date(2026, 12, 7)
+        make_spec(last_trade_date=None, expiration_date=None), today=date(2026, 12, 7)
     ) == (False, "CONTRACT_EXPIRY_UNCONFIRMED")
     assert validate_contract_for_entry(
         make_spec(initial_margin_long=None), today=date(2026, 12, 7)
