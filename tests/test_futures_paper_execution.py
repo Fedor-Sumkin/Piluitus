@@ -19,7 +19,7 @@ def make_spec(**overrides):
         currency="RUB",
         price_tick=Decimal("1"),
         tick_value=Decimal("1"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_TEST_VERIFIED_SPEC",
         quantity_step=1,
         minimum_quantity=1,
         initial_margin_long=Decimal("12000"),
@@ -349,3 +349,31 @@ def test_turnover_commission_requires_verified_price_cost():
             fee_per_contract="0", broker_commission_rate="0.0001",
             now_monotonic=10.1,
         )
+
+
+
+def test_passive_execution_charges_fixed_and_strateg_commission_once_per_filled_contract():
+    spec = make_spec(
+        price_cost=Decimal("10"),
+        price_cost_source="FINAM_GET_ASSET_PRICE_COST",
+    )
+    result = simulate_futures_passive_limit_fill(
+        spec=spec,
+        book=make_book(),
+        side="BUY",
+        quantity=3,
+        limit_price="99",
+        queue_ahead="1",
+        traded_volume_at_price="3",
+        fee_per_contract="2",
+        broker_commission_rate="0.0001",
+        now_monotonic=10.1,
+    )
+
+    # Two contracts fill: fixed exchange fee 2 RUB + 0.099 RUB
+    # turnover commission per contract. No fee is charged for the unfilled unit.
+    assert result.status == "PARTIAL"
+    assert result.filled_quantity == 2
+    assert result.remaining_quantity == 1
+    assert result.fills[0].fee == Decimal("4.0198")
+    assert result.total_fee == Decimal("4.0198")
