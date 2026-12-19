@@ -3,7 +3,7 @@
 **Working branch:** `futures`  
 **Execution policy:** local PAPER simulator only; live broker-order routing stays disabled.
 
-> **Historical-plan note:** MOEX ISS/reference enrichment mentioned in early stages below describes a superseded design proposal, not the current runtime. Since the Finam-only migration on 19 December 2026, Finam Trade API is the sole source for Futures market data, instrument metadata and contract session schedules. No MOEX ISS or MOEX reference request is part of the current Futures application.
+> **Historical-plan note:** MOEX ISS/reference enrichment and statements in early stages that PAPER has no automatic startup describe superseded designs, not the current runtime. Since the Finam-only migration on 19 December 2026, Finam Trade API is the sole source for Futures market data, instrument metadata and contract session schedules. The current runtime may start the local PAPER worker automatically only after every readiness gate and strategy warm-up pass; it never enables broker order routing. No MOEX ISS or MOEX reference request is part of the current Futures application.
 
 ## Design boundary
 
