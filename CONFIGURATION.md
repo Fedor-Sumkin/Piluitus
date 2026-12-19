@@ -44,7 +44,7 @@
 
 The initial Futures PAPER discovery universe is restricted by
 `FUTURES_PAPER.allowed_mics` in `config/settings.json`, defaulting to Finam
-MIC `RTSX` (MOEX derivatives). The full Finam active-asset directory may contain
+Finam MIC `RTSX` (the provider's identifier for the selected derivatives market). The full Finam active-asset directory may contain
 tens of thousands of instruments from unrelated venues; contracts with other
 MICs (for example `XNYM`) are counted in diagnostics but are not enriched
 through per-contract REST calls. Finam's official guide uses `SBERF@RTSX` as
@@ -58,9 +58,12 @@ separately every five minutes.
 
 ## Futures PAPER risk policy
 
-В `config/settings.json` добавлен отдельный объект `FUTURES_PAPER`. Он
-по умолчанию выключен (`enabled: false`). Это независимый переключатель
-Research Shadow → локальный PAPER симулятор; он не включает реальные заявки.
+`FUTURES_PAPER.enabled` в текущем `config/settings.json` установлен в
+`true`; `FUTURES_MARKET_DATA.automatic_start` и `auto_start_paper` также
+включены. Это разрешает runtime автоматически проверять готовность и запускать
+локальный PAPER worker после прогрева стратегии, но не обходит ни один
+readiness gate и не включает реальные заявки. При старте процесса worker
+остаётся disarmed, пока не выполнены все проверки.
 
 Перед разрешением PAPER необходимо заполнить стартовый капитал, риск на сделку,
 дневной лимит убытка, лимит маржи, максимальное число подряд убыточных сделок,
@@ -86,18 +89,20 @@ Research Shadow → локальный PAPER симулятор; он не вк�
 
 Даже при включённой политике это остаётся только локальной PAPER-симуляцией:
 Finam не получает заявок, а брокерский счёт не смешивается с PAPER-портфелем.
-Основной runtime приложения по-прежнему не запускает фьючерсные PAPER-сделки
-автоматически. Для активации политики нужны подтверждённые тарифы и заполнение
-всех обязательных значений; пока объект выключен, входы гарантированно
-блокируются.
+После подключения к Finam runtime автоматически проходит discovery,
+проверяет метаданные, точный торговый календарь, комиссии, единицы Order Flow,
+свежесть потока, целостность ledger и прогрев стратегии. Только после
+успешного прохождения всех обязательных проверок он запускает локальный
+worker. Любой неизвестный или неподтверждённый обязательный параметр блокирует
+PAPER; текущие пустые fee/unit/calendar mappings не следует обходить вручную.
 
 
 ## Futures exchange session calendars
 
-`FUTURES_SESSIONS` is an exact-contract-symbol mapping and is empty by
-default. A contract cannot pass Futures PAPER readiness without its own
-verified profile. Never copy a schedule to another contract unless the
-exchange's instrument schedule confirms it.
+`FUTURES_SESSIONS` is an optional exact-contract-symbol configuration map.
+The runtime also refreshes dated schedules from the authenticated Finam
+schedule endpoint for each exact instrument. No schedule is copied between
+contracts or inferred from another provider.
 
 Each profile requires `timezone`, a non-empty `source`, boolean `verified`,
 and `weekly_sessions` keyed by weekday (Monday=0 … Sunday=6). Each session
@@ -107,15 +112,18 @@ contains `start`, `end` in local `HH:MM` and optional
 `special_sessions` replaces that weekday's schedule for the exact date; an
 empty list means closed.
 
-The calendar resolves only explicitly configured exact contract symbols.
-Missing, malformed or unverified schedules fail closed. No MOEX hours,
-holidays, early closes or session rollover are inferred by the application.
+Calendar resolution is exact-symbol scoped. Missing, malformed, stale or
+unrecognized Finam schedule data fails closed. Session types are not inferred
+from weekday templates or from any external exchange timetable; only explicitly
+accepted Finam trading intervals may open the entry gate.
 
 
 ### Futures PAPER execution profiles
 
-`FUTURES_PAPER.execution_profiles` is an exact qualified-contract-symbol map
-and is empty by default. Each enabled contract requires a profile with:
+`FUTURES_PAPER.execution_profiles` is an exact qualified-contract-symbol map.
+The checked-in settings currently contain provisional calibration entries for
+selected contracts; they are not verified exchange facts. Each enabled contract
+requires an exact-symbol profile with:
 `stop_distance_ticks` (positive integer), `slippage_ticks_per_side`
 (non-negative explicit value), a non-empty `source`, and `verified: true`.
 These are operator-confirmed PAPER model assumptions, not exchange facts.
@@ -124,8 +132,10 @@ Missing or unverified profiles block arming and starting the worker.
 
 ### Futures PAPER exit profiles
 
-`FUTURES_PAPER.exit_profiles` is an exact qualified-contract-symbol map and
-is empty by default. Each enabled contract requires a verified source, a stop
+`FUTURES_PAPER.exit_profiles` is an exact qualified-contract-symbol map.
+The checked-in entries are explicitly provisional and must remain visible as
+calibration assumptions. Each selected contract requires a matching exit
+profile with a source and a stop
 distance identical to its entry execution profile, take-profit R, breakeven
 activation/buffer, trailing activation/distance, partial-profit activation and
 fraction, and an exit retry interval. Missing or unverified profiles block
@@ -154,8 +164,9 @@ diagnostics; these warnings do not fabricate fills or send broker orders.
 
 ## Futures PAPER continuous soak acceptance test
 
-The Futures console exposes a separate **Start 2-hour control** action after
-the operator has manually started PAPER. The default parameters are stored in
+The Futures console exposes a separate **Start 2-hour control** action once
+the local PAPER worker is running. The worker starts automatically only after
+the Finam readiness gates and strategy warm-up pass. The default parameters are stored in
 `FUTURES_MARKET_DATA`:
 
 - `paper_soak_duration_sec`: continuous run duration, default `7200`.
@@ -180,22 +191,28 @@ numbers or another authoritative gap-detection field.
 ## Автоматическое подключение Finam и сбор данных
 
 Для запуска изолированного Futures-приложения нужен только `FINAM_TOKEN`
-в `.env`. Пароль от личного кабинета Finam не требуется. `REDIS_PASSWORD`
-не требуется для работы Futures; Redis-параметры оставлены только как
-необязательная совместимость старых компонентов репозитория.
+в корневом `.env`. Пароль от личного кабинета Finam и Redis не требуются.
 
-При запуске приложение автоматически подключается к Finam, получает JWT,
-обновляет каталог и спецификации контрактов через Finam и MOEX ISS и запускает
-read-only потоки `ORDER_BOOK` и `INSTRUMENT_TRADES` для максимум 15
-подтверждённых торгуемых RTSX-контрактов (ближайший активный срок по каждому
-базовому инструменту). Каталог и спецификации обновляются раз в 6 часов; точное расписание Finam — раз в 5 минут; WebSocket и авторизация переподключаются автоматически.
+При запуске приложение авторизуется в Finam, обновляет каталог и спецификации
+только по Finam Trade API, получает точные расписания Finam и запускает
+read-only потоки `ORDER_BOOK` и `INSTRUMENT_TRADES` для выбранных
+подтверждённых торгуемых RTSX-контрактов (не более 15). Каталог/спецификации
+обновляются раз в 6 часов, расписания — раз в 5 минут; WebSocket и JWT
+переподключаются автоматически. Запросов к MOEX ISS или MOEX reference нет.
 
-PAPER не запускается автоматически. Неизвестная стоимость тика, единицы
-объёма, комиссии или профили исполнения/выхода не подменяются предположениями
-и продолжают блокировать PAPER. Журнал `data/futures/futures.log` хранится
-ротационно (15 MiB на файл); дополнительные данные объёма — в
-`data/futures/volume_diagnostics.sqlite3`. Для анализа отправляйте эти файлы,
-но никогда не отправляйте `.env` или токен.
+`auto_start_paper` включён, но означает автоматическую проверку готовности,
+а не безусловный запуск. PAPER worker запускается только после проверки
+точных спецификаций, маржи, полного тарифа, Finam-календаря, подтверждённых
+единиц book/trade, свежести потока, целостности SQLite ledger и прогрева
+стратегии. Пока любое обязательное поле отсутствует или не подтверждено,
+PAPER остаётся заблокированным. Все simulated orders/fills хранятся локально;
+Finam не получает торговых заявок.
+
+Все оперативные логи и Research journal находятся в `logs/futures/`.
+TXT, JSONL и каждый новый SQLite shard ограничены 10 MiB. Состояние локального
+PAPER ledger находится отдельно в `data/futures/paper_state.sqlite3`.
+Для анализа передавайте файлы из `logs/futures/` и только при необходимости
+отдельную копию PAPER state DB; никогда не передавайте `.env`, JWT или токен.
 
 
 Redis не требуется для запуска Futures-приложения. Параметры Redis не размещаются в `config/settings.json` и не должны добавляться в `.env` для Futures. Они оставлены только как необязательные значения по умолчанию для отложенного Telegram/legacy storage контура.

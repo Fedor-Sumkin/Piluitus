@@ -103,9 +103,10 @@ price × verified price_cost × filled contracts × 0.0001. Entry and exit execu
 independently. A verified price_cost is required; contracts without it cannot be PAPER-ready
 under a percentage-turnover tariff.
 
-The fees map remains a separate, exact-symbol schedule for MOEX/exchange charges. No MOEX rate
-is inferred from the Finam tariff. Until the official exchange charge for each selected contract
-is verified, PAPER readiness remains blocked and no profitability estimate is reported as net of
+The fees map remains a separate, exact-symbol schedule for exchange-side charges.
+The Finam broker tariff does not establish that exchange fees are zero or included.
+Until every applicable exchange-side charge for each selected contract is verified,
+PAPER readiness remains blocked and no profitability estimate is reported as net of
 all costs.
 
 The PAPER portfolio headline balance is starting equity plus PnL from completed trade cycles.

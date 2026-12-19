@@ -283,3 +283,23 @@ Operational caveats:
 - Renamed the Finam session-type allowlist and policy identifier to Finam-native names. Exact provider labels remain allowlisted; auctions, clearing, closed and unknown phases remain excluded.
 - Finam WebSocket `OrderBook` / `Trade` size units remain unverified. Raw values are retained for Research diagnostics only; PAPER requires controlled Finam-specific reconciliation.
 - Broker commission `Стратег` (0.01% turnover) remains distinct from exchange fees. Since the complete fee model is not confirmed, PAPER readiness must remain blocked.
+
+
+## Ledger consistency, exit attribution and Finam unit evidence — 19 December 2026
+
+Implemented and verified on branch `futures`:
+
+- PAPER account balance, open positions, reserved margin and optional session-risk inputs can now be read through one immutable SQLite snapshot. The pipeline, coordinator, portfolio risk calculation and runtime dashboard use the same snapshot rather than mixing reads from opposite sides of a concurrent fill.
+- Position plus opening-fill cycle identity is reconstructed from the same SQLite transaction and is used by exit recovery.
+- Completed exit PnL is attributed to the exact closing fill joined to its local PAPER order and contract. The exit manager no longer derives a trade's PnL from a global account-PnL delta, which could include another contract's concurrent close.
+- Added a durable lookup index and schema audit for fill-to-order attribution; added concurrent-write, multi-contract PnL and crash-recovery regression cases.
+- Removed the permissive legacy config shortcut that accepted `FINAM_SUPPORT` / `BROKER_EXPORT` or converted `unknown` to `lots`. Only an explicit `lots` mapping with `CONTROLLED_RECONCILIATION` is accepted; raw or provisional feed values remain Research-only.
+- The CI-only asynchronous worker test now waits for observable worker completion rather than assuming Windows will schedule it within 10 ms. The production 5 ms execution-latency gate is unchanged.
+
+Verification:
+- CI #2330, run ID `50518621119`, commit `1170146ae0a63d433418c6b81a7d95a478ac903e`: **success** for both `fast-futures-checks` and `full-regression`.
+- Smoke suite: **465 passed, 759 deselected**, 2 dependency warnings.
+- Full non-legacy regression: **1,197 passed, 27 deselected, 91 subtests passed**, 2 dependency warnings.
+- Dependency consistency and Futures runtime compilation passed.
+
+Operational boundary unchanged: this CI result verifies code and tests, not the live Finam account, current contract metadata, exchange-fee schedule, volume-unit reconciliation or the real two-hour PAPER soak. Finam receives no PAPER orders; live routing remains disabled.

@@ -1,7 +1,9 @@
 # Piutilus Futures Scalping Modernization
 
 **Working branch:** `futures`  
-**Execution policy:** PAPER only until contract metadata, economics, execution simulation and risk checks pass.
+**Execution policy:** local PAPER simulator only; live broker-order routing stays disabled.
+
+> **Historical-plan note:** MOEX ISS/reference enrichment mentioned in early stages below describes a superseded design proposal, not the current runtime. Since the Finam-only migration on 19 December 2026, Finam Trade API is the sole source for Futures market data, instrument metadata and contract session schedules. No MOEX ISS or MOEX reference request is part of the current Futures application.
 
 ## Design boundary
 
@@ -193,14 +195,21 @@ The existing application already runs one FastAPI process, one lifespan, broker/
 
 ## Current implementation
 
-Stage 1 now includes the provider-neutral contract model, deterministic
-tick/PnL/margin functions, Finam catalog discovery and account-specific
-GetAsset/GetAssetParams enrichment, plus exact-symbol MOEX ISS RFUD enrichment for minimum tick and last trading day,
-and reviewed official MOEX reference parameters for Si, CNY and IMOEXF. For
-contracts outside this small allowlist, monetary tick value remains unknown and
-entry validation blocks trading. IMOEXF is represented as perpetual, so it does
-not receive a fabricated expiry date or automatic rollover. This work is not
-connected to order routing.
+The current Futures runtime is Finam-only. Contract discovery and available
+instrument economics come from authenticated Finam `GetAsset` /
+`GetAssetParams` responses; dated contract sessions come from the exact
+instrument's Finam schedule endpoint. Finam market-data streams supply the
+read-only order book and instrument trades. The application does not query
+MOEX ISS/reference data or infer missing tick value, contract size, margin,
+expiry, session or fee fields from another provider.
+
+Verified contract metadata and the complete applicable fee model remain
+mandatory for PAPER. Raw Finam order-book/trade sizes stay labelled as raw
+provider units until a contract-specific `CONTROLLED_RECONCILIATION` establishes
+both conversion scales. The user's Finam `Стратег` broker commission (0.01% of
+turnover) is distinct from exchange-side fees; an empty/unverified exchange-fee
+schedule blocks readiness. All PAPER fills remain in the local SQLite ledger;
+the Futures runtime does not send orders to Finam.
 
 
 ### Stage 7 — Finam quantity-unit verification checkpoint
