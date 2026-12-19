@@ -1109,7 +1109,7 @@ class FuturesRuntime:
             ),
         }
 
-    @staticmethod
+    @_serialize_finam_control_plane
     async def refresh_contracts(self) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
