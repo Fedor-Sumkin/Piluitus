@@ -116,7 +116,7 @@ def validate_order_flow_units(
         if book_multiplier is None:
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_MULTIPLIER_REQUIRED")
         book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
-        book_evidence_valid = book_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"} or (
+        book_evidence_valid = book_evidence == "CONTROLLED_RECONCILIATION" or (
             allow_provisional_research
             and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
         )
@@ -178,7 +178,7 @@ def validate_order_flow_units(
             trade_multiplier = positive_multiplier("trade_size_multiplier")
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
-            trade_evidence_valid = trade_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"} or (
+            trade_evidence_valid = trade_evidence == "CONTROLLED_RECONCILIATION" or (
                 allow_provisional_research
                 and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
             )
@@ -192,9 +192,9 @@ def validate_order_flow_units(
         if reasons:
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
             continue
-        book_verified = book_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"}
+        book_verified = book_evidence == "CONTROLLED_RECONCILIATION"
         book_provisional = book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
-        trade_verified = trade_multiplier is not None and trade_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"}
+        trade_verified = trade_multiplier is not None and trade_evidence == "CONTROLLED_RECONCILIATION"
         trade_provisional = (
             trade_multiplier is not None
             and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
@@ -1172,13 +1172,18 @@ class FuturesRuntime:
             discovery_diagnostics=discovery,
         )
 
-        # Finam market-data quantities are instrument units. For the eligible
-        # RTSX futures below, GetAssetParams confirms one-unit trading steps,
-        # so the native feed scale is 1:1 with contract quantities.
+        # Finam publishes trade_lot_size for orders, but its API schema does
+        # not explicitly define the unit of MarketData order-book/trade sizes.
+        # Keep these observations in raw provider units until a Finam-specific
+        # reconciliation confirms the scale; raw units are research-only.
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
-        if isinstance(execution_profiles, Mapping) and isinstance(exit_profiles, Mapping):
+        if (
+            self._allow_provisional_research_units
+            and isinstance(execution_profiles, Mapping)
+            and isinstance(exit_profiles, Mapping)
+        ):
             for spec in filtered:
                 symbol = spec.symbol.strip().upper()
                 root = symbol.split("@", 1)[0]
@@ -1197,11 +1202,11 @@ class FuturesRuntime:
                     or spec.minimum_quantity != 1
                 ):
                     continue
-                evidence = "FINAM_NATIVE_MARKET_DATA_UNITS"
+                evidence = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
                 raw_units[root] = {
                     "finam_symbol": symbol,
-                    "quantity_unit": "CONTRACTS",
-                    "trade_quantity_unit": "CONTRACTS",
+                    "quantity_unit": "RAW_FEED_UNITS",
+                    "trade_quantity_unit": "RAW_FEED_UNITS",
                     "book_lot_size": 1,
                     "book_lot_size_evidence": evidence,
                     "trade_size_multiplier": 1,
@@ -2437,8 +2442,8 @@ class FuturesRuntime:
             row_reasons = list(contract.reasons)
             if session.get("status") == "UNKNOWN":
                 row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
-            book_units_verified = bool(exact_mapping and unit_spec.get("book_unit_status") == "VERIFIED" and unit_spec.get("quantity_unit") == "CONTRACTS" and unit_spec.get("book_lot_size_evidence") in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"})
-            trade_units_verified = bool(exact_mapping and unit_spec.get("trade_unit_status") == "VERIFIED" and unit_spec.get("trade_quantity_unit") == "CONTRACTS" and unit_spec.get("trade_size_multiplier_evidence") in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"})
+            book_units_verified = bool(exact_mapping and unit_spec.get("book_unit_status") == "VERIFIED" and unit_spec.get("quantity_unit") == "CONTRACTS" and unit_spec.get("book_lot_size_evidence") == "CONTROLLED_RECONCILIATION")
+            trade_units_verified = bool(exact_mapping and unit_spec.get("trade_unit_status") == "VERIFIED" and unit_spec.get("trade_quantity_unit") == "CONTRACTS" and unit_spec.get("trade_size_multiplier_evidence") == "CONTROLLED_RECONCILIATION")
             if not book_units_verified:
                 row_reasons.append("FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED")
             if not trade_units_verified:
