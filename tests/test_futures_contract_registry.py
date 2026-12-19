@@ -16,7 +16,7 @@ def _spec(**overrides):
         currency="RUB",
         price_tick=Decimal("1"),
         tick_value=Decimal("1"),
-        tick_value_source="MOEX_OFFICIAL_FX_FUTURES_PARAMETERS",
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
         quantity_step=1,
         minimum_quantity=1,
         initial_margin_long=Decimal("12000"),
@@ -24,7 +24,7 @@ def _spec(**overrides):
         expiration_date=date(2027, 3, 18),
         last_trade_date=date(2027, 3, 18),
         is_tradable=True,
-        metadata_source="FINAM+MOEX",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     values.update(overrides)
     return FuturesContractSpec(**values)
@@ -74,7 +74,7 @@ def test_registry_accepts_variable_bands_only_with_verified_price_cost():
             PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
             PriceTickBand(Decimal("100"), None, Decimal("0.5")),
         ),
-        price_cost=Decimal("10"), price_cost_source="MOEX_OFFICIAL",
+        price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET",
     )
     registry = FuturesContractRegistry()
     registry.replace([spec])
@@ -90,7 +90,7 @@ def test_registry_blocks_variable_bands_with_only_fixed_tick_value():
             PriceTickBand(Decimal("0"), Decimal("100"), Decimal("1")),
             PriceTickBand(Decimal("100"), None, Decimal("0.5")),
         ),
-        tick_value=Decimal("1"), tick_value_source="MOEX_OFFICIAL",
+        tick_value=Decimal("1"), tick_value_source="FINAM_GET_ASSET",
     )
     registry = FuturesContractRegistry()
     registry.replace([spec])
@@ -521,7 +521,7 @@ def test_registry_diagnostics_expose_contract_steps_margins_and_expiry():
     registry = FuturesContractRegistry()
     spec = _spec(
         contract_size=Decimal("1000"),
-        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS+MOEX_ISS_FORTS_RFUD",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS+FINAM_GET_ASSET",
         price_tick_bands=(
             PriceTickBand(None, Decimal("100"), Decimal("0.5")),
             PriceTickBand(Decimal("100"), None, Decimal("1")),
