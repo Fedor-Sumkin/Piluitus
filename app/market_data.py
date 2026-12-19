@@ -247,7 +247,6 @@ class FuturesMarketDataManager:
             kind: set() for kind in subscription_types
         }
         self._subscription_generation = self._stream_generation
-
     async def _resubscribe_invalidated_order_books(
         self, ws: Any, *, now_monotonic: float | None = None
     ) -> int:
@@ -497,8 +496,7 @@ class FuturesMarketDataManager:
                             except asyncio.TimeoutError:
                                 continue
                             envelope = self._decode_envelope(raw)
-                            if envelope is None or str(envelope.get("type") or "").upper() != "DATA":
-                                continue
+                            if envelope is None or str(envelope.get("type") or "").upper() != "DATA":                                continue
                             envelope["_received_monotonic"] = time.monotonic()
                             subscription = str(envelope.get("subscription_type") or "").upper()
                             if subscription in {"ORDER_BOOK", "ORDERBOOK"}:
@@ -747,13 +745,16 @@ class FuturesMarketDataManager:
         book_health = feed_state("order_book", self.max_book_age_sec)
         trade_health = feed_state("trades", self.max_trade_age_sec)
         queue_depth = self.queue.qsize()
-        ready_reasons = []
-        if not self._connected:
+        ready_reasons = []        if not self._connected:
             ready_reasons.append("MARKET_DATA_DISCONNECTED")
-        if not book_health["fresh"]:
-            ready_reasons.append("ORDER_BOOK_NOT_FRESH")
-        if not trade_health["fresh"]:
-            ready_reasons.append("TRADES_NOT_FRESH")
+        # Per-symbol freshness below is authoritative when contracts are
+        # configured. Aggregate feed timestamps are diagnostic only: a quiet
+        # contract must not make every other healthy contract unready.
+        if not self.symbols:
+            if not book_health["fresh"]:
+                ready_reasons.append("ORDER_BOOK_NOT_FRESH")
+            if not trade_health["fresh"]:
+                ready_reasons.append("TRADES_NOT_FRESH")
         if queue_depth > self.max_queue_depth_for_ready:
             ready_reasons.append("MARKET_DATA_QUEUE_BACKLOG")
         symbol_health = {}
