@@ -173,9 +173,9 @@ class FuturesPaperRiskConfig:
         if missing:
             raise FuturesPaperPolicyError("missing required PAPER settings: " + ",".join(missing))
 
-        # Fee schedules are populated from verified exchange metadata during
-        # contract discovery. An empty map is a valid pre-refresh state, but
-        # fee_for(symbol) still fails closed for every contract without a row.
+        # Fee schedules are explicitly configured per contract. Finam discovery
+        # does not infer exchange fees; an empty map is a valid pre-refresh state,
+        # but fee_for(symbol) fails closed for every contract without a verified row.
         fee_raw = raw.get("fees")
         if not isinstance(fee_raw, Mapping):
             raise FuturesPaperPolicyError("PAPER fee schedules must be a mapping")
