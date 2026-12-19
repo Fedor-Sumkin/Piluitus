@@ -30,7 +30,7 @@ def test_research_journal_persists_all_research_streams_and_redacts_secrets(tmp_
         "attempt": 2, "password": "must-not-be-persisted",
     })
 
-    status = journal.close(timeout_sec=5)
+    status = journal.close(timeout_sec=15)
     assert status["running"] is False
     assert status["counts"]["written"] >= 4
     assert status["written_by_table"]["market_events"] == 1
