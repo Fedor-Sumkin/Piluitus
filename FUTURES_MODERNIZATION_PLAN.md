@@ -1142,3 +1142,12 @@ connected to order routing.
 - Интерфейс заменён единой рабочей панелью без сырых JSON-дампов и ручного подключения/обновления.
 - Лог `data/futures/futures.log` автоматически ротируется.
 - PAPER по-прежнему запускается вручную; маршрутизация реальных заявок отключена.
+
+
+### Stage 99 — Finam-only provider boundary (19 December 2026)
+
+- Removed the unreachable legacy MOEX ISS/reference enrichment block from `exchange/finam_asset_metadata.py`; active contract discovery now returns normalized Finam metadata directly.
+- Removed MOEX-specific session calendar names. Contract-specific dated schedules are sourced only from authenticated Finam schedule responses; unrecognized session types remain non-tradable.
+- Removed automatic external exchange-fee enrichment. The user-provided Finam `Стратег` broker commission (0.01% turnover) remains separate from exchange fees; unknown fee components block PAPER.
+- Raw Finam WebSocket order-book and trade sizes remain unverified provider-native units. Research diagnostics may retain them, but PAPER requires `CONTROLLED_RECONCILIATION` evidence before treating them as contract quantities.
+- The prior fast Futures CI run at `31ab4327` passed, but its full-regression job was skipped. CI must be rerun against the post-migration commits before operational PAPER testing.
