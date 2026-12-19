@@ -292,11 +292,11 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     spec = FuturesContractSpec(
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_GET_ASSET",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     unselected_spec = FuturesContractSpec(
         symbol="SIH7@RTSX", exchange="RTSX", currency="RUB",
@@ -503,7 +503,7 @@ def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> Non
         paper_config={"enabled": False},
         session_calendars={symbol: {
             "timezone": "Europe/Moscow",
-            "source": "TEST_VERIFIED_MOEX_SESSION",
+            "source": "TEST_VERIFIED_FINAM_SESSION",
             "verified": True,
             "weekly_sessions": {
                 str(day): [{"start": "00:00", "end": "23:59"}]
@@ -514,11 +514,11 @@ def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> Non
     runtime.registry.replace([FuturesContractSpec(
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_GET_ASSET",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2026, 12, 8),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )])
     runtime._active_market_symbols = frozenset({symbol})
     runtime._on_market_event(_valid_book_event(time.monotonic()))
@@ -562,11 +562,11 @@ def test_paper_readiness_blocks_ambiguous_session_calendar_runtime(monkeypatch) 
     runtime.registry.replace([FuturesContractSpec(
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_GET_ASSET",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )])
     readiness = runtime.status()["paper"]["readiness"]
     assert readiness["ready_contract_count"] == 0
@@ -1274,7 +1274,7 @@ def test_failed_contract_refresh_invalidates_previous_metadata():
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec], catalog_complete=True)
 
@@ -1351,11 +1351,11 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
     spec = FuturesContractSpec(
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_GET_ASSET",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec])
     runtime._connected = True
@@ -1574,11 +1574,11 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
     spec = FuturesContractSpec(
         symbol=symbol, exchange="RTSX", currency="RUB",
         price_tick=Decimal("10"), tick_value=Decimal("10"),
-        tick_value_source="MOEX_OFFICIAL",
+        tick_value_source="FINAM_GET_ASSET",
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec])
     runtime._connected = True
@@ -2172,22 +2172,14 @@ def test_http_api_rejects_cross_site_state_changes():
 
 
 
-def test_contract_refresh_populates_only_verified_moex_exchange_fee_schedules(tmp_path):
+def test_contract_refresh_does_not_invent_external_exchange_fees(tmp_path):
     symbol = "RIH7@RTSX"
     spec = FuturesContractSpec(
-        symbol=symbol,
-        exchange="RTSX",
-        currency="RUB",
-        price_tick=Decimal("1"),
-        tick_value=Decimal("1"),
-        tick_value_source="MOEX_ISS",
-        price_cost=Decimal("10"),
-        price_cost_source="MOEX_ISS",
-        is_tradable=True,
-        metadata_source="FINAM+MOEX",
-        exchange_buy_sell_fee=Decimal("0.20"),
-        exchange_scalper_fee=Decimal("0.35"),
-        exchange_fee_source="MOEX_ISS_FORTS",
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("1"),
+        tick_value_source="FINAM_GET_ASSET",
+        price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
 
     class FeeBroker:
@@ -2195,19 +2187,13 @@ def test_contract_refresh_populates_only_verified_moex_exchange_fee_schedules(tm
             return [spec]
 
     paper_config = {
-        "enabled": True,
-        "starting_equity": "50000",
-        "risk_per_trade_pct": "0.0025",
-        "max_daily_loss_pct": "0.01",
-        "max_margin_utilization_pct": "0.20",
-        "max_consecutive_losses": 3,
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.0025", "max_daily_loss_pct": "0.01",
+        "max_margin_utilization_pct": "0.20", "max_consecutive_losses": 3,
         "max_open_positions": 1,
         "broker_commission": {
-            "mode": "TURNOVER_RATE",
-            "rate": "0.0001",
-            "currency": "RUB",
-            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED",
-            "verified": True,
+            "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
         },
         "fees": {},
     }
@@ -2220,72 +2206,8 @@ def test_contract_refresh_populates_only_verified_moex_exchange_fee_schedules(tm
     )
     runtime._connected = True
     runtime.broker = FeeBroker()
-
-    # Before discovery, the policy loads but cannot price any contract.
-    from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
-    policy_before_refresh = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
-    try:
-        policy_before_refresh.fee_for(symbol)
-    except FuturesPaperPolicyError:
-        pass
-    else:
-        raise AssertionError("a contract without refreshed exchange fees must be blocked")
-
     result = asyncio.run(runtime.refresh_contracts())
-
-    assert result["paper_fee_symbols_from_moex_iss"] == [symbol]
-    schedule = runtime._paper_config["fees"][symbol]
-    assert schedule == {
-        "currency": "RUB",
-        "round_trip_per_contract": "0.70",
-        "execution_per_contract": "0.35",
-        "exit_per_contract": "0.35",
-        "source": "MOEX_ISS_FORTS_RFUD_BUYSELLFEE_SCALPERFEE_UPPER_BOUND",
-        "verified": True,
-    }
-    policy_after_refresh = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
-    assert policy_after_refresh.fee_for(symbol).round_trip_per_contract == Decimal("0.70")
-
-
-def test_contract_refresh_does_not_invent_exchange_fees_when_moex_values_are_missing(tmp_path):
-    symbol = "RIH7@RTSX"
-    spec = FuturesContractSpec(
-        symbol=symbol,
-        exchange="RTSX",
-        currency="RUB",
-        price_tick=Decimal("1"),
-        tick_value=Decimal("1"),
-        is_tradable=True,
-        metadata_source="FINAM+MOEX",
-    )
-
-    class FeeMissingBroker:
-        async def get_futures_contract_specs(self):
-            return [spec]
-
-    paper_config = {
-        "enabled": True,
-        "starting_equity": "50000",
-        "risk_per_trade_pct": "0.0025",
-        "max_daily_loss_pct": "0.01",
-        "max_margin_utilization_pct": "0.20",
-        "max_consecutive_losses": 3,
-        "max_open_positions": 1,
-        "fees": {},
-    }
-    runtime = FuturesRuntime(
-        paper_config=paper_config,
-        market_data_config={
-            "research_journal_path": str(tmp_path / "research.sqlite3"),
-            "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
-        },
-    )
-    runtime._connected = True
-    runtime.broker = FeeMissingBroker()
-
-    result = asyncio.run(runtime.refresh_contracts())
-
-    assert result["paper_fee_symbols_from_moex_iss"] == []
+    assert result["configured_fee_symbols"] == []
     assert runtime._paper_config["fees"] == {}
     from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
     policy = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
@@ -2294,7 +2216,8 @@ def test_contract_refresh_does_not_invent_exchange_fees_when_moex_values_are_mis
     except FuturesPaperPolicyError:
         pass
     else:
-        raise AssertionError("missing MOEX fee data must block the contract")
+        raise AssertionError("unverified exchange fees must continue to block PAPER")
+
 
 def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
     runtime = FuturesRuntime()
@@ -2410,87 +2333,6 @@ def test_runtime_blocks_unknown_finam_session_labels_and_exposes_provider_diagno
 
 
 
-def test_unit_calibration_poll_summary_distinguishes_book_trade_and_paper_eligibility():
-    summary = FuturesRuntime._build_unit_calibration_poll_summary(
-        [
-            {
-                "symbol": "SIH7@RTSX",
-                "status": "READY",
-                "book_available": False,
-                "trades_available": True,
-                "request_diagnostics": {
-                    "metadata": {"status": "HTTP_ERROR", "http_status": 500},
-                    "orderbook": {"status": "OK", "http_status": 200},
-                    "trades": {"status": "OK", "http_status": 200},
-                },
-                "retry_after_sec": 60,
-                "book": {
-                    "status": "VERIFIED",
-                    "multiplier": "10",
-                    "sample_count": 24,
-                    "snapshot_count": 3,
-                    "calibration_id": "book-proof",
-                    "evidence_hash": "not-copied-to-summary",
-                },
-                "trade": {
-                    "status": "BLOCKED",
-                    "reason": "WAITING_FOR_MATCHED_FINAM_TRADES",
-                    "sample_count": 0,
-                },
-            },
-            {
-                "symbol": "CRH7@RTSX",
-                "status": "READY",
-                "book": {
-                    "status": "COLLECTING",
-                    "reason": "BOOK_TIMESTAMP_MISMATCH",
-                    "sample_count": 4,
-                    "snapshot_count": 1,
-                },
-                "trade": {
-                    "status": "VERIFIED",
-                    "multiplier": "1",
-                    "sample_count": 15,
-                    "snapshot_count": 15,
-                    "calibration_id": "trade-proof",
-                },
-            },
-            {
-                "symbol": "RIH7@RTSX",
-                "status": "READY",
-                "book": {"status": "VERIFIED", "multiplier": "1"},
-                "trade": {"status": "VERIFIED", "multiplier": "1"},
-            },
-        ],
-        requested=3,
-        applied={"changed": True},
-    )
-
-    assert summary["requested"] == 3
-    assert summary["completed"] == 3
-    assert summary["book_verified"] == 2
-    assert summary["trade_verified"] == 2
-    assert summary["paper_ready"] == 1
-    assert summary["unit_profiles_changed"] is True
-    assert summary["results"][0]["trade"]["reason"] == (
-        "WAITING_FOR_MATCHED_FINAM_TRADES"
-    )
-    assert "evidence_hash" not in summary["results"][0]["book"]
-    diagnostics = summary["results"][0]["request_diagnostics"]
-    assert diagnostics["metadata"] == {"status": "HTTP_ERROR", "http_status": 500}
-    assert diagnostics["orderbook"] == {"status": "OK", "http_status": 200}
-    assert diagnostics["trades"] == {"status": "OK", "http_status": 200}
-    assert summary["results"][0]["book_available"] is False
-    assert summary["results"][0]["trades_available"] is True
-    assert summary["results"][0]["retry_after_sec"] == 60
-
-
-def test_unit_calibration_poll_status_is_explicitly_not_run_before_first_poll():
-    runtime = FuturesRuntime()
-    assert runtime.status()["unit_calibration_poll"] == {"status": "NOT_RUN"}
-
-
-
 @pytest.mark.smoke
 def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_reasons():
     diagnostics = FuturesRuntime._build_feed_rejection_diagnostics(
@@ -2529,3 +2371,44 @@ def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_rea
         "deduplication": {},
         "exchange_timestamps": {},
     }
+
+
+def test_finam_native_market_data_units_are_verified_without_external_calibration():
+    raw = {
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "trade_quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "FINAM_NATIVE_MARKET_DATA_UNITS",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "FINAM_NATIVE_MARKET_DATA_UNITS",
+            "price_tick": "1",
+        }
+    }
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=False)
+    assert rejected == []
+    profile = accepted["SIH7"]
+    assert profile["quantity_unit"] == "CONTRACTS"
+    assert profile["trade_quantity_unit"] == "CONTRACTS"
+    assert profile["book_unit_status"] == "VERIFIED"
+    assert profile["trade_unit_status"] == "VERIFIED"
+    assert profile["unit_mapping_status"] == "VERIFIED"
+
+
+def test_provisional_raw_units_still_cannot_be_promoted_to_contracts():
+    raw = {
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "RAW_FEED_UNITS",
+            "trade_quantity_unit": "RAW_FEED_UNITS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "price_tick": "1",
+        }
+    }
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=False)
+    assert accepted == {}
+    assert rejected
