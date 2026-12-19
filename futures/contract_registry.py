@@ -111,9 +111,7 @@ class FuturesContractRegistry:
                 reasons.append("CONTRACT_MARGIN_UNCONFIRMED")
             if not spec.is_perpetual and spec.expiration_date is None:
                 reasons.append("CONTRACT_EXPIRATION_DATE_UNCONFIRMED")
-            if not spec.is_perpetual and spec.last_trade_date is None:
-                reasons.append("CONTRACT_LAST_TRADE_DATE_UNCONFIRMED")
-            elif valid_today and today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
+            if valid_today and today is not None and spec.last_trade_date is not None and spec.last_trade_date < today:
                 reasons.append("CONTRACT_EXPIRED")
             if spec.metadata_source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
                 reasons.append("CONTRACT_METADATA_SOURCE_UNCONFIRMED")
@@ -222,10 +220,6 @@ class FuturesContractRegistry:
                     "price_tick_source": (
                         "FINAM_GET_ASSET_PRICE_STEP"
                         if spec.price_tick_bands
-                        else "MOEX_ISS_FORTS_RFUD"
-                        if "MOEX_ISS_FORTS_RFUD" in spec.metadata_source.upper()
-                        else "REVIEWED_MOEX_REFERENCE"
-                        if "MOEX_" in spec.metadata_source.upper()
                         else "FINAM_GET_ASSET"
                     ),
                     "price_tick_bands": [
