@@ -1,4 +1,4 @@
-"""Verified, contract-specific MOEX futures session calendar.
+"""Verified, contract-specific Finam futures session calendar.
 
 No exchange hours are embedded in code. A profile is usable only when its
 operator-supplied source is named and explicitly verified.
@@ -13,9 +13,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 # Finam serializes session type as a string. Admit only exact labels that
-# denote MOEX derivatives trading phases; auctions, clearing, closed intervals,
+# denote Finam futures trading phases; auctions, clearing, closed intervals,
 # and future/unknown labels remain non-tradable.
-MOEX_TRADING_SESSION_TYPES = frozenset({
+FINAM_TRADING_SESSION_TYPES = frozenset({
     "TRADE", "EARLY_TRADING", "CORE_TRADING", "LATE_TRADING",
 })
 
