@@ -209,12 +209,13 @@ class FuturesPaperRuntime:
             policy_equity = self.paper_policy.starting_equity
             # Revalue the existing local PAPER portfolio first. Position sizing
             # must use remaining equity/margin, not the full initial allocation.
-            paper_positions = self.bridge.pipeline.store.list_positions()
-            for position in paper_positions:
+            ledger_snapshot = self.bridge.pipeline.store.read_portfolio_snapshot()
+            for position in ledger_snapshot.positions:
                 position_fees = self.paper_policy.fee_for(position.symbol)
                 effective_exit_fees[position.symbol] = position_fees.exit_per_contract
             portfolio = mark_to_market_portfolio(
                 store=self.bridge.pipeline.store,
+                ledger_snapshot=ledger_snapshot,
                 contracts=effective_contracts,
                 books=effective_books,
                 exit_fee_per_contract=effective_exit_fees,

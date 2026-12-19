@@ -98,6 +98,17 @@ class FuturesSessionRiskStats:
     consecutive_losses: int
 
 
+@dataclass(frozen=True, slots=True)
+class FuturesPaperLedgerSnapshot:
+    """Immutable view of related PAPER ledger values read in one transaction."""
+
+    positions: tuple[FuturesPaperPosition, ...]
+    realized_pnl: Decimal
+    fees_total: Decimal
+    margin_reserved: Decimal
+    session_risk_stats: FuturesSessionRiskStats | None = None
+
+
 class FuturesPaperStateStore:
     """SQLite-backed PAPER ledger; never submits or queries broker orders."""
 
@@ -342,8 +353,37 @@ class FuturesPaperStateStore:
             rows = db.execute("SELECT * FROM positions ORDER BY symbol").fetchall()
         return tuple(self._position(row) for row in rows if row is not None)
 
-    def portfolio_totals(self) -> dict[str, Decimal]:
-        """Read account and reserved margin from one consistent SQLite snapshot."""
+    def read_portfolio_snapshot(
+        self, *, session_start: datetime | None = None,
+        session_end: datetime | None = None,
+    ) -> FuturesPaperLedgerSnapshot:
+        """Read account, positions and optional session-risk inputs atomically.
+
+        The account row, open positions, realized events and completed outcomes
+        all belong to one SQLite read snapshot. Risk gates must not combine
+        values from opposite sides of a concurrent fill commit.
+        """
+        if (session_start is None) != (session_end is None):
+            raise FuturesPaperStateError(
+                "both session boundaries are required for a risk snapshot"
+            )
+        start_iso = end_iso = None
+        if session_start is not None and session_end is not None:
+            if (
+                not isinstance(session_start, datetime)
+                or not isinstance(session_end, datetime)
+                or session_start.tzinfo is None
+                or session_end.tzinfo is None
+                or session_start.utcoffset() is None
+                or session_end.utcoffset() is None
+            ):
+                raise FuturesPaperStateError("session boundaries must be timezone-aware")
+            start = session_start.astimezone(timezone.utc)
+            end = session_end.astimezone(timezone.utc)
+            if end <= start:
+                raise FuturesPaperStateError("session_end must be after session_start")
+            start_iso, end_iso = start.isoformat(), end.isoformat()
+
         with self._connect() as db:
             db.execute("BEGIN")
             account_rows = db.execute(
@@ -353,18 +393,61 @@ class FuturesPaperStateStore:
                 raise FuturesPaperStateError(
                     "PAPER account ledger row is missing or duplicated"
                 )
-            positions = db.execute(
-                "SELECT margin_reserved FROM positions"
+            position_rows = db.execute(
+                "SELECT * FROM positions ORDER BY symbol"
             ).fetchall()
             account = account_rows[0]
-            return {
-                "realized_pnl": Decimal(account["realized_pnl"]),
-                "fees_total": Decimal(account["fees_total"]),
-                "margin_reserved": sum(
-                    (Decimal(row["margin_reserved"]) for row in positions),
+            positions = tuple(
+                position for row in position_rows
+                if (position := self._position(row)) is not None
+            )
+            session_stats = None
+            if start_iso is not None and end_iso is not None:
+                outcomes = db.execute(
+                    """SELECT realized_pnl FROM trade_outcomes
+                       WHERE closed_at >= ? AND closed_at < ?
+                       ORDER BY closed_at, close_fill_id""",
+                    (start_iso, end_iso),
+                ).fetchall()
+                events = db.execute(
+                    """SELECT realized_pnl_delta FROM realized_events
+                       WHERE occurred_at >= ? AND occurred_at < ?
+                       ORDER BY occurred_at, fill_id""",
+                    (start_iso, end_iso),
+                ).fetchall()
+                outcome_values = [Decimal(row["realized_pnl"]) for row in outcomes]
+                event_values = [Decimal(row["realized_pnl_delta"]) for row in events]
+                streak = 0
+                for value in reversed(outcome_values):
+                    if value < 0:
+                        streak += 1
+                    else:
+                        break
+                session_stats = FuturesSessionRiskStats(
+                    realized_pnl=sum(event_values, Decimal(0)),
+                    completed_trades=len(outcome_values),
+                    consecutive_losses=streak,
+                )
+
+            return FuturesPaperLedgerSnapshot(
+                positions=positions,
+                realized_pnl=Decimal(account["realized_pnl"]),
+                fees_total=Decimal(account["fees_total"]),
+                margin_reserved=sum(
+                    (position.margin_reserved for position in positions),
                     Decimal(0),
                 ),
-            }
+                session_risk_stats=session_stats,
+            )
+
+    def portfolio_totals(self) -> dict[str, Decimal]:
+        """Return account totals derived from one consistent portfolio snapshot."""
+        snapshot = self.read_portfolio_snapshot()
+        return {
+            "realized_pnl": snapshot.realized_pnl,
+            "fees_total": snapshot.fees_total,
+            "margin_reserved": snapshot.margin_reserved,
+        }
 
     def completed_trade_totals(self) -> dict[str, Decimal | int]:
         """Return PnL/count from fully closed position cycles only."""
@@ -740,57 +823,14 @@ class FuturesPaperStateStore:
     def session_risk_stats(
         self, *, session_start: datetime, session_end: datetime
     ) -> FuturesSessionRiskStats:
-        """Return realized PnL and loss streak for fully closed position cycles.
-
-        Session boundaries must be timezone-aware and are normalized to UTC.
-        Partial closes accumulate into their position cycle and count as one
-        completed trade only when that cycle is fully closed or reversed.
-        """
-        if (
-            not isinstance(session_start, datetime)
-            or not isinstance(session_end, datetime)
-            or session_start.tzinfo is None
-            or session_end.tzinfo is None
-            or session_start.utcoffset() is None
-            or session_end.utcoffset() is None
-        ):
-            raise FuturesPaperStateError("session boundaries must be timezone-aware")
-        start = session_start.astimezone(timezone.utc)
-        end = session_end.astimezone(timezone.utc)
-        if end <= start:
-            raise FuturesPaperStateError("session_end must be after session_start")
-        start_iso, end_iso = start.isoformat(), end.isoformat()
-        with self._connect() as db:
-            # Completed outcomes and realized events are written atomically by
-            # apply_fill. Read both from one snapshot so a close committed
-            # between the SELECTs cannot split today's PnL from the loss streak.
-            db.execute("BEGIN")
-            outcomes = db.execute(
-                """SELECT close_fill_id, realized_pnl, closed_at
-                   FROM trade_outcomes
-                   WHERE closed_at >= ? AND closed_at < ?
-                   ORDER BY closed_at, close_fill_id""",
-                (start_iso, end_iso),
-            ).fetchall()
-            events = db.execute(
-                """SELECT realized_pnl_delta FROM realized_events
-                   WHERE occurred_at >= ? AND occurred_at < ?
-                   ORDER BY occurred_at, fill_id""",
-                (start_iso, end_iso),
-            ).fetchall()
-        outcome_values = [Decimal(row["realized_pnl"]) for row in outcomes]
-        event_values = [Decimal(row["realized_pnl_delta"]) for row in events]
-        streak = 0
-        for value in reversed(outcome_values):
-            if value < 0:
-                streak += 1
-            else:
-                break
-        return FuturesSessionRiskStats(
-            realized_pnl=sum(event_values, Decimal(0)),
-            completed_trades=len(outcome_values),
-            consecutive_losses=streak,
+        """Return session risk statistics from one atomic portfolio snapshot."""
+        snapshot = self.read_portfolio_snapshot(
+            session_start=session_start,
+            session_end=session_end,
         )
+        if snapshot.session_risk_stats is None:
+            raise FuturesPaperStateError("session risk statistics were not included in the snapshot")
+        return snapshot.session_risk_stats
 
     def audit_ledger(self) -> FuturesPaperReconciliation:
         """Read-only consistency audit for persisted PAPER fills and aggregates.

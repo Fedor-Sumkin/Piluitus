@@ -1855,3 +1855,28 @@ def test_position_cycle_id_uses_one_snapshot_during_concurrent_add(tmp_path, mon
     assert interleaving["triggered"] is True
     assert cycle_id == "snapshot-cycle-open"
     assert writer.get_position("SI-3.27@RTSX").quantity == 2
+
+
+def test_read_portfolio_snapshot_keeps_positions_and_session_risk_together(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    apply(store, fill_id="snapshot-open", side="BUY", quantity=2,
+          price="100", fee="2")
+    apply(store, fill_id="snapshot-partial-close", side="SELL", quantity=1,
+          price="105", fee="1")
+
+    snapshot = store.read_portfolio_snapshot(
+        session_start=start,
+        session_end=end,
+    )
+    assert snapshot.realized_pnl == Decimal("3")
+    assert snapshot.fees_total == Decimal("3")
+    assert snapshot.margin_reserved == Decimal("12000")
+    assert len(snapshot.positions) == 1
+    assert snapshot.positions[0].quantity == 1
+    assert snapshot.session_risk_stats is not None
+    assert snapshot.session_risk_stats.realized_pnl == Decimal("3")
+    assert snapshot.session_risk_stats.completed_trades == 0
+    assert snapshot.session_risk_stats.consecutive_losses == 0

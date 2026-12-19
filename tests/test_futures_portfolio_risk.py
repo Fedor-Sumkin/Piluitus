@@ -57,6 +57,41 @@ def snapshot(store, **kwargs):
     return mark_to_market_portfolio(**values)
 
 
+
+
+class _AfterFetchCursor:
+    def __init__(self, cursor, callback):
+        self._cursor = cursor
+        self._callback = callback
+
+    def fetchall(self):
+        rows = self._cursor.fetchall()
+        callback, self._callback = self._callback, None
+        if callback is not None:
+            callback()
+        return rows
+
+
+class _InterleavingConnection:
+    def __init__(self, connection, query_fragment, callback):
+        self._connection = connection
+        self._query_fragment = query_fragment
+        self._callback = callback
+        self.triggered = False
+
+    def __enter__(self):
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return self._connection.__exit__(exc_type, exc_value, traceback)
+
+    def execute(self, statement, parameters=()):
+        cursor = self._connection.execute(statement, parameters)
+        if not self.triggered and self._query_fragment in statement:
+            self.triggered = True
+            return _AfterFetchCursor(cursor, self._callback)
+        return cursor
 def test_long_is_marked_at_bid_and_net_pnl_includes_entry_and_exit_fees(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     open_long(store)
@@ -240,3 +275,38 @@ def test_mark_to_market_includes_broker_turnover_fee_at_executable_exit_price(tm
     position = result.positions[0]
     assert position.estimated_exit_fee == Decimal("1.105")
     assert position.net_unrealized_pnl == Decimal("46.895")
+
+
+def test_mark_to_market_keeps_account_and_positions_from_one_snapshot(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    writer = FuturesPaperStateStore(path)
+    open_long(writer)
+    interleaving = {"triggered": False}
+
+    def close_position_concurrently():
+        writer.apply_fill(
+            spec=make_spec(), fill_id="fill-close-race", order_id="order-close-race",
+            side="SELL", quantity=1, price="110", fee="0",
+        )
+        interleaving["triggered"] = True
+
+    original_connect = store._connect
+    monkeypatch.setattr(
+        store,
+        "_connect",
+        lambda: _InterleavingConnection(
+            original_connect(), "FROM account", close_position_concurrently,
+        ),
+    )
+
+    marked = snapshot(store)
+    assert interleaving["triggered"] is True
+    # The writer closes the position after the account query. Mark-to-market
+    # must still observe the complete pre-close state, not old cash plus new positions.
+    assert marked.realized_pnl == Decimal("0")
+    assert len(marked.positions) == 1
+    assert marked.positions[0].quantity == 1
+    assert marked.net_unrealized_pnl == Decimal("47")
+    assert marked.equity == Decimal("100047")
+    assert writer.get_position("SI-3.27@RTSX") is None

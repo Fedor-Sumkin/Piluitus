@@ -17,7 +17,7 @@ from futures.economics import (
     calculate_required_margin,
 )
 from futures.order_flow import OrderBookState
-from futures.portfolio_state import FuturesPaperStateStore
+from futures.portfolio_state import FuturesPaperLedgerSnapshot, FuturesPaperStateStore
 
 
 class FuturesPortfolioRiskError(ValueError):
@@ -98,6 +98,7 @@ def mark_to_market_portfolio(
     now_monotonic: float,
     max_book_age_sec: float = 1.5,
     broker_commission_rate: Decimal | str | int | float = Decimal("0"),
+    ledger_snapshot: FuturesPaperLedgerSnapshot | None = None,
 ) -> FuturesPortfolioSnapshot:
     """Value longs at best bid and shorts at best ask; never use mid-price."""
     capital = _decimal(starting_equity, "starting_equity", positive=True)
@@ -107,7 +108,11 @@ def mark_to_market_portfolio(
     if not isfinite(float(now_monotonic)) or not isfinite(float(max_book_age_sec)) or max_book_age_sec <= 0:
         raise FuturesPortfolioRiskError("monotonic time and max_book_age_sec must be finite and valid")
 
-    positions = store.list_positions()
+    if ledger_snapshot is None:
+        ledger_snapshot = store.read_portfolio_snapshot()
+    if not isinstance(ledger_snapshot, FuturesPaperLedgerSnapshot):
+        raise FuturesPortfolioRiskError("a valid immutable PAPER ledger snapshot is required")
+    positions = ledger_snapshot.positions
     marks: list[FuturesPositionMark] = []
     for position in positions:
         symbol = position.symbol
@@ -161,11 +166,10 @@ def mark_to_market_portfolio(
             margin_reserved=calculate_required_margin(spec, position.quantity, position.side),
         ))
 
-    totals = store.portfolio_totals()
     gross_unrealized = sum((p.gross_unrealized_pnl for p in marks), Decimal(0))
     net_unrealized = sum((p.net_unrealized_pnl for p in marks), Decimal(0))
     margin = sum((p.margin_reserved for p in marks), Decimal(0))
-    equity = capital + totals["realized_pnl"] + net_unrealized
+    equity = capital + ledger_snapshot.realized_pnl + net_unrealized
     if equity <= 0:
         utilization = Decimal("Infinity")
         available = equity - margin
@@ -173,10 +177,10 @@ def mark_to_market_portfolio(
         utilization = margin / equity
         available = equity - margin
     return FuturesPortfolioSnapshot(
-        positions=tuple(marks), realized_pnl=totals["realized_pnl"],
+        positions=tuple(marks), realized_pnl=ledger_snapshot.realized_pnl,
         gross_unrealized_pnl=gross_unrealized,
         net_unrealized_pnl=net_unrealized,
-        fees_paid=totals["fees_total"], margin_reserved=margin,
+        fees_paid=ledger_snapshot.fees_total, margin_reserved=margin,
         equity=equity, available_equity=available,
         margin_utilization=utilization,
     )

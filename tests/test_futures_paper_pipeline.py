@@ -477,3 +477,23 @@ def test_strateg_turnover_commission_is_preserved_through_entry_mark_and_exit(tm
         "realized_pnl": Decimal("-68.402"),
     }
     assert store.audit_ledger().consistent
+
+
+def test_pipeline_uses_one_snapshot_for_mark_to_market_and_session_risk(tmp_path, monkeypatch):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    pipeline = FuturesPaperPipeline(store=store)
+    candidate = make_candidate()
+    original_read = store.read_portfolio_snapshot
+    calls = []
+
+    def tracked_read(**kwargs):
+        calls.append(kwargs)
+        return original_read(**kwargs)
+
+    monkeypatch.setattr(store, "read_portfolio_snapshot", tracked_read)
+    result = run(pipeline, candidate, make_book())
+
+    assert result.status == "PAPER_FILLED"
+    assert len(calls) == 1
+    assert calls[0]["session_start"] == datetime(2026, 12, 8, 0, tzinfo=timezone.utc)
+    assert calls[0]["session_end"] == datetime(2026, 12, 9, 0, tzinfo=timezone.utc)

@@ -286,8 +286,15 @@ class FuturesPaperPipeline:
         all_books[symbol] = book
 
         try:
+            ledger_snapshot = self.store.read_portfolio_snapshot(
+                session_start=session_start, session_end=session_end,
+            )
+            stats = ledger_snapshot.session_risk_stats
+            if stats is None:
+                raise ValueError("session risk statistics are missing from the ledger snapshot")
             portfolio = mark_to_market_portfolio(
                 store=self.store,
+                ledger_snapshot=ledger_snapshot,
                 contracts=all_contracts,
                 books=all_books,
                 exit_fee_per_contract=exit_fee_per_contract,
@@ -295,9 +302,6 @@ class FuturesPaperPipeline:
                 broker_commission_rate=broker_rate,
                 now_monotonic=now_monotonic,
                 max_book_age_sec=max_book_age_sec,
-            )
-            stats = self.store.session_risk_stats(
-                session_start=session_start, session_end=session_end
             )
             decision = evaluate_integrated_futures_paper_entry(
                 contract=candidate.contract,

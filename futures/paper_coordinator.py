@@ -156,18 +156,21 @@ def build_integrated_futures_paper_decision(
     **entry_args,
 ) -> FuturesIntegratedPaperDecision:
     """Build fresh marks and derive session risk from durable completed trades."""
+    ledger_snapshot = store.read_portfolio_snapshot(
+        session_start=session_start, session_end=session_end,
+    )
+    session_stats = ledger_snapshot.session_risk_stats
+    if session_stats is None:
+        raise ValueError("session risk statistics are missing from the ledger snapshot")
     snapshot = mark_to_market_portfolio(
         store=store,
+        ledger_snapshot=ledger_snapshot,
         contracts=contracts,
         books=books,
         exit_fee_per_contract=exit_fee_per_contract,
         starting_equity=starting_equity,
         now_monotonic=now_monotonic,
         max_book_age_sec=max_book_age_sec,
-    )
-    session_stats = store.session_risk_stats(
-        session_start=session_start,
-        session_end=session_end,
     )
     entry_args["daily_realized_pnl"] = session_stats.realized_pnl
     entry_args["consecutive_losses"] = session_stats.consecutive_losses
