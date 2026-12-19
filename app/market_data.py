@@ -18,6 +18,23 @@ from exchange.finam_stream_utils import (
 logger = logging.getLogger("Piluitus.FuturesMarketData")
 
 
+RECONNECT_STABLE_CONNECTION_SEC = 30.0
+RECONNECT_MAX_BACKOFF_SEC = 30.0
+
+
+def _next_reconnect_backoff_sec(
+    current_backoff_sec: float,
+    connection_duration_sec: float | None,
+    *,
+    stable_connection_sec: float = RECONNECT_STABLE_CONNECTION_SEC,
+    max_backoff_sec: float = RECONNECT_MAX_BACKOFF_SEC,
+) -> float:
+    """Reset only after a stable session; otherwise grow delay exponentially."""
+    if connection_duration_sec is not None and connection_duration_sec >= stable_connection_sec:
+        return 1.0
+    return min(max(float(current_backoff_sec) * 2.0, 1.0), float(max_backoff_sec))
+
+
 def validate_finam_symbols(symbols: Iterable[str]) -> tuple[str, ...]:
     """Accept only unique, explicit SYMBOL@MIC identifiers."""
     result: list[str] = []
@@ -380,6 +397,7 @@ class FuturesMarketDataManager:
         backoff = 1.0
         try:
             while not self._stop.is_set():
+                connection_started_at: float | None = None
                 try:
                     # Do not present prior-socket sends as current during reconnect.
                     self._reset_subscription_diagnostics()
@@ -437,7 +455,7 @@ class FuturesMarketDataManager:
                         # transport error; counters retain the incident history.
                         self._error = None
                         self._status = "RUNNING"
-                        backoff = 1.0
+                        connection_started_at = time.monotonic()
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
                         while not self._stop.is_set():
                             await self._resubscribe_invalidated_order_books(ws)
@@ -496,7 +514,19 @@ class FuturesMarketDataManager:
                         break
                     except asyncio.TimeoutError:
                         pass
-                    backoff = min(backoff * 2.0, 30.0)
+                    connection_duration = (
+                        max(0.0, time.monotonic() - connection_started_at)
+                        if connection_started_at is not None else None
+                    )
+                    previous_backoff = backoff
+                    backoff = _next_reconnect_backoff_sec(backoff, connection_duration)
+                    if connection_duration is not None and connection_duration >= RECONNECT_STABLE_CONNECTION_SEC:
+                        logger.info(
+                            "[FUTURES WS] stable session %.1fs; reconnect backoff reset to %.1fs",
+                            connection_duration, backoff,
+                        )
+                    elif backoff != previous_backoff:
+                        logger.debug("[FUTURES WS] reconnect backoff increased to %.1fs", backoff)
                     try:
                         await self.broker.connect()
                     except Exception as auth_exc:

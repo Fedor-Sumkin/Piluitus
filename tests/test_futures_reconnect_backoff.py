@@ -1,0 +1,20 @@
+from app.market_data import _next_reconnect_backoff_sec
+
+
+def test_short_lived_connection_increases_backoff_exponentially():
+    assert _next_reconnect_backoff_sec(1.0, 2.0) == 2.0
+    assert _next_reconnect_backoff_sec(2.0, 12.0) == 4.0
+
+
+def test_stable_connection_resets_backoff():
+    assert _next_reconnect_backoff_sec(30.0, 30.0) == 1.0
+    assert _next_reconnect_backoff_sec(16.0, 45.0) == 1.0
+
+
+def test_reconnect_backoff_is_capped():
+    assert _next_reconnect_backoff_sec(30.0, 1.0) == 30.0
+    assert _next_reconnect_backoff_sec(20.0, None) == 30.0
+
+
+def test_handshake_failure_without_established_session_increases_backoff():
+    assert _next_reconnect_backoff_sec(1.0, None) == 2.0
