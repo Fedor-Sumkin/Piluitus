@@ -10,7 +10,7 @@ import pytest
 
 from app.factory import create_app
 from app.market_data import validate_finam_symbols
-from app.runtime import FuturesRuntime, load_order_flow_units
+from app.runtime import FuturesRuntime, load_order_flow_units, validate_order_flow_units
 from futures.contracts import FuturesContractSpec
 
 
