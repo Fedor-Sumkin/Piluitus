@@ -224,7 +224,7 @@ def test_variable_tick_contract_requires_verified_price_cost_for_pnl(tmp_path):
 
     verified = make_spec(
         tick_value=None, tick_value_source="unknown", price_tick_bands=bands,
-        price_cost=Decimal("10"), price_cost_source="MOEX_OFFICIAL",
+        price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET_PRICE_COST",
     )
     store.apply_fill(
         spec=verified, fill_id="band-open", order_id="band-open-order",
@@ -1735,3 +1735,14 @@ def test_duplicate_fill_is_idempotent_across_decimal_string_scales(tmp_path):
     assert duplicate.position.quantity == 1
     assert duplicate.position.average_entry_price == Decimal("100")
     assert store.portfolio_totals()["fees_total"] == Decimal("1")
+
+
+def test_portfolio_totals_and_export_fail_with_domain_error_when_account_is_missing(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DELETE FROM account WHERE singleton=1")
+
+    with pytest.raises(FuturesPaperStateError, match="account ledger row is missing or duplicated"):
+        store.portfolio_totals()
+    with pytest.raises(FuturesPaperStateError, match="account ledger row is missing or duplicated"):
+        store.export_state()
