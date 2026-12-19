@@ -127,6 +127,22 @@ def test_symbols_require_exact_mic_and_are_deduplicated() -> None:
             raise AssertionError(f"Expected invalid symbol rejection: {invalid}")
 
 
+def test_runtime_status_reports_uptime_from_application_start_and_resource_metrics():
+    runtime = FuturesRuntime(finam_token="", order_flow_units="")
+    runtime._runtime_started_monotonic = time.monotonic() - 3661.25
+
+    status = runtime.status()
+    session = status["session"]
+    started_at = datetime.fromisoformat(session["started_at"].replace("Z", "+00:00"))
+
+    assert started_at.tzinfo is not None
+    assert session["duration_seconds"] >= 3661
+    assert status["resource_usage"]["available"] is True
+    assert status["resource_usage"]["process"]["pid"] > 0
+    assert status["resource_usage"]["process"]["memory_rss_bytes"] > 0
+    assert status["resource_usage"]["system"]["cpu_count"] >= 1
+
+
 def test_runtime_starts_disarmed_without_network_or_worker() -> None:
     runtime = FuturesRuntime(finam_token="", order_flow_units="")
     status = runtime.status()

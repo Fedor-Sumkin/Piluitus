@@ -40,6 +40,7 @@ from futures.paper_policy import (
 )
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 from monitoring.futures_logging import futures_log_status
+from monitoring.resource_usage import ProcessResourceMonitor
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
@@ -279,6 +280,9 @@ class FuturesRuntime:
         market_data_config: Mapping[str, Any] | None = None,
         broker_factory: Callable[..., Any] = FinamBrokerClient,
     ) -> None:
+        self._runtime_started_at = datetime.now(timezone.utc)
+        self._runtime_started_monotonic = time.monotonic()
+        self.resource_monitor = ProcessResourceMonitor()
         self._finam_control_lock = asyncio.Lock()
         self._close_lock = asyncio.Lock()
         self._close_complete = False
@@ -2590,6 +2594,7 @@ class FuturesRuntime:
                 "write_errors": journal_counts.get("write_errors", 0),
                 "last_error": journal.get("last_error"),
             },
+            "resources": self.resource_monitor.snapshot(),
         })
 
     def status(self) -> dict[str, Any]:
@@ -2620,6 +2625,11 @@ class FuturesRuntime:
                 )
         return {
             "application": "FUTURES_ONLY",
+            "session": {
+                "started_at": self._runtime_started_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "duration_seconds": round(max(0.0, time.monotonic() - self._runtime_started_monotonic), 3),
+            },
+            "resource_usage": self.resource_monitor.snapshot(),
             "finam": {
                 "status": self._connection_status,
                 "jwt_available": self._connected,

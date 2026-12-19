@@ -43,6 +43,12 @@ main{border:1px solid var(--line);border-radius:14px;background:rgba(17,27,42,.9
 .feed-metric{display:flex;align-items:baseline;gap:6px;padding:0 14px;border-right:1px solid var(--line-soft);font-size:11px}
 .feed-metric:first-child{padding-left:0}
 .feed-metric:last-child{border:0}
+.runtime-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.runtime-card{min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(145deg,#1b293d,#151f30)}
+.runtime-card small{display:block;color:var(--muted);font-size:10px;line-height:1.35}
+.runtime-card strong{display:block;margin-top:4px;color:#e5edf7;font-size:16px;line-height:1.25;font-weight:760;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.runtime-card span{display:block;margin-top:3px;color:var(--muted);font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+.runtime-card.session{border-left:2px solid var(--blue);background:linear-gradient(145deg,#1d304b,#151f30)}
 .feed-metric strong{color:#dce7f6;font-size:13px;font-variant-numeric:tabular-nums}
 .content{padding:15px 17px;border-top:1px solid var(--line-soft)}
 .section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
@@ -137,8 +143,9 @@ summary{cursor:pointer;color:#afc7e4;font-size:11px;font-weight:650}
 .diagnostics p{margin:4px 0}
 footer{padding:10px 2px;color:var(--muted);font-size:10px}
 @media(min-width:1450px){.health-card{min-height:96px}.content{padding:16px 18px}}
+@media(max-width:1250px){.runtime-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1050px){.health-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:820px){.shell{width:min(100% - 20px,1580px);padding-top:10px}.health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.indicators{gap:5px}.indicator{padding:5px 7px}.brand{font-size:18px}}
+@media(max-width:820px){.shell{width:min(100% - 20px,1580px);padding-top:10px}.health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.runtime-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.indicators{gap:5px}.indicator{padding:5px 7px}.brand{font-size:18px}}
 @media(max-width:600px){
   header{align-items:flex-start;flex-direction:column;gap:9px}
   .indicators{justify-content:flex-start}
@@ -146,6 +153,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   .metric{padding:7px 9px}.metric small{font-size:10px}.metric strong{font-size:16px}
   .feed-metrics{gap:7px;padding:0 10px 9px}
   .feed-metric{padding:0 8px 0 0;border:0}
+  .runtime-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .runtime-card{padding:8px 9px}.runtime-card strong{font-size:14px}
   .content{padding:12px 10px}
   .activity-grid{grid-template-columns:1fr}
   .timeline-row{grid-template-columns:19px minmax(0,1fr) auto;gap:7px}
@@ -193,6 +202,18 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   <div class="feed-metric"><span>Стаканов</span><strong id="bookCount">0</strong></div>
   <div class="feed-metric"><span>Сделок</span><strong id="tradeCount">0</strong></div>
   <div class="feed-metric"><span>Очередь</span><strong id="queueDepth">0</strong></div>
+</section>
+<section class="content" id="runtimePanel">
+<div class="section-title"><div><h2>Сессия и ресурсы агента</h2><div class="muted">Отсчёт с запуска Futures-приложения · использование процесса и всего сервера.</div></div><span class="pill wait" id="resourceStatus">Получаем метрики</span></div>
+<div class="runtime-grid">
+  <div class="runtime-card session"><small>Длительность сессии</small><strong id="agentSessionDuration">—</strong><span id="agentSessionStartedAt">С момента запуска агента</span></div>
+  <div class="runtime-card"><small>CPU · агент</small><strong id="agentCpuUsage">—</strong><span id="agentCpuDetails">Доля общей мощности CPU</span></div>
+  <div class="runtime-card"><small>RAM · агент</small><strong id="agentMemoryUsage">—</strong><span id="agentMemoryDetails">Память процесса</span></div>
+  <div class="runtime-card"><small>CPU · сервер</small><strong id="hostCpuUsage">—</strong><span>Общая загрузка процессоров</span></div>
+  <div class="runtime-card"><small>RAM · сервер</small><strong id="hostMemoryAvailable">—</strong><span id="hostMemoryDetails">Доступно / всего</span></div>
+  <div class="runtime-card"><small>Диск</small><strong id="hostDiskFree">—</strong><span id="hostDiskDetails">Свободно / всего</span></div>
+  <div class="runtime-card"><small>Потоки процесса</small><strong id="agentThreadCount">—</strong><span id="agentProcessId">Количество потоков агента</span></div>
+</div>
 </section>
 <section class="content" id="activityPanel">
 <div class="section-title"><div><h2>Что происходит сейчас</h2><div class="muted">Текущий этап фоновой автоматизации, состояние PAPER и обнаруженные ошибки.</div></div><span class="pill wait" id="automationTaskState">Проверяем фоновые задачи</span></div>
@@ -270,6 +291,98 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   const $ = id => document.getElementById(id);
   let refreshBusy = false;
   const actionsBusy = new Set();
+  let sessionElapsedBaseSeconds = null;
+  let sessionAnchorPerformanceMs = null;
+
+  function formatDuration(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const two = value => String(value).padStart(2, "0");
+    return days > 0
+      ? days + "д " + two(hours) + "ч " + two(minutes) + "м " + two(secs) + "с"
+      : two(hours) + "ч " + two(minutes) + "м " + two(secs) + "с";
+  }
+  function updateSessionDuration() {
+    if (sessionElapsedBaseSeconds === null || sessionAnchorPerformanceMs === null) return;
+    const elapsed = sessionElapsedBaseSeconds +
+      Math.max(0, performance.now() - sessionAnchorPerformanceMs) / 1000;
+    $("agentSessionDuration").textContent = formatDuration(elapsed);
+  }
+  function formatBytes(value) {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes < 0) return "—";
+    if (bytes < 1024) return Math.round(bytes) + " B";
+    const units = ["KiB","MiB","GiB","TiB"];
+    let amount = bytes, unit = "B", index = -1;
+    while (amount >= 1024 && index < units.length - 1) {
+      amount /= 1024;
+      unit = units[++index];
+    }
+    return amount.toFixed(amount >= 100 ? 0 : 1) + " " + unit;
+  }
+  function formatPercent(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toFixed(1) + "%" : "—";
+  }
+  function renderSessionAndResources(data) {
+    const session = data.session || {};
+    const duration = Number(session.duration_seconds);
+    if (Number.isFinite(duration) && duration >= 0) {
+      sessionElapsedBaseSeconds = duration;
+      sessionAnchorPerformanceMs = performance.now();
+      updateSessionDuration();
+    } else {
+      $("agentSessionDuration").textContent = "—";
+      $("agentSessionStartedAt").textContent = "Время запуска недоступно";
+      sessionElapsedBaseSeconds = null;
+      sessionAnchorPerformanceMs = null;
+    }
+    if (session.started_at) {
+      const started = new Date(session.started_at);
+      $("agentSessionStartedAt").textContent = Number.isNaN(started.getTime())
+        ? "Запуск: " + String(session.started_at)
+        : "Запущен " + started.toLocaleString();
+    }
+
+    const usage = data.resource_usage || {};
+    const process = usage.process || {};
+    const system = usage.system || {};
+    const available = usage.available === true;
+    $("resourceStatus").textContent = available
+      ? "Мониторинг активен"
+      : (usage.error || "Метрики недоступны");
+    $("resourceStatus").className = "pill " + (available ? "good" : "wait");
+    if (!available) {
+      for (const id of ["agentCpuUsage","agentMemoryUsage","hostCpuUsage",
+        "hostMemoryAvailable","hostDiskFree","agentThreadCount"]) $(id).textContent = "—";
+      $("agentCpuDetails").textContent = "Нет снимка ресурсов";
+      $("agentMemoryDetails").textContent = "Нет снимка ресурсов";
+      $("hostMemoryDetails").textContent = "Нет снимка ресурсов";
+      $("hostDiskDetails").textContent = "Нет снимка ресурсов";
+      $("agentProcessId").textContent = "Процесс не определён";
+      return;
+    }
+
+    $("agentCpuUsage").textContent = formatPercent(process.cpu_percent);
+    $("agentCpuDetails").textContent = formatPercent(process.cpu_cores_percent) +
+      " одного ядра · " + String(system.cpu_count ?? "—") + " лог. ядер";
+    $("agentMemoryUsage").textContent = formatBytes(process.memory_rss_bytes);
+    $("agentMemoryDetails").textContent = formatPercent(process.memory_percent) + " от RAM сервера";
+    $("hostCpuUsage").textContent = formatPercent(system.cpu_percent);
+    $("hostMemoryAvailable").textContent = formatBytes(system.memory_available_bytes);
+    $("hostMemoryDetails").textContent = formatBytes(system.memory_available_bytes) +
+      " доступно · " + formatBytes(system.memory_total_bytes) +
+      " всего · " + formatPercent(system.memory_used_percent) + " занято";
+    $("hostDiskFree").textContent = formatBytes(system.disk_free_bytes);
+    $("hostDiskDetails").textContent = formatBytes(system.disk_free_bytes) +
+      " свободно · " + formatBytes(system.disk_total_bytes) +
+      " всего · " + formatPercent(system.disk_used_percent) + " занято";
+    $("agentThreadCount").textContent = String(process.thread_count ?? "—");
+    $("agentProcessId").textContent = "PID " + String(process.pid ?? "—");
+  }
 
   function indicator(id, statusId, state, label) {
     $(id).dataset.state = state;
@@ -682,6 +795,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
         " · каталог " + (contracts.catalog_complete ? "полный" : "неполный")
       : "Поток: "+String(market.status||"ожидание")+" · автоматическое восстановление выполняется фоновым процессом.";
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
+    renderSessionAndResources(data);
     renderContracts(market, automation);
     renderPortfolio(portfolio);
     renderCurrentActivity(data);
@@ -756,6 +870,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
   $("stopSoak").addEventListener("click",()=>action("stopSoak","/api/v1/futures/paper/soak/stop"));
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refresh()});
+  window.setInterval(updateSessionDuration,1000);
   window.setInterval(refresh,5000); refresh();
 })();
 </script>

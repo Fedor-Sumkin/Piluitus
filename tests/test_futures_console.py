@@ -73,6 +73,20 @@ def test_console_explains_current_automation_step_and_system_errors():
     assert "systemMessage" in template
 
 
+def test_console_exposes_application_uptime_and_live_resource_metrics():
+    template = _template()
+    assert 'id="runtimePanel"' in template
+    assert 'id="agentSessionDuration"' in template
+    assert 'id="agentCpuUsage"' in template
+    assert 'id="agentMemoryUsage"' in template
+    assert 'id="hostCpuUsage"' in template
+    assert 'id="hostMemoryAvailable"' in template
+    assert 'id="hostDiskFree"' in template
+    assert 'id="agentThreadCount"' in template
+    assert "renderSessionAndResources(data)" in template
+    assert "window.setInterval(updateSessionDuration,1000)" in template
+
+
 def test_console_reports_operational_log_segments_and_sqlite_health():
     template = _template()
     assert "operational_logs" in template
