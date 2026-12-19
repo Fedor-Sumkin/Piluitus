@@ -1658,16 +1658,22 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         },
     })()
 
-    # Each synthetic update carries its own receive clocks. The clocks are
-    # sampled immediately before delivery, so the latency worker can compare
-    # the post-deadline book with its monotonic deadline deterministically.
+    # Synthetic exchange timestamps must advance independently of the
+    # wall-clock resolution of the Windows CI runner. Repeated millisecond
+    # timestamps can be rejected as duplicate/out-of-order book updates.
+    book_event_sequence = 0
+    book_event_exchange_time = datetime.now(timezone.utc) - timedelta(seconds=1)
+
     def book_event(bids, asks):
+        nonlocal book_event_sequence
+        book_event_sequence += 1
         return {
             "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
             "bid_levels": bids, "ask_levels": asks, "book_valid": True,
             "received_monotonic": time.monotonic(),
             "order_book_timestamp": (
-                datetime.now(timezone.utc) - timedelta(milliseconds=1)
+                book_event_exchange_time
+                + timedelta(milliseconds=book_event_sequence)
             ).isoformat(),
         }
 
