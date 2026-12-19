@@ -1178,11 +1178,7 @@ class FuturesRuntime:
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
-        if (
-            self._allow_provisional_research_units
-            and isinstance(execution_profiles, Mapping)
-            and isinstance(exit_profiles, Mapping)
-        ):
+        if isinstance(execution_profiles, Mapping) and isinstance(exit_profiles, Mapping):
             for spec in filtered:
                 symbol = spec.symbol.strip().upper()
                 root = symbol.split("@", 1)[0]
