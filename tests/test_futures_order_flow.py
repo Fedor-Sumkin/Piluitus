@@ -308,6 +308,61 @@ class FuturesOrderFlowTests(unittest.TestCase):
         self.assertTrue(result.trade_data_available)
         self.assertTrue(result.trade_data_fresh)
 
+    def test_trade_newer_than_book_snapshot_is_excluded_until_book_catches_up(self) -> None:
+        book_time = datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc)
+        newer_trade_time = book_time.replace(second=1)
+        book = {
+            **self.book,
+            "timestamp": book_time.isoformat(),
+            "received_monotonic": 100.0,
+        }
+        trade = {
+            "symbol": "Si-3.27",
+            "price": "92001",
+            "size": "3",
+            "side": "BUY",
+            "timestamp": newer_trade_time.isoformat(),
+            "received_monotonic": 100.1,
+        }
+
+        stale_pair = build_order_flow_snapshot(
+            book, [trade], now_monotonic=100.2,
+        )
+        self.assertEqual(stale_pair.buy_aggressor_quantity, Decimal("0"))
+        self.assertEqual(stale_pair.stale_trade_count, 1)
+        self.assertFalse(stale_pair.trade_data_available)
+
+        refreshed_book = {
+            **book,
+            "timestamp": newer_trade_time.isoformat(),
+            "received_monotonic": 100.3,
+        }
+        aligned_pair = build_order_flow_snapshot(
+            refreshed_book, [trade], now_monotonic=100.4,
+        )
+        self.assertEqual(aligned_pair.buy_aggressor_quantity, Decimal("3"))
+        self.assertEqual(aligned_pair.stale_trade_count, 0)
+        self.assertTrue(aligned_pair.trade_data_available)
+
+    def test_future_previous_trade_does_not_seed_tick_rule(self) -> None:
+        book_time = datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc)
+        future_time = book_time.replace(second=1)
+        book = {**self.book, "timestamp": book_time.isoformat()}
+        previous = {
+            "symbol": "Si-3.27", "price": "92000", "size": "1",
+            "timestamp": future_time.isoformat(), "received_monotonic": 100.0,
+        }
+        current = {
+            "symbol": "Si-3.27", "price": "92000.5", "size": "1",
+            "timestamp": book_time.isoformat(), "received_monotonic": 100.1,
+        }
+        result = build_order_flow_snapshot(
+            book, [current], previous_trade=previous, now_monotonic=100.2,
+        )
+        self.assertEqual(result.unknown_aggressor_quantity, Decimal("1"))
+        self.assertEqual(result.buy_aggressor_quantity, Decimal("0"))
+        self.assertEqual(result.sell_aggressor_quantity, Decimal("0"))
+
     def test_previous_book_units_must_match(self) -> None:
         previous = dict(self.book, quantity_unit="LOTS")
         with self.assertRaises(OrderFlowDataError):
