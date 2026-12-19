@@ -304,7 +304,7 @@ def test_research_journal_rejects_writes_after_writer_thread_exits(tmp_path):
     status = journal.status()
     assert status["running"] is False
     assert status["queue_depth"] == 0
-    assert status["pending_market_event_aggregates"] == 0
+    assert journal._market_event_aggregates == {}
     assert status["counts"]["not_running"] == 2
     try:
         journal.start()
