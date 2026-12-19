@@ -298,20 +298,19 @@ class FuturesPaperStateStore:
             row = db.execute("SELECT * FROM positions WHERE symbol = ?", (symbol.strip().upper(),)).fetchone()
         return self._position(row)
 
-    def get_position_cycle_id(self, symbol: str) -> str | None:
-        """Return the opening fill ID for the currently persisted position cycle."""
+    def get_position_and_cycle_id(
+        self, symbol: str,
+    ) -> tuple[FuturesPaperPosition | None, str | None]:
+        """Read the current position and its opening fill from one SQLite snapshot."""
         contract_symbol = _exact_contract_symbol(symbol)
         with self._connect() as db:
-            # The fill history and current position must be read from one
-            # snapshot. A concurrent fill between these SELECTs would otherwise
-            # make the reconstructed cycle disagree with the persisted position.
             db.execute("BEGIN")
             fills = db.execute(
                 "SELECT fill_id, side, quantity FROM fills WHERE symbol=? ORDER BY sequence_id",
                 (contract_symbol,),
             ).fetchall()
             position_row = db.execute(
-                "SELECT side, quantity FROM positions WHERE symbol=?",
+                "SELECT * FROM positions WHERE symbol=?",
                 (contract_symbol,),
             ).fetchone()
 
@@ -338,13 +337,24 @@ class FuturesPaperStateStore:
                 else:
                     side, quantity, cycle_id = None, 0, None
 
-        if position_row is None:
+        position = self._position(position_row)
+        if position is None:
             if quantity:
                 raise FuturesPaperStateError("fill ledger has an open cycle but position is missing")
-            return None
-        if quantity != int(position_row["quantity"]) or side != position_row["side"] or not cycle_id:
-            raise FuturesPaperStateError("fill ledger position cycle does not match persisted position")
-        return cycle_id
+            return None, None
+        if (
+            quantity != position.quantity
+            or side != position.side
+            or not cycle_id
+        ):
+            raise FuturesPaperStateError(
+                "fill ledger position cycle does not match persisted position"
+            )
+        return position, cycle_id
+
+    def get_position_cycle_id(self, symbol: str) -> str | None:
+        """Return the opening fill ID for the currently persisted position cycle."""
+        return self.get_position_and_cycle_id(symbol)[1]
 
     def get_order(self, order_id: str) -> FuturesPaperOrder | None:
         """Return one durable PAPER order by its local simulator ID."""

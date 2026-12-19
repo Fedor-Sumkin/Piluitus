@@ -1851,10 +1851,14 @@ def test_position_cycle_id_uses_one_snapshot_during_concurrent_add(tmp_path, mon
         ),
     )
 
-    cycle_id = store.get_position_cycle_id("SI-3.27@RTSX")
+    position, cycle_id = store.get_position_and_cycle_id("SI-3.27@RTSX")
     assert interleaving["triggered"] is True
+    assert position is not None
+    assert position.quantity == 1
     assert cycle_id == "snapshot-cycle-open"
     assert writer.get_position("SI-3.27@RTSX").quantity == 2
+    # The legacy helper must keep returning the same cycle identifier.
+    assert writer.get_position_cycle_id("SI-3.27@RTSX") == "snapshot-cycle-open"
 
 
 def test_read_portfolio_snapshot_keeps_positions_and_session_risk_together(tmp_path):
