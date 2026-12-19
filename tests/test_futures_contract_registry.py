@@ -51,7 +51,7 @@ def test_registry_accepts_only_complete_authoritative_contract_facts():
     assert result.reasons == ()
 
 
-def test_registry_blocks_unknown_tick_value_margin_and_last_trade_date():
+def test_registry_blocks_unknown_tick_value_margin_and_expiration_date():
     registry = FuturesContractRegistry()
     registry.replace([_spec(
         tick_value=None,
@@ -59,12 +59,13 @@ def test_registry_blocks_unknown_tick_value_margin_and_last_trade_date():
         initial_margin_long=None,
         initial_margin_short=None,
         last_trade_date=None,
+        expiration_date=None,
     )])
     result = registry.readiness("SI-3.27@RTSX")
     assert not result.ready
     assert "CONTRACT_TICK_VALUE_UNCONFIRMED" in result.reasons
     assert "CONTRACT_MARGIN_UNCONFIRMED" in result.reasons
-    assert "CONTRACT_LAST_TRADE_DATE_UNCONFIRMED" in result.reasons
+    assert "CONTRACT_EXPIRATION_DATE_UNCONFIRMED" in result.reasons
 
 
 def test_registry_accepts_variable_bands_only_with_verified_price_cost():
