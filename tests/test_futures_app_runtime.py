@@ -303,7 +303,10 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     unselected_spec = FuturesContractSpec(
         symbol="SIH7@RTSX", exchange="RTSX", currency="RUB",
@@ -520,7 +523,10 @@ def test_paper_readiness_uses_exchange_local_date_for_expiry(monkeypatch) -> Non
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2026, 12, 8),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )])
     runtime._active_market_symbols = frozenset({symbol})
     runtime._on_market_event(_valid_book_event(time.monotonic()))
@@ -568,7 +574,10 @@ def test_paper_readiness_blocks_ambiguous_session_calendar_runtime(monkeypatch) 
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )])
     readiness = runtime.status()["paper"]["readiness"]
     assert readiness["ready_contract_count"] == 0
@@ -1288,7 +1297,10 @@ def test_failed_contract_refresh_invalidates_previous_metadata():
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec], catalog_complete=True)
 
@@ -1371,7 +1383,10 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec])
     runtime._connected = True
@@ -1596,7 +1611,10 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         quantity_step=1, minimum_quantity=1,
         initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
         expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     runtime.registry.replace([spec])
     runtime._connected = True
@@ -2198,7 +2216,10 @@ def test_contract_refresh_does_not_invent_external_exchange_fees(tmp_path):
         price_tick=Decimal("1"), tick_value=Decimal("1"),
         tick_value_source="FINAM_GET_ASSET",
         price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET",
-        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
 
     class FeeBroker:
