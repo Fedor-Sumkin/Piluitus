@@ -72,10 +72,6 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
         self.open_positions_provider: Callable[[], Iterable[str]] | None = None
         # Finam publishes per-instrument session intervals; cache them by Moscow date.
         self._asset_schedule_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
-        # Public MOEX ISS instrument specifications are static during a session.
-        # Cache verified TQBR metadata to avoid re-querying all 88 symbols every 15 minutes.
-        self._moex_asset_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._moex_asset_cache_ttl_sec = 6.0 * 60.0 * 60.0
         self._asset_schedule_locks: dict[str, asyncio.Lock] = {}
         self._asset_schedule_auth_metrics: dict[str, int] = {
             "http_401_count": 0,
