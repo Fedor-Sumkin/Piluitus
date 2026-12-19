@@ -132,7 +132,7 @@ def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account():
     assert spec.tick_value_source == "FINAM_GET_ASSET_PRICE_COST"
     counts = client._futures_contract_discovery_diagnostics["verified_spec_counts"]
     assert counts["price_tick"] == 1
-    assert counts["price_cost"] == 1
+    assert counts["complete_pnl_spec"] == 1
     assert counts["complete_margin"] == 1
 
 
