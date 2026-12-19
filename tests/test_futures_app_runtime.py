@@ -337,7 +337,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
     # or any other recovery write is attempted.
     original_audit = runtime.paper_state.audit_ledger
     from futures.portfolio_state import FuturesPaperReconciliation
-    runtime.paper_state.audit_ledger = lambda: FuturesPaperReconciliation(
+    runtime.paper_state.audit_ledger = lambda **kwargs: FuturesPaperReconciliation(
         False, ("ACCOUNT_FEES_MISMATCH",)
     )
     recovery_touched = []

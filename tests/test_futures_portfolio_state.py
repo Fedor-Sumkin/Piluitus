@@ -1937,3 +1937,21 @@ def test_ledger_audit_rejects_misconfigured_fill_order_lookup_index(tmp_path):
     report = store.audit_ledger()
     assert not report.consistent
     assert "INVALID_FILLS_ORDER_LOOKUP_INDEX" in report.issues
+
+
+def test_strict_ledger_audit_requires_an_execution_report_for_every_order(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    store.record_order(
+        order_id="order-without-report", symbol="Si-3.27@RTSX",
+        side="BUY", quantity=1,
+    )
+
+    # Low-level ledger inspection remains backward compatible for fixtures and
+    # diagnostic tools that intentionally construct individual fills.
+    assert store.audit_ledger().consistent
+
+    strict = store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    )
+    assert not strict.consistent
+    assert "MISSING_PAPER_EXECUTION_REPORT:order-without-report" in strict.issues

@@ -303,3 +303,22 @@ Verification:
 - Dependency consistency and Futures runtime compilation passed.
 
 Operational boundary unchanged: this CI result verifies code and tests, not the live Finam account, current contract metadata, exchange-fee schedule, volume-unit reconciliation or the real two-hour PAPER soak. Finam receives no PAPER orders; live routing remains disabled.
+
+
+## Strict PAPER execution-report reconciliation and fee attribution — 19 December 2026
+
+Implemented in the next code package:
+
+- Every simulated fill now stores three separately auditable amounts: total fee, exchange fee and broker turnover commission. The fill is accepted only when the two components are finite, non-negative and sum exactly to the total.
+- The market-depth and passive-limit simulators calculate the broker tariff component from the actual simulated fill price, verified Finam price-cost coefficient, fill quantity and the configured Strateg rate. The fixed exchange component remains a separate input from the exact-symbol verified exchange-fee schedule; it is never inferred as zero.
+- Immutable execution-report payloads now carry fee-breakdown version 1 and both components for each fill. Recovery rejects legacy reports without that evidence instead of guessing how a historical total fee was split.
+- Runtime's pre-recovery, post-recovery and periodic ledger audit now runs in strict mode: every persisted order must have an execution report, every report's fill sequence/quantity/average price/status must reconcile with the persisted fills, fee components must sum to each fill fee, and the aggregate fill fees must match the account fee total.
+- The low-level audit API retains a non-strict compatibility mode for diagnostic fixtures; the production Futures runtime explicitly requests both strict checks. Existing legacy orders/reports without an auditable report or versioned fee split are not silently migrated and will block PAPER until archived/reconciled.
+
+Finam readiness review:
+
+- The official Strateg schedule confirms a 0.01% broker turnover commission and separately states that exchange commission is charged per contract. The exact exchange fee schedule is therefore still a mandatory, separate input; an empty FUTURES_PAPER.fees map must continue to block PAPER.
+- Current Finam API reference describes trade_lot_size as the account-specific size used to form order quantities. The documented market-data schema describes OrderBook buy_size/sell_size and trade size, but does not state that those stream values use the same order-quantity units. No automatic mapping to CONTRACTS is justified.
+- Authenticated per-contract metadata, margin, tradability, expiry and dated TRADE schedule still require a live refresh on the connected workstation. Code-only review does not certify the user's current account data or contract eligibility.
+
+The above gates remain closed until the connected Finam diagnostics provide the required evidence. No long PAPER soak is started by this code package; Finam order routing remains disabled.

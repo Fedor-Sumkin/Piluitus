@@ -111,6 +111,19 @@ class FuturesPaperExecutionService:
                 raise FuturesPaperServiceError("execution report contains an invalid or off-tick fill price")
             if not fee.is_finite() or fee < 0:
                 raise FuturesPaperServiceError("execution report contains an invalid fill fee")
+            if fill.exchange_fee is None or fill.broker_commission is None:
+                raise FuturesPaperServiceError("execution report fee component breakdown is missing")
+            try:
+                exchange_fee = Decimal(str(fill.exchange_fee))
+                broker_commission = Decimal(str(fill.broker_commission))
+            except (InvalidOperation, TypeError, ValueError):
+                raise FuturesPaperServiceError("execution report fee component breakdown is invalid") from None
+            if (
+                not exchange_fee.is_finite() or exchange_fee < 0
+                or not broker_commission.is_finite() or broker_commission < 0
+                or exchange_fee + broker_commission != fee
+            ):
+                raise FuturesPaperServiceError("execution report fee components do not match fill fee")
         try:
             total_fee = Decimal(str(report.total_fee))
         except (InvalidOperation, TypeError, ValueError):
@@ -157,6 +170,7 @@ class FuturesPaperExecutionService:
                 raise FuturesPaperServiceError(f"execution report {name} must be a whole number of ticks")
 
         report_payload = json.dumps({
+            "fee_breakdown_version": 1,
             "symbol": report.symbol,
             "side": report.side,
             "requested_quantity": report.requested_quantity,
@@ -170,6 +184,8 @@ class FuturesPaperExecutionService:
                     "quantity": fill.quantity,
                     "price": str(fill.price),
                     "fee": str(fill.fee),
+                    "exchange_fee": str(fill.exchange_fee),
+                    "broker_commission": str(fill.broker_commission),
                     "source": fill.source,
                 }
                 for fill in report.fills
@@ -244,8 +260,13 @@ class FuturesPaperExecutionService:
             raise FuturesPaperServiceError("persisted execution report is missing; re-simulation is forbidden")
         try:
             data = json.loads(payload)
-            if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
-                raise ValueError("invalid report payload")
+            if (
+                not isinstance(data, dict)
+                or type(data.get("fee_breakdown_version")) is not int
+                or data.get("fee_breakdown_version") != 1
+                or not isinstance(data.get("fills"), list)
+            ):
+                raise ValueError("invalid report payload or missing fee attribution")
             required_strings = ("symbol", "side", "status", "total_fee", "latency_ms",
                                 "adverse_selection_ticks", "reason")
             if any(not isinstance(data.get(key), str) for key in required_strings):
@@ -268,7 +289,9 @@ class FuturesPaperExecutionService:
                     raise ValueError("invalid fill record")
                 if type(item.get("quantity")) is not int or item["quantity"] <= 0:
                     raise ValueError("invalid fill quantity")
-                if not isinstance(item.get("price"), str) or not isinstance(item.get("fee"), str):
+                if any(not isinstance(item.get(field), str) for field in (
+                    "price", "fee", "exchange_fee", "broker_commission"
+                )):
                     raise ValueError("invalid fill numeric types")
                 if not isinstance(item.get("source"), str) or not item["source"].strip():
                     raise ValueError("invalid fill source")
@@ -277,6 +300,8 @@ class FuturesPaperExecutionService:
                     price=Decimal(item["price"]),
                     fee=Decimal(item["fee"]),
                     source=item["source"],
+                    exchange_fee=Decimal(item["exchange_fee"]),
+                    broker_commission=Decimal(item["broker_commission"]),
                 ))
             fills = tuple(parsed_fills)
             report = FuturesPaperExecutionReport(

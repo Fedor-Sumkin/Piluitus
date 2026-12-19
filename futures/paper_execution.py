@@ -36,6 +36,8 @@ class FuturesPaperFill:
     price: Decimal
     fee: Decimal
     source: str
+    exchange_fee: Decimal | None = None
+    broker_commission: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,10 +228,16 @@ def simulate_futures_market_order(
         final_tick = spec.price_tick_for(adjusted_price)
         if adjusted_price <= 0 or final_tick is None or adjusted_price % final_tick != 0:
             raise FuturesPaperExecutionError("execution-adjusted fill price is invalid for its price band")
-        fill_fee = fee * take
-        if broker_rate:
-            fill_fee += adjusted_price * spec.price_cost * Decimal(take) * broker_rate
-        fills.append(FuturesPaperFill(take, adjusted_price, fill_fee, "BOOK_DEPTH_WITH_EXECUTION_COSTS"))
+        exchange_fee = fee * take
+        broker_commission = (
+            adjusted_price * spec.price_cost * Decimal(take) * broker_rate
+            if broker_rate else Decimal(0)
+        )
+        fill_fee = exchange_fee + broker_commission
+        fills.append(FuturesPaperFill(
+            take, adjusted_price, fill_fee, "BOOK_DEPTH_WITH_EXECUTION_COSTS",
+            exchange_fee=exchange_fee, broker_commission=broker_commission,
+        ))
         remaining -= take
     reason = "DEPTH_EXHAUSTED" if remaining else "DEPTH_FILLED"
     return _report(
@@ -290,10 +298,16 @@ def simulate_futures_passive_limit_fill(
         raise FuturesPaperExecutionError("queue and traded volume must be whole contract quantities")
     fillable = max(Decimal(0), traded - queue)
     filled = min(quantity, int(fillable))
-    total_fill_fee = fee * filled
-    if filled and broker_rate:
-        total_fill_fee += limit * spec.price_cost * Decimal(filled) * broker_rate
-    fills = [FuturesPaperFill(filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE")] if filled else []
+    exchange_fee = fee * filled
+    broker_commission = (
+        limit * spec.price_cost * Decimal(filled) * broker_rate
+        if filled and broker_rate else Decimal(0)
+    )
+    total_fill_fee = exchange_fee + broker_commission
+    fills = [FuturesPaperFill(
+        filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE",
+        exchange_fee=exchange_fee, broker_commission=broker_commission,
+    )] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"
     return _report(
         spec, side, quantity, fills, latency, Decimal(0), Decimal(0), reason,

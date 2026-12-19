@@ -881,13 +881,18 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("session risk statistics were not included in the snapshot")
         return snapshot.session_risk_stats
 
-    def audit_ledger(self) -> FuturesPaperReconciliation:
+    def audit_ledger(
+        self, *, require_execution_reports: bool = False,
+        require_fee_breakdown: bool = False,
+    ) -> FuturesPaperReconciliation:
         """Read-only consistency audit for persisted PAPER fills and aggregates.
 
         Position economics are not recomputed: historical contract specifications
         are not part of this ledger, so doing so would require unsupported assumptions.
         All rows are read from one SQLite snapshot.
         """
+        if not isinstance(require_execution_reports, bool) or not isinstance(require_fee_breakdown, bool):
+            raise FuturesPaperStateError("strict ledger audit flags must be booleans")
         issues: list[str] = []
 
         def decimal_value(value: Any, label: str) -> Decimal | None:
@@ -1436,6 +1441,10 @@ class FuturesPaperStateStore:
                 sequence_ids.add(sequence_id)
 
         orders_by_id = {str(row["order_id"]): row for row in orders}
+        reports_by_id = {str(row["order_id"]): row for row in execution_reports}
+        if require_execution_reports:
+            for order_id in sorted(set(orders_by_id) - set(reports_by_id)):
+                issues.append(f"MISSING_PAPER_EXECUTION_REPORT:{order_id}")
         fills_by_id = {str(row["fill_id"]): row for row in fills}
         for row in orders:
             order_id = str(row["order_id"])
@@ -1548,6 +1557,15 @@ class FuturesPaperStateStore:
                 )
                 or not isinstance(report_data.get("reason"), str)
                 or not report_data.get("reason", "").strip()
+                or (
+                    report_data.get("fee_breakdown_version") is not None
+                    and type(report_data.get("fee_breakdown_version")) is not int
+                )
+                or report_data.get("fee_breakdown_version") not in (None, 1)
+                or (
+                    require_fee_breakdown
+                    and report_data.get("fee_breakdown_version") != 1
+                )
             )
             if not report_invalid:
                 requested = report_data["requested_quantity"]
@@ -1580,7 +1598,26 @@ class FuturesPaperStateStore:
                     if item_price is None or item_price <= 0 or item_fee is None or item_fee < 0:
                         report_invalid = True
                         continue
+                    if report_data.get("fee_breakdown_version") == 1 or require_fee_breakdown:
+                        exchange_raw = item.get("exchange_fee")
+                        broker_raw = item.get("broker_commission")
+                        if not isinstance(exchange_raw, str) or not isinstance(broker_raw, str):
+                            report_invalid = True
+                        else:
+                            exchange_component = decimal_value(
+                                exchange_raw, f"REPORT_EXCHANGE_FEE:{order_id}"
+                            )
+                            broker_component = decimal_value(
+                                broker_raw, f"REPORT_BROKER_COMMISSION:{order_id}"
+                            )
+                            if (
+                                exchange_component is None or exchange_component < 0
+                                or broker_component is None or broker_component < 0
+                                or exchange_component + broker_component != item_fee
+                            ):
+                                report_invalid = True
                     fill_id = f"{order_id}:fill:{index}"
+
                     expected_fill_ids.add(fill_id)
                     expected_fill_ids_ordered.append(fill_id)
                     persisted_fill = fills_by_id.get(fill_id)

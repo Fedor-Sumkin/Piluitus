@@ -461,7 +461,7 @@ class FuturesRuntime:
         if self.paper_state is not None:
             checked_at = datetime.now(timezone.utc).isoformat()
             try:
-                ledger_report = self.paper_state.audit_ledger()
+                ledger_report = self.paper_state.audit_ledger(require_execution_reports=True, require_fee_breakdown=True)
                 self._paper_ledger_audit = {
                     "available": True,
                     "consistent": ledger_report.consistent,
@@ -1819,7 +1819,7 @@ class FuturesRuntime:
             return
         checked_at = datetime.now(timezone.utc).isoformat()
         try:
-            report = self.paper_state.audit_ledger()
+            report = self.paper_state.audit_ledger(require_execution_reports=True, require_fee_breakdown=True)
             self._paper_ledger_audit = {
                 "available": True, "consistent": report.consistent,
                 "issues": list(report.issues), "checked_at": checked_at,

@@ -1160,3 +1160,13 @@ the Futures runtime does not send orders to Finam.
 - Removed automatic external exchange-fee enrichment. The user-provided Finam `Стратег` broker commission (0.01% turnover) remains separate from exchange fees; unknown fee components block PAPER.
 - Raw Finam WebSocket order-book and trade sizes remain unverified provider-native units. Research diagnostics may retain them, but PAPER requires `CONTROLLED_RECONCILIATION` evidence before treating them as contract quantities.
 - The prior fast Futures CI run at `31ab4327` passed, but its full-regression job was skipped. CI must be rerun against the post-migration commits before operational PAPER testing.
+
+
+### Stage 100 — fee attribution and strict order/report reconciliation (19 December 2026)
+
+- Added explicit exchange-fee and broker-turnover-commission amounts to every simulated fill. Their sum must equal the recorded fill fee; both market-depth and passive-limit simulators produce the same auditable structure.
+- PAPER execution-report JSON is versioned. The service validates the fee components before persisting an order/report and replays the persisted component values during recovery. Missing legacy attribution is a hard recovery blocker, not a reason to synthesize values.
+- Extended the ledger audit with strict production switches. Futures runtime requires every stored order to have an execution report and requires versioned per-fill fee attribution before recovery, after recovery and during periodic audits.
+- Regression tests cover component arithmetic, partial/passive fills, malformed fee splits, missing reports, legacy reports without fee attribution and strict runtime calls.
+- The exchange-fee schedule remains independently verified per exact contract. Finam's Strateg broker commission is not treated as an exchange fee. Market-data size units remain blocked pending controlled reconciliation; Finam trade_lot_size is not used as proof of the units in OrderBook/trade market-data messages.
+- No market-data provider, strategy parameters, risk limits, simulated order routing or LIVE execution policy is relaxed. Long PAPER soak remains gated on a live Finam acceptance review and green CI.

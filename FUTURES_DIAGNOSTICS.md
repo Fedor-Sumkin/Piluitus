@@ -111,3 +111,19 @@ all costs.
 
 The PAPER portfolio headline balance is starting equity plus PnL from completed trade cycles.
 Open-position mark-to-market and partial close fills do not change headline balance/PnL.
+
+
+## Fee component and order/report reconciliation
+
+New immutable PAPER execution reports use fee-breakdown version 1. Each fill stores:
+- fee: the total charge posted to the ledger;
+- exchange_fee: the fixed exchange-side amount for the filled quantity;
+- broker_commission: the Strateg turnover component calculated from the actual fill price and quantity.
+
+The simulator/service boundary rejects missing, negative, non-finite or inconsistent component amounts. A fill is valid only when:
+
+fee = exchange_fee + broker_commission
+
+The strict production ledger audit additionally requires a report for every persisted PAPER order and checks the report's fills, order identity, cumulative quantity, status, average price and total fees against the immutable fill ledger. The sum of persisted fill fees must still equal the account's fees_total.
+
+Older report payloads without fee attribution are left untouched. They are readable in non-strict diagnostics but block strict runtime readiness/recovery; no historic fee split is invented. Back up and explicitly archive/reconcile a legacy PAPER database before replacing it with a clean test ledger.

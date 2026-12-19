@@ -61,6 +61,8 @@ def test_market_buy_sweeps_only_available_depth_and_reports_partial_fill():
     assert [fill.price for fill in result.fills] == [Decimal("101"), Decimal("102")]
     assert result.latency_ms == Decimal("35")
     assert result.configured_latency_ms == Decimal("250")
+    assert [fill.exchange_fee for fill in result.fills] == [Decimal("2"), Decimal("4")]
+    assert [fill.broker_commission for fill in result.fills] == [Decimal("0"), Decimal("0")]
 
 
 def test_market_sell_uses_bid_depth_and_fills():
@@ -377,3 +379,32 @@ def test_passive_execution_charges_fixed_and_strateg_commission_once_per_filled_
     assert result.remaining_quantity == 1
     assert result.fills[0].fee == Decimal("4.198")
     assert result.total_fee == Decimal("4.1980")
+
+
+def test_fill_reports_separate_exchange_fee_and_broker_turnover_commission():
+    spec = make_spec(price_cost=Decimal("10"), price_cost_source="FINAM_TEST_VERIFIED")
+    result = simulate_futures_market_order(
+        spec=spec, book=make_book(), side="BUY", quantity=1,
+        fee_per_contract="2", broker_commission_rate="0.0001",
+        now_monotonic=10.1,
+    )
+    fill = result.fills[0]
+    assert fill.exchange_fee == Decimal("2")
+    assert fill.broker_commission == Decimal("0.100")
+    assert fill.fee == fill.exchange_fee + fill.broker_commission
+    assert result.total_fee == Decimal("2.100")
+
+
+def test_passive_fill_reports_separate_exchange_and_broker_commissions():
+    spec = make_spec(price_cost=Decimal("10"), price_cost_source="FINAM_TEST_VERIFIED")
+    result = simulate_futures_passive_limit_fill(
+        spec=spec, book=make_book(), side="BUY", quantity=1,
+        limit_price="99", queue_ahead="0", traded_volume_at_price="1",
+        fee_per_contract="1", broker_commission_rate="0.0001",
+        now_monotonic=10.1,
+    )
+    fill = result.fills[0]
+    assert fill.exchange_fee == Decimal("1")
+    assert fill.broker_commission == Decimal("0.099")
+    assert fill.fee == Decimal("1.099")
+    assert result.total_fee == Decimal("1.099")

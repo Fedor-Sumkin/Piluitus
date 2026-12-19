@@ -25,8 +25,8 @@ def make_spec():
 
 def make_report(status="FILLED"):
     fills = (
-        FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
-        FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+        FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
+        FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
     ) if status != "UNFILLED" else ()
     filled = sum(x.quantity for x in fills)
     requested = 2 if status == "FILLED" else 3 if status == "PARTIAL" else 1
@@ -279,7 +279,7 @@ def test_report_fill_accepts_price_aligned_to_variable_tick_band(tmp_path):
         symbol=spec.symbol, side="BUY", requested_quantity=1,
         filled_quantity=1, remaining_quantity=0, status="FILLED",
         average_price=Decimal("100.5"), total_fee=Decimal("1"),
-        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH"),),
+        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="band tick",
     )
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
@@ -296,7 +296,7 @@ def test_invalid_fill_price_is_rejected_before_order_creation(tmp_path):
         symbol="SI-3.27@RTSX", side="BUY", requested_quantity=1,
         filled_quantity=1, remaining_quantity=0, status="FILLED",
         average_price=Decimal("100.5"), total_fee=Decimal("1"),
-        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH"),),
+        fills=(FuturesPaperFill(1, Decimal("100.5"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="bad price",
     )
     with pytest.raises(FuturesPaperServiceError, match="off-tick"):
@@ -315,7 +315,7 @@ def test_same_order_id_cannot_be_reused_for_different_report(tmp_path):
         symbol="SI-3.27@RTSX", side="SELL", requested_quantity=2,
         filled_quantity=2, remaining_quantity=0, status="FILLED",
         average_price=Decimal("100"), total_fee=Decimal("2"),
-        fills=(FuturesPaperFill(2, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),),
+        fills=(FuturesPaperFill(2, Decimal("100"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="changed",
     )
     with pytest.raises(FuturesPaperServiceError, match="different PAPER order"):
@@ -329,8 +329,8 @@ def test_report_average_price_must_match_weighted_fills(tmp_path):
         filled_quantity=2, remaining_quantity=0, status="FILLED",
         average_price=Decimal("100"), total_fee=Decimal("4"),
         fills=(
-            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
-            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
+            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
         ),
         latency_ms=Decimal("20"), adverse_selection_ticks=Decimal("0"),
         reason="bad weighted average",
@@ -385,8 +385,8 @@ def test_execution_report_rejects_non_finite_latency_and_adverse_selection(tmp_p
         filled_quantity=2, remaining_quantity=0, status="FILLED",
         average_price=Decimal("100.5"), total_fee=Decimal("4"),
         fills=(
-            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),
-            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
+            FuturesPaperFill(1, Decimal("101"), Decimal("2"), "BOOK_DEPTH", exchange_fee=Decimal("2"), broker_commission=Decimal("0")),
         ),
         latency_ms=Decimal("NaN"), adverse_selection_ticks=Decimal("0"),
         reason="bad latency",
@@ -890,3 +890,67 @@ def test_ledger_audit_blocks_terminal_order_with_unapplied_report_fills(tmp_path
         "TERMINAL_ORDER_REPORT_NOT_FULLY_APPLIED:terminal-incomplete-report:"
         "order_filled=1:report_filled=2"
     ) in audit.issues
+
+
+def test_commit_rejects_missing_or_inconsistent_fee_breakdown_before_persistence(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    missing = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=1,
+        filled_quantity=1, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("2"),
+        fills=(FuturesPaperFill(1, Decimal("100"), Decimal("2"), "BOOK_DEPTH"),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="missing split",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="fee component breakdown is missing"):
+        service.commit_report(spec=make_spec(), order_id="missing-fee-split", report=missing)
+
+    inconsistent = FuturesPaperExecutionReport(
+        symbol="SI-3.27@RTSX", side="BUY", requested_quantity=1,
+        filled_quantity=1, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("2"),
+        fills=(FuturesPaperFill(
+            1, Decimal("100"), Decimal("2"), "BOOK_DEPTH",
+            exchange_fee=Decimal("1.5"), broker_commission=Decimal("0.25"),
+        ),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"), reason="bad split",
+    )
+    with pytest.raises(FuturesPaperServiceError, match="fee components do not match fill fee"):
+        service.commit_report(spec=make_spec(), order_id="invalid-fee-split", report=inconsistent)
+
+    assert store.list_orders() == ()
+    assert store.list_positions() == ()
+    assert store.audit_ledger(require_execution_reports=True, require_fee_breakdown=True).consistent
+
+
+def test_strict_ledger_audit_rejects_legacy_report_without_fee_attribution(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    service = FuturesPaperExecutionService(store)
+    service.commit_report(
+        spec=make_spec(), order_id="legacy-fee-report", report=make_report(),
+    )
+
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP TRIGGER trg_paper_execution_reports_no_update")
+        row = db.execute(
+            "SELECT report_json FROM paper_execution_reports WHERE order_id=?",
+            ("legacy-fee-report",),
+        ).fetchone()
+        payload = json.loads(row[0])
+        payload.pop("fee_breakdown_version", None)
+        for fill in payload["fills"]:
+            fill.pop("exchange_fee", None)
+            fill.pop("broker_commission", None)
+        db.execute(
+            "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
+            (json.dumps(payload, sort_keys=True, separators=(",", ":")), "legacy-fee-report"),
+        )
+
+    assert store.audit_ledger().consistent
+    strict = store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    )
+    assert not strict.consistent
+    assert "INVALID_PAPER_EXECUTION_REPORT:legacy-fee-report" in strict.issues
+    with pytest.raises(FuturesPaperServiceError, match="persisted execution report is invalid"):
+        service.recover_report(spec=make_spec(), order_id="legacy-fee-report")
