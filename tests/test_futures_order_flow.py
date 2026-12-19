@@ -130,8 +130,9 @@ class FuturesOrderFlowTests(unittest.TestCase):
             event_time=datetime.now(timezone.utc), received_monotonic="100.1",  # type: ignore[arg-type]
             exchange_side="BUY",
         )
+        aligned_book = {**self.book, "timestamp": trade.event_time.isoformat()}
         result = build_order_flow_snapshot(
-            self.book, [trade], now_monotonic=100.2,
+            aligned_book, [trade], now_monotonic=100.2,
         )
         self.assertTrue(result.trade_data_available)
         self.assertAlmostEqual(result.trade_age_sec, 0.1, places=9)
@@ -273,8 +274,9 @@ class FuturesOrderFlowTests(unittest.TestCase):
             "symbol": "Si-3.27", "price": "92000.5", "size": "1",
             "timestamp": stamp, "received_monotonic": 100.0,
         }
+        aligned_book = {**self.book, "timestamp": stamp}
         result = build_order_flow_snapshot(
-            self.book, trades, previous_trade=prior, now_monotonic=100.4
+            aligned_book, trades, previous_trade=prior, now_monotonic=100.4
         )
         self.assertEqual(result.buy_aggressor_quantity, Decimal("4"))
         self.assertEqual(result.sell_aggressor_quantity, Decimal("2"))
@@ -300,8 +302,9 @@ class FuturesOrderFlowTests(unittest.TestCase):
             {"symbol": "Si-3.27", "price": "92001", "size": "5", "side": "BUY", "timestamp": stamp, "received_monotonic": 90.0},
             {"symbol": "Si-3.27", "price": "92001", "size": "2", "side": "BUY", "timestamp": stamp, "received_monotonic": 99.5},
         ]
+        aligned_book = {**self.book, "timestamp": stamp}
         result = build_order_flow_snapshot(
-            self.book, trades, now_monotonic=100.0, max_trade_age_sec=2.0
+            aligned_book, trades, now_monotonic=100.0, max_trade_age_sec=2.0
         )
         self.assertEqual(result.buy_aggressor_quantity, Decimal("2"))
         self.assertEqual(result.stale_trade_count, 1)
