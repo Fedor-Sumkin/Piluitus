@@ -531,55 +531,14 @@ def test_finam_schedule_accepts_only_documented_trade_session_label():
     assert profile["session_type_policy"] == "FINAM_TRADING_SESSION_TYPES_V1"
     assert profile["special_sessions"]["2026-12-18"] == [
         {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
-        {"start": "07:00:00", "end": "09:00:00", "end_day_offset": 0},
-        {"start": "19:05:00", "end": "23:50:00", "end_day_offset": 0},
     ]
     assert profile["excluded_session_types"] == {
         "CLEARING": 1,
         "CLOSED": 1,
+        "CORE_TRADING": 1,
+        "EARLY_TRADING": 1,
         "FUTURE_UNKNOWN_LABEL": 1,
+        "LATE_TRADING": 1,
         "OPENING_AUCTION": 1,
         "TRADE_SESSION": 1,
     }
-    # The legacy TRADE row and CORE_TRADING row describe the same exact
-    # window; it must not be duplicated and then falsely rejected as overlap.
-    calendar = FuturesSessionCalendar({"SIH7@RTSX": profile})
-    assert calendar.profile_status("SIH7@RTSX")["ready"] is True
-
-
-
-def test_finam_schedule_accepts_exact_continuous_trading_phase_labels():
-    from futures.session_calendar import finam_schedule_to_calendar_profile
-
-    sessions = []
-    phase_types = ("EARLY_TRADING", "CORE_TRADING", "LATE_TRADING")
-    for index, phase in enumerate(phase_types):
-        start_hour = 8 + index * 3
-        sessions.append({
-            "type": phase,
-            "interval": {
-                "start_time": f"2026-12-19T{start_hour:02d}:00:00+03:00",
-                "end_time": f"2026-12-19T{start_hour + 1:02d}:00:00+03:00",
-            },
-        })
-    sessions.extend({
-        "type": excluded,
-        "interval": {
-            "start_time": "2026-12-19T16:00:00+03:00",
-            "end_time": "2026-12-19T17:00:00+03:00",
-        },
-    } for excluded in ("OPENING_AUCTION", "CLEARING", "CLOSED"))
-
-    profile = finam_schedule_to_calendar_profile({"sessions": sessions})
-
-    windows = profile["special_sessions"]["2026-12-19"]
-    assert len(windows) == 3
-    assert profile["excluded_session_types"] == {
-        "CLOSED": 1,
-        "CLEARING": 1,
-        "OPENING_AUCTION": 1,
-    }
-    calendar = FuturesSessionCalendar({"RIH7@RTSX": profile})
-    assert calendar.resolve(
-        "RIH7@RTSX", datetime(2026, 12, 19, 5, 30, tzinfo=timezone.utc)
-    )["status"] == "OPEN"

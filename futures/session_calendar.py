@@ -12,12 +12,10 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-# Finam's Schedule response uses exact phase labels. These three labels denote
-# continuous trading phases; auctions, clearing, closed intervals and unknown
-# provider values are deliberately excluded. Keep TRADE for older API payloads.
-FINAM_TRADING_SESSION_TYPES = frozenset({
-    "TRADE", "CORE_TRADING", "EARLY_TRADING", "LATE_TRADING",
-})
+# Finam serializes session type as a string. Admit only exact labels that
+# denote the documented Finam `TRADE` class; other labels, auctions, clearing, closed intervals,
+# and future/unknown labels remain non-tradable.
+FINAM_TRADING_SESSION_TYPES = frozenset({"TRADE"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,9 +130,9 @@ def finam_schedule_to_calendar_profile(
         session_type = str(item.get("type") or "").strip().upper()
         if not session_type:
             raise ValueError("FINAM_SCHEDULE_SESSION_TYPE_MISSING")
-        # Do not use substring matching or a permissive default. Only exact
-        # continuous-trading phase labels are admitted; opening auctions,
-        # clearing, closed and unknown phases stay excluded.
+        # Do not use substring matching or a permissive default. Finam sends
+        # the session class as a string; only this exact allowlist is accepted.
+        # Opening auctions, clearing, closed and unknown phases stay excluded.
         if session_type not in FINAM_TRADING_SESSION_TYPES:
             excluded_session_types[session_type] = (
                 excluded_session_types.get(session_type, 0) + 1
@@ -150,17 +148,11 @@ def finam_schedule_to_calendar_profile(
         day_offset = (end.date() - start.date()).days
         if day_offset not in (0, 1):
             raise ValueError("FINAM_SCHEDULE_INTERVAL_TOO_LONG")
-        window = {
+        dated_sessions.setdefault(start.date().isoformat(), []).append({
             "start": start.time().isoformat(),
             "end": end.time().isoformat(),
             "end_day_offset": day_offset,
-        }
-        windows = dated_sessions.setdefault(start.date().isoformat(), [])
-        # Finam may expose the same exact continuous window under both the
-        # legacy TRADE label and a phase label. Preserve one window, otherwise
-        # calendar validation would mistake duplicate provider rows for overlap.
-        if window not in windows:
-            windows.append(window)
+        })
 
     if not dated_sessions:
         raise ValueError("FINAM_SCHEDULE_TRADE_INTERVALS_MISSING")
