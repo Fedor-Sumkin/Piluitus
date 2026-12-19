@@ -1704,3 +1704,17 @@ def test_ledger_audit_rejects_wrong_exit_sidecar_column_affinity(tmp_path):
         "INVALID_EXIT_SIDECAR_COLUMN_AFFINITY:"
         "futures_paper_exit_state:state_version:expected=INTEGER:actual=TEXT"
     ) in report.issues
+
+
+def test_missing_account_row_fails_atomically_without_undefined_name_error(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DELETE FROM account WHERE singleton=1")
+
+    with pytest.raises(FuturesPaperStateError, match="account ledger row is missing or duplicated"):
+        apply(store, fill_id="orphan-fill", side="BUY", quantity=1, price="100", fee="1")
+
+    assert store.list_positions() == ()
+    with sqlite3.connect(store.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM fills").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM realized_events").fetchone()[0] == 0
