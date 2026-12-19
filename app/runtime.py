@@ -18,10 +18,6 @@ from futures.research import FuturesResearchShadow, _event_datetime
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
-from futures.unit_calibration import (
-    FuturesUnitCalibrationEngine, FuturesUnitCalibrationStore, contract_fingerprint,
-)
-from futures.moex_iss import fetch_moex_futures_unit_reference
 from futures.paper_readiness import build_futures_paper_readiness
 from futures.session_calendar import (
     FuturesSessionCalendar, finam_schedule_diagnostics,
@@ -41,7 +37,6 @@ from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_service import FuturesPaperExecutionService
 from futures.paper_policy import (
     FuturesPaperRiskConfig, FuturesPaperPolicyError,
-    exchange_fee_schedule_for_contract,
 )
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 from monitoring.futures_logging import futures_log_status
@@ -121,7 +116,7 @@ def validate_order_flow_units(
         if book_multiplier is None:
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_MULTIPLIER_REQUIRED")
         book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
-        book_evidence_valid = book_evidence == "CONTROLLED_RECONCILIATION" or (
+        book_evidence_valid = book_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"} or (
             allow_provisional_research
             and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
         )
@@ -183,7 +178,7 @@ def validate_order_flow_units(
             trade_multiplier = positive_multiplier("trade_size_multiplier")
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
-            trade_evidence_valid = trade_evidence == "CONTROLLED_RECONCILIATION" or (
+            trade_evidence_valid = trade_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"} or (
                 allow_provisional_research
                 and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
             )
@@ -197,9 +192,9 @@ def validate_order_flow_units(
         if reasons:
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
             continue
-        book_verified = book_evidence == "CONTROLLED_RECONCILIATION"
+        book_verified = book_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"}
         book_provisional = book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
-        trade_verified = trade_multiplier is not None and trade_evidence == "CONTROLLED_RECONCILIATION"
+        trade_verified = trade_multiplier is not None and trade_evidence in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"}
         trade_provisional = (
             trade_multiplier is not None
             and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
@@ -304,73 +299,7 @@ class FuturesRuntime:
             or self._market_data_config.get("allow_provisional_contract_units") is True
         )
 
-        def calibration_positive_integer(name: str, default: int) -> int:
-            value = self._market_data_config.get(name, default)
-            if isinstance(value, bool):
-                raise ValueError(f"{name} must be a positive integer")
-            try:
-                parsed = int(value)
-            except (TypeError, ValueError, OverflowError):
-                raise ValueError(f"{name} must be a positive integer") from None
-            if parsed <= 0 or str(value).strip() not in {str(parsed), f"{parsed}.0"}:
-                raise ValueError(f"{name} must be a positive integer")
-            return parsed
-
-        def calibration_positive_float(name: str, default: float) -> float:
-            value = self._market_data_config.get(name, default)
-            if isinstance(value, bool):
-                raise ValueError(f"{name} must be finite and positive")
-            try:
-                parsed = float(value)
-            except (TypeError, ValueError, OverflowError):
-                raise ValueError(f"{name} must be finite and positive") from None
-            if not isfinite(parsed) or parsed <= 0:
-                raise ValueError(f"{name} must be finite and positive")
-            return parsed
-
-        calibration_path = str(
-            self._market_data_config.get(
-                "unit_calibration_database_path",
-                "data/futures/unit_calibration.sqlite3",
-            ) or "data/futures/unit_calibration.sqlite3"
-        ).strip()
-        self.unit_calibration_store = FuturesUnitCalibrationStore(calibration_path)
-        self.unit_calibrator = FuturesUnitCalibrationEngine(
-            self.unit_calibration_store,
-            min_book_snapshots=calibration_positive_integer(
-                "unit_calibration_min_book_snapshots", 3
-            ),
-            min_book_level_matches=calibration_positive_integer(
-                "unit_calibration_min_book_level_matches", 12
-            ),
-            min_book_levels_per_side=calibration_positive_integer(
-                "unit_calibration_min_book_levels_per_side", 2
-            ),
-            min_trade_matches=calibration_positive_integer(
-                "unit_calibration_min_trade_matches", 15
-            ),
-            max_time_skew_sec=calibration_positive_float(
-                "unit_calibration_max_time_skew_sec", 1.5
-            ),
-            trade_grace_sec=calibration_positive_float(
-                "unit_calibration_trade_grace_sec", 5.0
-            ),
-            history_window_sec=calibration_positive_float(
-                "unit_calibration_history_window_sec", 900.0
-            ),
-        )
-        self._unit_calibration_poll_interval_sec = max(
-            30.0, calibration_positive_float("unit_calibration_poll_interval_sec", 60.0)
-        )
-        self._unit_calibration_max_symbols = min(
-            20, calibration_positive_integer("unit_calibration_max_symbols", 5)
-        )
-        self._unit_calibration_last_poll: dict[str, Any] = {"status": "NOT_RUN"}
-        self._unit_calibration_failures: dict[str, int] = {}
-        self._unit_calibration_retry_after: dict[str, float] = {}
         self._base_order_flow_units: dict[str, dict[str, Any]] = {}
-        self._current_moex_lot_volume: dict[str, int] = {}
-
         if isinstance(order_flow_units, Mapping):
             self._configured_order_flow_units = dict(order_flow_units)
         elif isinstance(order_flow_units, str) and order_flow_units.strip():
@@ -863,7 +792,6 @@ class FuturesRuntime:
         """Reconnect, refresh contract/session metadata and keep the diagnostic feed alive."""
         next_refresh = 0.0
         next_session_refresh = 0.0
-        next_unit_calibration = 0.0
         next_summary_log = 0.0
         missing_token_logged = False
 
@@ -1007,27 +935,6 @@ class FuturesRuntime:
                             "Ожидается запуск рыночного потока.",
                         )
 
-                now = time.monotonic()
-                if (
-                    market_state == "RUNNING"
-                    and now >= next_unit_calibration
-                    and not self.paper_worker.status().get("running")
-                ):
-                    try:
-                        await self._refresh_unit_calibration()
-                    except Exception as exc:
-                        self.research_journal.record_runtime_event(
-                            "WARNING", "FUTURES_UNIT_CALIBRATION_POLL_FAILED",
-                            {"error_type": type(exc).__name__},
-                        )
-                        logger.warning(
-                            "[FUTURES UNIT CALIBRATION] poll failed (%s)",
-                            type(exc).__name__,
-                        )
-                    next_unit_calibration = (
-                        time.monotonic() + self._unit_calibration_poll_interval_sec
-                    )
-
                 self._maybe_auto_start_paper()
 
                 now = time.monotonic()
@@ -1155,126 +1062,20 @@ class FuturesRuntime:
             "sample": contracts[:20],
         }
 
-    def _apply_unit_calibrations(self) -> dict[str, Any]:
-        """Overlay only fingerprint-matched MOEX proofs onto provisional Research profiles."""
-        raw_units = {
-            str(root): dict(profile)
-            for root, profile in self._base_order_flow_units.items()
-            if isinstance(profile, Mapping)
-        }
-        applied: list[dict[str, Any]] = []
-        for spec in self.registry.all_specs():
-            symbol = spec.symbol.strip().upper()
-            root = symbol.split("@", 1)[0]
-            profile = raw_units.get(root)
-            if not isinstance(profile, dict):
-                continue
-            if str(profile.get("finam_symbol") or "").strip().upper() != symbol:
-                continue
-            fingerprint = contract_fingerprint(spec)
-            current_lot_volume = self._current_moex_lot_volume.get(symbol)
-            verified = (
-                self.unit_calibrator.verified_components(symbol, fingerprint)
-                if current_lot_volume is not None else {}
-            )
-            verified = {
-                component: record for component, record in verified.items()
-                if record.get("reference_lot_volume") == current_lot_volume
-            }
-            book = verified.get("BOOK")
-            trade = verified.get("TRADE")
-            if (
-                book
-                and (
-                    profile.get("book_calibration_id") != book.get("calibration_id")
-                    or profile.get("book_calibration_evidence_hash") != book.get("evidence_hash")
-                    or str(profile.get("book_lot_size")) != str(book.get("multiplier"))
-                )
-            ):
-                profile.update({
-                    "quantity_unit": "CONTRACTS",
-                    "book_lot_size": book["multiplier"],
-                    "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
-                    "book_calibration_id": book["calibration_id"],
-                    "book_calibration_evidence_hash": book["evidence_hash"],
-                    "book_calibration_at": book["created_at"],
-                    "book_calibration_source": book["reference_source"],
-                })
-                applied.append({
-                    "symbol": symbol, "component": "BOOK",
-                    "calibration_id": book["calibration_id"],
-                    "multiplier": book["multiplier"],
-                })
-            if (
-                trade
-                and (
-                    profile.get("trade_calibration_id") != trade.get("calibration_id")
-                    or profile.get("trade_calibration_evidence_hash") != trade.get("evidence_hash")
-                    or str(profile.get("trade_size_multiplier")) != str(trade.get("multiplier"))
-                )
-            ):
-                profile.update({
-                    "trade_quantity_unit": "CONTRACTS",
-                    "trade_size_multiplier": trade["multiplier"],
-                    "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
-                    "trade_calibration_id": trade["calibration_id"],
-                    "trade_calibration_evidence_hash": trade["evidence_hash"],
-                    "trade_calibration_at": trade["created_at"],
-                    "trade_calibration_source": trade["reference_source"],
-                })
-                applied.append({
-                    "symbol": symbol, "component": "TRADE",
-                    "calibration_id": trade["calibration_id"],
-                    "multiplier": trade["multiplier"],
-                })
-
-        new_units, invalid = validate_order_flow_units(
-            raw_units,
-            allow_provisional_research=self._allow_provisional_research_units,
-        )
-        old_signature = {
-            key: (
-                value.get("quantity_unit"), value.get("book_lot_size"),
-                value.get("book_lot_size_evidence"), value.get("trade_quantity_unit"),
-                value.get("trade_size_multiplier"),
-                value.get("trade_size_multiplier_evidence"),
-            )
-            for key, value in self.units.items() if isinstance(value, Mapping)
-        }
-        new_signature = {
-            key: (
-                value.get("quantity_unit"), value.get("book_lot_size"),
-                value.get("book_lot_size_evidence"), value.get("trade_quantity_unit"),
-                value.get("trade_size_multiplier"),
-                value.get("trade_size_multiplier_evidence"),
-            )
-            for key, value in new_units.items() if isinstance(value, Mapping)
-        }
-        changed = old_signature != new_signature
+    def _apply_finam_unit_profiles(self) -> dict[str, Any]:
+        """Apply validated Finam-native quantity profiles without external feeds."""
+        raw_units = {str(root): dict(profile) for root, profile in self._base_order_flow_units.items() if isinstance(profile, Mapping)}
+        new_units, invalid = validate_order_flow_units(raw_units, allow_provisional_research=self._allow_provisional_research_units)
+        changed = self.units != new_units
         self.units = new_units
         self._invalid_unit_mappings = invalid
-        self._provisional_unit_symbols = {
-            str(item.get("finam_symbol") or "").strip().upper()
-            for item in self.units.values()
-            if isinstance(item, Mapping)
-            and item.get("unit_mapping_status") != "VERIFIED"
-        }
+        self._provisional_unit_symbols = {str(v.get("finam_symbol") or "").upper() for v in new_units.values() if isinstance(v, Mapping) and v.get("unit_mapping_status") != "VERIFIED"}
         if changed:
-            # No PAPER worker is allowed to be running while a calibration
-            # changes the unit representation; rebuilding also resets warm-up.
             if self.paper_worker.status().get("running"):
-                raise RuntimeError("UNIT_CALIBRATION_CHANGE_WHILE_PAPER_RUNNING")
+                raise RuntimeError("FINAM_UNIT_PROFILE_CHANGE_WHILE_PAPER_RUNNING")
             self.research = FuturesResearchShadow(self.units) if self.units else None
-            self.research_journal.record_runtime_event(
-                "INFO", "FUTURES_UNIT_CALIBRATION_APPLIED",
-                {"applied": applied, "invalid_mappings": invalid},
-            )
-        return {
-            "changed": changed,
-            "applied": applied,
-            "valid_profile_count": len(new_units),
-            "invalid_mappings": invalid,
-        }
+            self.research_journal.record_runtime_event("INFO", "FINAM_NATIVE_UNIT_PROFILES_APPLIED", {"valid_profiles": len(self.units), "invalid_mappings": invalid})
+        return {"changed": changed, "valid_profile_count": len(new_units), "invalid_mappings": invalid}
 
     @staticmethod
     def _build_feed_rejection_diagnostics(
@@ -1309,320 +1110,6 @@ class FuturesRuntime:
         }
 
     @staticmethod
-    def _build_unit_calibration_poll_summary(
-        results: list[Mapping[str, Any]],
-        *,
-        requested: int,
-        applied: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        """Create a compact, stable summary for status, logs and journal records."""
-        component_fields = (
-            "status", "reason", "sample_count", "snapshot_count",
-            "multiplier", "calibration_id",
-        )
-        endpoint_fields = ("metadata", "orderbook", "trades")
-        request_status_fields = (
-            "status", "http_status", "error_type", "cause_type",
-            "error_errno", "error_category", "error_detail", "attempts",
-        )
-        rows: list[dict[str, Any]] = []
-        verified_book = 0
-        verified_trade = 0
-        paper_ready = 0
-        for result in results:
-            if not isinstance(result, Mapping):
-                continue
-            row: dict[str, Any] = {
-                "symbol": str(result.get("symbol") or "")[:64],
-                "reference_status": str(result.get("status") or "UNKNOWN")[:48],
-            }
-            reference_reason = str(result.get("reason") or "").strip()[:160]
-            if reference_reason:
-                row["reason"] = reference_reason
-            # Preserve compact, non-sensitive endpoint diagnostics. The request
-            # layer never stores URLs, headers, response bodies, or credentials.
-            raw_requests = result.get("request_diagnostics")
-            request_summary: dict[str, dict[str, Any]] = {}
-            if isinstance(raw_requests, Mapping):
-                for endpoint in endpoint_fields:
-                    raw_endpoint = raw_requests.get(endpoint)
-                    if isinstance(raw_endpoint, Mapping):
-                        request_summary[endpoint] = {
-                            field: raw_endpoint[field]
-                            for field in request_status_fields
-                            if field in raw_endpoint
-                        }
-            if request_summary:
-                row["request_diagnostics"] = request_summary
-            for field in (
-                "book_available", "trades_available", "trades_truncated",
-                "lot_volume_source", "moex_initial_margin_time",
-            ):
-                if field in result:
-                    row[field] = result[field]
-            if "moex_initial_margin" in result:
-                row["moex_initial_margin"] = result["moex_initial_margin"]
-            if "retry_after_sec" in result:
-                try:
-                    row["retry_after_sec"] = round(
-                        max(0.0, min(3600.0, float(result["retry_after_sec"]))), 1
-                    )
-                except (TypeError, ValueError, OverflowError):
-                    pass
-            components: dict[str, dict[str, Any]] = {}
-            for name in ("book", "trade"):
-                raw = result.get(name)
-                component = (
-                    {
-                        field: raw[field]
-                        for field in component_fields
-                        if field in raw
-                    }
-                    if isinstance(raw, Mapping) else (
-                        {"status": "BLOCKED", "reason": reference_reason}
-                        if reference_reason else {"status": "UNAVAILABLE"}
-                    )
-                )
-                components[name] = component
-                row[name] = component
-            book_verified = components["book"].get("status") == "VERIFIED"
-            trade_verified = components["trade"].get("status") == "VERIFIED"
-            verified_book += int(book_verified)
-            verified_trade += int(trade_verified)
-            paper_ready += int(book_verified and trade_verified)
-            rows.append(row)
-        return {
-            "requested": max(0, int(requested)),
-            "completed": len(rows),
-            "book_verified": verified_book,
-            "trade_verified": verified_trade,
-            "paper_ready": paper_ready,
-            "unit_profiles_changed": bool(applied.get("changed")),
-            "results": rows,
-        }
-
-    def _defer_unit_calibration_retry(self, symbol: str) -> float:
-        """Apply bounded exponential backoff to an unavailable contract reference."""
-        key = str(symbol or "").strip().upper()
-        failures = min(10, self._unit_calibration_failures.get(key, 0) + 1)
-        self._unit_calibration_failures[key] = failures
-        delay = min(900.0, 30.0 * (2 ** min(failures - 1, 5)))
-        self._unit_calibration_retry_after[key] = time.monotonic() + delay
-        return delay
-
-    def _clear_unit_calibration_retry(self, symbol: str) -> None:
-        key = str(symbol or "").strip().upper()
-        self._unit_calibration_failures.pop(key, None)
-        self._unit_calibration_retry_after.pop(key, None)
-
-    async def _refresh_unit_calibration(self) -> dict[str, Any]:
-        """Poll MOEX ISS independently and update per-contract Book/Trade proofs."""
-        if (
-            self._closed or self.paper_worker.status().get("running")
-            or not self._connected or self.broker is None
-            or self.market_manager is None
-        ):
-            return {"status": "SKIPPED", "reason": "CALIBRATION_RUNTIME_NOT_AVAILABLE"}
-        market_status = self.market_manager.status()
-        if market_status.get("status") != "RUNNING" or market_status.get("connected") is not True:
-            return {"status": "SKIPPED", "reason": "MARKET_DATA_NOT_RUNNING"}
-        requested_symbols = tuple(sorted(
-            set(self.subscription_symbols())
-            | set(self.diagnostic_subscription_symbols())
-        ))[:self._unit_calibration_max_symbols]
-        if not requested_symbols:
-            return {"status": "WAITING", "reason": "NO_RTSX_CALIBRATION_SYMBOLS"}
-
-        now_monotonic = time.monotonic()
-        symbols = tuple(
-            symbol for symbol in requested_symbols
-            if self._unit_calibration_retry_after.get(symbol, 0.0) <= now_monotonic
-        )
-        deferred_count = len(requested_symbols) - len(symbols)
-        if not symbols:
-            next_retry = min(
-                self._unit_calibration_retry_after.get(symbol, now_monotonic)
-                for symbol in requested_symbols
-            )
-            result = {
-                "status": "BACKOFF",
-                "reason": "MOEX_SOURCE_RETRY_BACKOFF",
-                "requested": len(requested_symbols),
-                "completed": 0,
-                "deferred": deferred_count,
-                "retry_after_sec": round(max(0.0, next_retry - now_monotonic), 1),
-                "book_verified": 0,
-                "trade_verified": 0,
-                "paper_ready": 0,
-            }
-            self._unit_calibration_last_poll = result
-            return result
-
-        semaphore = asyncio.Semaphore(2)
-
-        async def fetch_one(symbol: str):
-            async with semaphore:
-                return await fetch_moex_futures_unit_reference(symbol)
-
-        outcomes = await asyncio.gather(
-            *(fetch_one(symbol) for symbol in symbols),
-            return_exceptions=True,
-        )
-        completed = []
-        for symbol, outcome in zip(symbols, outcomes):
-            spec = self.registry.get(symbol)
-            if spec is None or spec.exchange.upper() != "RTSX":
-                continue
-            if isinstance(outcome, BaseException) or not isinstance(outcome, Mapping):
-                reason = (
-                    f"MOEX_REFERENCE_FETCH_FAILED:{type(outcome).__name__}"
-                    if isinstance(outcome, BaseException) else "MOEX_REFERENCE_PAYLOAD_INVALID"
-                )
-                self.unit_calibrator.record_source_unavailable(symbol, reason)
-                retry_delay = self._defer_unit_calibration_retry(symbol)
-                completed.append({
-                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
-                    "retry_after_sec": retry_delay,
-                    "request_diagnostics": (
-                        outcome.get("request_diagnostics", {})
-                        if isinstance(outcome, Mapping) else {}
-                    ),
-                })
-                continue
-            metadata = outcome.get("metadata")
-            if not isinstance(metadata, Mapping):
-                self._current_moex_lot_volume.pop(symbol, None)
-                reason = str(outcome.get("reason") or "MOEX_REFERENCE_METADATA_UNAVAILABLE")
-                self.unit_calibrator.record_source_unavailable(symbol, reason)
-                retry_delay = self._defer_unit_calibration_retry(symbol)
-                completed.append({
-                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
-                    "retry_after_sec": retry_delay,
-                    "request_diagnostics": outcome.get("request_diagnostics", {}),
-                })
-                continue
-            lot_volume = metadata.get("lot_volume")
-            if (
-                metadata.get("lot_volume_conflict") is True
-                or metadata.get("metadata_source") != "MOEX_ISS_FORTS_RFUD"
-                or str(metadata.get("symbol") or "").strip().upper() != symbol.split("@", 1)[0]
-                or metadata.get("board") != "RFUD"
-                or isinstance(lot_volume, bool) or not isinstance(lot_volume, int)
-                or lot_volume <= 0
-                or metadata.get("price_tick") != spec.price_tick
-            ):
-                self._current_moex_lot_volume.pop(symbol, None)
-                reason = (
-                    "MOEX_LOT_VOLUME_REFERENCE_CONFLICT"
-                    if metadata.get("lot_volume_conflict") is True
-                    else "MOEX_CONTRACT_REFERENCE_DOES_NOT_MATCH_FINAM_SPEC"
-                )
-                self.unit_calibrator.record_source_unavailable(symbol, reason)
-                retry_delay = self._defer_unit_calibration_retry(symbol)
-                completed.append({
-                    "symbol": symbol, "status": "BLOCKED", "reason": reason,
-                    "retry_after_sec": retry_delay,
-                    "request_diagnostics": outcome.get("request_diagnostics", {}),
-                })
-                continue
-            fingerprint = contract_fingerprint(spec)
-            self._current_moex_lot_volume[symbol] = lot_volume
-            self.unit_calibrator.revoke_if_lot_volume_changed(
-                symbol, fingerprint, str(metadata.get("symbol") or ""),
-                lot_volume,
-            )
-            book = outcome.get("book")
-            book_result = None
-            if isinstance(book, Mapping):
-                book_result = self.unit_calibrator.observe_moex_book(
-                    book, lot_volume=lot_volume, fingerprint=fingerprint,
-                )
-            else:
-                book_result = self.unit_calibrator.record_source_unavailable(
-                    symbol, "MOEX_ORDERBOOK_SNAPSHOT_UNAVAILABLE", component="BOOK"
-                )
-            if outcome.get("trades_available") is not True:
-                trade_result = self.unit_calibrator.record_source_unavailable(
-                    symbol, "MOEX_TRADE_PRINTS_UNAVAILABLE", component="TRADE"
-                )
-            elif (
-                outcome.get("trades_truncated") is True
-                and not outcome.get("oldest_trade_timestamp")
-            ):
-                trade_result = self.unit_calibrator.record_source_unavailable(
-                    symbol, "MOEX_TRUNCATED_TRADE_BATCH_WITHOUT_TIMESTAMP",
-                    component="TRADE",
-                )
-            else:
-                trade_result = self.unit_calibrator.observe_moex_trades(
-                    symbol, outcome.get("trades", ()),
-                    secid=str(metadata.get("symbol") or ""),
-                    board=str(metadata.get("board") or ""),
-                    lot_volume=lot_volume,
-                    fingerprint=fingerprint,
-                    reference_source=str(outcome.get("source") or ""),
-                    incomplete_before_timestamp=(
-                        outcome.get("oldest_trade_timestamp")
-                        if outcome.get("trades_truncated") is True else None
-                    ),
-                )
-            source_complete = (
-                isinstance(book, Mapping) and outcome.get("trades_available") is True
-            )
-            if source_complete:
-                self._clear_unit_calibration_retry(symbol)
-                retry_delay = 0.0
-            else:
-                retry_delay = self._defer_unit_calibration_retry(symbol)
-            completed.append({
-                "symbol": symbol,
-                "status": outcome.get("status"),
-                "reason": outcome.get("reason"),
-                "lot_volume_source": metadata.get("lot_volume_source"),
-                "moex_initial_margin": (
-                    str(metadata.get("initial_margin"))
-                    if metadata.get("initial_margin") is not None else None
-                ),
-                "moex_initial_margin_time": metadata.get("initial_margin_time"),
-                "request_diagnostics": outcome.get("request_diagnostics", {}),
-                "retry_after_sec": retry_delay,
-                "book": book_result,
-                "trade": trade_result,
-            })
-        applied = self._apply_unit_calibrations()
-        summary = self._build_unit_calibration_poll_summary(
-            completed, requested=len(requested_symbols), applied=applied,
-        )
-        summary["deferred"] = deferred_count
-        summary["unit_calibration_poll_interval_sec"] = self._unit_calibration_poll_interval_sec
-        summary.update({
-            "status": "POLL_COMPLETED",
-            "observed_at": datetime.now(timezone.utc).isoformat(),
-        })
-        self._unit_calibration_last_poll = summary
-        logger.info(
-            "[FUTURES UNIT CALIBRATION] poll requested=%d completed=%d "
-            "book_verified=%d trade_verified=%d paper_ready=%d profiles_changed=%s "
-            "results=%s",
-            summary["requested"],
-            summary["completed"],
-            summary["book_verified"],
-            summary["trade_verified"],
-            summary["paper_ready"],
-            summary["unit_profiles_changed"],
-            summary["results"],
-        )
-        if completed:
-            self.research_journal.record_runtime_event(
-                "INFO", "FUTURES_UNIT_CALIBRATION_POLL",
-                {"summary": summary, "symbols": completed, "applied": applied},
-            )
-        return {
-            **summary,
-            "results": completed,
-        }
-
-    @_serialize_finam_control_plane
     async def refresh_contracts(self) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
@@ -1632,7 +1119,6 @@ class FuturesRuntime:
             raise RuntimeError("Finam must be authenticated before contract discovery")
         if self.market_manager and self.market_manager.status().get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
             raise RuntimeError("Stop Futures market data before refreshing contract metadata")
-        self._current_moex_lot_volume.clear()
         if self.research is not None:
             self.research.reset_market_state()
         # A refresh invalidates the previous snapshot immediately. If Finam
@@ -1686,10 +1172,9 @@ class FuturesRuntime:
             discovery_diagnostics=discovery,
         )
 
-        # Research may retain raw Finam feed scales for dimensionless Order Flow
-        # features. The 1:1 multiplier below is only a transport placeholder:
-        # resulting quantities remain RAW_FEED_UNITS and can never be treated
-        # as contracts or admitted to PAPER execution.
+        # Finam market-data quantities are instrument units. For the eligible
+        # RTSX futures below, GetAssetParams confirms one-unit trading steps,
+        # so the native feed scale is 1:1 with contract quantities.
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
@@ -1716,11 +1201,11 @@ class FuturesRuntime:
                     or spec.minimum_quantity != 1
                 ):
                     continue
-                evidence = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+                evidence = "FINAM_NATIVE_MARKET_DATA_UNITS"
                 raw_units[root] = {
                     "finam_symbol": symbol,
-                    "quantity_unit": "RAW_FEED_UNITS",
-                    "trade_quantity_unit": "RAW_FEED_UNITS",
+                    "quantity_unit": "CONTRACTS",
+                    "trade_quantity_unit": "CONTRACTS",
                     "book_lot_size": 1,
                     "book_lot_size_evidence": evidence,
                     "trade_size_multiplier": 1,
@@ -1742,25 +1227,19 @@ class FuturesRuntime:
             for root, profile in raw_units.items()
             if isinstance(profile, Mapping)
         }
-        calibration_apply = self._apply_unit_calibrations()
+        finam_unit_profiles = self._apply_finam_unit_profiles()
 
-        refreshed_fees = dict(self._configured_paper_fees)
-        dynamic_fee_symbols: list[str] = []
-        for spec in filtered:
-            fee_schedule = exchange_fee_schedule_for_contract(spec)
-            if fee_schedule is not None:
-                refreshed_fees[spec.symbol.strip().upper()] = fee_schedule
-                dynamic_fee_symbols.append(spec.symbol.strip().upper())
-        self._paper_config["fees"] = refreshed_fees
+        # Keep only explicitly configured Finam fee schedules. Missing
+        # exchange-fee information remains a PAPER blocker rather than a guess.
+        self._paper_config["fees"] = dict(self._configured_paper_fees)
         return {
             "discovered": len(specs), "registered": count,
             "catalog_complete": catalog_complete,
             "discovery": discovery,
             "allowed_mics": sorted(self._allowed_mics),
-            "paper_fee_symbols_from_moex_iss": sorted(dynamic_fee_symbols),
+            "configured_fee_symbols": sorted(self._paper_config.get("fees", {})),
             "provisional_market_data_unit_symbols": sorted(self._provisional_unit_symbols),
-            "unit_calibration": self.unit_calibrator.diagnostics(),
-            "unit_calibration_apply": calibration_apply,
+            "finam_unit_profiles": finam_unit_profiles,
             "invalid_unit_mappings": list(self._invalid_unit_mappings),
             "registry": self._contract_summary(),
         }
@@ -2048,7 +1527,6 @@ class FuturesRuntime:
         # Preserve the raw Finam scale before Research applies any provisional or
         # verified multiplier. Calibration never consumes transformed quantities.
         self.volume_diagnostics.record(event)
-        self.unit_calibrator.observe_finam_event(event)
 
         research_event = event
         if kind == "INSTRUMENT_TRADES":
@@ -2963,42 +2441,12 @@ class FuturesRuntime:
             row_reasons = list(contract.reasons)
             if session.get("status") == "UNKNOWN":
                 row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
-            unit_fingerprint = contract_fingerprint(spec)
-            current_lot_volume = self._current_moex_lot_volume.get(spec.symbol.upper())
-            book_proof = (
-                self.unit_calibration_store.latest(spec.symbol, "BOOK", unit_fingerprint)
-                if exact_mapping and current_lot_volume is not None else None
-            )
-            trade_proof = (
-                self.unit_calibration_store.latest(spec.symbol, "TRADE", unit_fingerprint)
-                if exact_mapping and current_lot_volume is not None else None
-            )
-            book_units_verified = bool(
-                exact_mapping
-                and unit_spec.get("book_unit_status") == "VERIFIED"
-                and unit_spec.get("quantity_unit") == "CONTRACTS"
-                and book_proof is not None
-                and book_proof.get("status") == "VERIFIED"
-                and book_proof.get("calibration_id") == unit_spec.get("book_calibration_id")
-                and book_proof.get("evidence_hash") == unit_spec.get("book_calibration_evidence_hash")
-                and book_proof.get("reference_lot_volume") == current_lot_volume
-                and current_lot_volume is not None
-            )
-            trade_units_verified = bool(
-                exact_mapping
-                and unit_spec.get("trade_unit_status") == "VERIFIED"
-                and unit_spec.get("trade_quantity_unit") == "CONTRACTS"
-                and trade_proof is not None
-                and trade_proof.get("status") == "VERIFIED"
-                and trade_proof.get("calibration_id") == unit_spec.get("trade_calibration_id")
-                and trade_proof.get("evidence_hash") == unit_spec.get("trade_calibration_evidence_hash")
-                and trade_proof.get("reference_lot_volume") == current_lot_volume
-                and current_lot_volume is not None
-            )
+            book_units_verified = bool(exact_mapping and unit_spec.get("book_unit_status") == "VERIFIED" and unit_spec.get("quantity_unit") == "CONTRACTS" and unit_spec.get("book_lot_size_evidence") in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"})
+            trade_units_verified = bool(exact_mapping and unit_spec.get("trade_unit_status") == "VERIFIED" and unit_spec.get("trade_quantity_unit") == "CONTRACTS" and unit_spec.get("trade_size_multiplier_evidence") in {"CONTROLLED_RECONCILIATION", "FINAM_NATIVE_MARKET_DATA_UNITS"})
             if not book_units_verified:
-                row_reasons.append("BOOK_UNITS_CALIBRATION_PROOF_MISSING_OR_STALE")
+                row_reasons.append("FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED")
             if not trade_units_verified:
-                row_reasons.append("TRADE_UNITS_CALIBRATION_PROOF_MISSING_OR_STALE")
+                row_reasons.append("FINAM_TRADE_QUANTITY_UNVERIFIED")
             rows.append({
                 "symbol": spec.symbol,
                 "paper_selected": exact_mapping,
@@ -3201,11 +2649,6 @@ class FuturesRuntime:
                 },
             },
             "contracts": self._contract_summary(),
-            "unit_calibration": self.unit_calibrator.diagnostics({
-                spec.symbol: contract_fingerprint(spec)
-                for spec in self.registry.all_specs()
-            }),
-            "unit_calibration_poll": dict(self._unit_calibration_last_poll),
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
@@ -3218,15 +2661,9 @@ class FuturesRuntime:
                             "book_quantity_unit": unit_spec.get("quantity_unit", "UNKNOWN"),
                             "book_status": unit_spec.get("book_unit_status", "UNKNOWN"),
                             "book_evidence": unit_spec.get("book_lot_size_evidence", ""),
-                            "book_calibration_id": unit_spec.get("book_calibration_id"),
-                            "book_calibration_at": unit_spec.get("book_calibration_at"),
-                            "book_calibration_evidence_hash": unit_spec.get("book_calibration_evidence_hash"),
                             "trade_quantity_unit": unit_spec.get("trade_quantity_unit", "UNKNOWN"),
                             "trade_status": unit_spec.get("trade_unit_status", "UNKNOWN"),
                             "trade_evidence": unit_spec.get("trade_size_multiplier_evidence", ""),
-                            "trade_calibration_id": unit_spec.get("trade_calibration_id"),
-                            "trade_calibration_at": unit_spec.get("trade_calibration_at"),
-                            "trade_calibration_evidence_hash": unit_spec.get("trade_calibration_evidence_hash"),
                             "research_mode": (
                                 "RELATIVE_ONLY"
                                 if unit_spec.get("unit_mapping_status") != "VERIFIED"
