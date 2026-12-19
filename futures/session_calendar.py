@@ -13,11 +13,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 # Finam serializes session type as a string. Admit only exact labels that
-# denote Finam futures trading phases; auctions, clearing, closed intervals,
+# denote the documented Finam `TRADE` class; other labels, auctions, clearing, closed intervals,
 # and future/unknown labels remain non-tradable.
-FINAM_TRADING_SESSION_TYPES = frozenset({
-    "TRADE", "EARLY_TRADING", "CORE_TRADING", "LATE_TRADING",
-})
+FINAM_TRADING_SESSION_TYPES = frozenset({"TRADE"})
 
 
 @dataclass(frozen=True, slots=True)
