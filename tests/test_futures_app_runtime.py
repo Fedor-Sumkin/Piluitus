@@ -1251,3 +1251,1249 @@ def test_paper_readiness_uses_market_manager_feed_health() -> None:
     )
     runtime.registry.replace([
         FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "ready_for_paper": False,
+            "readiness_reasons": ["TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG"],
+        },
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["market_data_ready"] is False
+    assert readiness["market_data_reasons"] == [
+        "TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG",
+    ]
+    assert readiness["ready_contract_count"] == 0
+    assert all(
+        reason in readiness["contracts"][0]["reasons"]
+        for reason in ("TRADES_NOT_FRESH", "MARKET_DATA_QUEUE_BACKLOG")
+    )
+
+
+def test_paper_readiness_looks_up_health_by_exact_market_symbol() -> None:
+    runtime = FuturesRuntime(
+        paper_config={"enabled": False},
+        order_flow_units=_selected_runtime_units(),
+    )
+    runtime.registry.replace([
+        FuturesContractSpec(
+            symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+            price_tick=Decimal("10"), tick_value=None,
+        ),
+    ])
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {
+                "RIH7@RTSX": {
+                    "ready_for_paper": False,
+                    "readiness_reasons": ["TRADES_NOT_FRESH"],
+                },
+            },
+        },
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    contract = readiness["contracts"][0]
+    assert "TRADES_NOT_FRESH" in contract["reasons"]
+    assert "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED" not in contract["reasons"]
+    assert readiness["market_data_ready"] is False
+
+
+def test_paper_readiness_requires_explicit_market_health_contract() -> None:
+    runtime = FuturesRuntime(paper_config={"enabled": True})
+    runtime.market_manager = type("Manager", (), {
+        "status": lambda self: {"status": "RUNNING", "connected": True},
+    })()
+    readiness = runtime.status()["paper"]["readiness"]
+    assert readiness["market_data_ready"] is False
+    assert readiness["market_data_reasons"] == ["MARKET_DATA_HEALTH_UNAVAILABLE"]
+
+
+
+def test_failed_contract_refresh_invalidates_previous_metadata():
+    from futures.contract_registry import FuturesContractRegistry
+
+    broker = FakeBroker(token="test-token", is_demo=True)
+
+    async def fail_discovery():
+        raise RuntimeError("provider unavailable")
+
+    broker.get_futures_contract_specs = fail_discovery
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=lambda **_: broker,
+    )
+    spec = FuturesContractSpec(
+        symbol="RIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+    runtime.registry.replace([spec], catalog_complete=True)
+
+    async def run():
+        await runtime.connect_finam()
+        try:
+            await runtime.refresh_contracts()
+        except RuntimeError as exc:
+            assert "provider unavailable" in str(exc)
+        else:
+            raise AssertionError("failed discovery must propagate its error")
+
+    asyncio.run(run())
+    diagnostics = runtime.registry.diagnostics()
+    assert diagnostics["count"] == 0
+    assert diagnostics["catalog_complete"] is False
+    assert diagnostics["discovery"]["status"] == "REFRESH_FAILED"
+    assert diagnostics["discovery"]["error_kind"] == "RuntimeError"
+    assert runtime.subscription_symbols() == ()
+
+
+def test_application_recovers_interrupted_paper_execution_before_worker_start(tmp_path):
+    from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
+    from futures.paper_service import FuturesPaperExecutionService
+
+    symbol = "RIH7@RTSX"
+    unit_map = {
+        "RIH7": {
+            "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1, "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.01", "max_daily_loss_pct": "0.02",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {symbol: {
+            "currency": "RUB",
+            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "execution_profiles": {symbol: {
+            "stop_distance_ticks": 5, "slippage_ticks_per_side": "0.1",
+            "latency_ms": "5", "adverse_selection_ticks": "0",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "exit_profiles": {symbol: {
+            "stop_distance_ticks": 5, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "2", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    }
+    sessions = {symbol: {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+    }}
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=unit_map,
+        paper_config=paper_config,
+        session_calendars=sessions,
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+            "max_book_age_sec": 1.5,
+        },
+    )
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="FINAM_GET_ASSET",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+    runtime._on_market_event(_valid_book_event(time.monotonic()))
+
+    # Persist an immutable two-fill report, then simulate process death after
+    # only its first fill has reached the durable ledger.
+    report = FuturesPaperExecutionReport(
+        symbol=symbol,
+        side="BUY",
+        requested_quantity=2,
+        filled_quantity=2,
+        remaining_quantity=0,
+        status="FILLED",
+        average_price=Decimal("120"),
+        total_fee=Decimal("2"),
+        fills=(
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),
+        ),
+        latency_ms=Decimal("5"),
+        adverse_selection_ticks=Decimal("0"),
+        reason="RECOVERY_TEST",
+        slippage_ticks=Decimal("0"),
+    )
+    service = FuturesPaperExecutionService(runtime.paper_state)
+    original_apply = runtime.paper_state.apply_fill
+    calls = 0
+
+    def interrupt_before_second_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated process crash between fills")
+        return original_apply(**kwargs)
+
+    runtime.paper_state.apply_fill = interrupt_before_second_fill
+    try:
+        try:
+            service.commit_report(
+                spec=spec, order_id="app-startup-recovery", report=report,
+            )
+        except RuntimeError as exc:
+            assert "between fills" in str(exc)
+        else:
+            raise AssertionError("the simulated interruption must occur")
+    finally:
+        runtime.paper_state.apply_fill = original_apply
+
+    interrupted = runtime.paper_state.get_order("app-startup-recovery")
+    assert interrupted.status == "PARTIAL"
+    assert interrupted.filled_quantity == 1
+    assert runtime.paper_state.get_position(symbol).quantity == 1
+    assert runtime.paper_state.audit_ledger().consistent
+
+    # Start-up must recover the missing immutable-report fill before arming.
+    # Allow both wall-clock event time and the monotonic receive clock to advance
+    # before the replacement snapshot; the feed rejects duplicate/out-of-order books.
+    previous_book = runtime.research.latest_book(symbol)
+    assert previous_book is not None, {
+        "feed_validation": runtime._feed_validation,
+        "research": runtime.research.diagnostics(),
+    }
+    time.sleep(0.02)
+    refresh_event = _valid_book_event(time.monotonic())
+    assert refresh_event["received_monotonic"] > previous_book.received_monotonic
+    runtime._on_market_event(refresh_event)
+    assert runtime.research.latest_book(symbol) is not None, {
+        "feed_validation": runtime._feed_validation,
+        "research": runtime.research.diagnostics(),
+    }
+    readiness_before_recovery = runtime._paper_readiness()
+    assert (
+        readiness_before_recovery["status"] == "READY_FOR_EXPLICIT_START"
+        and readiness_before_recovery["market_data_ready"] is True
+    ), readiness_before_recovery
+    started = runtime.start_paper()
+    recovered = runtime.paper_state.get_order("app-startup-recovery")
+    position = runtime.paper_state.get_position(symbol)
+    assert recovered.status == "FILLED"
+    assert recovered.filled_quantity == 2
+    assert position.quantity == 2
+    assert runtime.paper_state.portfolio_totals()["fees_total"] == Decimal("2")
+    assert runtime.paper_state.audit_ledger().consistent
+    assert started["worker_started"] is True
+    assert started["execution_routed"] is False
+    assert started["execution_mode"] == "LOCAL_PAPER_SIMULATOR_ONLY"
+    assert runtime.paper_control.status()["armed"] is True
+    runtime.stop_paper()
+    assert runtime.paper_control.status()["armed"] is False
+
+
+def test_finam_control_plane_serializes_concurrent_account_snapshots(tmp_path):
+    class ConcurrentBroker:
+        jwt_token = "stable-jwt"
+
+        def __init__(self):
+            self.active = 0
+            self.max_active = 0
+            self.calls = []
+
+        async def _track(self, name):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            self.calls.append(name)
+            await asyncio.sleep(0.01)
+            self.active -= 1
+
+        async def discover_accounts(self):
+            await self._track("discover")
+            return "DEMO-1001"
+
+        async def get_account(self, account_id):
+            assert account_id == "DEMO-1001"
+            await self._track("account")
+            return {"account_id": account_id, "positions": []}
+
+        async def get_orders(self, account_id):
+            assert account_id == "DEMO-1001"
+            await self._track("orders")
+            return {"account_id": account_id, "orders": []}
+
+    broker = ConcurrentBroker()
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+        },
+    )
+    runtime.broker = broker
+    runtime._connected = True
+
+    async def run():
+        first, second = await asyncio.gather(
+            runtime.reconcile_account(),
+            runtime.reconcile_account(),
+        )
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first["snapshot_complete"] is True
+    assert second["snapshot_complete"] is True
+    assert first["account_scope"] == second["account_scope"] == "MATCHED"
+    assert first["consistent"] is True and second["consistent"] is True
+    assert broker.max_active == 1
+    assert broker.calls == [
+        "discover", "account", "orders",
+        "discover", "account", "orders",
+    ]
+    assert runtime.paper_state.audit_ledger().consistent
+
+
+def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
+    from types import SimpleNamespace
+    from futures.research import FuturesResearchObservation
+    from futures.scenarios import FuturesScenario
+
+    symbol = "RIH7@RTSX"
+    unit_map = {
+        "RIH7": {
+            "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    }
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.005", "max_daily_loss_pct": "0.02",
+        "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "fees": {symbol: {
+            "currency": "RUB",
+            "round_trip_per_contract": "2",
+            "execution_per_contract": "1",
+            "exit_per_contract": "1",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "execution_profiles": {symbol: {
+            "stop_distance_ticks": 5, "slippage_ticks_per_side": "0",
+            "latency_ms": "5", "adverse_selection_ticks": "0",
+            "source": "TEST_VERIFIED", "verified": True,
+        }},
+        "exit_profiles": {symbol: {
+            "stop_distance_ticks": 5, "take_profit_r": "2",
+            "breakeven_arm_r": "0.75", "breakeven_buffer_ticks": 0,
+            "trailing_arm_r": "1.5", "trailing_distance_r": "0.75",
+            "partial_profit_arm_r": "0.5", "partial_profit_fraction": "0.5",
+            "retry_interval_sec": "2", "source": "TEST_VERIFIED", "verified": True,
+        }},
+    }
+    sessions = {symbol: {
+        "timezone": "UTC", "source": "TEST_VERIFIED", "verified": True,
+        "weekly_sessions": {
+            str(day): [{"start": "00:00", "end": "23:59"}]
+            for day in range(7)
+        },
+    }}
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=unit_map,
+        paper_config=paper_config,
+        session_calendars=sessions,
+        market_data_config={
+            "paper_state_database_path": str(tmp_path / "paper.sqlite"),
+            "max_book_age_sec": 1.5,
+        },
+    )
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("10"), tick_value=Decimal("10"),
+        tick_value_source="FINAM_GET_ASSET",
+        quantity_step=1, minimum_quantity=1,
+        initial_margin_long=Decimal("1000"), initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18), last_trade_date=date(2027, 3, 18),
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+    runtime.registry.replace([spec])
+    runtime._connected = True
+    runtime.broker = object()
+    runtime.market_manager = type("ReadyMarket", (), {
+        "status": lambda self: {
+            "status": "RUNNING", "connected": True, "queue_depth": 0,
+            "symbol_health": {symbol: {"ready_for_paper": True, "readiness_reasons": []}},
+        },
+    })()
+
+    # Synthetic exchange timestamps must advance independently of the
+    # wall-clock resolution of the Windows CI runner. Repeated millisecond
+    # timestamps can be rejected as duplicate/out-of-order book updates.
+    book_event_sequence = 0
+    book_event_exchange_time = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    def book_event(bids, asks):
+        nonlocal book_event_sequence
+        book_event_sequence += 1
+        return {
+            "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
+            "bid_levels": bids, "ask_levels": asks, "book_valid": True,
+            "received_monotonic": time.monotonic(),
+            "order_book_timestamp": (
+                book_event_exchange_time
+                + timedelta(milliseconds=book_event_sequence)
+            ).isoformat(),
+        }
+
+    runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+    assert runtime._paper_readiness()["status"] == "READY_FOR_EXPLICIT_START"
+    runtime.start_paper()
+
+    observation = FuturesResearchObservation(
+        symbol=symbol, status="SHADOW_READY", reason="CONTROLLED_EXIT_E2E",
+        closed_bar_count=12,
+        structure=SimpleNamespace(reason="TEST_STRUCTURE", atr=Decimal("10")),
+        order_flow=SimpleNamespace(
+            valid=True, quantity_unit="CONTRACTS", trade_quantity_unit="CONTRACTS",
+            spread_ticks=Decimal("1"), queue_imbalance=0.8,
+            order_flow_imbalance=3.0, trade_imbalance=0.5,
+            classified_trade_ratio=1.0,
+        ),
+        scenario=FuturesScenario(
+            symbol=symbol, setup="TREND_CONTINUATION", direction="BUY",
+            status="SHADOW_READY", reason="CONTROLLED_EXIT_E2E",
+            evidence=("SPREAD_ACCEPTABLE", "QUEUE_IMBALANCE_SUPPORTS_DIRECTION"),
+            blockers=(), order_flow_source="TEST", structure_source="TEST",
+        ),
+    )
+    original_ingest = runtime.research.ingest
+
+    def controlled_ingest(event):
+        original_ingest(event)
+        book = runtime.research.latest_book(symbol)
+        return replace(
+            observation,
+            received_monotonic=float(event["received_monotonic"]),
+            book_received_monotonic=book.received_monotonic if book is not None else None,
+        )
+
+    runtime.research.ingest = controlled_ingest
+    try:
+        # The first snapshot stages an entry. A second fresh snapshot after
+        # the configured 5 ms latency deadline permits the simulated fill.
+        runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        assert runtime.paper_worker.status()["counts"]["latency_pending"] == 1
+        pending = runtime.paper_worker.status()["pending_entries"]
+        assert len(pending) == 1, runtime.paper_worker.status()
+        deadline = float(pending[0]["deadline_monotonic"])
+        while time.monotonic() <= deadline + 0.01:
+            time.sleep(0.001)
+        runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
+        # Entry: four contracts are filled at the same tick-aligned ask.
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None
+        assert position.side == "BUY"
+        assert position.quantity == 4
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # At +0.6R the configured half-position profit action is armed.
+        # The valid two-level book fully fills that partial-position exit.
+        partial_exit_book = [[140, 1], [130, 1]]
+        runtime._on_market_event(book_event(partial_exit_book, [[150, 10], [160, 10]]))
+        observed_exit_book = runtime.research.latest_book(symbol)
+        assert observed_exit_book is not None
+        assert observed_exit_book.bids[0].price == Decimal("140")
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None, runtime._paper_exit_manager.status()
+        assert position.quantity == 4, runtime._paper_exit_manager.status()
+        pending_exits = runtime._paper_exit_manager.status()["pending_latency_exits"]
+        assert len(pending_exits) == 1
+        assert pending_exits[0]["reason"] == "PARTIAL_PROFIT"
+
+        # No fill is committed until a fresh post-deadline book arrives.
+        time.sleep(0.01)
+        runtime._on_market_event(book_event(partial_exit_book, [[150, 10], [160, 10]]))
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None, runtime._paper_exit_manager.status()
+        assert position.quantity == 2, runtime._paper_exit_manager.status()
+        exit_orders = [
+            order for order in runtime.paper_state.list_orders()
+            if order.order_id.startswith("paper-exit-")
+        ]
+        assert len(exit_orders) == 1
+        assert exit_orders[0].filled_quantity == 2
+        assert exit_orders[0].status == "FILLED"
+        exit_state = runtime._paper_exit_manager.states.get(symbol)
+        assert exit_state["partial_taken"] is True
+        assert exit_state["liquidity_limited"] is False
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # The target is 2R (210). A later deeper book closes only the
+        # remaining two contracts, without a cooldown from the completed partial exit.
+        final_exit_book = [[210, 10], [200, 10]]
+        runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None and position.quantity == 2
+        pending_exits = runtime._paper_exit_manager.status()["pending_latency_exits"]
+        assert len(pending_exits) == 1
+        assert pending_exits[0]["reason"] == "TAKE_PROFIT"
+        time.sleep(0.01)
+        runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        exit_orders = [
+            order for order in runtime.paper_state.list_orders()
+            if order.order_id.startswith("paper-exit-")
+        ]
+        assert len(exit_orders) == 2
+        final_exit = max(exit_orders, key=lambda order: order.created_at)
+        assert final_exit.filled_quantity == 2
+        assert final_exit.status == "FILLED"
+        exit_status = runtime._paper_exit_manager.status()
+        assert len(exit_status["recent_outcomes"]) == 1
+        assert exit_status["recent_outcomes"][0]["exit_reason"] == "TAKE_PROFIT"
+        assert runtime.paper_worker.status()["counts"]["position_exit_fills"] == 2
+        assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
+        assert runtime.paper_state.audit_ledger().consistent
+
+        # A continuing READY observation in the same episode cannot reopen
+        # the just-closed contract.
+        runtime._on_market_event(book_event([[210, 10], [200, 0]], [[220, 10], [230, 0]]))
+        assert runtime.paper_state.get_position(symbol) is None
+        assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
+        assert len(runtime.paper_state.list_orders()) == 3
+    finally:
+        runtime.research.ingest = original_ingest
+        runtime.stop_paper()
+
+
+
+def test_market_data_start_stop_control_plane_is_serialized_and_restartable(monkeypatch) -> None:
+    from app import runtime as runtime_module
+
+    created = []
+    start_entered = asyncio.Event()
+    release_start = asyncio.Event()
+
+    class ControlledMarketManager:
+        def __init__(self, broker, on_event, **kwargs):
+            self.state = "CREATED"
+            self.start_calls = 0
+            self.stop_calls = 0
+            created.append(self)
+
+        async def start(self, symbols):
+            self.start_calls += 1
+            self.state = "STARTING"
+            start_entered.set()
+            await release_start.wait()
+            self.state = "RUNNING"
+            return self.status()
+
+        async def stop(self):
+            self.stop_calls += 1
+            self.state = "STOPPED"
+            return self.status()
+
+        def status(self):
+            return {"status": self.state, "connected": self.state == "RUNNING"}
+
+    monkeypatch.setattr(runtime_module, "FuturesMarketDataManager", ControlledMarketManager)
+    runtime = FuturesRuntime(finam_token="test-token", broker_factory=FakeBroker)
+    runtime.subscription_symbols = lambda: ("RIH7@RTSX",)
+    runtime.diagnostic_subscription_symbols = lambda: ()
+
+    async def scenario():
+        await runtime.connect_finam()
+        first_start = asyncio.create_task(runtime.start_market_data())
+        await start_entered.wait()
+        second_start = asyncio.create_task(runtime.start_market_data())
+        stop = asyncio.create_task(runtime.stop_market_data())
+        await asyncio.sleep(0)
+        assert len(created) == 1
+        assert created[0].start_calls == 1
+        release_start.set()
+
+        first_status, second_status, stopped_status = await asyncio.gather(
+            first_start, second_start, stop
+        )
+        assert first_status["status"] == "RUNNING"
+        assert second_status["status"] == "RUNNING"
+        assert stopped_status["status"] == "STOPPED"
+        assert len(created) == 1
+        assert created[0].start_calls == 1
+        assert created[0].stop_calls == 1
+
+        restarted = await runtime.start_market_data()
+        assert restarted["status"] == "RUNNING"
+        assert len(created) == 2
+        assert created[1] is runtime.market_manager
+        assert created[1] is not created[0]
+        assert created[1].start_calls == 1
+        assert created[0].state == "STOPPED"
+
+        await runtime.stop_market_data()
+        await runtime.close()
+
+    asyncio.run(scenario())
+
+def test_closed_runtime_rejects_new_finam_and_market_data_work():
+    created = []
+
+    def broker_factory(**kwargs):
+        created.append(kwargs)
+        return FakeBroker(**kwargs)
+
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=broker_factory,
+    )
+
+    async def scenario():
+        await runtime.close()
+        connected = await runtime.connect_finam()
+        assert connected["finam"]["jwt_available"] is False
+        for operation in (runtime.refresh_contracts, runtime.start_market_data):
+            try:
+                await operation()
+            except RuntimeError as exc:
+                assert str(exc) == "FUTURES_RUNTIME_CLOSED"
+            else:
+                raise AssertionError("closed runtime must reject new control-plane work")
+        assert created == []
+        assert runtime.market_manager is None
+        assert runtime.broker is None
+
+    asyncio.run(scenario())
+
+
+def test_runtime_close_is_safe_after_manual_paper_stop():
+    runtime = FuturesRuntime()
+    runtime.stop_paper()
+
+    async def scenario():
+        await runtime.close()
+        assert runtime._closed is True
+        assert runtime.paper_worker.status()["running"] is False
+        assert runtime.paper_control.status()["armed"] is False
+        assert runtime.broker is None
+
+    asyncio.run(scenario())
+
+
+def test_runtime_close_is_serialized_and_idempotent():
+    runtime = FuturesRuntime()
+    calls = []
+
+    class SlowMarketManager:
+        def status(self):
+            return {"status": "RUNNING"}
+
+        async def stop(self):
+            calls.append("stop")
+            await asyncio.sleep(0.01)
+            return {"status": "STOPPED"}
+
+    runtime.market_manager = SlowMarketManager()
+    runtime.broker = object()
+    runtime._connected = True
+
+    async def scenario():
+        await asyncio.gather(runtime.close(), runtime.close(), runtime.close())
+        await runtime.close()
+        assert calls == ["stop"]
+        assert runtime._close_complete is True
+        assert runtime._closed is True
+        assert runtime._connected is False
+        assert runtime.broker is None
+        assert runtime.paper_control.status()["armed"] is False
+
+    asyncio.run(scenario())
+
+
+def test_runtime_close_retries_feed_stop_after_failure():
+    runtime = FuturesRuntime()
+    calls = []
+
+    class RecoveringMarketManager:
+        def status(self):
+            return {"status": "RUNNING"}
+
+        async def stop(self):
+            calls.append("stop")
+            if len(calls) == 1:
+                raise RuntimeError("temporary stop failure")
+            return {"status": "STOPPED"}
+
+    runtime.market_manager = RecoveringMarketManager()
+    runtime.broker = object()
+    runtime._connected = True
+
+    async def scenario():
+        try:
+            await runtime.close()
+        except RuntimeError as exc:
+            assert "temporary stop failure" in str(exc)
+        else:
+            raise AssertionError("first stop attempt must propagate its failure")
+        assert runtime._closed is True
+        assert runtime._close_complete is False
+        assert runtime.broker is None
+        await runtime.close()
+        assert calls == ["stop", "stop"]
+        assert runtime._close_complete is True
+
+    asyncio.run(scenario())
+
+
+
+def test_runtime_rejects_malformed_optional_trade_fields_before_feed_acceptance() -> None:
+    import time
+
+    runtime = FuturesRuntime(order_flow_units={
+        "RIH7": {
+            "finam_symbol": "RIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
+            "price_tick": "10",
+        }
+    })
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": 7,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "received_monotonic": time.monotonic(),
+    }
+    assert runtime._on_market_event(event) is False
+    counters = runtime.status()["research"]["feed_validation"]
+    assert counters["received"] == 1
+    assert counters["accepted"] == 0
+    assert counters["malformed"] == 1
+
+def test_failed_finam_schedule_refresh_invalidates_stale_verified_profile():
+    from futures.session_calendar import FuturesSessionCalendar
+
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol):
+            if symbol == "RIH7@RTSX":
+                raise TimeoutError("Finam schedule timeout")
+            return {
+                "symbol": symbol,
+                "sessions": [{
+                    "type": "TRADE",
+                    "interval": {
+                        "start_time": "2026-12-15T10:00:00+03:00",
+                        "end_time": "2026-12-15T18:50:00+03:00",
+                    },
+                }],
+            }
+
+    runtime = FuturesRuntime()
+    runtime.broker = ScheduleBroker()
+    runtime._connected = True
+    stale = {
+        "timezone": "Europe/Moscow",
+        "source": "FINAM_ASSET_SCHEDULE",
+        "verified": True,
+        "weekly_sessions": {},
+        "holidays": [],
+        "special_sessions": {
+            "2026-12-15": [{"start": "10:00", "end": "18:50"}],
+        },
+    }
+    runtime._session_calendars = {
+        "RIH7@RTSX": stale,
+        "SIH7@RTSX": stale,
+    }
+
+    result = asyncio.run(runtime._refresh_finam_session_calendars(
+        ("RIH7@RTSX", "SIH7@RTSX")
+    ))
+
+    assert result["loaded"] == 1
+    assert result["blocked"] == 1
+    assert "RIH7@RTSX" not in runtime._session_calendars
+    assert "SIH7@RTSX" in runtime._session_calendars
+    assert FuturesSessionCalendar(runtime._session_calendars).profile_status(
+        "RIH7@RTSX"
+    )["reason"] == "SESSION_CALENDAR_MISSING"
+
+
+
+
+def test_exchange_time_guard_rejects_stale_order_book_before_research_mutation() -> None:
+    from datetime import datetime, timedelta, timezone
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+        "max_exchange_book_age_sec": 5,
+    })
+    symbol = "RIH7@RTSX"
+    runtime._active_market_symbols = frozenset({symbol})
+    event = _valid_book_event(time.monotonic())
+    event["order_book_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+
+    assert runtime._on_market_event(event) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_stale_order_book"] == 1
+    assert validation["last_rejection"] == "STALE_EXCHANGE_TIMESTAMP"
+    assert runtime.research is None or runtime.research.latest_book(symbol) is None
+
+
+def test_exchange_time_guard_rejects_late_trade_and_future_timestamp() -> None:
+    from datetime import datetime, timedelta, timezone
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+        "max_exchange_trade_age_sec": 30,
+        "max_exchange_future_skew_sec": 2,
+    })
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    base = {
+        "event_type": "INSTRUMENT_TRADE",
+        "ticker": "RIH7",
+        "symbol": "RIH7@RTSX",
+        "price": "100",
+        "size": "1",
+        "side": "BUY",
+        "received_monotonic": time.monotonic(),
+    }
+    late = {
+        **base,
+        "timestamp": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(),
+    }
+    future = {
+        **base,
+        "timestamp": (datetime.now(timezone.utc) + timedelta(seconds=10)).isoformat(),
+    }
+
+    assert runtime._on_market_event(late) is False
+    assert runtime._on_market_event(future) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_stale_trades"] == 1
+    assert validation["rejected_future"] == 1
+
+
+def test_exchange_time_guard_fails_closed_on_missing_or_invalid_timestamp() -> None:
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+    })
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    base = _valid_book_event(time.monotonic())
+    missing = {key: value for key, value in base.items() if key != "order_book_timestamp"}
+    invalid = {**base, "order_book_timestamp": "not-an-exchange-time"}
+
+    assert runtime._on_market_event(missing) is False
+    assert runtime._on_market_event(invalid) is False
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_missing_or_invalid"] == 2
+
+
+def test_exchange_time_guard_is_enabled_by_default_and_can_be_explicitly_disabled() -> None:
+    enabled = FuturesRuntime()
+    disabled = FuturesRuntime(market_data_config={"validate_exchange_timestamps": False})
+    assert enabled.status()["research"]["exchange_time_validation"]["enabled"] is True
+    assert disabled.status()["research"]["exchange_time_validation"]["enabled"] is False
+
+
+
+def test_runtime_session_refresh_reports_non_trade_finam_intervals() -> None:
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol: str):
+            return {
+                "symbol": symbol,
+                "sessions": [
+                    {
+                        "type": "TRADE",
+                        "interval": {
+                            "start_time": "2026-12-15T10:00:00+03:00",
+                            "end_time": "2026-12-15T12:00:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "CLEARING",
+                        "interval": {
+                            "start_time": "2026-12-15T12:00:00+03:00",
+                            "end_time": "2026-12-15T13:00:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "TRADE",
+                        "interval": {
+                            "start_time": "2026-12-15T13:00:00+03:00",
+                            "end_time": "2026-12-15T18:50:00+03:00",
+                        },
+                    },
+                ],
+            }
+
+    runtime = FuturesRuntime(finam_token="test-token")
+    runtime._connected = True
+    runtime.broker = ScheduleBroker()
+
+    result = asyncio.run(runtime._refresh_finam_session_calendars(("RIH7@RTSX",)))
+
+    assert result["loaded"] == 1
+    assert result["blocked"] == 0
+    assert result["excluded_session_types"] == {"CLEARING": 1}
+    assert runtime._automatic_data_state["session_profiles_excluded_types"] == {
+        "CLEARING": 1
+    }
+    assert runtime._session_calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc)
+    )["status"] == "CLOSED"
+
+
+
+def test_runtime_status_exposes_automation_task_and_operational_log_health(tmp_path):
+    runtime = FuturesRuntime(market_data_config={
+        "paper_state_database_path": str(tmp_path / "paper-state.sqlite3"),
+    })
+    report = runtime.status()
+
+    assert report["automation"]["task_state"] == "NOT_STARTED"
+    assert "task_error" in report["automation"]
+    logs = report["operational_logs"]
+    assert isinstance(logs["configured"], bool)
+    assert isinstance(logs["healthy"], bool)
+    assert logs["expected_stream_count"] == 2
+    assert isinstance(logs["streams"], list)
+
+
+
+def test_http_api_rejects_cross_site_state_changes():
+    from fastapi.testclient import TestClient
+
+    class StubRuntime:
+        async def startup(self):
+            return {}
+
+        async def close(self):
+            return None
+
+        def stop_paper(self):
+            return {"status": "DISARMED"}
+
+    app = create_app(runtime_factory=StubRuntime)
+    with TestClient(app) as client:
+        rejected = client.post(
+            "/api/v1/futures/paper/stop",
+            headers={
+                "Origin": "https://untrusted.example",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+        assert rejected.status_code == 403
+
+        manual_start = client.post(
+            "/api/v1/futures/paper/start",
+            headers={
+                "Origin": "http://testserver",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        assert manual_start.status_code == 404
+
+        accepted = client.post(
+            "/api/v1/futures/paper/stop",
+            headers={
+                "Origin": "http://testserver",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        assert accepted.status_code == 200
+        assert accepted.json()["status"] == "DISARMED"
+
+
+
+def test_contract_refresh_does_not_invent_external_exchange_fees(tmp_path):
+    symbol = "RIH7@RTSX"
+    spec = FuturesContractSpec(
+        symbol=symbol, exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=Decimal("1"),
+        tick_value_source="FINAM_GET_ASSET",
+        price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET",
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+
+    class FeeBroker:
+        async def get_futures_contract_specs(self):
+            return [spec]
+
+    paper_config = {
+        "enabled": True, "starting_equity": "50000",
+        "risk_per_trade_pct": "0.0025", "max_daily_loss_pct": "0.01",
+        "max_margin_utilization_pct": "0.20", "max_consecutive_losses": 3,
+        "max_open_positions": 1,
+        "broker_commission": {
+            "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
+            "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
+        },
+        "fees": {},
+    }
+    runtime = FuturesRuntime(
+        paper_config=paper_config,
+        market_data_config={
+            "research_journal_path": str(tmp_path / "research.sqlite3"),
+            "paper_state_database_path": str(tmp_path / "paper.sqlite3"),
+        },
+    )
+    runtime._connected = True
+    runtime.broker = FeeBroker()
+    result = asyncio.run(runtime.refresh_contracts())
+    assert result["configured_fee_symbols"] == []
+    assert runtime._paper_config["fees"] == {}
+    from futures.paper_policy import FuturesPaperPolicyError, FuturesPaperRiskConfig
+    policy = FuturesPaperRiskConfig.from_mapping(runtime._paper_config)
+    try:
+        policy.fee_for(symbol)
+    except FuturesPaperPolicyError:
+        pass
+    else:
+        raise AssertionError("unverified exchange fees must continue to block PAPER")
+
+
+def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
+    runtime = FuturesRuntime()
+    captured = []
+
+    class RejectingResearch:
+        last_ingest_accepted = False
+
+        def ingest(self, event):
+            return None
+
+    runtime.research = RejectingResearch()
+    runtime.volume_diagnostics.record = lambda event: captured.append(dict(event))
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "symbol": "RIH7@RTSX",
+        "price": "100000",
+        "size": "2",
+        "trade_id": "provider-trade-42",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "received_monotonic": time.monotonic(),
+    }
+
+    assert runtime._on_market_event(event) is False
+    assert len(captured) == 1
+    assert captured[0]["trade_id"] == "provider-trade-42"
+
+
+
+def test_research_order_book_rejection_does_not_reset_valid_provider_delta_chain() -> None:
+    class InvalidatingBroker(FakeBroker):
+        def __init__(self) -> None:
+            super().__init__(token="test-token", is_demo=True)
+            self.invalidations = []
+
+        def invalidate_order_book_stream_state(self, symbol, *, reason):
+            self.invalidations.append((symbol, reason))
+            return True
+
+    class RejectingResearch:
+        last_ingest_accepted = False
+        last_ingest_rejection_reason = "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+
+        def ingest(self, event):
+            return None
+
+    runtime = FuturesRuntime()
+    broker = InvalidatingBroker()
+    runtime.broker = broker
+    runtime.research = RejectingResearch()
+    runtime.research_journal.record_market_event = lambda *_args, **_kwargs: None
+
+    event = _valid_book_event(time.monotonic())
+    assert runtime._on_market_event(event) is False
+    assert broker.invalidations == []
+    assert event["_research_rejection_reason"] == "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+    assert runtime._feed_validation["research_rejected"] == 1
+    assert runtime._feed_validation["last_research_rejection_reason"] == (
+        "OUT_OF_ORDER_EXCHANGE_TIMESTAMP"
+    )
+    assert runtime._feed_validation["research_rejection_reasons"] == {
+        "OUT_OF_ORDER_EXCHANGE_TIMESTAMP": 1,
+    }
+
+
+
+def test_runtime_blocks_unknown_finam_session_labels_and_exposes_provider_diagnostics() -> None:
+    class ScheduleBroker:
+        async def get_asset_schedule(self, symbol: str):
+            return {
+                "symbol": symbol,
+                "sessions": [
+                    {
+                        "type": "TRADE_SESSION",
+                        "interval": {
+                            "start_time": "2026-12-15T10:00:00+03:00",
+                            "end_time": "2026-12-15T18:50:00+03:00",
+                        },
+                    },
+                    {
+                        "type": "CLEARING",
+                        "interval": {
+                            "start_time": "2026-12-15T18:50:00+03:00",
+                            "end_time": "2026-12-15T19:00:00+03:00",
+                        },
+                    },
+                ],
+            }
+
+    runtime = FuturesRuntime(finam_token="test-token")
+    runtime._connected = True
+    runtime.broker = ScheduleBroker()
+
+    result = asyncio.run(
+        runtime._refresh_finam_session_calendars(("RIH7@RTSX",))
+    )
+
+    assert result["loaded"] == 0
+    assert result["blocked"] == 1
+    blocked = result["blocked_symbols"][0]
+    assert blocked["reason"] == "FINAM_SCHEDULE_TRADE_INTERVALS_MISSING"
+    assert blocked["provider_diagnostics"]["session_types"] == {
+        "CLEARING": 1, "TRADE_SESSION": 1,
+    }
+    assert runtime._automatic_data_state["session_profiles_loaded"] == 0
+    assert runtime._automatic_data_state["session_profiles_blocked"] == 1
+    assert runtime._automatic_data_state["session_profiles_blocked_details"][0][
+        "provider_diagnostics"
+    ]["interval_shapes"] == {"end_time+start_time": 2}
+    assert runtime._session_calendar.resolve(
+        "RIH7@RTSX", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
+    )["is_open"] is False
+
+
+
+@pytest.mark.smoke
+def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_reasons():
+    diagnostics = FuturesRuntime._build_feed_rejection_diagnostics(
+        {
+            "received": 100,
+            "accepted": 80,
+            "malformed": 2,
+            "unexpected_symbol": 3,
+            "research_rejected": 15,
+            "duplicate_trade_id": 6,
+        },
+        {
+            "rejected_stale_order_book": 4,
+            "rejected_stale_trades": 5,
+            "rejected_future": 1,
+            "rejected_missing_or_invalid": 2,
+        },
+    )
+
+    assert diagnostics == {
+        "event_validation": {
+            "malformed": 2,
+            "unexpected_symbol": 3,
+            "research_rejected": 15,
+        },
+        "deduplication": {"duplicate_trade_id": 6},
+        "exchange_timestamps": {
+            "rejected_stale_order_book": 4,
+            "rejected_stale_trades": 5,
+            "rejected_future": 1,
+            "rejected_missing_or_invalid": 2,
+        },
+    }
+    assert FuturesRuntime._build_feed_rejection_diagnostics({}, {}) == {
+        "event_validation": {},
+        "deduplication": {},
+        "exchange_timestamps": {},
+    }
+
+
+def test_finam_market_data_units_remain_provisional_without_documented_scale():
+    raw = {
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "RAW_FEED_UNITS",
+            "trade_quantity_unit": "RAW_FEED_UNITS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "price_tick": "1",
+        }
+    }
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=True)
+    assert rejected == []
+    profile = accepted["SIH7"]
+    assert profile["quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["trade_quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["book_unit_status"] == "PROVISIONAL"
+    assert profile["trade_unit_status"] == "PROVISIONAL"
+    assert profile["unit_mapping_status"] == "PROVISIONAL"
+
+
+def test_provisional_raw_units_still_cannot_be_promoted_to_contracts():
+    raw = {
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "RAW_FEED_UNITS",
+            "trade_quantity_unit": "RAW_FEED_UNITS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
+            "price_tick": "1",
+        }
+    }
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=False)
+    assert accepted == {}
+    assert rejected
