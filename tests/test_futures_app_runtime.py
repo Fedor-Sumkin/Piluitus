@@ -41,6 +41,8 @@ def _selected_runtime_units():
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     }
@@ -106,7 +108,10 @@ def test_units_require_explicit_mapping() -> None:
             "finam_symbol": "SI-3.27@RTSX", "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION", "price_tick": "1",
-            "unit_mapping_status": "VERIFIED",
+            "trade_quantity_unit": "UNKNOWN",
+            "book_unit_status": "VERIFIED",
+            "trade_unit_status": "UNKNOWN",
+            "unit_mapping_status": "PARTIAL",
         }
     }
 
@@ -246,6 +251,8 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         "RIH7": {
             "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
             "book_lot_size": 1, "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     }
@@ -938,12 +945,16 @@ def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
         "SIH7": {
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "1",
         },
         "NGH7": {
@@ -951,6 +962,8 @@ def test_unit_map_rejects_inferred_symbols_and_unknown_units() -> None:
             "quantity_unit": "LOTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "0.1",
         },
         "BRH7": {
@@ -997,6 +1010,8 @@ def test_unit_map_rejects_non_string_contract_root_keys() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
@@ -1016,6 +1031,8 @@ def test_variable_tick_bands_are_normalized_and_overlap_is_rejected() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "1",
             "price_tick_bands": [
                 {"min_price": None, "max_price": "100", "tick": "1"},
@@ -1027,6 +1044,8 @@ def test_variable_tick_bands_are_normalized_and_overlap_is_rejected() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "0.1",
             "price_tick_bands": [
                 {"min_price": None, "max_price": "101", "tick": "0.1"},
@@ -1051,6 +1070,8 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
@@ -1062,6 +1083,8 @@ def test_trade_size_multiplier_is_optional_but_never_inferred() -> None:
             "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         },
     })
@@ -1305,6 +1328,8 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
         "RIH7": {
             "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
             "book_lot_size": 1, "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     }
@@ -1526,6 +1551,8 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
             "finam_symbol": symbol, "quantity_unit": "CONTRACTS",
             "book_lot_size": 1,
             "book_lot_size_evidence": "CONTROLLED_RECONCILIATION",
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": "CONTROLLED_RECONCILIATION",
             "price_tick": "10",
         }
     }
