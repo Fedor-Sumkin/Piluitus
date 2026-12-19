@@ -12,10 +12,12 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-# Finam serializes session type as a string. Admit only exact labels that
-# denote the documented Finam `TRADE` class; other labels, auctions, clearing, closed intervals,
-# and future/unknown labels remain non-tradable.
-FINAM_TRADING_SESSION_TYPES = frozenset({"TRADE"})
+# Finam Schedule can return the exact continuous-trading phase labels below.
+# Auctions, clearing, closed intervals and unknown/future labels stay excluded.
+# Keep TRADE for older payloads. Matching is exact; no substring heuristics.
+FINAM_TRADING_SESSION_TYPES = frozenset({
+    "TRADE", "CORE_TRADING", "EARLY_TRADING", "LATE_TRADING",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,11 +150,15 @@ def finam_schedule_to_calendar_profile(
         day_offset = (end.date() - start.date()).days
         if day_offset not in (0, 1):
             raise ValueError("FINAM_SCHEDULE_INTERVAL_TOO_LONG")
-        dated_sessions.setdefault(start.date().isoformat(), []).append({
+        window = {
             "start": start.time().isoformat(),
             "end": end.time().isoformat(),
             "end_day_offset": day_offset,
-        })
+        }
+        windows = dated_sessions.setdefault(start.date().isoformat(), [])
+        # A continuous window can be duplicated under TRADE and a phase label.
+        if window not in windows:
+            windows.append(window)
 
     if not dated_sessions:
         raise ValueError("FINAM_SCHEDULE_TRADE_INTERVALS_MISSING")

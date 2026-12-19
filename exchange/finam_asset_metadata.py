@@ -20,6 +20,46 @@ _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 # Default scope is Finam-listed futures. The active allowlist is configured in
 # FUTURES_PAPER.allowed_mics; the Futures runtime consumes Finam metadata and feeds only.
 _DEFAULT_FUTURES_MIC_CODES = frozenset({"RTSX"})
+_RETRYABLE_PROVIDER_HTTP_STATUSES = frozenset({500, 502, 503, 504})
+_TRANSIENT_RETRY_DELAY_SEC = 0.5
+
+
+async def _finam_get_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str],
+    params: dict[str, str] | None = None,
+) -> httpx.Response:
+    """Retry one transient Finam GET failure; never retry auth/client errors."""
+    for attempt in range(2):
+        try:
+            kwargs: dict[str, Any] = {"headers": headers}
+            if params is not None:
+                kwargs["params"] = params
+            response = await client.get(url, **kwargs)
+            response.raise_for_status()
+            return response
+        except httpx.HTTPStatusError as exc:
+            if attempt == 0 and exc.response.status_code in _RETRYABLE_PROVIDER_HTTP_STATUSES:
+                logger.warning(
+                    "Finam REST temporary HTTP %s for %s; retrying once.",
+                    exc.response.status_code, url.split("?", 1)[0].rsplit("/", 1)[-1],
+                )
+                await asyncio.sleep(_TRANSIENT_RETRY_DELAY_SEC)
+                continue
+            raise
+        except httpx.RequestError as exc:
+            if attempt == 0:
+                detail = " ".join(str(exc).split())[:180] or "<no detail>"
+                logger.warning(
+                    "Finam REST temporary %s for %s; detail=%s; retrying once.",
+                    type(exc).__name__, url.split("?", 1)[0].rsplit("/", 1)[-1], detail,
+                )
+                await asyncio.sleep(_TRANSIENT_RETRY_DELAY_SEC)
+                continue
+            raise
+    raise RuntimeError("FINAM_REST_RETRY_EXHAUSTED")
 
 
 class FinamAssetMetadataMixin:
@@ -28,14 +68,13 @@ class FinamAssetMetadataMixin:
     ) -> dict[str, Any]:
         """Fetch one schedule using the supplied JWT."""
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(
-                url,
+            response = await _finam_get_with_retry(
+                client, url,
                 headers={
                     "Authorization": f"Bearer {jwt_token}",
                     "Accept": "application/json",
                 },
             )
-            response.raise_for_status()
             payload = response.json()
         if not isinstance(payload, dict):
             raise ValueError("Finam schedule response is not a JSON object")
