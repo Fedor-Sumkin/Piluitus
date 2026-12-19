@@ -508,11 +508,11 @@ class FuturesPaperStateStore:
                 "SELECT singleton, realized_pnl, fees_total FROM account ORDER BY singleton"
             ).fetchall()
             account_matches = [row for row in account_rows if row["singleton"] == 1]
-            account = account_matches[0] if len(account_matches) == 1 else None
             if len(account_matches) != 1:
-                issues.append("INVALID_ACCOUNT_SINGLETON_ROW_COUNT")
-            if account is None:
-                raise FuturesPaperStateError("PAPER account ledger row is missing")
+                raise FuturesPaperStateError(
+                    "PAPER account ledger row is missing or duplicated"
+                )
+            account = account_matches[0]
             db.execute(
                 "UPDATE account SET realized_pnl=?, fees_total=? WHERE singleton=1",
                 (
