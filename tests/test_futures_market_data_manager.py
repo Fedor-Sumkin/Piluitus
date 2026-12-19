@@ -97,6 +97,34 @@ def test_resubscribe_uses_exponential_backoff_and_resets_after_snapshot():
     asyncio.run(scenario())
 
 
+def test_stop_awaits_consumer_even_when_stream_worker_failed():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    consumer_cancelled = asyncio.Event()
+
+    async def failed_stream():
+        raise RuntimeError("simulated stream finalizer failure")
+
+    async def waiting_consumer():
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            consumer_cancelled.set()
+            raise
+
+    async def scenario():
+        manager._stream_task = asyncio.create_task(failed_stream())
+        manager._consumer_task = asyncio.create_task(waiting_consumer())
+        # Let the stream task reach its failed terminal state before shutdown.
+        await asyncio.sleep(0)
+        stopped = await manager.stop()
+        assert stopped["status"] == "STOPPED"
+        assert consumer_cancelled.is_set()
+        assert manager._stream_task is None
+        assert manager._consumer_task is None
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.smoke
 def test_application_rejections_do_not_masquerade_as_transport_delivery_loss():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
