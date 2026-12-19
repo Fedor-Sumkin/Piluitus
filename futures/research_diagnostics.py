@@ -40,7 +40,7 @@ class FuturesResearchDiagnostics:
             "queue_imbalance": flow.queue_imbalance if flow else None,
             "order_flow_imbalance": flow.order_flow_imbalance if flow else None,
             "normalized_order_flow_imbalance": (
-                flow.normalized_order_flow_imbalance if flow else None
+                getattr(flow, "normalized_order_flow_imbalance", None) if flow else None
             ),
             "book_depth_bid": str(flow.depth_bid) if flow else None,
             "book_depth_ask": str(flow.depth_ask) if flow else None,
