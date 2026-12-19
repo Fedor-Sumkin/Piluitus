@@ -95,63 +95,6 @@ def test_parser_keeps_unknown_margin_and_tradeability_unconfirmed():
     assert spec.is_tradable is False
 
 
-def test_moex_iss_parser_uses_exact_exchange_symbol_and_last_trade_date():
-    from futures.moex_iss import parse_moex_futures_security
-
-    # MOEX's public contract card distinguishes the exchange trading symbol
-    # (SiH7) from the display/product name (Si-3.27).
-    payload = {
-        "securities": {
-            "columns": [
-                "SECID", "BOARDID", "DECIMALS", "MINSTEP", "STEPPRICE",
-                "LOTVOLUME", "INITIALMARGIN", "LASTTRADEDATE", "LASTDELDATE",
-            ],
-            "data": [["SiH7", "RFUD", 0, 1, 1, 1000, 12000, "2027-03-18", "2027-03-19"]],
-        }
-    }
-    result = parse_moex_futures_security(payload, "SiH7")
-    assert result is not None
-    assert result["symbol"] == "SIH7"
-    assert result["price_tick"] == Decimal("1")
-    assert result["tick_value"] == Decimal("1")
-    assert result["lot_volume"] == 1000
-    assert result["initial_margin"] == Decimal("12000")
-    assert result["last_trade_date"] == "2027-03-18"
-    assert result["expiration_date"] == "2027-03-19"
-
-
-def test_moex_iss_parser_rejects_mismatched_security_and_missing_board():
-    from futures.moex_iss import parse_moex_futures_security
-
-    mismatched = {
-        "securities": {
-            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
-            "data": [["EuH7", "RFUD", 0, 1, "2027-03-18"]],
-        }
-    }
-    assert parse_moex_futures_security(mismatched, "SiH7") is None
-
-    missing_board = {
-        "securities": {
-            "columns": ["SECID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
-            "data": [["SiH7", 0, 1, "2027-03-18"]],
-        }
-    }
-    assert parse_moex_futures_security(missing_board, "SiH7") is None
-
-
-def test_moex_iss_parser_does_not_confuse_display_name_with_exchange_symbol():
-    from futures.moex_iss import parse_moex_futures_security
-
-    payload = {
-        "securities": {
-            "columns": ["SECID", "BOARDID", "DECIMALS", "MINSTEP", "LASTTRADEDATE"],
-            "data": [["Si-3.27", "RFUD", 0, 1, "2027-03-18"]],
-        }
-    }
-    assert parse_moex_futures_security(payload, "SiH7") is None
-
-
 def test_finam_client_discovers_futures_using_exact_mic_and_readonly_account(monkeypatch):
     import asyncio
 
@@ -321,9 +264,8 @@ def test_get_all_assets_reads_active_paginated_catalog(monkeypatch):
     assert requests[1][1] == {"only_active": "true", "cursor": "next-page"}
 
 
-def test_futures_discovery_excludes_non_moex_mics_before_metadata_calls(monkeypatch):
+def test_futures_discovery_excludes_non_rtsx_mics_before_metadata_calls(monkeypatch):
     import asyncio
-    from decimal import Decimal
     from finam_client import FinamBrokerClient
 
     client = FinamBrokerClient(token="test-token")
@@ -350,18 +292,10 @@ def test_futures_discovery_excludes_non_moex_mics_before_metadata_calls(monkeypa
         requested.append(("params", symbol))
         return valid_params()
 
-    async def moex_metadata(symbol):
-        return {
-            "symbol": symbol, "price_tick": Decimal("1"),
-            "last_trade_date": "2027-03-18",
-            "metadata_source": "MOEX_ISS_FORTS_RFUD",
-        }
-
     client.get_assets = get_assets
     client.get_all_assets = get_all_assets
     client.get_asset = get_asset
     client.get_asset_params = get_asset_params
-    monkeypatch.setattr("futures.moex_iss.fetch_moex_futures_security", moex_metadata)
 
     specs = asyncio.run(client.get_futures_contract_specs())
     assert len(specs) == 1
@@ -373,7 +307,6 @@ def test_futures_discovery_excludes_non_moex_mics_before_metadata_calls(monkeypa
     assert diagnostics["future_candidate_count"] == 1
     assert diagnostics["excluded_future_count"] == 2
     assert diagnostics["excluded_future_mics"] == {"XNYM": 2}
-
 
 def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     import asyncio
