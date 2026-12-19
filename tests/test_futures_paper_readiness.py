@@ -76,8 +76,12 @@ def test_invalid_enabled_policy_fails_closed_with_reason():
 
 def test_contract_requires_fresh_book_verified_fees_and_session_calendar():
     rows = [
-        {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
-        {"symbol": "BR-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
+        {"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []},
+        {"symbol": "BR-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []},
         {"symbol": "RI-3.27@RTSX", "paper_readiness": False, "readiness_reasons": ["STALE_BOOK"]},
     ]
     result = build_futures_paper_readiness(_config(), rows, _sessions())
@@ -92,7 +96,9 @@ def test_contract_requires_fresh_book_verified_fees_and_session_calendar():
 
 
 def test_missing_or_unverified_session_profile_blocks_contract():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     missing = build_futures_paper_readiness(_config(), rows)
     assert missing["status"] == "BLOCKED"
     assert "SESSION_CALENDAR_MISSING" in missing["contracts"][0]["reasons"]
@@ -113,7 +119,9 @@ def test_enabled_policy_without_any_ready_contract_is_blocked():
 
 
 def test_missing_or_unverified_execution_profile_blocks_contract():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["execution_profiles"] = {}
     missing = build_futures_paper_readiness(config, rows, _sessions())
@@ -127,7 +135,9 @@ def test_missing_or_unverified_execution_profile_blocks_contract():
 
 
 def test_latency_and_adverse_selection_must_be_explicit_and_non_negative():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["execution_profiles"]["SI-3.27@RTSX"].pop("latency_ms")
     missing = build_futures_paper_readiness(config, rows, _sessions())
@@ -146,7 +156,9 @@ def test_latency_and_adverse_selection_must_be_explicit_and_non_negative():
     ["0.1", 0.1, "-0.1", "NaN", "Infinity", True, None, [], {}],
 )
 def test_adverse_selection_requires_finite_non_negative_whole_ticks(adverse):
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["execution_profiles"]["SI-3.27@RTSX"]["adverse_selection_ticks"] = adverse
     result = build_futures_paper_readiness(config, rows, _sessions())
@@ -157,7 +169,9 @@ def test_adverse_selection_requires_finite_non_negative_whole_ticks(adverse):
 
 @pytest.mark.parametrize("adverse", ["0", 0, "1", "1.0", 1])
 def test_adverse_selection_accepts_explicit_non_negative_whole_ticks(adverse):
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["execution_profiles"]["SI-3.27@RTSX"]["adverse_selection_ticks"] = adverse
     result = build_futures_paper_readiness(config, rows, _sessions())
@@ -166,7 +180,9 @@ def test_adverse_selection_accepts_explicit_non_negative_whole_ticks(adverse):
 
 
 def test_missing_or_unverified_exit_profile_blocks_contract():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["exit_profiles"] = {}
     missing = build_futures_paper_readiness(config, rows, _sessions())
@@ -198,7 +214,9 @@ def test_missing_or_unverified_exit_profile_blocks_contract():
 def test_exit_profile_decimal_fields_reject_booleans_non_finite_and_out_of_range(
     field, value,
 ):
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["exit_profiles"]["SI-3.27@RTSX"][field] = value
     result = build_futures_paper_readiness(config, rows, _sessions())
@@ -209,7 +227,9 @@ def test_exit_profile_decimal_fields_reject_booleans_non_finite_and_out_of_range
 
 @pytest.mark.parametrize("source", ["", "unknown", "unconfirmed", "none", "n/a", None, 123])
 def test_execution_and_exit_profiles_require_verified_text_sources(source):
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["execution_profiles"]["SI-3.27@RTSX"]["source"] = source
     execution = build_futures_paper_readiness(config, rows, _sessions())
@@ -224,7 +244,9 @@ def test_execution_and_exit_profiles_require_verified_text_sources(source):
 
 
 def test_exit_stop_distance_must_match_entry_execution_profile():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["exit_profiles"]["SI-3.27@RTSX"]["stop_distance_ticks"] = 9
     result = build_futures_paper_readiness(config, rows, _sessions())
@@ -232,7 +254,9 @@ def test_exit_stop_distance_must_match_entry_execution_profile():
 
 
 def test_enabled_adaptive_exit_policy_requires_verified_profile():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["exit_profiles"]["SI-3.27@RTSX"]["adaptive"] = {
         "enabled": True, "flow_support_threshold": 0.05,
@@ -268,8 +292,12 @@ def test_false_readiness_flag_cannot_be_overridden_by_empty_or_missing_reasons()
 
 def test_duplicate_contract_rows_are_never_counted_as_ready():
     rows = [
-        {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
-        {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []},
+        {"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []},
+        {"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []},
     ]
     result = build_futures_paper_readiness(_config(), rows, _sessions())
     assert result["status"] == "BLOCKED"
@@ -282,7 +310,9 @@ def test_malformed_contract_rows_and_reason_collections_fail_closed():
         _config(),
         [
             None,
-            {"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": "STALE_BOOK"},
+            {"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": "STALE_BOOK"},
         ],
         _sessions(),
     )
@@ -302,7 +332,9 @@ def test_non_sequence_contract_input_fails_closed():
 
 @pytest.mark.parametrize("bad_calendars", [[], "not-a-calendar", 42])
 def test_malformed_top_level_session_calendar_fails_closed_without_raising(bad_calendars):
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     result = build_futures_paper_readiness(_config(), rows, bad_calendars)
 
     assert result["status"] == "BLOCKED"
@@ -315,7 +347,9 @@ def test_malformed_top_level_session_calendar_fails_closed_without_raising(bad_c
 
 
 def test_explicitly_allowed_provisional_execution_and_exit_profiles_enable_calibration():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     config["allow_provisional_profiles"] = True
     execution = config["execution_profiles"]["SI-3.27@RTSX"]
@@ -347,7 +381,9 @@ def test_explicitly_allowed_provisional_execution_and_exit_profiles_enable_calib
 
 
 def test_provisional_execution_and_exit_profiles_remain_blocked_without_opt_in():
-    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True, "readiness_reasons": []}]
+    rows = [{"symbol": "SI-3.27@RTSX", "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True, "readiness_reasons": []}]
     config = _config()
     execution = config["execution_profiles"]["SI-3.27@RTSX"]
     execution.update({"verified": False, "provisional": True})
@@ -369,6 +405,8 @@ def test_empty_dynamic_fee_map_blocks_contract_readiness_without_invalidating_po
     rows = [{
         "symbol": "SI-3.27@RTSX",
         "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
         "readiness_reasons": [],
     }]
 
@@ -386,8 +424,12 @@ def test_provisional_order_flow_units_block_paper_by_default():
     rows = [{
         "symbol": "SI-3.27@RTSX",
         "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
         "readiness_reasons": [],
         "provisional_market_data_units": True,
+        "book_units_verified": False,
+        "trade_units_verified": False,
     }]
 
     result = build_futures_paper_readiness(_config(), rows, _sessions())
@@ -405,8 +447,12 @@ def test_provisional_order_flow_units_cannot_be_enabled_for_paper_by_config_over
     rows = [{
         "symbol": "SI-3.27@RTSX",
         "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
         "readiness_reasons": [],
         "provisional_market_data_units": True,
+        "book_units_verified": False,
+        "trade_units_verified": False,
     }]
     config = _config()
     config["allow_provisional_market_data_units_for_paper"] = True
@@ -429,10 +475,14 @@ def test_provisional_market_data_units_cannot_be_enabled_for_paper_by_override()
     rows = [{
         "symbol": "SI-3.27@RTSX",
         "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
         "readiness_reasons": [],
         "book_units_verified": False,
         "trade_units_verified": False,
         "provisional_market_data_units": True,
+        "book_units_verified": False,
+        "trade_units_verified": False,
     }]
 
     result = build_futures_paper_readiness(config, rows, _sessions())
@@ -445,3 +495,21 @@ def test_provisional_market_data_units_cannot_be_enabled_for_paper_by_override()
     assert contract["market_data_units_accepted_for_paper"] is False
     assert "PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER" in contract["reasons"]
     assert "PROVISIONAL_PAPER_UNIT_OVERRIDE_UNSUPPORTED" in contract["reasons"]
+
+
+def test_missing_explicit_order_flow_unit_evidence_blocks_contract():
+    rows = [{
+        "symbol": "SI-3.27@RTSX",
+        "paper_readiness": True,
+        "readiness_reasons": [],
+    }]
+
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
+
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    contract = result["contracts"][0]
+    assert contract["book_units_verified"] is False
+    assert contract["trade_units_verified"] is False
+    assert "BOOK_UNIT_VERIFICATION_FLAG_MISSING" in contract["reasons"]
+    assert "TRADE_UNIT_VERIFICATION_FLAG_MISSING" in contract["reasons"]
