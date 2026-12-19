@@ -125,6 +125,42 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertIn("ConnectTimeout", output)
         self.assertIn("connection timed out", output)
 
+    def test_get_assets_retries_one_transient_server_error(self):
+        import httpx
+
+        url = "https://api.finam.ru/v1/assets"
+        responses = [
+            httpx.Response(500, request=httpx.Request("GET", url)),
+            httpx.Response(
+                200,
+                json={"assets": [{"ticker": "RIH7", "mic": "RTSX", "type": "FUTURE"}]},
+                request=httpx.Request("GET", url),
+            ),
+        ]
+        calls = []
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, request_url, **kwargs):
+                calls.append(request_url)
+                return responses.pop(0)
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+        with patch("exchange.finam_client.httpx.AsyncClient", _AsyncClient):
+            assets = asyncio.run(client.get_assets())
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(assets[0]["ticker"], "RIH7")
+
     def test_public_get_asset_does_not_inherit_client_account_id(self):
         captured = {}
 

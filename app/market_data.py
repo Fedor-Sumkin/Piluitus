@@ -4,7 +4,9 @@ import asyncio
 import inspect
 import json
 import logging
+import ssl as ssl_module
 from math import isfinite
+import certifi
 import time
 from typing import Any, Callable, Iterable
 import websockets
@@ -73,6 +75,10 @@ class FuturesMarketDataManager:
 
         capacity = positive_integer(queue_capacity, "queue_capacity")
         self.broker = broker
+        # HTTPX uses certifi by default; explicitly use the same public CA
+        # bundle for WSS so Python's platform store cannot diverge from REST.
+        # Certificate validation and hostname checking remain mandatory.
+        self._ssl_context = ssl_module.create_default_context(cafile=certifi.where())
         self.on_event = on_event
         self.on_disconnect = on_disconnect
         ready_depth = positive_integer(max_queue_depth_for_ready, "max_queue_depth_for_ready")
@@ -389,6 +395,7 @@ class FuturesMarketDataManager:
                         header_key: {"Authorization": self.broker.jwt_token},
                         "ping_interval": ping_interval, "ping_timeout": ping_timeout,
                         "open_timeout": 10,
+                        "ssl": self._ssl_context,
                     }
                     self.broker._order_book_state.clear()
                     snapshot_required = getattr(self.broker, "_order_book_snapshot_required", None)
@@ -474,7 +481,20 @@ class FuturesMarketDataManager:
                     )
                     self._status = "RECONNECTING"
                     error_label = self._error or type(exc).__name__
-                    logger.warning("[FUTURES WS] disconnected (%s); retry in %.1fs", error_label, backoff)
+                    if isinstance(exc, ssl_module.SSLCertVerificationError):
+                        verify_code = getattr(exc, "verify_code", None)
+                        verify_message = str(
+                            getattr(exc, "verify_message", "") or exc
+                        ).replace("\\n", " ")[:180]
+                        error_detail = (
+                            f"verify_code={verify_code}; {verify_message}"
+                        )
+                    else:
+                        error_detail = str(exc).replace("\\n", " ")[:180]
+                    logger.warning(
+                        "[FUTURES WS] disconnected (%s; detail=%s); retry in %.1fs",
+                        error_label, error_detail or "<no detail>", backoff,
+                    )
                     try:
                         await asyncio.wait_for(self._stop.wait(), timeout=backoff)
                         break

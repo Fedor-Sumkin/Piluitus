@@ -12,10 +12,12 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-# Finam serializes session type as a string. Admit only exact labels that
-# denote the documented Finam `TRADE` class; other labels, auctions, clearing, closed intervals,
-# and future/unknown labels remain non-tradable.
-FINAM_TRADING_SESSION_TYPES = frozenset({"TRADE"})
+# Finam's Schedule response uses exact phase labels. These three labels denote
+# continuous trading phases; auctions, clearing, closed intervals and unknown
+# provider values are deliberately excluded. Keep TRADE for older API payloads.
+FINAM_TRADING_SESSION_TYPES = frozenset({
+    "TRADE", "CORE_TRADING", "EARLY_TRADING", "LATE_TRADING",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,9 +132,9 @@ def finam_schedule_to_calendar_profile(
         session_type = str(item.get("type") or "").strip().upper()
         if not session_type:
             raise ValueError("FINAM_SCHEDULE_SESSION_TYPE_MISSING")
-        # Do not use substring matching or a permissive default. Finam sends
-        # the session class as a string; only this exact allowlist is accepted.
-        # Opening auctions, clearing, closed and unknown phases stay excluded.
+        # Do not use substring matching or a permissive default. Only exact
+        # continuous-trading phase labels are admitted; opening auctions,
+        # clearing, closed and unknown phases stay excluded.
         if session_type not in FINAM_TRADING_SESSION_TYPES:
             excluded_session_types[session_type] = (
                 excluded_session_types.get(session_type, 0) + 1
