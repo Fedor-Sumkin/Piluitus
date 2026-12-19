@@ -1710,7 +1710,11 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
         assert runtime.paper_state.get_position(symbol) is None
         assert runtime.paper_worker.status()["counts"]["latency_pending"] == 1
-        time.sleep(0.01)
+        pending = runtime.paper_worker.status()["pending_entries"]
+        assert len(pending) == 1, runtime.paper_worker.status()
+        deadline = float(pending[0]["deadline_monotonic"])
+        while time.monotonic() <= deadline + 0.01:
+            time.sleep(0.001)
         runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
         # Entry: four contracts are filled at the same tick-aligned ask.
         position = runtime.paper_state.get_position(symbol)
