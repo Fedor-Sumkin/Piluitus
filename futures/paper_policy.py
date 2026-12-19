@@ -19,7 +19,7 @@ PAPER_FEE_CURRENCY = "RUB"
 def exchange_fee_schedule_for_contract(
     contract: FuturesContractSpec,
 ) -> dict[str, object] | None:
-    """Build conservative per-fill exchange fees from the exact MOEX ISS row."""
+    """Build a fee schedule only from explicit, independently verified fee data."""
     if not isinstance(contract, FuturesContractSpec) or not contract.has_verified_exchange_fees:
         return None
     buy_sell = contract.exchange_buy_sell_fee
@@ -32,7 +32,7 @@ def exchange_fee_schedule_for_contract(
         "round_trip_per_contract": str(per_execution * Decimal("2")),
         "execution_per_contract": str(per_execution),
         "exit_per_contract": str(per_execution),
-        "source": "MOEX_ISS_FORTS_RFUD_BUYSELLFEE_SCALPERFEE_UPPER_BOUND",
+        "source": "EXTERNAL_EXCHANGE_FEE_REFERENCE_UPPER_BOUND",
         "verified": True,
     }
 
