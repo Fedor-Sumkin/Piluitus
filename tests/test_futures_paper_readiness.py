@@ -46,7 +46,7 @@ def _sessions(verified=True):
     return {
         "SI-3.27@RTSX": {
             "timezone": "Europe/Moscow",
-            "source": "MOEX_OFFICIAL_SCHEDULE",
+            "source": "FINAM_OFFICIAL_SCHEDULE",
             "verified": verified,
             "weekly_sessions": {
                 "0": [{"start": "10:00", "end": "18:50"}],
