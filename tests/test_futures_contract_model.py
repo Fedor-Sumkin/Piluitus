@@ -16,11 +16,11 @@ from futures.economics import (
 def make_spec(**overrides):
     values = dict(
         symbol="Si-3.27",
-        exchange="MOEX",
+        exchange="RTSX",
         currency="RUB",
         price_tick=Decimal("1"),
         tick_value=Decimal("1"),
-        tick_value_source="MOEX_OFFICIAL_SPEC",
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
         contract_size=Decimal("1000"),
         quantity_step=1,
         minimum_quantity=1,
