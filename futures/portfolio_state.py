@@ -287,6 +287,10 @@ class FuturesPaperStateStore:
         """Return the opening fill ID for the currently persisted position cycle."""
         contract_symbol = _exact_contract_symbol(symbol)
         with self._connect() as db:
+            # The fill history and current position must be read from one
+            # snapshot. A concurrent fill between these SELECTs would otherwise
+            # make the reconstructed cycle disagree with the persisted position.
+            db.execute("BEGIN")
             fills = db.execute(
                 "SELECT fill_id, side, quantity FROM fills WHERE symbol=? ORDER BY sequence_id",
                 (contract_symbol,),
@@ -757,6 +761,10 @@ class FuturesPaperStateStore:
             raise FuturesPaperStateError("session_end must be after session_start")
         start_iso, end_iso = start.isoformat(), end.isoformat()
         with self._connect() as db:
+            # Completed outcomes and realized events are written atomically by
+            # apply_fill. Read both from one snapshot so a close committed
+            # between the SELECTs cannot split today's PnL from the loss streak.
+            db.execute("BEGIN")
             outcomes = db.execute(
                 """SELECT close_fill_id, realized_pnl, closed_at
                    FROM trade_outcomes

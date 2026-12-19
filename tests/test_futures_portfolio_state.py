@@ -33,6 +33,48 @@ def apply(store, *, fill_id, side, quantity, price, fee="1", order_id=None):
     )
 
 
+
+class _InterleavingCursor:
+    """Fetch a read result, then commit a concurrent write before the next query."""
+
+    def __init__(self, cursor, callback):
+        self._cursor = cursor
+        self._callback = callback
+
+    def fetchall(self):
+        rows = self._cursor.fetchall()
+        callback, self._callback = self._callback, None
+        if callback is not None:
+            callback()
+        return rows
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+
+class _InterleavingConnection:
+    """Connection proxy used to exercise multi-query read snapshot boundaries."""
+
+    def __init__(self, connection, query_fragment, callback):
+        self._connection = connection
+        self._query_fragment = query_fragment
+        self._callback = callback
+        self.triggered = False
+
+    def __enter__(self):
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return self._connection.__exit__(exc_type, exc_value, traceback)
+
+    def execute(self, statement, parameters=()):
+        cursor = self._connection.execute(statement, parameters)
+        if not self.triggered and self._query_fragment in statement:
+            self.triggered = True
+            return _InterleavingCursor(cursor, self._callback)
+        return cursor
+
 def test_open_partial_close_and_fee_aware_realized_pnl(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     opened = apply(store, fill_id="f1", side="BUY", quantity=2, price="100", fee="2")
@@ -1746,3 +1788,70 @@ def test_portfolio_totals_and_export_fail_with_domain_error_when_account_is_miss
         store.portfolio_totals()
     with pytest.raises(FuturesPaperStateError, match="account ledger row is missing or duplicated"):
         store.export_state()
+
+
+
+def test_session_risk_stats_uses_one_snapshot_during_concurrent_close(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    writer = FuturesPaperStateStore(path)
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    end = datetime.now(timezone.utc) + timedelta(minutes=5)
+    interleaving = {"triggered": False}
+
+    def commit_losing_trade():
+        apply(writer, fill_id="snapshot-risk-open", side="BUY", quantity=1,
+              price="100", fee="0")
+        apply(writer, fill_id="snapshot-risk-close", side="SELL", quantity=1,
+              price="99", fee="0")
+        interleaving["triggered"] = True
+
+    original_connect = store._connect
+    monkeypatch.setattr(
+        store,
+        "_connect",
+        lambda: _InterleavingConnection(
+            original_connect(), "FROM trade_outcomes", commit_losing_trade,
+        ),
+    )
+
+    snapshot = store.session_risk_stats(session_start=start, session_end=end)
+    assert interleaving["triggered"] is True
+    # The close committed between the two SELECTs, but both values must still
+    # describe the same pre-close snapshot rather than a mixed state.
+    assert snapshot.realized_pnl == Decimal("0")
+    assert snapshot.completed_trades == 0
+    assert snapshot.consecutive_losses == 0
+
+    current = writer.session_risk_stats(session_start=start, session_end=end)
+    assert current.realized_pnl == Decimal("-1")
+    assert current.completed_trades == 1
+    assert current.consecutive_losses == 1
+
+
+def test_position_cycle_id_uses_one_snapshot_during_concurrent_add(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    writer = FuturesPaperStateStore(path)
+    apply(writer, fill_id="snapshot-cycle-open", side="BUY", quantity=1,
+          price="100", fee="0")
+    interleaving = {"triggered": False}
+
+    def add_same_side_fill():
+        apply(writer, fill_id="snapshot-cycle-add", side="BUY", quantity=1,
+              price="101", fee="0")
+        interleaving["triggered"] = True
+
+    original_connect = store._connect
+    monkeypatch.setattr(
+        store,
+        "_connect",
+        lambda: _InterleavingConnection(
+            original_connect(), "FROM fills WHERE symbol", add_same_side_fill,
+        ),
+    )
+
+    cycle_id = store.get_position_cycle_id("SI-3.27@RTSX")
+    assert interleaving["triggered"] is True
+    assert cycle_id == "snapshot-cycle-open"
+    assert writer.get_position("SI-3.27@RTSX").quantity == 2
