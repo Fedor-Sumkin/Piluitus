@@ -531,17 +531,20 @@ def test_finam_schedule_accepts_only_documented_trade_session_label():
     assert profile["session_type_policy"] == "FINAM_TRADING_SESSION_TYPES_V1"
     assert profile["special_sessions"]["2026-12-18"] == [
         {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
+        {"start": "07:00:00", "end": "09:00:00", "end_day_offset": 0},
+        {"start": "19:05:00", "end": "23:50:00", "end_day_offset": 0},
     ]
     assert profile["excluded_session_types"] == {
         "CLEARING": 1,
         "CLOSED": 1,
-        "CORE_TRADING": 1,
-        "EARLY_TRADING": 1,
         "FUTURE_UNKNOWN_LABEL": 1,
-        "LATE_TRADING": 1,
         "OPENING_AUCTION": 1,
         "TRADE_SESSION": 1,
     }
+    # The legacy TRADE row and CORE_TRADING row describe the same exact
+    # window; it must not be duplicated and then falsely rejected as overlap.
+    calendar = FuturesSessionCalendar({"SIH7@RTSX": profile})
+    assert calendar.profile_status("SIH7@RTSX")["ready"] is True
 
 
 

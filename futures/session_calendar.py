@@ -150,11 +150,17 @@ def finam_schedule_to_calendar_profile(
         day_offset = (end.date() - start.date()).days
         if day_offset not in (0, 1):
             raise ValueError("FINAM_SCHEDULE_INTERVAL_TOO_LONG")
-        dated_sessions.setdefault(start.date().isoformat(), []).append({
+        window = {
             "start": start.time().isoformat(),
             "end": end.time().isoformat(),
             "end_day_offset": day_offset,
-        })
+        }
+        windows = dated_sessions.setdefault(start.date().isoformat(), [])
+        # Finam may expose the same exact continuous window under both the
+        # legacy TRADE label and a phase label. Preserve one window, otherwise
+        # calendar validation would mistake duplicate provider rows for overlap.
+        if window not in windows:
+            windows.append(window)
 
     if not dated_sessions:
         raise ValueError("FINAM_SCHEDULE_TRADE_INTERVALS_MISSING")

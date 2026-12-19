@@ -54,9 +54,12 @@ async def _finam_get_with_retry(
             raise
         except httpx.RequestError as exc:
             if attempt == 0:
+                detail = re.sub(r"\\s+", " ", str(exc)).strip()[:180] or "<no detail>"
                 logger.warning(
-                    "Finam REST temporary %s for %s; retrying once.",
-                    type(exc).__name__, url.split("?", 1)[0].rsplit("/", 1)[-1],
+                    "Finam REST temporary %s for %s; detail=%s; retrying once.",
+                    type(exc).__name__,
+                    url.split("?", 1)[0].rsplit("/", 1)[-1],
+                    detail,
                 )
                 await asyncio.sleep(_TRANSIENT_RETRY_DELAY_SEC)
                 continue
