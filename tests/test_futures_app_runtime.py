@@ -428,8 +428,24 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         # required before the local simulator may fill the order.
         time.sleep(0.01)
         runtime._on_market_event(_valid_book_event(time.monotonic()))
+        # PAPER worker runs on its own thread. Windows CI scheduling can
+        # delay the queue consumer beyond the configured execution latency;
+        # wait for the observable completion instead of assuming a 10 ms
+        # scheduler bound. This does not alter the production latency gate.
+        processing_deadline = time.monotonic() + 2.0
         first_worker_status = runtime.paper_worker.status()
-        assert first_worker_status["counts"]["signals_processed"] == 1
+        while (
+            first_worker_status["counts"]["signals_processed"] < 1
+            and not processor_errors
+            and time.monotonic() < processing_deadline
+        ):
+            time.sleep(0.01)
+            first_worker_status = runtime.paper_worker.status()
+        assert first_worker_status["counts"]["signals_processed"] == 1, {
+            "worker": first_worker_status,
+            "processor_errors": processor_errors,
+            "runtime": runtime.status(),
+        }
         assert first_worker_status["counts"]["latency_executed"] == 1
         assert not processor_errors, processor_errors
         assert first_worker_status["last_result"]["status"] in {
