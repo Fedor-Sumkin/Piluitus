@@ -17,8 +17,8 @@ from config import get_setting
 logger = logging.getLogger("Piluitus.FinamGateway")
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
-# Default scope is MOEX derivatives. The active allowlist is configured in
-# FUTURES_PAPER.allowed_mics; Finam's official guide uses SBERF@RTSX as an example.
+# Default scope is Finam-listed futures. The active allowlist is configured in
+# FUTURES_PAPER.allowed_mics; the Futures runtime consumes Finam metadata and feeds only.
 _DEFAULT_FUTURES_MIC_CODES = frozenset({"RTSX"})
 
 
@@ -319,126 +319,6 @@ class FinamAssetMetadataMixin:
         )
         return assets
 
-    async def get_moex_asset(self, ticker: str) -> dict[str, Any] | None:
-        """Fetch public MOEX TQBR security metadata without a Finam brokerage account.
-
-        The ISS security table is the exchange source of truth for LOTSIZE.
-        MINSTEP is converted to the scaled integer representation used by the
-        existing ASSET_METADATA parser (MINSTEP * 10**DECIMALS).
-        """
-        normalized = str(ticker or "").strip().upper().split("@", 1)[0]
-        if not normalized or not re.fullmatch(r"[A-Z0-9._-]{1,32}", normalized):
-            return None
-
-        cached = self._moex_asset_cache.get(normalized)
-        now = time.monotonic()
-        if cached and now - cached[0] <= self._moex_asset_cache_ttl_sec:
-            return dict(cached[1])
-
-        url = (
-            "https://iss.moex.com/iss/engines/stock/markets/shares/"
-            f"boards/TQBR/securities/{url_quote(normalized, safe='')}.json"
-        )
-        params = {
-            "iss.meta": "off",
-            "iss.only": "securities",
-            "securities.columns": "SECID,BOARDID,LOTSIZE,MINSTEP,DECIMALS,SHORTNAME,SECNAME",
-        }
-        try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(8.0, connect=3.0),
-                headers={"Accept": "application/json", "User-Agent": "PILUITUS-market-metadata/1.0"},
-            ) as client:
-                response = await client.get(url, params=params)
-                response.raise_for_status()
-                payload = response.json()
-        except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "MOEX ISS metadata %s unavailable: HTTP %s; TQBR exchange lot remains unconfirmed.",
-                normalized, exc.response.status_code,
-            )
-            return None
-        except (httpx.RequestError, ValueError, TypeError) as exc:
-            logger.warning(
-                "MOEX ISS metadata %s request failed: %s; TQBR exchange lot remains unconfirmed.",
-                normalized, type(exc).__name__,
-            )
-            return None
-
-        block = payload.get("securities") if isinstance(payload, dict) else None
-        if not isinstance(block, dict):
-            logger.warning("MOEX ISS metadata %s returned no securities block.", normalized)
-            return None
-        columns = block.get("columns")
-        rows = block.get("data")
-        if not isinstance(columns, list) or not isinstance(rows, list):
-            logger.warning("MOEX ISS metadata %s returned an invalid securities table.", normalized)
-            return None
-
-        for row in rows:
-            if isinstance(row, dict):
-                record = row
-            elif isinstance(row, (list, tuple)) and len(row) == len(columns):
-                record = dict(zip(columns, row))
-            else:
-                continue
-
-            secid = str(record.get("SECID") or "").strip().upper()
-            board = str(record.get("BOARDID") or "").strip().upper()
-            if secid != normalized or board != "TQBR":
-                continue
-
-            try:
-                raw_lot = record.get("LOTSIZE")
-                lot_float = float(raw_lot)
-                lot_size = int(lot_float)
-                if not math.isfinite(lot_float) or lot_size <= 0 or lot_float != lot_size:
-                    raise ValueError("invalid LOTSIZE")
-            except (TypeError, ValueError, OverflowError):
-                logger.warning("MOEX ISS metadata %s has invalid LOTSIZE; exchange lot remains unconfirmed.", normalized)
-                return None
-
-            decimals = -1
-            try:
-                raw_decimals = record.get("DECIMALS")
-                decimals = int(raw_decimals)
-                if decimals < 0 or decimals > 10:
-                    decimals = -1
-            except (TypeError, ValueError, OverflowError):
-                decimals = -1
-
-            min_step_units = 0
-            if decimals >= 0:
-                try:
-                    from decimal import Decimal
-                    raw_step = Decimal(str(record.get("MINSTEP")))
-                    scaled_step = raw_step * (Decimal(10) ** decimals)
-                    if raw_step > 0 and scaled_step == scaled_step.to_integral_value():
-                        min_step_units = int(scaled_step)
-                except (TypeError, ValueError, ArithmeticError):
-                    min_step_units = 0
-
-            result = {
-                "symbol": f"{normalized}@MISX",
-                "ticker": normalized,
-                "mic": "MISX",
-                "board": "TQBR",
-                "decimals": decimals,
-                "min_step": min_step_units,
-                "lot_size": {"value": str(lot_size)},
-                "quote_currency": "RUB",
-                "name": str(record.get("SECNAME") or record.get("SHORTNAME") or ""),
-                "metadata_source": "MOEX_ISS_TQBR",
-            }
-            self._moex_asset_cache[normalized] = (time.monotonic(), dict(result))
-            return result
-
-        logger.warning(
-            "MOEX ISS metadata %s has no matching TQBR security row; exchange lot remains unconfirmed.",
-            normalized,
-        )
-        return None
-
     async def get_asset(self, ticker: str, account_id: str | None = None) -> dict[str, Any] | None:
         """Fetch detailed instrument metadata (decimals, min_step, exchange lot_size)."""
         if not self.jwt_token:
@@ -584,8 +464,8 @@ class FinamAssetMetadataMixin:
 
         First use the account-available asset directory. If it contains no
         futures, consult the full active directory (/v1/assets/all). Discovery
-        never implies tradability; GetAssetParams and verified MOEX metadata
-        remain required before any contract can pass PAPER readiness.
+        never implies tradability; Finam GetAsset and GetAssetParams must provide
+        the required trading, price, margin and expiry metadata before PAPER readiness.
         """
         from collections import Counter
         from futures.finam_adapter import parse_finam_futures_contract
@@ -758,16 +638,6 @@ class FinamAssetMetadataMixin:
             return []
 
         semaphore = asyncio.Semaphore(4)
-        moex_lookup_metrics = {
-            "iss_attempted": 0,
-            "iss_resolved": 0,
-            "iss_symbol_unresolved": 0,
-            "perpetual_iss_skipped": 0,
-            "reviewed_reference_matched": 0,
-            "tick_value_external_reference_missing": 0,
-            "tick_value_external_reference_symbols": [],
-        }
-
         async def enrich(symbol: str, catalog_item: dict[str, Any]):
             async with semaphore:
                 asset, params = await asyncio.gather(
@@ -784,46 +654,11 @@ class FinamAssetMetadataMixin:
             if spec is None:
                 return None, "FINAM_METADATA_NORMALIZATION_FAILED"
 
-            # MOEX ISS is the exchange-side source for tick and last-trading-day facts.
-            from dataclasses import replace
-            from datetime import date
-            from futures.moex_iss import (
-                canonical_moex_futures_secid, fetch_moex_futures_security,
-            )
-            from futures.moex_reference import get_moex_contract_reference
-
-            secid = symbol.split("@", 1)[0]
-            reference = get_moex_contract_reference(secid)
-            if reference is not None:
-                moex_lookup_metrics["reviewed_reference_matched"] += 1
-            # MOEX ISS uses the short Contract Trading Symbol, for example
-            # Finam SIH7 maps to MOEX SiH7; name="Si-3.27" is only a display name.
-            moex_secid = canonical_moex_futures_secid(secid)
-            moex = None
-            if reference and reference.get("is_perpetual"):
-                moex_lookup_metrics["perpetual_iss_skipped"] += 1
-            elif not moex_secid:
-                moex_lookup_metrics["iss_symbol_unresolved"] += 1
-            else:
-                moex_lookup_metrics["iss_attempted"] += 1
-                async with semaphore:
-                    moex = await fetch_moex_futures_security(moex_secid)
-                if moex is not None:
-                    moex_lookup_metrics["iss_resolved"] += 1
-            if moex is None and reference is None:
-                moex_lookup_metrics["tick_value_external_reference_missing"] += 1
-                if len(moex_lookup_metrics["tick_value_external_reference_symbols"]) < 20:
-                    moex_lookup_metrics["tick_value_external_reference_symbols"].append(symbol)
-                logger.debug(
-                    "No reviewed MOEX tick-value reference for %s; the contract remains subject to "
-                    "the normal PAPER readiness checks.",
-                    symbol,
-                )
-                return spec, None
+            return spec, None
 
             try:
                 exchange_tick = (
-                    moex["price_tick"] if moex is not None
+                    Finam["price_tick"] if Finam is not None
                     else reference["price_tick"] if reference is not None
                     else spec.price_tick
                 )
@@ -831,13 +666,13 @@ class FinamAssetMetadataMixin:
                 # row must not hide a conflict between Finam and the reviewed
                 # family reference.
                 variable_tick = bool(spec.price_tick_bands)
-                # A fixed MOEX/reference tick cannot validate Finam's
+                # A fixed Finam/reference tick cannot validate Finam's
                 # price-dependent bands. Keep the bands and fail closed on
                 # monetary tick value until both band economics are verified.
                 tick_conflict = (
                     False if variable_tick else exchange_tick != spec.price_tick
                 )
-                iss_tick_value = moex.get("tick_value") if moex is not None else None
+                iss_tick_value = Finam.get("tick_value") if Finam is not None else None
                 from futures.finam_adapter import tick_value_sources_conflict
 
                 finam_tick_value = spec.tick_value if spec.has_verified_price_cost else None
@@ -858,7 +693,7 @@ class FinamAssetMetadataMixin:
                 if reference is not None and not variable_tick and exchange_tick != reference["price_tick"]:
                     tick_conflict = True
                     logger.error(
-                        "MOEX ISS/reference tick conflict %s: ISS=%s reference=%s.",
+                        "Finam ISS/reference tick conflict %s: ISS=%s reference=%s.",
                         symbol, exchange_tick, reference["price_tick"],
                     )
                 size_conflict = bool(
@@ -880,14 +715,14 @@ class FinamAssetMetadataMixin:
                         symbol, tick_conflict, size_conflict, tick_value_conflict,
                     )
 
-                moex_last_trade = (
-                    date.fromisoformat(str(moex["last_trade_date"])[:10])
-                    if moex is not None and moex.get("last_trade_date")
+                Finam_last_trade = (
+                    date.fromisoformat(str(Finam["last_trade_date"])[:10])
+                    if Finam is not None and Finam.get("last_trade_date")
                     else spec.last_trade_date
                 )
-                moex_expiration = (
-                    date.fromisoformat(str(moex["expiration_date"])[:10])
-                    if moex is not None and moex.get("expiration_date")
+                Finam_expiration = (
+                    date.fromisoformat(str(Finam["expiration_date"])[:10])
+                    if Finam is not None and Finam.get("expiration_date")
                     else spec.expiration_date
                 )
                 if reference is not None:
@@ -904,14 +739,14 @@ class FinamAssetMetadataMixin:
                         ),
                         tick_value_source=(
                             "unconfirmed" if variable_tick else (
-                                "MOEX_ISS_FORTS_RFUD_STEPPRICE"
+                                "Finam_ISS_FORTS_RFUD_STEPPRICE"
                                 if iss_tick_value is not None else reference["source"]
                             )
                         ),
                         contract_size=spec.contract_size or reference["contract_size"],
                         is_perpetual=bool(reference["is_perpetual"]),
-                        expiration_date=moex_expiration,
-                        last_trade_date=moex_last_trade,
+                        expiration_date=Finam_expiration,
+                        last_trade_date=Finam_last_trade,
                         is_tradable=(
                             spec.is_tradable and not variable_tick and not tick_conflict
                             and not size_conflict and not tick_value_conflict
@@ -919,44 +754,44 @@ class FinamAssetMetadataMixin:
                         metadata_conflicts=metadata_conflicts,
                         metadata_source=(
                             spec.metadata_source + "+" + reference["source"]
-                            + ("+MOEX_ISS_FORTS_RFUD" if moex is not None else "")
+                            + ("+Finam_ISS_FORTS_RFUD" if Finam is not None else "")
                         ),
                     )
-                elif moex is not None:
+                elif Finam is not None:
                     spec = replace(
                         spec,
                         price_tick=(
-                            spec.price_tick if variable_tick else moex["price_tick"]
+                            spec.price_tick if variable_tick else Finam["price_tick"]
                         ),
                         tick_value=None if variable_tick else spec.tick_value,
                         tick_value_source="unconfirmed" if variable_tick else spec.tick_value_source,
-                        expiration_date=moex_expiration,
-                        last_trade_date=moex_last_trade,
+                        expiration_date=Finam_expiration,
+                        last_trade_date=Finam_last_trade,
                         is_tradable=(
                             spec.is_tradable and not variable_tick
                             and not tick_conflict and not tick_value_conflict
                         ),
                         metadata_conflicts=metadata_conflicts,
-                        metadata_source=spec.metadata_source + "+MOEX_ISS_FORTS_RFUD",
+                        metadata_source=spec.metadata_source + "+Finam_ISS_FORTS_RFUD",
                     )
             except (KeyError, TypeError, ValueError):
                 logger.warning(
-                    "MOEX futures specification invalid for %s; entry validation will fail closed.",
+                    "Finam futures specification invalid for %s; entry validation will fail closed.",
                     symbol,
                 )
-            if moex is not None:
+            if Finam is not None:
                 try:
                     spec = replace(
                         spec,
-                        exchange_buy_sell_fee=moex.get("buy_sell_fee"),
-                        exchange_scalper_fee=moex.get("scalper_fee"),
-                        exchange_negotiated_fee=moex.get("negotiated_fee"),
-                        exchange_exercise_fee=moex.get("exercise_fee"),
-                        exchange_fee_source="MOEX_ISS_FORTS_RFUD",
+                        exchange_buy_sell_fee=Finam.get("buy_sell_fee"),
+                        exchange_scalper_fee=Finam.get("scalper_fee"),
+                        exchange_negotiated_fee=Finam.get("negotiated_fee"),
+                        exchange_exercise_fee=Finam.get("exercise_fee"),
+                        exchange_fee_source="Finam_ISS_FORTS_RFUD",
                     )
                 except (TypeError, ValueError):
                     logger.warning(
-                        "MOEX exchange-fee metadata invalid for %s; PAPER fee readiness remains blocked.",
+                        "Finam exchange-fee metadata invalid for %s; PAPER fee readiness remains blocked.",
                         symbol,
                     )
             return spec, None
@@ -1064,9 +899,8 @@ class FinamAssetMetadataMixin:
                 "complete_margin": sum(spec.has_margin_spec for spec in specs),
                 "quantity_step": sum(spec.quantity_step > 0 for spec in specs),
                 "tradable": sum(spec.is_tradable for spec in specs),
-                "price_tick_cross_checked": sum(
-                    not spec.price_tick_bands and "MOEX_" in spec.metadata_source.upper()
-                    for spec in specs
+                "price_tick_from_finam": sum(
+                    spec.metadata_source.startswith("FINAM_") for spec in specs
                 ),
                 "paper_metadata_ready": sum(
                     spec.is_tradable
@@ -1075,7 +909,7 @@ class FinamAssetMetadataMixin:
                     and not spec.metadata_conflicts
                     and (
                         spec.is_perpetual
-                        or (spec.expiration_date is not None and spec.last_trade_date is not None)
+                        or spec.expiration_date is not None
                     )
                     for spec in specs
                 ),
@@ -1083,7 +917,6 @@ class FinamAssetMetadataMixin:
                 "expiration_date": sum(spec.expiration_date is not None for spec in specs),
                 "perpetual": sum(spec.is_perpetual for spec in specs),
             },
-            moex_iss_lookup=dict(moex_lookup_metrics),
             catalog_complete=not pagination_truncated,
             reasons=(
                 [
@@ -1108,11 +941,10 @@ class FinamAssetMetadataMixin:
         logger.info(
             "Finam futures discovery complete: catalog=%d source=%s futures=%d "
             "target_mic=%s excluded=%d normalized=%d skipped=%s "
-            "external_tick_value_reference_missing=%d metadata_conflicts=%d paper_metadata_ready=%d.",
+            "metadata_conflicts=%d paper_metadata_ready=%d.",
             len(catalog), catalog_source, len(futures),
             ",".join(sorted(target_mics)),
             diagnostics["excluded_future_count"], len(specs), skipped,
-            moex_lookup_metrics["tick_value_external_reference_missing"],
             len(conflicted_specs),
             diagnostics["verified_spec_counts"]["paper_metadata_ready"],
         )
