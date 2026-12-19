@@ -116,15 +116,19 @@ def validate_contract_for_entry(
     if not spec.is_tradable:
         return False, "CONTRACT_NOT_TRADABLE"
     if not spec.is_perpetual:
-        if spec.expiration_date is None or spec.last_trade_date is None:
+        if spec.expiration_date is None:
             return False, "CONTRACT_EXPIRY_UNCONFIRMED"
-        if spec.last_trade_date < today:
-            return False, "CONTRACT_LAST_TRADE_DATE_PASSED"
         if spec.expiration_date < today:
             return False, "CONTRACT_EXPIRED"
+        if spec.last_trade_date is not None and spec.last_trade_date < today:
+            return False, "CONTRACT_LAST_TRADE_DATE_PASSED"
         if no_new_entries_before_expiry_days < 0:
             return False, "INVALID_EXPIRY_BUFFER"
-        days_left = (spec.last_trade_date - today).days
+        # Finam provides expiration_date consistently but may omit a separate
+        # last_trade_date. Use expiry as the conservative entry cutoff without
+        # fabricating a last-trading date; the configured buffer remains active.
+        cutoff_date = spec.last_trade_date or spec.expiration_date
+        days_left = (cutoff_date - today).days
         if days_left <= no_new_entries_before_expiry_days:
             return False, "CONTRACT_NEAR_EXPIRY"
     if not spec.has_complete_pnl_spec:
