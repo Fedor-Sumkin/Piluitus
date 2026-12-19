@@ -376,4 +376,4 @@ def test_passive_execution_charges_fixed_and_strateg_commission_once_per_filled_
     assert result.filled_quantity == 2
     assert result.remaining_quantity == 1
     assert result.fills[0].fee == Decimal("4.198")
-    assert result.total_fee == Decimal("4.0198")
+    assert result.total_fee == Decimal("4.1980")
