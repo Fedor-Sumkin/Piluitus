@@ -20,58 +20,6 @@ _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 # Default scope is Finam-listed futures. The active allowlist is configured in
 # FUTURES_PAPER.allowed_mics; the Futures runtime consumes Finam metadata and feeds only.
 _DEFAULT_FUTURES_MIC_CODES = frozenset({"RTSX"})
-_RETRYABLE_PROVIDER_HTTP_STATUSES = frozenset({500, 502, 503, 504})
-_TRANSIENT_RETRY_DELAY_SEC = 0.5
-
-
-async def _finam_get_with_retry(
-    client: httpx.AsyncClient,
-    url: str,
-    *,
-    headers: dict[str, str],
-    params: dict[str, str] | None = None,
-) -> httpx.Response:
-    """Retry one transient Finam REST failure without masking hard errors."""
-    for attempt in range(2):
-        try:
-            request_kwargs: dict[str, Any] = {"headers": headers}
-            if params is not None:
-                request_kwargs["params"] = params
-            response = await client.get(url, **request_kwargs)
-            response.raise_for_status()
-            return response
-        except httpx.HTTPStatusError as exc:
-            if (
-                attempt == 0
-                and exc.response.status_code in _RETRYABLE_PROVIDER_HTTP_STATUSES
-            ):
-                logger.warning(
-                    "Finam REST temporary HTTP %s for %s; retrying once.",
-                    exc.response.status_code, url.split("?", 1)[0].rsplit("/", 1)[-1],
-                )
-                await asyncio.sleep(_TRANSIENT_RETRY_DELAY_SEC)
-                continue
-            raise
-        except httpx.RequestError as exc:
-            if attempt == 0:
-                detail = (
-                    str(exc)
-                    .replace(chr(13), " ")
-                    .replace(chr(10), " ")
-                    .replace(chr(9), " ")
-                    .strip()[:180]
-                    or "<no detail>"
-                )
-                logger.warning(
-                    "Finam REST temporary %s for %s; detail=%s; retrying once.",
-                    type(exc).__name__,
-                    url.split("?", 1)[0].rsplit("/", 1)[-1],
-                    detail,
-                )
-                await asyncio.sleep(_TRANSIENT_RETRY_DELAY_SEC)
-                continue
-            raise
-    raise RuntimeError("FINAM_REST_RETRY_EXHAUSTED")
 
 
 class FinamAssetMetadataMixin:
@@ -80,13 +28,14 @@ class FinamAssetMetadataMixin:
     ) -> dict[str, Any]:
         """Fetch one schedule using the supplied JWT."""
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await _finam_get_with_retry(
-                client, url,
+            response = await client.get(
+                url,
                 headers={
                     "Authorization": f"Bearer {jwt_token}",
                     "Accept": "application/json",
                 },
             )
+            response.raise_for_status()
             payload = response.json()
         if not isinstance(payload, dict):
             raise ValueError("Finam schedule response is not a JSON object")
@@ -153,13 +102,10 @@ class FinamAssetMetadataMixin:
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
-                    response = await _finam_get_with_retry(
-                        client, url,
-                        headers={
-                            "Authorization": f"Bearer {request_jwt}",
-                            "Accept": "application/json",
-                        },
-                    )
+                    response = await client.get(url, headers={
+                        "Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json",
+                    })
+                    response.raise_for_status()
                     payload = response.json()
                 if isinstance(payload, dict):
                     assets = payload.get("assets", [])
@@ -236,14 +182,15 @@ class FinamAssetMetadataMixin:
                     if cursor:
                         params["cursor"] = cursor
                     try:
-                        response = await _finam_get_with_retry(
-                            client, url,
+                        response = await client.get(
+                            url,
                             headers={
                                 "Authorization": f"Bearer {request_jwt}",
                                 "Accept": "application/json",
                             },
                             params=params,
                         )
+                        response.raise_for_status()
                         payload = response.json()
                         if self.jwt_token != request_jwt:
                             scan_diagnostics.update(
@@ -396,14 +343,15 @@ class FinamAssetMetadataMixin:
             response: httpx.Response | None = None
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
-                    response = await _finam_get_with_retry(
-                        client, url,
+                    response = await client.get(
+                        url,
                         headers={
-                            "Authorization": f"Bearer {request_jwt}",
+                            "Authorization": f"Bearer {self.jwt_token}",
                             "Accept": "application/json",
                         },
                         params=params,
                     )
+                    response.raise_for_status()
                     try:
                         payload = response.json()
                     except (ValueError, TypeError) as exc:
@@ -473,14 +421,11 @@ class FinamAssetMetadataMixin:
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
-                    response = await _finam_get_with_retry(
-                        client, url,
-                        headers={
-                            "Authorization": f"Bearer {request_jwt}",
-                            "Accept": "application/json",
-                        },
-                        params=params,
-                    )
+                    response = await client.get(url, headers={
+                        "Authorization": f"Bearer {self.jwt_token}",
+                        "Accept": "application/json",
+                    }, params=params)
+                    response.raise_for_status()
                     payload = response.json()
                 return payload if isinstance(payload, dict) else None
             except httpx.HTTPStatusError as exc:

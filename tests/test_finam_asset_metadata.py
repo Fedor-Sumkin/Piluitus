@@ -112,7 +112,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
                 return False
 
             async def get(self, url, **kwargs):
-                raise httpx.ConnectTimeout("connection timed out\\nsecondary detail")
+                raise httpx.ConnectTimeout("connection timed out" + chr(10) + "secondary detail")
 
         client = FinamBrokerClient(token="test-token")
         client.jwt_token = "test-jwt"
@@ -124,7 +124,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         output = captured.output[0] if captured.output else ""
         self.assertIn("ConnectTimeout", output)
         self.assertIn("connection timed out secondary detail", output)
-        self.assertNotIn("\\n", output)
+        self.assertNotIn(chr(10), output)
 
     def test_public_get_asset_does_not_inherit_client_account_id(self):
         captured = {}
