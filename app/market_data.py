@@ -179,17 +179,9 @@ class FuturesMarketDataManager:
         for task in (previous_stream, previous_consumer):
             if task is not None and not task.done():
                 task.cancel()
-        for task in (previous_stream, previous_consumer):
-            if task is None:
-                continue
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                # The terminal stream error is already reflected in status;
-                # a deliberate restart is allowed to recover the transport.
-                pass
+        await self._await_retired_tasks(
+            (previous_stream, previous_consumer), context="restart"
+        )
         self._stream_task = self._consumer_task = None
         self.symbols = validate_finam_symbols(symbols)
         if not str(getattr(self.broker, "jwt_token", "") or "").strip():
@@ -226,6 +218,24 @@ class FuturesMarketDataManager:
         self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
         return self.status()
+
+    @staticmethod
+    async def _await_retired_tasks(
+        tasks: Iterable[asyncio.Task | None], *, context: str
+    ) -> None:
+        """Await every retired worker even when another worker exits with an error."""
+        active = tuple(task for task in tasks if task is not None)
+        if not active:
+            return
+        results = await asyncio.gather(*active, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(
+                    "[FUTURES WS] worker failed during %s cleanup (%s)",
+                    context, type(result).__name__, exc_info=(
+                        type(result), result, result.__traceback__
+                    ),
+                )
 
     def _reset_subscription_diagnostics(self) -> None:
         """Start a clean request ledger for the current stream generation."""
@@ -706,15 +716,11 @@ class FuturesMarketDataManager:
 
     async def stop(self) -> dict[str, Any]:
         self._stop.set()
-        for task in (self._stream_task, self._consumer_task):
+        tasks = (self._stream_task, self._consumer_task)
+        for task in tasks:
             if task is not None and not task.done():
                 task.cancel()
-        for task in (self._stream_task, self._consumer_task):
-            if task is not None:
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
+        await self._await_retired_tasks(tasks, context="stop")
         self._stream_task = self._consumer_task = None
         # The consumer may have been cancelled with accepted events still queued.
         # Retire them here so queue.join() and the next session start cleanly.
