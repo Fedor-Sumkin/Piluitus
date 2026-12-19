@@ -459,7 +459,7 @@ def test_finampaper_mismatch_is_diagnostic_and_never_mutates_local_paper_ledger(
             symbol=spec.symbol, side="BUY",
             requested_quantity=1, filled_quantity=1, remaining_quantity=0,
             status="FILLED", average_price=Decimal("100"), total_fee=Decimal("1"),
-            fills=(FuturesPaperFill(1, Decimal("100"), Decimal("1"), "TEST_BOOK"),),
+            fills=(FuturesPaperFill(1, Decimal("100"), Decimal("1"), "TEST_BOOK", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),),
             latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
             reason="LOCAL_PAPER_TEST", slippage_ticks=Decimal("0"),
         )

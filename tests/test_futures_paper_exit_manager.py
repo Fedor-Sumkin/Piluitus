@@ -1257,8 +1257,8 @@ def test_ledger_audit_rejects_exit_outcome_with_unapplied_or_wrong_average_fills
         filled_quantity=4, remaining_quantity=0, status="FILLED",
         average_price=Decimal("101"), total_fee=Decimal("0"),
         fills=(
-            FuturesPaperFill(quantity=2, price=Decimal("100"), fee=Decimal("0"), source="BOOK"),
-            FuturesPaperFill(quantity=2, price=Decimal("102"), fee=Decimal("0"), source="BOOK"),
+            FuturesPaperFill(quantity=2, price=Decimal("100"), fee=Decimal("0"), source="BOOK", exchange_fee=Decimal("0"), broker_commission=Decimal("0")),
+            FuturesPaperFill(quantity=2, price=Decimal("102"), fee=Decimal("0"), source="BOOK", exchange_fee=Decimal("0"), broker_commission=Decimal("0")),
         ),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
         slippage_ticks=Decimal("0"), reason="FILLED",

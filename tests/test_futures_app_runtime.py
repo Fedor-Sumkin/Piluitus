@@ -1427,8 +1427,8 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
         average_price=Decimal("120"),
         total_fee=Decimal("2"),
         fills=(
-            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH"),
-            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH"),
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),
+            FuturesPaperFill(1, Decimal("120"), Decimal("1"), "BOOK_DEPTH", exchange_fee=Decimal("1"), broker_commission=Decimal("0")),
         ),
         latency_ms=Decimal("5"),
         adverse_selection_ticks=Decimal("0"),
