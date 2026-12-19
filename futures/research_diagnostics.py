@@ -37,16 +37,16 @@ class FuturesResearchDiagnostics:
             "book_quantity_unit": getattr(flow, "quantity_unit", None) if flow else None,
             "trade_quantity_unit": getattr(flow, "trade_quantity_unit", None) if flow else None,
             "spread_ticks": str(flow.spread_ticks) if flow and flow.spread_ticks is not None else None,
-            "queue_imbalance": flow.queue_imbalance if flow else None,
-            "order_flow_imbalance": flow.order_flow_imbalance if flow else None,
+            "queue_imbalance": getattr(flow, "queue_imbalance", None) if flow else None,
+            "order_flow_imbalance": getattr(flow, "order_flow_imbalance", None) if flow else None,
             "normalized_order_flow_imbalance": (
                 getattr(flow, "normalized_order_flow_imbalance", None) if flow else None
             ),
-            "book_depth_bid": str(flow.depth_bid) if flow else None,
-            "book_depth_ask": str(flow.depth_ask) if flow else None,
-            "trade_delta": str(flow.trade_delta) if flow else None,
-            "trade_imbalance": flow.trade_imbalance if flow else None,
-            "classified_trade_ratio": flow.classified_trade_ratio if flow else None,
+            "book_depth_bid": str(getattr(flow, "depth_bid", None)) if flow else None,
+            "book_depth_ask": str(getattr(flow, "depth_ask", None)) if flow else None,
+            "trade_delta": str(getattr(flow, "trade_delta", None)) if flow else None,
+            "trade_imbalance": getattr(flow, "trade_imbalance", None) if flow else None,
+            "classified_trade_ratio": getattr(flow, "classified_trade_ratio", None) if flow else None,
         }
         reasons = row["blockers"] or ([row["reason"]] if row["reason"] else ["UNSPECIFIED"])
         with self._lock:
