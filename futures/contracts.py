@@ -90,6 +90,7 @@ class FuturesContractSpec:
     exchange_negotiated_fee: Decimal | None = None
     exchange_exercise_fee: Decimal | None = None
     exchange_fee_source: str = "unknown"
+    contract_size_source: str = "unknown"
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -136,6 +137,10 @@ class FuturesContractSpec:
         object.__setattr__(self, "metadata_conflicts", conflicts)
         if self.contract_size is not None:
             object.__setattr__(self, "contract_size", as_decimal(self.contract_size, field_name="contract_size"))
+        object.__setattr__(
+            self, "contract_size_source",
+            str(self.contract_size_source or "unknown").strip(),
+        )
         for name in ("initial_margin_long", "initial_margin_short"):
             value = getattr(self, name)
             if value is not None:
@@ -214,6 +219,14 @@ class FuturesContractSpec:
     @property
     def has_margin_spec(self) -> bool:
         return self.initial_margin_long is not None and self.initial_margin_short is not None
+
+    @property
+    def has_verified_contract_size(self) -> bool:
+        return (
+            self.contract_size is not None
+            and self.contract_size_source.lower()
+            not in {"", "unknown", "unconfirmed", "none", "null", "n/a"}
+        )
 
     @property
     def has_verified_exchange_fees(self) -> bool:
