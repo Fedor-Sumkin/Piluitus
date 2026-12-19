@@ -162,6 +162,12 @@ def finam_schedule_to_calendar_profile(
 
     if not dated_sessions:
         raise ValueError("FINAM_SCHEDULE_TRADE_INTERVALS_MISSING")
+    # Provider payload order is not guaranteed (TRADE may precede EARLY_TRADING).
+    # Publish deterministic chronological windows for each exchange date.
+    for windows in dated_sessions.values():
+        windows.sort(key=lambda item: (
+            item["start"], item["end"], item["end_day_offset"]
+        ))
     return {
         "timezone": timezone_name,
         "source": "FINAM_ASSET_SCHEDULE",
