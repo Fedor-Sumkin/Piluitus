@@ -1880,3 +1880,56 @@ def test_read_portfolio_snapshot_keeps_positions_and_session_risk_together(tmp_p
     assert snapshot.session_risk_stats.realized_pnl == Decimal("3")
     assert snapshot.session_risk_stats.completed_trades == 0
     assert snapshot.session_risk_stats.consecutive_losses == 0
+
+
+def test_completed_trade_pnl_lookup_is_scoped_to_the_closing_order(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    si = make_spec()
+    br = make_spec(symbol="BR-3.27@RTSX")
+
+    apply(store, fill_id="si-open", side="BUY", quantity=1, price="100",
+          fee="0", order_id="si-open-order")
+    apply(store, fill_id="si-close", side="SELL", quantity=1, price="105",
+          fee="1", order_id="si-close-order")
+    store.record_order(
+        order_id="br-open-order", symbol=br.symbol, side="BUY", quantity=1,
+    )
+    store.apply_fill(
+        spec=br, fill_id="br-open", order_id="br-open-order",
+        side="BUY", quantity=1, price="100", fee="0",
+    )
+    store.record_order(
+        order_id="br-close-order", symbol=br.symbol, side="SELL", quantity=1,
+    )
+    store.apply_fill(
+        spec=br, fill_id="br-close", order_id="br-close-order",
+        side="SELL", quantity=1, price="90", fee="0",
+    )
+
+    assert store.completed_trade_pnl_for_order("si-close-order", si.symbol) == Decimal("4")
+    assert store.completed_trade_pnl_for_order("br-close-order", br.symbol) == Decimal("-10")
+    with pytest.raises(FuturesPaperStateError, match="exactly one completed trade cycle"):
+        store.completed_trade_pnl_for_order("si-open-order", si.symbol)
+    with pytest.raises(FuturesPaperStateError, match="exactly one completed trade cycle"):
+        store.completed_trade_pnl_for_order("si-close-order", br.symbol)
+
+
+def test_ledger_audit_requires_fill_order_lookup_index(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP INDEX idx_fills_order_id")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "MISSING_FILLS_ORDER_LOOKUP_INDEX" in report.issues
+
+
+def test_ledger_audit_rejects_misconfigured_fill_order_lookup_index(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with sqlite3.connect(store.database_path) as db:
+        db.execute("DROP INDEX idx_fills_order_id")
+        db.execute("CREATE INDEX idx_fills_order_id ON fills(symbol)")
+
+    report = store.audit_ledger()
+    assert not report.consistent
+    assert "INVALID_FILLS_ORDER_LOOKUP_INDEX" in report.issues

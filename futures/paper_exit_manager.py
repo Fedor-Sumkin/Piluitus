@@ -825,15 +825,9 @@ class FuturesPaperExitManager:
         order_id = order_id.strip()
         try:
             intent_time = datetime.fromisoformat(created_at)
-            realized_before = Decimal(str(pending["realized_before"]))
-            position_realized_before = Decimal(str(pending["position_realized_before"]))
-        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
+        except (TypeError, ValueError, OverflowError):
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
-        if (
-            intent_time.tzinfo is None or intent_time.utcoffset() is None
-            or not realized_before.is_finite()
-            or not position_realized_before.is_finite()
-        ):
+        if intent_time.tzinfo is None or intent_time.utcoffset() is None:
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
         order = self.store.get_order(order_id)
         payload = self.store.get_execution_report(order_id)
@@ -902,12 +896,20 @@ class FuturesPaperExitManager:
             state.pop("exit_pending_since", None)
         state.pop("pending_exit", None)
         if remaining is None:
-            prior_position_realized = position_realized_before
-            realized_after = self.store.portfolio_totals()["realized_pnl"]
+            try:
+                completed_cycle_pnl = self.store.completed_trade_pnl_for_order(
+                    order_id, symbol,
+                )
+            except Exception:
+                with self._lock:
+                    self._counts["errors"] += 1
+                return self._blocked(
+                    symbol, "EXIT_RECOVERY_COMPLETED_TRADE_PNL_UNAVAILABLE"
+                )
             self.states.record_outcome(symbol, {
                 "paper_order_id": order_id,
                 "exit_reason": reason,
-                "realized_net_pnl": str(prior_position_realized + (realized_after - realized_before)),
+                "realized_net_pnl": str(completed_cycle_pnl),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
                 "mfe_net_per_contract": state.get("mfe_net_per_contract"),
@@ -1011,8 +1013,6 @@ class FuturesPaperExitManager:
             revision += 1
         else:
             return self._blocked(position.symbol, "EXIT_ORDER_ID_REVISION_EXHAUSTED")
-        realized_before = self.store.portfolio_totals()["realized_pnl"]
-        prior_position_realized_net = position.realized_pnl
         state["pending_exit"] = {
             "schema_version": 1,
             "order_id": order_id,
@@ -1024,8 +1024,6 @@ class FuturesPaperExitManager:
             "position_quantity": position.quantity,
             "exit_side": close_side,
             "requested_quantity": quantity,
-            "realized_before": str(realized_before),
-            "position_realized_before": str(prior_position_realized_net),
         }
         self.states.save(spec.symbol, state)
         try:
@@ -1066,12 +1064,22 @@ class FuturesPaperExitManager:
             state["consecutive_unfilled_attempts"] = 0
             state.pop("exit_pending_since", None)
         if remaining is None:
-            realized_after = self.store.portfolio_totals()["realized_pnl"]
-            cycle_realized_net = prior_position_realized_net + (realized_after - realized_before)
+            try:
+                completed_cycle_pnl = self.store.completed_trade_pnl_for_order(
+                    order_id, spec.symbol,
+                )
+            except Exception:
+                with self._lock:
+                    self._counts["errors"] += 1
+                # Preserve the committed pending intent. Recovery can retry this
+                # exact ledger lookup without re-simulating the exit.
+                return self._blocked(
+                    spec.symbol, "EXIT_COMPLETED_TRADE_PNL_UNAVAILABLE"
+                )
             self.states.record_outcome(spec.symbol, {
                 "paper_order_id": order_id,
                 "exit_reason": reason,
-                "realized_net_pnl": str(cycle_realized_net),
+                "realized_net_pnl": str(completed_cycle_pnl),
                 "mfe_ticks": str(state.get("mfe_ticks", "0")),
                 "mfe_r": str(state.get("mfe_r", "0")),
                 "mfe_net_per_contract": state.get("mfe_net_per_contract"),

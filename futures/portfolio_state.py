@@ -244,6 +244,10 @@ class FuturesPaperStateStore:
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_fills_sequence_id "
                 "ON fills(sequence_id)"
             )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fills_order_id "
+                "ON fills(order_id, sequence_id)"
+            )
             db.executescript("""
                 CREATE TRIGGER IF NOT EXISTS trg_fills_no_update
                 BEFORE UPDATE ON fills
@@ -481,6 +485,41 @@ class FuturesPaperStateStore:
             "exit_price": str(row["price"]) if row["price"] is not None else None,
             "exit_quantity": int(row["quantity"]) if row["quantity"] is not None else None,
         } for row in rows)
+
+    def completed_trade_pnl_for_order(self, order_id: str, symbol: str) -> Decimal:
+        """Return the completed-cycle PnL created by one local exit order.
+
+        Never derive a trade result from the account-wide PnL delta: unrelated
+        positions may close concurrently while this order is committed or recovered.
+        """
+        order_key = str(order_id or "").strip()
+        contract_symbol = _exact_contract_symbol(symbol)
+        if not order_key:
+            raise FuturesPaperStateError("order_id is required for completed trade lookup")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT outcomes.close_fill_id, outcomes.symbol, outcomes.realized_pnl
+                   FROM trade_outcomes AS outcomes
+                   JOIN fills ON fills.fill_id = outcomes.close_fill_id
+                   WHERE fills.order_id=? AND outcomes.symbol=?
+                   ORDER BY outcomes.close_fill_id""",
+                (order_key, contract_symbol),
+            ).fetchall()
+        if len(rows) != 1:
+            raise FuturesPaperStateError(
+                "PAPER exit order must link to exactly one completed trade cycle"
+            )
+        try:
+            realized_pnl = Decimal(rows[0]["realized_pnl"])
+        except (InvalidOperation, TypeError, ValueError):
+            raise FuturesPaperStateError(
+                "completed trade PnL for PAPER exit order is invalid"
+            ) from None
+        if not realized_pnl.is_finite():
+            raise FuturesPaperStateError(
+                "completed trade PnL for PAPER exit order is invalid"
+            )
+        return realized_pnl
 
     def apply_fill(
         self, *, spec: FuturesContractSpec, fill_id: str, order_id: str,
@@ -1115,6 +1154,9 @@ class FuturesPaperStateStore:
                 ("fills", "idx_fills_sequence_id", ("sequence_id",), True,
                  "MISSING_FILL_SEQUENCE_UNIQUENESS_INDEX",
                  "INVALID_FILL_SEQUENCE_UNIQUENESS_INDEX"),
+                ("fills", "idx_fills_order_id", ("order_id", "sequence_id"), False,
+                 "MISSING_FILLS_ORDER_LOOKUP_INDEX",
+                 "INVALID_FILLS_ORDER_LOOKUP_INDEX"),
                 ("trade_outcomes", "idx_trade_outcomes_closed_at",
                  ("closed_at", "close_fill_id"), False,
                  "MISSING_TRADE_OUTCOMES_LOOKUP_INDEX",

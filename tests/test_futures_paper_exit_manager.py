@@ -884,6 +884,29 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
     assert store.get_position(spec.symbol) is None
     assert manager.states.get(spec.symbol)["pending_exit"]["order_id"]
 
+    # A different contract closes while the exit sidecar is awaiting recovery.
+    # Recovery must still persist this SI cycle's own realized PnL.
+    from dataclasses import replace
+    unrelated = replace(spec, symbol="BR-3.27@RTSX")
+    store.record_order(
+        order_id="recovery-unrelated-open-order", symbol=unrelated.symbol,
+        side="BUY", quantity=1,
+    )
+    store.apply_fill(
+        spec=unrelated, fill_id="recovery-unrelated-open-fill",
+        order_id="recovery-unrelated-open-order", side="BUY",
+        quantity=1, price="100", fee="0",
+    )
+    store.record_order(
+        order_id="recovery-unrelated-close-order", symbol=unrelated.symbol,
+        side="SELL", quantity=1,
+    )
+    store.apply_fill(
+        spec=unrelated, fill_id="recovery-unrelated-close-fill",
+        order_id="recovery-unrelated-close-order", side="SELL",
+        quantity=1, price="90", fee="0",
+    )
+
     restarted = _restart_exit_manager(tmp_path, spec, _book(120, 121, received=101.0))
     recovered = restarted.process_symbol(
         spec.symbol, now=datetime(2026, 12, 8, 10, 0, 2, tzinfo=timezone.utc),
@@ -893,7 +916,9 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
     outcomes = restarted.states.list_outcomes()
     assert len(outcomes) == 1
     assert outcomes[0]["paper_order_id"] == recovered["paper_order_id"]
+    assert Decimal(outcomes[0]["realized_net_pnl"]) == Decimal("80")
     assert restarted.states.get(spec.symbol) is None
+    assert store.audit_ledger().consistent
 
 
 def test_invalid_exit_recovery_intent_fails_closed_and_preserves_state(tmp_path):
@@ -1402,3 +1427,46 @@ def test_exit_latency_is_rebased_after_process_restart(tmp_path):
     assert executed["status"] == "EXIT_FILLED"
     assert executed["average_price"] == "86"
     assert store.get_position(spec.symbol) is None
+
+
+def test_final_exit_pnl_is_not_polluted_by_concurrent_other_contract_close(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    manager, store, spec = _manager(tmp_path, _book(121, 122))
+    unrelated = replace(spec, symbol="BR-3.27@RTSX")
+    original_commit = manager.execution.commit_report
+
+    def commit_after_unrelated_close(**kwargs):
+        store.record_order(
+            order_id="unrelated-open-order", symbol=unrelated.symbol,
+            side="BUY", quantity=1,
+        )
+        store.apply_fill(
+            spec=unrelated, fill_id="unrelated-open-fill",
+            order_id="unrelated-open-order", side="BUY",
+            quantity=1, price="100", fee="0",
+        )
+        store.record_order(
+            order_id="unrelated-close-order", symbol=unrelated.symbol,
+            side="SELL", quantity=1,
+        )
+        store.apply_fill(
+            spec=unrelated, fill_id="unrelated-close-fill",
+            order_id="unrelated-close-order", side="SELL",
+            quantity=1, price="90", fee="0",
+        )
+        return original_commit(**kwargs)
+
+    monkeypatch.setattr(manager.execution, "commit_report", commit_after_unrelated_close)
+    result = manager.process_symbol(
+        spec.symbol,
+        now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "EXIT_FILLED"
+    outcomes = manager.states.list_outcomes()
+    assert len(outcomes) == 1
+    # (121 - 100) * 4 contracts minus 4 RUB of exit fees.
+    assert Decimal(outcomes[0]["realized_net_pnl"]) == Decimal("80")
+    assert store.audit_ledger().consistent
