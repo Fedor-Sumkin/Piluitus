@@ -978,6 +978,49 @@ def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_
     assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == "paper-exit-missing-report"
 
 
+def test_missing_exit_report_does_not_clear_intent_for_a_new_position_cycle(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    original_position = store.get_position(spec.symbol)
+    original_cycle = store.get_position_cycle_id(spec.symbol)
+    state = manager._initial_state(
+        original_position, manager.profiles[spec.symbol], spec, original_cycle,
+    )
+    state["pending_exit"] = {
+        "order_id": "paper-exit-old-cycle-without-report",
+        "reason": "STOP_LOSS",
+        "revision": 0,
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": original_cycle,
+        "position_side": original_position.side,
+        "position_quantity": original_position.quantity,
+        "exit_side": "SELL",
+        "requested_quantity": original_position.quantity,
+    }
+    manager.states.save(spec.symbol, state)
+
+    store.apply_fill(
+        spec=spec, fill_id="old-cycle-close", order_id="old-cycle-close",
+        side="SELL", quantity=original_position.quantity, price="100", fee="0",
+    )
+    store.apply_fill(
+        spec=spec, fill_id="new-cycle-open", order_id="new-cycle-open",
+        side="BUY", quantity=2, price="101", fee="0",
+    )
+    assert store.get_position_cycle_id(spec.symbol) == "new-cycle-open"
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH"
+    assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == (
+        "paper-exit-old-cycle-without-report"
+    )
+    assert store.get_position(spec.symbol).quantity == 2
+
+
 def test_recovery_blocks_order_without_immutable_execution_report(tmp_path):
     manager, store, spec = _manager(tmp_path, _book(101, 102))
     state = manager._initial_state(

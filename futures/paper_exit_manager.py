@@ -840,11 +840,26 @@ class FuturesPaperExitManager:
             # No order/report means the crash happened before simulator commit.
             # If the position is already gone, preserve evidence for review.
             try:
-                current_position, _ = self.store.get_position_and_cycle_id(symbol)
+                current_position, current_cycle = self.store.get_position_and_cycle_id(symbol)
             except Exception:
                 return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_UNVERIFIED")
             if current_position is None:
                 return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
+            expected_cycle = pending.get("position_cycle_id")
+            if expected_cycle is not None and current_cycle != expected_cycle:
+                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
+            expected_side = pending.get("position_side")
+            expected_position_quantity = pending.get("position_quantity")
+            if expected_side is not None and current_position.side != expected_side:
+                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
+            if (
+                expected_position_quantity is not None
+                and (
+                    type(expected_position_quantity) is not int
+                    or current_position.quantity != expected_position_quantity
+                )
+            ):
+                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
             state.pop("pending_exit", None)
             self.states.save(symbol, state)
             return None
