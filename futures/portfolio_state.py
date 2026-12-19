@@ -339,14 +339,28 @@ class FuturesPaperStateStore:
         return tuple(self._position(row) for row in rows if row is not None)
 
     def portfolio_totals(self) -> dict[str, Decimal]:
+        """Read account and reserved margin from one consistent SQLite snapshot."""
         with self._connect() as db:
-            account = db.execute("SELECT realized_pnl, fees_total FROM account WHERE singleton=1").fetchone()
-            positions = db.execute("SELECT margin_reserved FROM positions").fetchall()
-        return {
-            "realized_pnl": Decimal(account["realized_pnl"]),
-            "fees_total": Decimal(account["fees_total"]),
-            "margin_reserved": sum((Decimal(row["margin_reserved"]) for row in positions), Decimal(0)),
-        }
+            db.execute("BEGIN")
+            account_rows = db.execute(
+                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
+            ).fetchall()
+            if len(account_rows) != 1:
+                raise FuturesPaperStateError(
+                    "PAPER account ledger row is missing or duplicated"
+                )
+            positions = db.execute(
+                "SELECT margin_reserved FROM positions"
+            ).fetchall()
+            account = account_rows[0]
+            return {
+                "realized_pnl": Decimal(account["realized_pnl"]),
+                "fees_total": Decimal(account["fees_total"]),
+                "margin_reserved": sum(
+                    (Decimal(row["margin_reserved"]) for row in positions),
+                    Decimal(0),
+                ),
+            }
 
     def completed_trade_totals(self) -> dict[str, Decimal | int]:
         """Return PnL/count from fully closed position cycles only."""
@@ -2182,23 +2196,51 @@ class FuturesPaperStateStore:
         return rows[0] if rows else None
 
     def export_state(self) -> dict[str, Any]:
-        totals = self.portfolio_totals()
-        return {
-            "positions": [
-                {
-                    "symbol": p.symbol, "side": p.side, "quantity": p.quantity,
-                    "average_entry_price": str(p.average_entry_price),
-                    "entry_fees_remaining": str(p.entry_fees_remaining),
-                    "realized_pnl": str(p.realized_pnl),
-                    "margin_reserved": str(p.margin_reserved), "updated_at": p.updated_at,
-                } for p in self.list_positions()
-            ],
-            "orders": [
-                {
-                    "order_id": o.order_id, "symbol": o.symbol, "side": o.side,
-                    "quantity": o.quantity, "filled_quantity": o.filled_quantity,
-                    "status": o.status, "created_at": o.created_at, "updated_at": o.updated_at,
-                } for o in self.list_orders()
-            ],
-            "totals": {key: str(value) for key, value in totals.items()},
-        }
+        """Export positions, orders and totals from one consistent ledger snapshot."""
+        with self._connect() as db:
+            db.execute("BEGIN")
+            account_rows = db.execute(
+                "SELECT realized_pnl, fees_total FROM account WHERE singleton=1"
+            ).fetchall()
+            if len(account_rows) != 1:
+                raise FuturesPaperStateError(
+                    "PAPER account ledger row is missing or duplicated"
+                )
+            account = account_rows[0]
+            position_rows = db.execute(
+                "SELECT * FROM positions ORDER BY symbol"
+            ).fetchall()
+            order_rows = db.execute(
+                "SELECT * FROM orders ORDER BY created_at DESC, order_id DESC"
+            ).fetchall()
+            totals = {
+                "realized_pnl": Decimal(account["realized_pnl"]),
+                "fees_total": Decimal(account["fees_total"]),
+                "margin_reserved": sum(
+                    (Decimal(row["margin_reserved"]) for row in position_rows),
+                    Decimal(0),
+                ),
+            }
+            return {
+                "positions": [
+                    {
+                        "symbol": row["symbol"], "side": row["side"],
+                        "quantity": int(row["quantity"]),
+                        "average_entry_price": str(Decimal(row["average_entry_price"])),
+                        "entry_fees_remaining": str(Decimal(row["entry_fees_remaining"])),
+                        "realized_pnl": str(Decimal(row["realized_pnl"])),
+                        "margin_reserved": str(Decimal(row["margin_reserved"])),
+                        "updated_at": row["updated_at"],
+                    } for row in position_rows
+                ],
+                "orders": [
+                    {
+                        "order_id": row["order_id"], "symbol": row["symbol"],
+                        "side": row["side"], "quantity": int(row["quantity"]),
+                        "filled_quantity": int(row["filled_quantity"]),
+                        "status": row["status"], "created_at": row["created_at"],
+                        "updated_at": row["updated_at"],
+                    } for row in order_rows
+                ],
+                "totals": {key: str(value) for key, value in totals.items()},
+            }
