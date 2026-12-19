@@ -213,7 +213,7 @@ def test_websocket_ingress_timestamp_reaches_events_before_freshness_validation(
     socket = DataWebSocket()
     monkeypatch.setattr(
         "app.market_data.websockets.connect",
-        lambda url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None:
+        lambda url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None, ssl=None:
             FakeConnection(socket),
     )
     broker = FakeBroker()
