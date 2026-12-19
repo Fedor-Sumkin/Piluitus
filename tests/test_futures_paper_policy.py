@@ -15,10 +15,10 @@ def _contract(**changes):
     values = dict(
         symbol="SI-3.27@RTSX", exchange="RTSX", currency="RUB",
         price_tick=Decimal("1"), tick_value=Decimal("10"),
-        tick_value_source="OFFICIAL_MOEX_SPEC", quantity_step=2,
+        tick_value_source="FINAM_OFFICIAL_SPEC", quantity_step=2,
         minimum_quantity=2, initial_margin_long=Decimal("12000"),
         initial_margin_short=Decimal("12500"), last_trade_date=date(2027, 3, 18),
-        is_tradable=True, metadata_source="FINAM+MOEX",
+        is_tradable=True, metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
     )
     values.update(changes)
     return FuturesContractSpec(**values)
@@ -258,7 +258,7 @@ def test_strateg_broker_commission_is_percentage_of_verified_turnover():
         "fees": {"SI-3.27@RTSX": {
             "currency": "RUB", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5", "exit_per_contract": "2.5",
-            "source": "MOEX_EXCHANGE_FEE_TEST", "verified": True,
+            "source": "FINAM_EXCHANGE_FEE_TEST", "verified": True,
         }},
     }
     config = FuturesPaperRiskConfig.from_mapping(raw)
@@ -284,7 +284,7 @@ def test_broker_turnover_commission_requires_price_cost_for_sizing():
         "fees": {"SI-3.27@RTSX": {
             "currency": "RUB", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5", "exit_per_contract": "2.5",
-            "source": "MOEX_TEST", "verified": True,
+            "source": "FINAM_TEST", "verified": True,
         }},
     })
     with pytest.raises(FuturesPaperPolicyError, match="price_cost"):
