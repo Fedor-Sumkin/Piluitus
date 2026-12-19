@@ -115,23 +115,28 @@ def build_futures_paper_readiness(
             row_reasons.append("DUPLICATE_CONTRACT_READINESS_ROW")
         provisional_units = raw.get("provisional_market_data_units") is True
 
-        # Legacy callers without explicit unit flags are inferred only when the
-        # row is non-provisional and its contract/book gate is already ready.
-        # The live runtime always supplies both flags explicitly.
-        if "book_units_verified" in raw:
-            book_units_verified = raw.get("book_units_verified") is True
-            if not isinstance(raw.get("book_units_verified"), bool):
-                row_reasons.append("BOOK_UNIT_VERIFICATION_FLAG_INVALID")
-                book_units_verified = False
+        # Explicit Finam-specific unit evidence is mandatory. A ready book
+        # does not prove whether provider quantities are lots or contracts.
+        book_flag = raw.get("book_units_verified")
+        trade_flag = raw.get("trade_units_verified")
+        if not isinstance(book_flag, bool):
+            row_reasons.append(
+                "BOOK_UNIT_VERIFICATION_FLAG_MISSING"
+                if "book_units_verified" not in raw
+                else "BOOK_UNIT_VERIFICATION_FLAG_INVALID"
+            )
+            book_units_verified = False
         else:
-            book_units_verified = contract_book_ready and not provisional_units
-        if "trade_units_verified" in raw:
-            trade_units_verified = raw.get("trade_units_verified") is True
-            if not isinstance(raw.get("trade_units_verified"), bool):
-                row_reasons.append("TRADE_UNIT_VERIFICATION_FLAG_INVALID")
-                trade_units_verified = False
+            book_units_verified = book_flag
+        if not isinstance(trade_flag, bool):
+            row_reasons.append(
+                "TRADE_UNIT_VERIFICATION_FLAG_MISSING"
+                if "trade_units_verified" not in raw
+                else "TRADE_UNIT_VERIFICATION_FLAG_INVALID"
+            )
+            trade_units_verified = False
         else:
-            trade_units_verified = contract_book_ready and not provisional_units
+            trade_units_verified = trade_flag
 
         if not book_units_verified:
             row_reasons.append("BOOK_QUANTITY_UNITS_UNVERIFIED")
