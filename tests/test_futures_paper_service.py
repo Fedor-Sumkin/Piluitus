@@ -945,6 +945,13 @@ def test_strict_ledger_audit_rejects_legacy_report_without_fee_attribution(tmp_p
             "UPDATE paper_execution_reports SET report_json=? WHERE order_id=?",
             (json.dumps(payload, sort_keys=True, separators=(",", ":")), "legacy-fee-report"),
         )
+        db.execute("""
+            CREATE TRIGGER trg_paper_execution_reports_no_update
+            BEFORE UPDATE ON paper_execution_reports
+            BEGIN
+                SELECT RAISE(ABORT, 'PAPER execution reports are immutable');
+            END;
+        """)
 
     assert store.audit_ledger().consistent
     strict = store.audit_ledger(
