@@ -361,7 +361,10 @@ def build_order_flow_snapshot(
         if (
             not isfinite(prev_received) or prev_received <= 0
             or not isfinite(prev_age) or prev_age < 0 or prev_age > max_trade_age_sec
+            or prev.event_time > current.event_time
         ):
+            # A print newer than the quote snapshot must not seed tick-rule
+            # classification against a temporally older order book.
             prev = None
     for raw in trades:
         trade = raw if isinstance(raw, TradePrint) else TradePrint.from_mapping(raw)
@@ -377,7 +380,11 @@ def build_order_flow_snapshot(
             not isfinite(trade_received) or trade_received <= 0
             or not isfinite(trade_age_now) or trade_age_now < 0
             or trade_age_now > max_trade_age_sec
+            or trade.event_time > current.event_time
         ):
+            # Do not combine a newer trade print with an older quote snapshot.
+            # The print remains buffered by the adapter and becomes eligible
+            # once a subsequent book event reaches its exchange timestamp.
             stale_trade_count += 1
             continue
         total_traded += trade.quantity
