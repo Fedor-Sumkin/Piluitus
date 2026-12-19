@@ -17,6 +17,8 @@ def _spec(**overrides):
         price_tick=Decimal("1"),
         tick_value=Decimal("1"),
         tick_value_source="FINAM_GET_ASSET_PRICE_COST",
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
         quantity_step=1,
         minimum_quantity=1,
         initial_margin_long=Decimal("12000"),
@@ -49,6 +51,18 @@ def test_registry_accepts_only_complete_authoritative_contract_facts():
     result = registry.readiness("SI-3.27@RTSX")
     assert result.ready
     assert result.reasons == ()
+
+
+def test_registry_blocks_missing_or_unverified_contract_size():
+    registry = FuturesContractRegistry()
+    for overrides in (
+        {"contract_size": None, "contract_size_source": "unknown"},
+        {"contract_size": Decimal("1000"), "contract_size_source": "unconfirmed"},
+    ):
+        registry.replace([_spec(**overrides)])
+        result = registry.readiness("SI-3.27@RTSX")
+        assert not result.ready
+        assert "CONTRACT_SIZE_UNCONFIRMED" in result.reasons
 
 
 def test_registry_blocks_unknown_tick_value_margin_and_expiration_date():
@@ -541,6 +555,8 @@ def test_registry_diagnostics_expose_contract_steps_margins_and_expiry():
     assert row["quantity_step"] == 1
     assert row["minimum_quantity"] == 1
     assert row["contract_size"] == "1000"
+    assert row["contract_size_source"] == "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE"
+    assert row["has_verified_contract_size"] is True
     assert row["initial_margin_long"] == "12000"
     assert row["initial_margin_short"] == "12500"
     assert row["initial_margin_source"] == "FINAM_GET_ASSET_PARAMS"
