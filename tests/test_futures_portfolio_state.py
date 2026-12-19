@@ -1718,3 +1718,20 @@ def test_missing_account_row_fails_atomically_without_undefined_name_error(tmp_p
     with sqlite3.connect(store.database_path) as db:
         assert db.execute("SELECT COUNT(*) FROM fills").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM realized_events").fetchone()[0] == 0
+
+
+def test_duplicate_fill_is_idempotent_across_decimal_string_scales(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    first = apply(
+        store, fill_id="scale-stable-fill", side="BUY", quantity=1,
+        price="100", fee="1",
+    )
+    duplicate = apply(
+        store, fill_id="scale-stable-fill", side="BUY", quantity=1,
+        price="100.00", fee="1.000",
+    )
+    assert not first.duplicate
+    assert duplicate.duplicate
+    assert duplicate.position.quantity == 1
+    assert duplicate.position.average_entry_price == Decimal("100")
+    assert store.portfolio_totals()["fees_total"] == Decimal("1")
