@@ -195,6 +195,10 @@ def parse_finam_futures_contract(
         # Do not derive it from contract_size: payoff conventions vary.
         tick_value=(price_tick * price_cost if price_cost is not None else None),
         contract_size=contract_size,
+        contract_size_source=(
+            "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE"
+            if contract_size is not None else "unknown"
+        ),
         quantity_step=quantity_step,
         minimum_quantity=quantity_step,
         initial_margin_long=long_margin,
