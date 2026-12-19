@@ -74,7 +74,7 @@ def test_special_session_can_override_holiday_closure():
     assert result["status"] == "OPEN"
     assert result["is_open"] is True
     assert result["session_start"] == "2026-12-08T12:00:00+03:00"
-    assert result["source"] == "MOEX_OFFICIAL_SCHEDULE"
+    assert result["source"] == "FINAM_ASSET_SCHEDULE"
 
 
 def test_empty_special_session_explicitly_closes_weekly_open_day():
@@ -483,7 +483,7 @@ def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types(
         },
     }
 
-def test_finam_schedule_accepts_only_explicit_moex_trading_session_classes():
+def test_finam_schedule_accepts_only_explicit_finam_trading_session_classes():
     from futures.session_calendar import finam_schedule_to_calendar_profile
 
     profile = finam_schedule_to_calendar_profile({
@@ -520,7 +520,7 @@ def test_finam_schedule_accepts_only_explicit_moex_trading_session_classes():
         ],
     })
 
-    assert profile["session_type_policy"] == "MOEX_TRADING_SESSION_TYPES_V1"
+    assert profile["session_type_policy"] == "FINAM_TRADING_SESSION_TYPES_V1"
     assert profile["special_sessions"]["2026-12-18"] == [
         {"start": "07:00:00", "end": "09:00:00", "end_day_offset": 0},
         {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
