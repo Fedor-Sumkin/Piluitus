@@ -2373,27 +2373,27 @@ def test_feed_rejection_diagnostics_separate_pipeline_and_exchange_timestamp_rea
     }
 
 
-def test_finam_native_market_data_units_are_verified_without_external_calibration():
+def test_finam_market_data_units_remain_provisional_without_documented_scale():
     raw = {
         "SIH7": {
             "finam_symbol": "SIH7@RTSX",
-            "quantity_unit": "CONTRACTS",
-            "trade_quantity_unit": "CONTRACTS",
+            "quantity_unit": "RAW_FEED_UNITS",
+            "trade_quantity_unit": "RAW_FEED_UNITS",
             "book_lot_size": 1,
-            "book_lot_size_evidence": "FINAM_NATIVE_MARKET_DATA_UNITS",
+            "book_lot_size_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
             "trade_size_multiplier": 1,
-            "trade_size_multiplier_evidence": "FINAM_NATIVE_MARKET_DATA_UNITS",
+            "trade_size_multiplier_evidence": "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION",
             "price_tick": "1",
         }
     }
-    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=False)
+    accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=True)
     assert rejected == []
     profile = accepted["SIH7"]
-    assert profile["quantity_unit"] == "CONTRACTS"
-    assert profile["trade_quantity_unit"] == "CONTRACTS"
-    assert profile["book_unit_status"] == "VERIFIED"
-    assert profile["trade_unit_status"] == "VERIFIED"
-    assert profile["unit_mapping_status"] == "VERIFIED"
+    assert profile["quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["trade_quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["book_unit_status"] == "PROVISIONAL"
+    assert profile["trade_unit_status"] == "PROVISIONAL"
+    assert profile["unit_mapping_status"] == "PROVISIONAL"
 
 
 def test_provisional_raw_units_still_cannot_be_promoted_to_contracts():
