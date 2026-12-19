@@ -71,6 +71,10 @@ def validate_finam_symbols(symbols: Iterable[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+class FinamWebSocketHandshakeRejected(RuntimeError):
+    """Finam explicitly rejected the WebSocket handshake."""
+
+
 class MarketDataQueueSaturated(RuntimeError):
     """The bounded feed queue stayed full beyond its safe enqueue deadline."""
 
@@ -456,7 +460,9 @@ class FuturesMarketDataManager:
                                 continue
                             kind = str(envelope.get("type") or "").upper()
                             if kind == "ERROR":
-                                raise RuntimeError("Finam rejected WebSocket handshake")
+                                raise FinamWebSocketHandshakeRejected(
+                                    "Finam rejected WebSocket handshake"
+                                )
                             if kind == "EVENT":
                                 info = envelope.get("event_info") or {}
                                 event_name = str(info.get("event") or "").upper() if isinstance(info, dict) else ""
@@ -546,10 +552,14 @@ class FuturesMarketDataManager:
                         )
                     elif backoff != previous_backoff:
                         logger.debug("[FUTURES WS] reconnect backoff increased to %.1fs", backoff)
-                    try:
-                        await self.broker.connect()
-                    except Exception as auth_exc:
-                        self._error = f"AUTH_{type(auth_exc).__name__}"
+                    # A transport interruption does not invalidate a JWT.
+                    # Refresh only after Finam explicitly rejects the handshake;
+                    # this avoids needless session rotation and account-cache churn.
+                    if isinstance(exc, FinamWebSocketHandshakeRejected):
+                        try:
+                            await self.broker.connect()
+                        except Exception as auth_exc:
+                            self._error = f"AUTH_{type(auth_exc).__name__}"
         finally:
             self._connected = False
             await self._notify_disconnect()

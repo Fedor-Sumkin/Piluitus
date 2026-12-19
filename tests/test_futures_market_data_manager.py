@@ -800,11 +800,11 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
             if broker.connect_calls and manager.status()["status"] == "RUNNING":
                 break
             await asyncio.sleep(0.001)
-        assert broker.connect_calls == 1
+        assert broker.connect_calls == 0
         assert len(calls) == 2
         assert disconnects == ["disconnect"]
         assert calls[0]["headers"] == {"Authorization": "test-jwt"}
-        assert calls[1]["headers"] == {"Authorization": "refreshed-jwt"}
+        assert calls[1]["headers"] == {"Authorization": "test-jwt"}
         expected = [
             (kind, symbol)
             for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES")
@@ -1366,5 +1366,42 @@ def test_enqueue_assigns_per_symbol_sequence_without_fabricating_receive_time():
         assert second["received_monotonic"] == clock
         assert first["receive_sequence"] == 1
         assert second["receive_sequence"] == 2
+
+    asyncio.run(scenario())
+
+
+class RejectHandshakeWebSocket(FakeWebSocket):
+    async def recv(self):
+        if not self.handshake_sent:
+            self.handshake_sent = True
+            return json.dumps({"type": "ERROR", "error": "unauthorized"})
+        await asyncio.Future()
+
+
+def test_reconnect_refreshes_jwt_only_after_explicit_handshake_rejection(monkeypatch):
+    sockets = [RejectHandshakeWebSocket(), FakeWebSocket()]
+    calls = []
+
+    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None, ssl=None):
+        socket = sockets[len(calls)]
+        calls.append({"headers": extra_headers, "socket": socket})
+        return FakeConnection(socket)
+
+    monkeypatch.setattr("app.market_data.websockets.connect", fake_connect)
+    broker = FakeBroker()
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+
+    async def scenario():
+        await manager.start(["RIH7@RTSX"])
+        for _ in range(2500):
+            if broker.connect_calls and manager.status()["status"] == "RUNNING":
+                break
+            await asyncio.sleep(0.001)
+        assert broker.connect_calls == 1
+        assert len(calls) == 2
+        assert calls[0]["headers"] == {"Authorization": "test-jwt"}
+        assert calls[1]["headers"] == {"Authorization": "refreshed-jwt"}
+        assert manager.status()["connected"] is True
+        await manager.stop()
 
     asyncio.run(scenario())
