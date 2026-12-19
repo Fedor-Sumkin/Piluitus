@@ -745,7 +745,8 @@ class FuturesMarketDataManager:
         book_health = feed_state("order_book", self.max_book_age_sec)
         trade_health = feed_state("trades", self.max_trade_age_sec)
         queue_depth = self.queue.qsize()
-        ready_reasons = []        if not self._connected:
+        ready_reasons = []
+        if not self._connected:
             ready_reasons.append("MARKET_DATA_DISCONNECTED")
         # Per-symbol freshness below is authoritative when contracts are
         # configured. Aggregate feed timestamps are diagnostic only: a quiet
