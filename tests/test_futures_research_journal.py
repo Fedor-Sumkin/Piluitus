@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 
 from futures.research_journal import FuturesResearchJournal
@@ -285,3 +286,29 @@ def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_clos
     assert payload["metric_ranges"]["queue_imbalance"] == {
         "min": 0.0, "max": 0.24, "last": 0.24,
     }
+
+
+def test_research_journal_rejects_writes_after_writer_thread_exits(tmp_path):
+    journal = FuturesResearchJournal(tmp_path / "research.sqlite3")
+    journal._started = True
+    dead_writer = threading.Thread(target=lambda: None)
+    dead_writer.start()
+    dead_writer.join(timeout=2)
+    assert not dead_writer.is_alive()
+    journal._thread = dead_writer
+
+    assert journal.record_system_metrics("TEST", {"n": 1}) is False
+    assert journal.record_market_event({
+        "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+    }) is False
+    status = journal.status()
+    assert status["running"] is False
+    assert status["queue_depth"] == 0
+    assert status["pending_market_event_aggregates"] == 0
+    assert status["counts"]["not_running"] == 2
+    try:
+        journal.start()
+    except RuntimeError as exc:
+        assert str(exc) == "RESEARCH_JOURNAL_WRITER_STOPPED_UNEXPECTEDLY"
+    else:
+        raise AssertionError("a dead journal writer must not be reported as restarted")

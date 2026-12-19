@@ -329,3 +329,10 @@ The above gates remain closed until the connected Finam diagnostics provide the 
 - Expanded the repository hygiene regression to reject SQLite journal/WAL/SHM sidecars and common `.db` artifacts anywhere in the tracked tree, in addition to logs and existing SQLite files.
 - The current branch tree contains no tracked `.venv/`, `logs/`, or PAPER database files; `test-logs/.gitkeep` is the only retained runtime-log placeholder.
 - This is repository hygiene only. It does not modify contract readiness, feed units, fees, risk, execution, accounting or PAPER activation policy.
+
+## Diagnostic writer liveness guard — 20 December 2026
+
+- Research Journal now rejects new records when its writer thread has exited, instead of accepting data into a queue that can no longer be drained.
+- Market-event aggregation follows the same liveness guard, preventing silent accumulation of undeliverable in-memory summaries.
+- A second `start()` call after an unexpected writer exit now raises an explicit operational error rather than silently returning as if the journal were healthy.
+- Added regression coverage for dead-writer writes, market-event aggregation, status reporting and restart refusal. This affects diagnostics only; trading execution and PAPER readiness are unchanged.

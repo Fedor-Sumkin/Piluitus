@@ -182,6 +182,8 @@ class FuturesResearchJournal:
     def start(self) -> None:
         with self._lock:
             if self._started:
+                if self._thread is not None and not self._thread.is_alive():
+                    raise RuntimeError("RESEARCH_JOURNAL_WRITER_STOPPED_UNEXPECTEDLY")
                 return
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._started = True
@@ -196,8 +198,17 @@ class FuturesResearchJournal:
             "queue_capacity": self.queue.maxsize,
         })
 
+    def _writer_accepting(self) -> bool:
+        """Return false once a started writer has exited; never queue into a dead worker."""
+        thread = self._thread
+        return bool(
+            self._started
+            and not self._stopping.is_set()
+            and (thread is None or thread.is_alive())
+        )
+
     def _submit(self, table: str, values: tuple[Any, ...]) -> bool:
-        if not self._started or self._stopping.is_set():
+        if not self._writer_accepting():
             with self._lock:
                 self._counts["not_running"] += 1
             return False
@@ -307,7 +318,7 @@ class FuturesResearchJournal:
         """Aggregate accepted and rejected feed events; never persist raw depth payloads."""
         if not isinstance(event, Mapping):
             return False
-        if not self._started or self._stopping.is_set():
+        if not self._writer_accepting():
             with self._lock:
                 self._counts["not_running"] += 1
             return False
