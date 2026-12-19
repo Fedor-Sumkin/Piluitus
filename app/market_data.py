@@ -22,6 +22,23 @@ RECONNECT_STABLE_CONNECTION_SEC = 30.0
 RECONNECT_MAX_BACKOFF_SEC = 30.0
 
 
+def _connection_duration_sec(
+    connection_started_at: float | None,
+    disconnected_at: float,
+) -> float | None:
+    """Measure only the established socket lifetime, excluding retry sleep."""
+    if connection_started_at is None:
+        return None
+    try:
+        started = float(connection_started_at)
+        ended = float(disconnected_at)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not isfinite(started) or not isfinite(ended):
+        return None
+    return max(0.0, ended - started)
+
+
 def _next_reconnect_backoff_sec(
     current_backoff_sec: float,
     connection_duration_sec: float | None,
@@ -487,6 +504,12 @@ class FuturesMarketDataManager:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
+                    # Capture the end of the socket session before waiting for
+                    # retry backoff. Measuring after the wait falsely turns a
+                    # short failed session into a stable connection.
+                    connection_duration = _connection_duration_sec(
+                        connection_started_at, time.monotonic()
+                    )
                     self._connected = False
                     await self._notify_disconnect()
                     if self._stop.is_set():
@@ -514,10 +537,6 @@ class FuturesMarketDataManager:
                         break
                     except asyncio.TimeoutError:
                         pass
-                    connection_duration = (
-                        max(0.0, time.monotonic() - connection_started_at)
-                        if connection_started_at is not None else None
-                    )
                     previous_backoff = backoff
                     backoff = _next_reconnect_backoff_sec(backoff, connection_duration)
                     if connection_duration is not None and connection_duration >= RECONNECT_STABLE_CONNECTION_SEC:
