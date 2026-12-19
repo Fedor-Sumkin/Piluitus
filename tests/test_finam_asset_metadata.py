@@ -330,6 +330,41 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(client._finam_all_assets_diagnostics["error_kind"], "ConnectError")
 
 
+    def test_schedule_request_retries_transient_timeout_once(self):
+        import httpx
+
+        url = "https://api.finam.ru/v1/assets/RIH7@RTSX/schedule"
+        calls = []
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, request_url, **kwargs):
+                calls.append((request_url, kwargs))
+                if len(calls) == 1:
+                    raise httpx.ConnectTimeout("temporary connect timeout")
+                return httpx.Response(
+                    200,
+                    json={"symbol": "RIH7@RTSX", "sessions": []},
+                    request=httpx.Request("GET", request_url),
+                )
+
+        client = FinamBrokerClient(token="test-token")
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient), \
+             patch("exchange.finam_asset_metadata.asyncio.sleep", new=lambda _: asyncio.sleep(0)):
+            payload = asyncio.run(client._request_asset_schedule(url, "test-jwt"))
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][1]["headers"]["Authorization"], "Bearer test-jwt")
+        self.assertEqual(payload["symbol"], "RIH7@RTSX")
+
 if __name__ == "__main__":
     unittest.main()
 
