@@ -102,6 +102,8 @@ class FuturesContractRegistry:
                 reasons.append("CONTRACT_CATALOG_INCOMPLETE")
             if not spec.is_tradable:
                 reasons.append("CONTRACT_NOT_CONFIRMED_TRADABLE")
+            if not spec.has_verified_contract_size:
+                reasons.append("CONTRACT_SIZE_UNCONFIRMED")
             reasons.extend(spec.metadata_conflicts)
             if spec.price_tick_bands and not spec.has_verified_price_cost:
                 reasons.append("VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED")
@@ -235,6 +237,8 @@ class FuturesContractRegistry:
                     "minimum_quantity": spec.minimum_quantity,
                     "quantity_unit": "CONTRACTS",
                     "contract_size": str(spec.contract_size) if spec.contract_size is not None else None,
+                    "contract_size_source": spec.contract_size_source,
+                    "has_verified_contract_size": spec.has_verified_contract_size,
                     "initial_margin_long": (
                         str(spec.initial_margin_long) if spec.initial_margin_long is not None else None
                     ),
