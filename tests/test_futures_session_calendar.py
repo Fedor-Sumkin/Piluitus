@@ -483,7 +483,7 @@ def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types(
         },
     }
 
-def test_finam_schedule_accepts_exact_continuous_trading_phase_labels():
+def test_finam_schedule_accepts_only_documented_trade_session_label():
     from futures.session_calendar import finam_schedule_to_calendar_profile
 
     profile = finam_schedule_to_calendar_profile({
@@ -530,31 +530,15 @@ def test_finam_schedule_accepts_exact_continuous_trading_phase_labels():
 
     assert profile["session_type_policy"] == "FINAM_TRADING_SESSION_TYPES_V1"
     assert profile["special_sessions"]["2026-12-18"] == [
-        {"start": "07:00:00", "end": "09:00:00", "end_day_offset": 0},
         {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
-        {"start": "19:05:00", "end": "23:50:00", "end_day_offset": 0},
     ]
     assert profile["excluded_session_types"] == {
         "CLEARING": 1,
         "CLOSED": 1,
+        "CORE_TRADING": 1,
+        "EARLY_TRADING": 1,
         "FUTURE_UNKNOWN_LABEL": 1,
+        "LATE_TRADING": 1,
         "OPENING_AUCTION": 1,
         "TRADE_SESSION": 1,
     }
-
-
-
-def test_finam_schedule_deduplicates_same_continuous_window_across_labels():
-    from futures.session_calendar import finam_schedule_to_calendar_profile
-
-    interval = {
-        "start_time": "2026-12-19T10:00:00+03:00",
-        "end_time": "2026-12-19T18:50:00+03:00",
-    }
-    profile = finam_schedule_to_calendar_profile({"sessions": [
-        {"type": "TRADE", "interval": interval},
-        {"type": "CORE_TRADING", "interval": interval},
-    ]})
-    assert profile["special_sessions"]["2026-12-19"] == [
-        {"start": "10:00:00", "end": "18:50:00", "end_day_offset": 0},
-    ]

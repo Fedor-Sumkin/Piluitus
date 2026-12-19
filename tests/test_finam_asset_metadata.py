@@ -357,8 +357,9 @@ class FinamAssetMetadataTests(unittest.TestCase):
                 )
 
         client = FinamBrokerClient(token="test-token")
+        original_sleep = asyncio.sleep
         with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient), \
-             patch("exchange.finam_asset_metadata.asyncio.sleep", new=lambda _: asyncio.sleep(0)):
+             patch("exchange.finam_asset_metadata.asyncio.sleep", new=lambda _: original_sleep(0)):
             payload = asyncio.run(client._request_asset_schedule(url, "test-jwt"))
 
         self.assertEqual(len(calls), 2)

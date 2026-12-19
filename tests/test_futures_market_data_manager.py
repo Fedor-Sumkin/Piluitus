@@ -144,14 +144,13 @@ def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch
     socket = FakeWebSocket()
     calls = []
 
-    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None, ssl=None):
+    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None):
         calls.append({
             "url": url,
             "headers": extra_headers,
             "ping_interval": ping_interval,
             "ping_timeout": ping_timeout,
             "open_timeout": open_timeout,
-            "ssl": ssl,
         })
         return FakeConnection(socket)
 
@@ -171,10 +170,6 @@ def test_market_manager_handshakes_and_subscribes_to_book_and_trades(monkeypatch
         assert len(calls) == 1
         assert calls[0]["url"] == broker.ws_endpoint
         assert calls[0]["headers"] == {"Authorization": "test-jwt"}
-        import ssl as ssl_module
-        assert isinstance(calls[0]["ssl"], ssl_module.SSLContext)
-        assert calls[0]["ssl"].verify_mode == ssl_module.CERT_REQUIRED
-        assert calls[0]["ssl"].check_hostname is True
         assert [item["type"] for item in socket.sent] == [
             "ORDER_BOOK", "INSTRUMENT_TRADES"
         ]
@@ -782,7 +777,7 @@ def test_reconnect_refreshes_jwt_and_replays_all_subscriptions(monkeypatch):
     sockets = [DisconnectOnceWebSocket(), FakeWebSocket()]
     calls = []
 
-    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None, ssl=None):
+    def fake_connect(url, extra_headers=None, ping_interval=None, ping_timeout=None, open_timeout=None):
         socket = sockets[len(calls)]
         calls.append({"headers": extra_headers, "socket": socket})
         return FakeConnection(socket)
