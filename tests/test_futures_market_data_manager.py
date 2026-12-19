@@ -1433,3 +1433,33 @@ def test_reconnect_refreshes_jwt_only_after_explicit_handshake_rejection(monkeyp
         await manager.stop()
 
     asyncio.run(scenario())
+
+
+def test_symbol_readiness_stays_blocked_until_full_order_book_snapshot():
+    symbol = "RIH7@RTSX"
+    broker = FakeBroker()
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+    manager.symbols = (symbol,)
+    manager._connected = True
+    manager._reset_subscription_diagnostics()
+    for kind in ("ORDER_BOOK", "INSTRUMENT_TRADES"):
+        manager._subscription_requested[kind].add(symbol)
+    now = time.monotonic()
+    manager._symbol_event_monotonic = {
+        symbol: {"order_book": now, "trades": now}
+    }
+    state_key = symbol
+    broker._order_book_snapshot_required.add(state_key)
+
+    blocked = manager.status()
+    symbol_status = blocked["symbol_health"][symbol]
+    assert symbol_status["ready_for_paper"] is False
+    assert "ORDER_BOOK_FULL_SNAPSHOT_REQUIRED" in symbol_status["readiness_reasons"]
+    assert symbol_status["order_book"]["full_snapshot_required"] is True
+    assert blocked["ready_for_paper"] is False
+
+    # Only the parser's full-snapshot acceptance clears this gate.
+    broker._order_book_snapshot_required.discard(state_key)
+    recovered = manager.status()
+    assert recovered["symbol_health"][symbol]["ready_for_paper"] is True
+    assert recovered["ready_for_paper"] is True

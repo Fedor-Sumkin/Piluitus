@@ -790,6 +790,20 @@ class FuturesMarketDataManager:
                     reasons.append("ORDER_BOOK_SUBSCRIPTION_NOT_REQUESTED")
                 if not trades_requested:
                     reasons.append("TRADES_SUBSCRIPTION_NOT_REQUESTED")
+            # A recently processed event is not enough to trust the book:
+            # a later parser invalidation can break its delta chain while an
+            # older event is still being consumed. Keep PAPER blocked until
+            # Finam supplies the replacement full snapshot.
+            state_key = _order_book_state_key_for_symbol(symbol)
+            snapshot_required = getattr(
+                self.broker, "_order_book_snapshot_required", None
+            )
+            book_snapshot_pending = (
+                not isinstance(snapshot_required, set)
+                or state_key in snapshot_required
+            )
+            if book_snapshot_pending:
+                reasons.append("ORDER_BOOK_FULL_SNAPSHOT_REQUIRED")
             if not book_fresh:
                 reasons.append("ORDER_BOOK_NOT_FRESH")
             if not trades_fresh:
@@ -807,6 +821,7 @@ class FuturesMarketDataManager:
                 "order_book": {
                     "age_sec": round(book_age, 3) if book_age is not None else None,
                     "fresh": book_fresh,
+                    "full_snapshot_required": book_snapshot_pending,
                     "state": "WAITING_FOR_DATA" if book_age is None else (
                         "FRESH" if book_fresh else "STALE"
                     ),
