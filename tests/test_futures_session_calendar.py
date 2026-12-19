@@ -483,10 +483,66 @@ def test_finam_schedule_diagnostics_reports_unrecognized_provider_session_types(
         },
     }
 
-def test_finam_schedule_accepts_only_explicit_finam_trading_session_classes():
+def test_finam_schedule_accepts_only_documented_trade_session_label():
     from futures.session_calendar import finam_schedule_to_calendar_profile
 
     profile = finam_schedule_to_calendar_profile({
+        "symbol": "SIH7@RTSX",
+        "sessions": [
+            {"type": "TRADE", "interval": {
+                "start_time": "2026-12-18T09:00:00+03:00",
+                "end_time": "2026-12-18T18:50:00+03:00",
+            }},
+            {"type": "EARLY_TRADING", "interval": {
+                "start_time": "2026-12-18T07:00:00+03:00",
+                "end_time": "2026-12-18T09:00:00+03:00",
+            }},
+            {"type": "CORE_TRADING", "interval": {
+                "start_time": "2026-12-18T09:00:00+03:00",
+                "end_time": "2026-12-18T18:50:00+03:00",
+            }},
+            {"type": "LATE_TRADING", "interval": {
+                "start_time": "2026-12-18T19:05:00+03:00",
+                "end_time": "2026-12-18T23:50:00+03:00",
+            }},
+            {"type": "TRADE_SESSION", "interval": {
+                "start_time": "2026-12-18T08:00:00+03:00",
+                "end_time": "2026-12-18T09:00:00+03:00",
+            }},
+            {"type": "OPENING_AUCTION", "interval": {
+                "start_time": "2026-12-18T08:50:00+03:00",
+                "end_time": "2026-12-18T09:00:00+03:00",
+            }},
+            {"type": "CLEARING", "interval": {
+                "start_time": "2026-12-18T18:50:00+03:00",
+                "end_time": "2026-12-18T19:05:00+03:00",
+            }},
+            {"type": "CLOSED", "interval": {
+                "start_time": "2026-12-18T23:50:00+03:00",
+                "end_time": "2026-12-19T07:00:00+03:00",
+            }},
+            {"type": "FUTURE_UNKNOWN_LABEL", "interval": {
+                "start_time": "2026-12-18T06:00:00+03:00",
+                "end_time": "2026-12-18T07:00:00+03:00",
+            }},
+        ],
+    })
+
+    assert profile["session_type_policy"] == "FINAM_TRADING_SESSION_TYPES_V1"
+    assert profile["special_sessions"]["2026-12-18"] == [
+        {"start": "09:00:00", "end": "18:50:00", "end_day_offset": 0},
+    ]
+    assert profile["excluded_session_types"] == {
+        "CLEARING": 1,
+        "CLOSED": 1,
+        "CORE_TRADING": 1,
+        "EARLY_TRADING": 1,
+        "FUTURE_UNKNOWN_LABEL": 1,
+        "LATE_TRADING": 1,
+        "OPENING_AUCTION": 1,
+        "TRADE_SESSION": 1,
+    }
+
         "symbol": "SIH7@RTSX",
         "sessions": [
             {"type": "EARLY_TRADING", "interval": {
