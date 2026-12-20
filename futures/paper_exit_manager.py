@@ -876,9 +876,10 @@ class FuturesPaperExitManager:
                 return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_UNVERIFIED")
             if current_position is None:
                 return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
+            if current_cycle != position_cycle_id:
+                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
             if (
-                current_cycle != position_cycle_id
-                or current_position.side != position_side
+                current_position.side != position_side
                 or current_position.quantity != position_quantity
             ):
                 return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
