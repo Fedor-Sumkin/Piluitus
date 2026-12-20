@@ -1821,7 +1821,42 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         exit_manager.execution.commit_report(
             spec=spec, order_id="crash-recovery-open", report=opening_report,
         )
-        original_record_outcome = exit_manager.states.record_outcome
+        position = runtime.paper_state.get_position(symbol)
+        assert position is not None
+        cycle_id = runtime.paper_state.get_position_cycle_id(symbol)
+        assert cycle_id
+        exit_state = exit_manager._initial_state(
+            position, exit_manager.profiles[symbol], spec, cycle_id,
+        )
+        exit_state["pending_exit"] = {
+            "schema_version": 1,
+            "order_id": "paper-exit-crash-recovery-test",
+            "reason": "TAKE_PROFIT",
+            "revision": 0,
+            "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+            "position_cycle_id": cycle_id,
+            "position_side": position.side,
+            "position_quantity": position.quantity,
+            "exit_side": "SELL",
+            "requested_quantity": position.quantity,
+        }
+        exit_manager.states.save(symbol, exit_state)
+        closing_report = FuturesPaperExecutionReport(
+            symbol=symbol, side="SELL", requested_quantity=position.quantity,
+            filled_quantity=position.quantity, remaining_quantity=0, status="FILLED",
+            average_price=Decimal("210"), total_fee=Decimal("1"),
+            fills=(FuturesPaperFill(
+                position.quantity, Decimal("210"), Decimal("1"), "TEST_EXIT",
+                exchange_fee=Decimal("1"), broker_commission=Decimal("0"),
+            ),),
+            latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+            slippage_ticks=Decimal("0"), reason="TEST_EXIT",
+        )
+        exit_manager.execution.commit_report(
+            spec=spec, order_id="paper-exit-crash-recovery-test",
+            report=closing_report,
+        )
+        assert runtime.paper_state.get_position(symbol) is None
 
         def crash_before_recovered_outcome(_symbol, _outcome):
             raise RuntimeError("simulated crash before exit outcome persistence")
