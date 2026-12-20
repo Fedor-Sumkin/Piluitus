@@ -3,6 +3,17 @@ from types import SimpleNamespace
 from decimal import Decimal
 import sqlite3
 
+def _apply_fill_with_order(store, *, spec, fill_id, order_id, side, quantity, **kwargs):
+    if store.get_order(order_id) is None:
+        store.record_order(
+            order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
+        )
+    return _apply_fill_with_order(store,
+        spec=spec, fill_id=fill_id, order_id=order_id,
+        side=side, quantity=quantity, **kwargs,
+    )
+
+
 import pytest
 
 from futures.contracts import FuturesContractSpec
@@ -79,7 +90,7 @@ def _manager(tmp_path, book, *, execution_profiles=None):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     spec = _spec()
     store.record_order(order_id="entry", symbol=spec.symbol, side="BUY", quantity=4)
-    store.apply_fill(spec=spec, fill_id="entry-fill", order_id="entry", side="BUY", quantity=4, price="100", fee="0")
+    _apply_fill_with_order(store,spec=spec, fill_id="entry-fill", order_id="entry", side="BUY", quantity=4, price="100", fee="0")
     manager = FuturesPaperExitManager(
         store=store, research=_Research(book), contracts={spec.symbol:spec},
         paper_policy=_policy(), exit_profiles={spec.symbol: {
@@ -202,12 +213,12 @@ def test_closed_and_reopened_position_starts_a_new_exit_cycle(tmp_path):
     manager.states.save(spec.symbol, old_state)
 
     store.record_order(order_id="close-cycle-one", symbol=spec.symbol, side="SELL", quantity=4)
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="close-cycle-one-fill", order_id="close-cycle-one",
         side="SELL", quantity=4, price="100", fee="0",
     )
     store.record_order(order_id="open-cycle-two", symbol=spec.symbol, side="BUY", quantity=4)
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="open-cycle-two-fill", order_id="open-cycle-two",
         side="BUY", quantity=4, price="100", fee="0",
     )
@@ -240,7 +251,7 @@ def test_external_partial_close_preserves_existing_exit_protection(tmp_path):
         order_id="external-partial-close", symbol=spec.symbol,
         side="SELL", quantity=2,
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="external-partial-close-fill",
         order_id="external-partial-close", side="SELL",
         quantity=2, price="105", fee="0",
@@ -348,7 +359,7 @@ def test_exit_manager_uses_variable_tick_bands_for_stops_and_mfe(tmp_path):
     )
     store = FuturesPaperStateStore(tmp_path / "variable-paper.sqlite")
     store.record_order(order_id="entry-variable", symbol=spec.symbol, side="BUY", quantity=4)
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="entry-variable-fill", order_id="entry-variable",
         side="BUY", quantity=4, price="105", fee="0",
     )
@@ -441,7 +452,7 @@ def test_exit_manager_targets_exact_mic_position_when_same_root_is_open_elsewher
         is_tradable=True, metadata_source="TEST",
     )
     from futures.portfolio_state import FuturesPaperStateStore
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=other, fill_id="other-open", order_id="other-order",
         side="BUY", quantity=1, price="100", fee="1",
     )
@@ -676,7 +687,7 @@ def test_fill_timestamp_must_fall_inside_order_lifecycle(tmp_path):
         order_id="fill-window", symbol=_spec().symbol, side="BUY", quantity=1,
         created_at="2026-01-01T10:00:00+00:00",
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=_spec(), fill_id="fill-window-id", order_id="fill-window",
         side="BUY", quantity=1, price="100", fee="0",
     )
@@ -706,7 +717,7 @@ def test_fill_after_order_update_is_rejected_by_ledger_audit(tmp_path):
         order_id="fill-window-late", symbol=_spec().symbol, side="BUY", quantity=1,
         created_at="2026-01-01T10:00:00+00:00",
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=_spec(), fill_id="fill-window-late-id", order_id="fill-window-late",
         side="BUY", quantity=1, price="100", fee="0",
     )
@@ -894,7 +905,7 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
         order_id="recovery-unrelated-open-order", symbol=unrelated.symbol,
         side="BUY", quantity=1,
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=unrelated, fill_id="recovery-unrelated-open-fill",
         order_id="recovery-unrelated-open-order", side="BUY",
         quantity=1, price="100", fee="0",
@@ -903,7 +914,7 @@ def test_final_exit_commit_recovers_outcome_after_crash_before_recording(tmp_pat
         order_id="recovery-unrelated-close-order", symbol=unrelated.symbol,
         side="SELL", quantity=1,
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=unrelated, fill_id="recovery-unrelated-close-fill",
         order_id="recovery-unrelated-close-order", side="SELL",
         quantity=1, price="90", fee="0",
@@ -971,7 +982,7 @@ def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_
         "position_realized_before": "0",
     }
     manager.states.save(spec.symbol, state)
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="external-close", order_id="external-close",
         side="SELL", quantity=4, price="100", fee="0",
     )
@@ -1007,11 +1018,11 @@ def test_missing_exit_report_does_not_clear_intent_for_a_new_position_cycle(tmp_
     }
     manager.states.save(spec.symbol, state)
 
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="old-cycle-close", order_id="old-cycle-close",
         side="SELL", quantity=original_position.quantity, price="100", fee="0",
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="new-cycle-open", order_id="new-cycle-open",
         side="BUY", quantity=2, price="101", fee="0",
     )
@@ -1233,7 +1244,7 @@ def test_same_side_average_cannot_invert_persisted_exit_bracket(tmp_path):
             order_id=f"average-{added_price}", symbol=spec.symbol,
             side="BUY", quantity=4,
         )
-        store.apply_fill(
+        _apply_fill_with_order(store,
             spec=spec, fill_id=f"average-fill-{added_price}",
             order_id=f"average-{added_price}", side="BUY",
             quantity=4, price=added_price, fee="0",
@@ -1592,7 +1603,7 @@ def test_final_exit_pnl_is_not_polluted_by_concurrent_other_contract_close(tmp_p
             order_id="unrelated-open-order", symbol=unrelated.symbol,
             side="BUY", quantity=1,
         )
-        store.apply_fill(
+        _apply_fill_with_order(store,
             spec=unrelated, fill_id="unrelated-open-fill",
             order_id="unrelated-open-order", side="BUY",
             quantity=1, price="100", fee="0",
@@ -1601,7 +1612,7 @@ def test_final_exit_pnl_is_not_polluted_by_concurrent_other_contract_close(tmp_p
             order_id="unrelated-close-order", symbol=unrelated.symbol,
             side="SELL", quantity=1,
         )
-        store.apply_fill(
+        _apply_fill_with_order(store,
             spec=unrelated, fill_id="unrelated-close-fill",
             order_id="unrelated-close-order", side="SELL",
             quantity=1, price="90", fee="0",
