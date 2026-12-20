@@ -75,6 +75,22 @@ class _InterleavingConnection:
             return _InterleavingCursor(cursor, self._callback)
         return cursor
 
+def test_fill_without_recorded_order_is_rejected_atomically(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPaperStateError, match="recorded PAPER order"):
+        store.apply_fill(
+            spec=make_spec(), fill_id="orphan-fill", order_id="missing-order",
+            side="BUY", quantity=1, price="100", fee="1",
+        )
+    assert store.list_positions() == ()
+    assert store.list_orders() == ()
+    assert store.portfolio_totals() == {
+        "realized_pnl": Decimal("0"),
+        "fees_total": Decimal("0"),
+        "margin_reserved": Decimal("0"),
+    }
+
+
 def test_open_partial_close_and_fee_aware_realized_pnl(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     opened = apply(store, fill_id="f1", side="BUY", quantity=2, price="100", fee="2")
@@ -268,9 +284,15 @@ def test_variable_tick_contract_requires_verified_price_cost_for_pnl(tmp_path):
         tick_value=None, tick_value_source="unknown", price_tick_bands=bands,
         price_cost=Decimal("10"), price_cost_source="FINAM_GET_ASSET_PRICE_COST",
     )
+    store.record_order(
+        order_id="band-open-order", symbol=verified.symbol, side="BUY", quantity=1,
+    )
     store.apply_fill(
         spec=verified, fill_id="band-open", order_id="band-open-order",
         side="BUY", quantity=1, price="100", fee="0",
+    )
+    store.record_order(
+        order_id="band-close-order", symbol=verified.symbol, side="SELL", quantity=1,
     )
     closed = store.apply_fill(
         spec=verified, fill_id="band-close", order_id="band-close-order",
@@ -1895,6 +1917,9 @@ def test_completed_trade_pnl_lookup_is_scoped_to_the_closing_order(tmp_path):
           fee="0", order_id="si-open-order")
     apply(store, fill_id="si-close", side="SELL", quantity=1, price="105",
           fee="1", order_id="si-close-order")
+    store.record_order(
+        order_id="br-open-order", symbol=br.symbol, side="BUY", quantity=1,
+    )
     store.record_order(
         order_id="br-open-order", symbol=br.symbol, side="BUY", quantity=1,
     )
