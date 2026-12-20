@@ -8,7 +8,7 @@ def _apply_fill_with_order(store, *, spec, fill_id, order_id, side, quantity, **
         store.record_order(
             order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
         )
-    return _apply_fill_with_order(store,
+    return store.apply_fill(
         spec=spec, fill_id=fill_id, order_id=order_id,
         side=side, quantity=quantity, **kwargs,
     )
