@@ -1797,6 +1797,61 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         assert runtime.paper_state.get_position(symbol) is None
         assert runtime.paper_worker.status()["counts"]["signals_processed"] == 1
         assert len(runtime.paper_state.list_orders()) == 3
+
+        # Simulate a crash after a complete exit fill was committed but before
+        # the exit-sidecar outcome could be recorded. The position is flat, so
+        # recovery must discover the pending sidecar even without an open row.
+        from futures.paper_execution import FuturesPaperExecutionReport, FuturesPaperFill
+        exit_manager = runtime._paper_exit_manager
+        exit_manager.execution_profiles[symbol] = {
+            **exit_manager.execution_profiles[symbol],
+            "latency_ms": Decimal("0"),
+        }
+        opening_report = FuturesPaperExecutionReport(
+            symbol=symbol, side="BUY", requested_quantity=1,
+            filled_quantity=1, remaining_quantity=0, status="FILLED",
+            average_price=Decimal("100"), total_fee=Decimal("1"),
+            fills=(FuturesPaperFill(
+                1, Decimal("100"), Decimal("1"), "TEST_ENTRY",
+                exchange_fee=Decimal("1"), broker_commission=Decimal("0"),
+            ),),
+            latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+            slippage_ticks=Decimal("0"), reason="TEST_ENTRY",
+        )
+        exit_manager.execution.commit_report(
+            spec=spec, order_id="crash-recovery-open", report=opening_report,
+        )
+        original_record_outcome = exit_manager.states.record_outcome
+
+        def crash_before_recovered_outcome(_symbol, _outcome):
+            raise RuntimeError("simulated crash before exit outcome persistence")
+
+        exit_manager.states.record_outcome = crash_before_recovered_outcome
+        with pytest.raises(RuntimeError, match="before exit outcome persistence"):
+            exit_manager.process_symbol(
+                symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+                now_monotonic=time.monotonic(),
+            )
+        assert runtime.paper_state.get_position(symbol) is None
+        assert exit_manager.states.get(symbol)["pending_exit"]["order_id"]
+
+        # Restart the app-side worker. A fresh market snapshot is supplied
+        # while disarmed; the first position-manager pass must recover the
+        # completed exit and clear the sidecar without creating another order.
+        runtime.stop_paper()
+        runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
+        restarted = runtime.start_paper()
+        assert restarted["worker_started"] is True
+        recovered = runtime.paper_worker._position_manager(observation)
+        assert recovered["status"] == "EXIT_RECOVERED"
+        assert runtime.paper_state.get_position(symbol) is None
+        assert runtime._paper_exit_manager.states.get(symbol) is None
+        outcomes = runtime._paper_exit_manager.states.list_outcomes()
+        assert any(
+            item.get("paper_order_id") == recovered["paper_order_id"]
+            for item in outcomes
+        )
+        assert len(runtime.paper_state.list_orders()) == 5
     finally:
         runtime.research.ingest = original_ingest
         runtime.stop_paper()

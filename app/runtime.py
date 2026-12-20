@@ -1995,28 +1995,49 @@ class FuturesRuntime:
 
         def manage_open_positions(observation):
             positions = self.paper_state.list_positions()
-            if not positions:
+            positions_by_symbol = {position.symbol: position for position in positions}
+            # A fully committed exit can leave no open position while its
+            # sidecar outcome is still pending (crash after ledger commit,
+            # before outcome persistence). Include those symbols in recovery;
+            # otherwise the pending intent is never visited after restart.
+            exit_states = exit_manager.states.list_states()
+            pending_symbols = set()
+            for symbol, state in exit_states.items():
+                if not isinstance(state, Mapping):
+                    continue
+                if "pending_exit" in state and state.get("pending_exit") is not None:
+                    if not isinstance(state.get("pending_exit"), Mapping):
+                        return {
+                            "status": "BLOCKED",
+                            "reasons": ["EXIT_RECOVERY_INTENT_INVALID"],
+                        }
+                    pending_symbols.add(str(symbol).strip().upper())
+            managed_symbols = sorted(set(positions_by_symbol) | pending_symbols)
+            if not managed_symbols:
                 return {"status": "NO_OPEN_POSITION"}
             now = datetime.now(timezone.utc)
             now_monotonic = time.monotonic()
             blocked = []
-            for position in positions:
+            for symbol in managed_symbols:
                 result = exit_manager.process_symbol(
-                    position.symbol,
+                    symbol,
                     now=now,
                     now_monotonic=now_monotonic,
                     observation=(
                         observation
-                        if str(observation.symbol).strip().upper() == position.symbol.strip().upper()
+                        if str(observation.symbol).strip().upper() == symbol
                         else None
                     ),
                 )
                 status = str(result.get("status") or "UNKNOWN")
-                if status in {"EXIT_FILLED", "EXIT_PARTIAL_OR_PENDING"}:
+                if status in {
+                    "EXIT_FILLED", "EXIT_PARTIAL_OR_PENDING",
+                    "EXIT_RECOVERED", "EXIT_RECOVERED_PARTIAL",
+                }:
                     return result
                 if status not in {"MANAGED", "NO_OPEN_POSITION"}:
                     blocked.append({
-                        "symbol": position.symbol,
+                        "symbol": symbol,
                         "reason": str(result.get("reason") or status),
                     })
             if blocked:
