@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from decimal import Decimal
 import sqlite3
 
+import pytest
+
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_exit_manager import FuturesPaperExitManager, FuturesPaperExitProfile
