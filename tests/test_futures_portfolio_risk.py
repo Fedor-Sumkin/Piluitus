@@ -3,6 +3,17 @@ from decimal import Decimal
 
 import pytest
 
+def _apply_fill_with_order(store, *, spec, fill_id, order_id, side, quantity, **kwargs):
+    if store.get_order(order_id) is None:
+        store.record_order(
+            order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
+        )
+    return _apply_fill_with_order(store,
+        spec=spec, fill_id=fill_id, order_id=order_id,
+        side=side, quantity=quantity, **kwargs,
+    )
+
+
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.portfolio_risk import (
@@ -40,7 +51,7 @@ def make_book(*, symbol="SI-3.27@RTSX", bid="105", ask="106", received=10.0, uni
 
 
 def open_long(store):
-    return store.apply_fill(
+    return _apply_fill_with_order(store,
         spec=make_spec(), fill_id="fill-1", order_id="order-1",
         side="BUY", quantity=1, price="100", fee="2",
     )
@@ -110,7 +121,7 @@ def test_variable_tick_quotes_and_current_margin_are_used(tmp_path):
     from futures.contracts import PriceTickBand
     spec = make_spec(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST", price_tick_bands=(PriceTickBand(None, Decimal("100"), Decimal("1")), PriceTickBand(Decimal("100"), None, Decimal("0.5"))), initial_margin_long=Decimal("13000"))
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(spec=spec, fill_id="fill-1", order_id="order-1", side="BUY", quantity=1, price="100", fee="2")
+    _apply_fill_with_order(store,spec=spec, fill_id="fill-1", order_id="order-1", side="BUY", quantity=1, price="100", fee="2")
     result = snapshot(store, contracts={spec.symbol: spec}, books={spec.symbol: make_book(bid="100.5", ask="101")})
     assert result.positions[0].margin_reserved == Decimal("13000")
     assert result.positions[0].gross_unrealized_pnl == Decimal("5")
@@ -118,11 +129,11 @@ def test_variable_tick_quotes_and_current_margin_are_used(tmp_path):
 
 def test_mark_to_market_accepts_weighted_average_entry_price(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=make_spec(), fill_id="fill-1", order_id="order-1",
         side="BUY", quantity=1, price="101", fee="1",
     )
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=make_spec(), fill_id="fill-2", order_id="order-2",
         side="BUY", quantity=1, price="102", fee="1",
     )
@@ -137,7 +148,7 @@ def test_mark_to_market_accepts_weighted_average_entry_price(tmp_path):
 
 def test_short_is_marked_at_ask(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=make_spec(), fill_id="fill-1", order_id="order-1",
         side="SELL", quantity=1, price="110", fee="2",
     )
@@ -166,7 +177,7 @@ def test_stale_wrong_unit_or_crossed_book_fails_closed(tmp_path, book):
 def test_mark_to_market_rejects_non_rub_contract_without_verified_fx(tmp_path, currency):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     spec = make_spec(currency=currency)
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="foreign-fill", order_id="foreign-order",
         side="BUY", quantity=1, price="100", fee="2",
     )
@@ -262,7 +273,7 @@ def test_portfolio_risk_rejects_non_integer_count_limits(tmp_path, field, value)
 def test_mark_to_market_includes_broker_turnover_fee_at_executable_exit_price(tmp_path):
     spec = make_spec(price_cost=Decimal("10"), price_cost_source="OFFICIAL_TEST")
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=spec, fill_id="fill-1", order_id="order-1",
         side="BUY", quantity=1, price="100", fee="2",
     )
@@ -285,7 +296,7 @@ def test_mark_to_market_keeps_account_and_positions_from_one_snapshot(tmp_path, 
     interleaving = {"triggered": False}
 
     def close_position_concurrently():
-        writer.apply_fill(
+        _apply_fill_with_order(writer,
             spec=make_spec(), fill_id="fill-close-race", order_id="order-close-race",
             side="SELL", quantity=1, price="110", fee="0",
         )
