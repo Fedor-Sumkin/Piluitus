@@ -379,7 +379,11 @@ def test_runtime_blocks_inconsistent_paper_ledger_at_startup(tmp_path):
     assert result.status == "BLOCKED"
     assert result.reasons[0] == "FUTURES_PAPER_LEDGER_INCONSISTENT"
     assert any("ACCOUNT_FEES_MISMATCH" in reason for reason in result.reasons)
-    assert store.list_orders() == ()
+    orders = store.list_orders()
+    assert len(orders) == 1
+    assert orders[0].order_id == "before-audit"
+    assert orders[0].status == "FILLED"
+    assert orders[0].filled_quantity == 1
     assert store.get_position("SI-3.27@RTSX").quantity == 1
 
 
