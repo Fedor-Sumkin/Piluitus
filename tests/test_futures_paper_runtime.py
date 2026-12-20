@@ -3,6 +3,17 @@ from decimal import Decimal
 import sqlite3
 from types import SimpleNamespace
 
+def _apply_fill_with_order(store, *, spec, fill_id, order_id, side, quantity, **kwargs):
+    if store.get_order(order_id) is None:
+        store.record_order(
+            order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
+        )
+    return _apply_fill_with_order(store,
+        spec=spec, fill_id=fill_id, order_id=order_id,
+        side=side, quantity=quantity, **kwargs,
+    )
+
+
 from futures.contract_registry import FuturesContractRegistry
 from futures.contracts import FuturesContractSpec, PriceTickBand
 from futures.order_flow import BookLevel, OrderBookState
@@ -354,7 +365,7 @@ def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
 
 def test_runtime_blocks_inconsistent_paper_ledger_at_startup(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=_spec(), fill_id="before-audit", order_id="before-audit",
         side="BUY", quantity=1, price="100", fee="2",
     )
