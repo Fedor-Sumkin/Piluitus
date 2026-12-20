@@ -4,6 +4,17 @@ from types import SimpleNamespace
 
 import pytest
 
+def _apply_fill_with_order(store, *, spec, fill_id, order_id, side, quantity, **kwargs):
+    if store.get_order(order_id) is None:
+        store.record_order(
+            order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
+        )
+    return _apply_fill_with_order(store,
+        spec=spec, fill_id=fill_id, order_id=order_id,
+        side=side, quantity=quantity, **kwargs,
+    )
+
+
 from futures.contracts import FuturesContractSpec
 from futures.order_flow import BookLevel, OrderBookState
 from futures.paper_gate import FuturesPaperGatePolicy
@@ -52,7 +63,7 @@ def make_book(*, bid="105", ask="106", received=10.0):
 
 def make_store(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
-    store.apply_fill(
+    _apply_fill_with_order(store,
         spec=make_contract(), fill_id="open-1", order_id="order-1",
         side="BUY", quantity=1, price="100", fee="2",
     )
