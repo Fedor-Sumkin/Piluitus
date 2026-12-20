@@ -1858,6 +1858,8 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         )
         assert runtime.paper_state.get_position(symbol) is None
 
+        original_record_outcome = exit_manager.states.record_outcome
+
         def crash_before_recovered_outcome(_symbol, _outcome):
             raise RuntimeError("simulated crash before exit outcome persistence")
 
@@ -1869,6 +1871,9 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
             )
         assert runtime.paper_state.get_position(symbol) is None
         assert exit_manager.states.get(symbol)["pending_exit"]["order_id"]
+        # The simulated process crash is over; restore the durable store method
+        # before exercising recovery on the restarted worker.
+        exit_manager.states.record_outcome = original_record_outcome
 
         # Restart the app-side worker. A fresh market snapshot is supplied
         # while disarmed; the first position-manager pass must recover the
