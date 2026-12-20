@@ -955,10 +955,16 @@ def test_missing_exit_report_with_closed_position_preserves_recovery_intent(tmp_
         store.get_position_cycle_id(spec.symbol),
     )
     state["pending_exit"] = {
+        "schema_version": 1,
         "order_id": "paper-exit-missing-report",
         "reason": "TAKE_PROFIT",
         "revision": 0,
         "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": state["position_cycle_id"],
+        "position_side": "BUY",
+        "position_quantity": 4,
+        "exit_side": "SELL",
+        "requested_quantity": 4,
         "realized_before": "0",
         "position_realized_before": "0",
     }
@@ -986,6 +992,7 @@ def test_missing_exit_report_does_not_clear_intent_for_a_new_position_cycle(tmp_
         original_position, manager.profiles[spec.symbol], spec, original_cycle,
     )
     state["pending_exit"] = {
+        "schema_version": 1,
         "order_id": "paper-exit-old-cycle-without-report",
         "reason": "STOP_LOSS",
         "revision": 0,
@@ -1028,10 +1035,16 @@ def test_recovery_blocks_order_without_immutable_execution_report(tmp_path):
         store.get_position_cycle_id(spec.symbol),
     )
     state["pending_exit"] = {
+        "schema_version": 1,
         "order_id": "paper-exit-orphan-order",
         "reason": "TAKE_PROFIT",
         "revision": 0,
         "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": state["position_cycle_id"],
+        "position_side": "BUY",
+        "position_quantity": 4,
+        "exit_side": "SELL",
+        "requested_quantity": 4,
         "realized_before": "0",
         "position_realized_before": "0",
     }
@@ -1059,19 +1072,22 @@ def test_recovery_blocks_report_that_does_not_match_pending_exit_intent(tmp_path
         store.get_position_cycle_id(spec.symbol),
     )
     state["pending_exit"] = {
+        "schema_version": 1,
         "order_id": "paper-exit-intent-mismatch",
         "reason": "TAKE_PROFIT",
         "revision": 0,
         "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
         "position_cycle_id": state["position_cycle_id"],
-        "exit_side": "BUY",
+        "position_side": "BUY",
+        "position_quantity": 4,
+        "exit_side": "SELL",
         "requested_quantity": 4,
         "realized_before": "0",
         "position_realized_before": "0",
     }
     manager.states.save(spec.symbol, state)
     report = FuturesPaperExecutionReport(
-        symbol=spec.symbol, side="SELL", requested_quantity=4,
+        symbol=spec.symbol, side="BUY", requested_quantity=4,
         filled_quantity=0, remaining_quantity=4, status="UNFILLED",
         average_price=None, total_fee=Decimal("0"), fills=tuple(),
         latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
@@ -1088,6 +1104,96 @@ def test_recovery_blocks_report_that_does_not_match_pending_exit_intent(tmp_path
     assert result["reason"] == "EXIT_RECOVERY_INTENT_ORDER_MISMATCH"
     assert manager.states.get(spec.symbol)["pending_exit"]["order_id"] == "paper-exit-intent-mismatch"
     assert store.get_position(spec.symbol).quantity == 4
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("schema_version", 2),
+        ("position_cycle_id", None),
+        ("position_side", "SELL"),
+        ("exit_side", "BUY"),
+        ("position_quantity", 0),
+        ("requested_quantity", 5),
+    ],
+)
+def test_exit_recovery_rejects_incomplete_or_overclosing_intent(
+    tmp_path, field, value,
+):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    position = store.get_position(spec.symbol)
+    cycle_id = store.get_position_cycle_id(spec.symbol)
+    state = manager._initial_state(
+        position, manager.profiles[spec.symbol], spec, cycle_id,
+    )
+    pending = {
+        "schema_version": 1,
+        "order_id": "paper-exit-invalid-identity",
+        "reason": "TAKE_PROFIT",
+        "revision": 0,
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": cycle_id,
+        "position_side": position.side,
+        "position_quantity": position.quantity,
+        "exit_side": "SELL",
+        "requested_quantity": position.quantity,
+    }
+    pending[field] = value
+    state["pending_exit"] = pending
+    manager.states.save(spec.symbol, state)
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_RECOVERY_INTENT_INVALID"
+    assert manager.states.get(spec.symbol)["pending_exit"] == pending
+    assert store.get_position(spec.symbol).quantity == position.quantity
+    assert store.get_order("paper-exit-invalid-identity") is None
+
+
+def test_exit_recovery_rejects_report_that_would_reverse_original_position(tmp_path):
+    manager, store, spec = _manager(tmp_path, _book(101, 102))
+    position = store.get_position(spec.symbol)
+    cycle_id = store.get_position_cycle_id(spec.symbol)
+    state = manager._initial_state(
+        position, manager.profiles[spec.symbol], spec, cycle_id,
+    )
+    state["pending_exit"] = {
+        "schema_version": 1,
+        "order_id": "paper-exit-overclose-report",
+        "reason": "TAKE_PROFIT",
+        "revision": 0,
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc).isoformat(),
+        "position_cycle_id": cycle_id,
+        "position_side": position.side,
+        "position_quantity": position.quantity,
+        "exit_side": "SELL",
+        "requested_quantity": position.quantity + 1,
+    }
+    manager.states.save(spec.symbol, state)
+    report = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="SELL", requested_quantity=position.quantity + 1,
+        filled_quantity=0, remaining_quantity=position.quantity + 1, status="UNFILLED",
+        average_price=None, total_fee=Decimal("0"), fills=tuple(),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        slippage_ticks=Decimal("0"), reason="NO_LIQUIDITY",
+    )
+    manager.execution.commit_report(
+        spec=spec, order_id="paper-exit-overclose-report", report=report,
+    )
+
+    result = manager.process_symbol(
+        spec.symbol, now=datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        now_monotonic=100.1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "EXIT_RECOVERY_INTENT_INVALID"
+    assert store.get_position(spec.symbol).quantity == position.quantity
+    assert store.get_order("paper-exit-overclose-report").status == "CANCELLED"
 
 
 def test_exit_manager_handles_contract_without_verified_monetary_tick_value(tmp_path):

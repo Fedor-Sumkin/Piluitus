@@ -829,6 +829,37 @@ class FuturesPaperExitManager:
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
         if intent_time.tzinfo is None or intent_time.utcoffset() is None:
             return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+
+        # Version 1 binds the immutable execution report to the exact position
+        # cycle that existed before simulation. Never infer missing identity
+        # fields: an incomplete intent could otherwise be replayed against a
+        # different or smaller position.
+        position_cycle_id = pending.get("position_cycle_id")
+        position_side = pending.get("position_side")
+        position_quantity = pending.get("position_quantity")
+        exit_side = pending.get("exit_side")
+        requested_quantity = pending.get("requested_quantity")
+        if (
+            type(pending.get("schema_version")) is not int
+            or pending.get("schema_version") != 1
+            or not isinstance(position_cycle_id, str)
+            or not position_cycle_id.strip()
+            or position_side not in {"BUY", "SELL"}
+            or exit_side not in {"BUY", "SELL"}
+            or exit_side == position_side
+            or type(position_quantity) is not int
+            or position_quantity <= 0
+            or type(requested_quantity) is not int
+            or requested_quantity <= 0
+            or requested_quantity > position_quantity
+        ):
+            return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+        try:
+            spec.validate_quantity(position_quantity)
+            spec.validate_quantity(requested_quantity)
+        except (TypeError, ValueError):
+            return self._blocked(symbol, "EXIT_RECOVERY_INTENT_INVALID")
+
         order = self.store.get_order(order_id)
         payload = self.store.get_execution_report(order_id)
         if payload is None:
@@ -845,19 +876,10 @@ class FuturesPaperExitManager:
                 return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_UNVERIFIED")
             if current_position is None:
                 return self._blocked(symbol, "EXIT_RECOVERY_REPORT_MISSING_POSITION_CLOSED")
-            expected_cycle = pending.get("position_cycle_id")
-            if expected_cycle is not None and current_cycle != expected_cycle:
-                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
-            expected_side = pending.get("position_side")
-            expected_position_quantity = pending.get("position_quantity")
-            if expected_side is not None and current_position.side != expected_side:
-                return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
             if (
-                expected_position_quantity is not None
-                and (
-                    type(expected_position_quantity) is not int
-                    or current_position.quantity != expected_position_quantity
-                )
+                current_cycle != position_cycle_id
+                or current_position.side != position_side
+                or current_position.quantity != position_quantity
             ):
                 return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
             state.pop("pending_exit", None)
@@ -877,19 +899,30 @@ class FuturesPaperExitManager:
                 or order.quantity <= 0
             ):
                 return self._blocked(symbol, "EXIT_RECOVERY_ORDER_REPORT_MISMATCH")
-            expected_side = pending.get("exit_side")
-            expected_quantity = pending.get("requested_quantity")
-            expected_cycle = pending.get("position_cycle_id")
-            if expected_side is not None and order.side != expected_side:
+            if order.side != exit_side or order.quantity != requested_quantity:
                 return self._blocked(symbol, "EXIT_RECOVERY_INTENT_ORDER_MISMATCH")
-            if expected_quantity is not None and order.quantity != expected_quantity:
-                return self._blocked(symbol, "EXIT_RECOVERY_INTENT_ORDER_MISMATCH")
-            if expected_cycle is not None:
-                current_position, current_cycle = self.store.get_position_and_cycle_id(symbol)
-                if current_cycle is not None and current_cycle != expected_cycle:
-                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
-                if current_cycle is None and current_position is not None:
+            report_filled = report_data.get("filled_quantity")
+            if type(report_filled) is not int or not 0 <= report_filled <= requested_quantity:
+                return self._blocked(symbol, "EXIT_RECOVERY_ORDER_REPORT_MISMATCH")
+            current_position, current_cycle = self.store.get_position_and_cycle_id(symbol)
+            minimum_remaining = position_quantity - report_filled
+            if current_position is None:
+                if minimum_remaining != 0:
+                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
+            else:
+                if current_cycle is None:
                     return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_UNVERIFIED")
+                if current_cycle != position_cycle_id:
+                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_CYCLE_MISMATCH")
+                # The report may be only partly applied when the process died.
+                # Current quantity must be between the original amount and the
+                # final remainder implied by all report fills.
+                if (
+                    current_position.side != position_side
+                    or current_position.quantity < minimum_remaining
+                    or current_position.quantity > position_quantity
+                ):
+                    return self._blocked(symbol, "EXIT_RECOVERY_POSITION_IDENTITY_MISMATCH")
             committed = self.execution.recover_report(spec=spec, order_id=order_id)
         except Exception as exc:
             with self._lock:
