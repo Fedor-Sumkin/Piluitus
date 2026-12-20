@@ -580,14 +580,17 @@ class FuturesPaperStateStore:
                 return FuturesPaperFillResult(fill_id, True, 0, 0, Decimal(0), self._position(row))
 
             order = db.execute("SELECT * FROM orders WHERE order_id=?", (order_id,)).fetchone()
-            if order is not None:
-                if order["symbol"] != contract_symbol or order["side"] != side:
-                    raise FuturesPaperStateError("fill does not match the recorded order identity")
-                if order["status"] in self.TERMINAL_ORDER_STATUSES:
-                    raise FuturesPaperStateError("cannot apply a fill to a terminal PAPER order")
-                remaining_order_quantity = int(order["quantity"]) - int(order["filled_quantity"])
-                if quantity > remaining_order_quantity:
-                    raise FuturesPaperStateError("fill quantity exceeds the recorded order's remaining quantity")
+            if order is None:
+                raise FuturesPaperStateError("fill does not belong to a recorded PAPER order")
+            if order["symbol"] != contract_symbol or order["side"] != side:
+                raise FuturesPaperStateError("fill does not match the recorded order identity")
+            if order["status"] in self.TERMINAL_ORDER_STATUSES:
+                raise FuturesPaperStateError("cannot apply a fill to a terminal PAPER order")
+            if int(order["quantity"]) % spec.quantity_step:
+                raise FuturesPaperStateError("recorded order quantity is not aligned to contract quantity_step")
+            remaining_order_quantity = int(order["quantity"]) - int(order["filled_quantity"])
+            if quantity > remaining_order_quantity:
+                raise FuturesPaperStateError("fill quantity exceeds the recorded order's remaining quantity")
 
             row = db.execute("SELECT * FROM positions WHERE symbol=?", (contract_symbol,)).fetchone()
             current = self._position(row)
