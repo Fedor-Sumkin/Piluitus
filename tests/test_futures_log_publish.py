@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
-import zipfile
-from datetime import datetime, timezone
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -10,12 +8,22 @@ import pytest
 from monitoring.futures_log_publish import (
     FuturesLogPublishError,
     _expected_origin,
-    build_futures_log_archive,
+    build_futures_log_files,
     publish_futures_logs_to_git,
 )
 
 
-def test_archive_contains_only_allowlisted_redacted_futures_logs(tmp_path, monkeypatch):
+def _create_database(path: Path, table_name: str, value: str, *, wal: bool = False):
+    connection = sqlite3.connect(path)
+    if wal:
+        connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute(f"CREATE TABLE {table_name}(value TEXT NOT NULL)")
+    connection.execute(f"INSERT INTO {table_name}(value) VALUES (?)", (value,))
+    connection.commit()
+    return connection
+
+
+def test_publish_files_include_redacted_logs_and_sqlite_snapshots(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs" / "futures"
     log_dir.mkdir(parents=True)
     (log_dir / "futures.log").write_text(
@@ -27,45 +35,59 @@ def test_archive_contains_only_allowlisted_redacted_futures_logs(tmp_path, monke
         '{"message":"FINAM_TOKEN=finam-secret-value","accountId":"account-private-42","path":"/home/codespace/project"}\n',
         encoding="utf-8",
     )
-    (log_dir / "research.sqlite3").write_bytes(b"not a log")
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "settings.json").write_text(
-        '{"private_key":"must-not-upload"}',
-        encoding="utf-8",
+    research_path = log_dir / "research_000001.sqlite3"
+    volume_path = log_dir / "volume_diagnostics.sqlite3"
+    research_connection = _create_database(
+        research_path, "research_events", "research-row", wal=True
     )
+    volume_connection = _create_database(
+        volume_path, "volume_rows", "volume-row", wal=True
+    )
+    _create_database(log_dir / "paper_state.sqlite3", "paper_state", "must-not-upload").close()
+    _create_database(log_dir / "unrelated.sqlite3", "unrelated", "must-not-upload").close()
     monkeypatch.setenv("FINAM_TOKEN", "finam-secret-value")
     monkeypatch.setenv("GITHUB_TOKEN", "github-secret-token")
 
-    result = build_futures_log_archive(
-        tmp_path,
-        created_at=datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc),
+    result = build_futures_log_files(tmp_path)
+
+    assert set(result["files"]) == {
+        "futures.log",
+        "diagnostics.jsonl",
+        "research_000001.sqlite3",
+        "volume_diagnostics.sqlite3",
+    }
+    assert result["files_count"] == 4
+    assert result["total_bytes"] > 0
+
+    text_logs = "\n".join(
+        (tmp_path / "test-logs" / name).read_text(encoding="utf-8")
+        for name in ("futures.log", "diagnostics.jsonl")
     )
+    assert "finam-secret-value" not in text_logs
+    assert "account-private-42" not in text_logs
+    assert "abcdefghijklmnop" not in text_logs
+    assert "/home/codespace/project" not in text_logs
 
-    assert result["files_count"] == 2
-    assert result["archive"] == "futures_diagnostics_20261222T100000000000Z.zip"
-    with zipfile.ZipFile(result["path"]) as archive:
-        names = set(archive.namelist())
-        assert "manifest.json" in names
-        assert "logs/futures/futures.log" in names
-        assert "logs/futures/diagnostics.jsonl" in names
-        assert not any("sqlite" in name.lower() for name in names)
-        assert not any("settings" in name.lower() for name in names)
-        contents = "\n".join(
-            archive.read(name).decode("utf-8")
-            for name in names if name.endswith((".log", ".jsonl"))
-        )
-        assert "finam-secret-value" not in contents
-        assert "account-private-42" not in contents
-        assert "abcdefghijklmnop" not in contents
-        assert "/home/codespace/project" not in contents
-        manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["branch"] == "futures"
-        assert len(manifest["files"]) == 2
+    for filename, table, expected in (
+        ("research_000001.sqlite3", "research_events", "research-row"),
+        ("volume_diagnostics.sqlite3", "volume_rows", "volume-row"),
+    ):
+        snapshot = sqlite3.connect(tmp_path / "test-logs" / filename)
+        try:
+            assert snapshot.execute(f"SELECT value FROM {table}").fetchone()[0] == expected
+            assert snapshot.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        finally:
+            snapshot.close()
+
+    assert not (tmp_path / "test-logs" / "paper_state.sqlite3").exists()
+    assert not (tmp_path / "test-logs" / "unrelated.sqlite3").exists()
+    research_connection.close()
+    volume_connection.close()
 
 
-def test_archive_rejects_missing_log_directory(tmp_path):
-    with pytest.raises(FuturesLogPublishError, match="FUTURES_LOG_DIRECTORY_MISSING"):
-        build_futures_log_archive(tmp_path)
+def test_publish_files_rejects_missing_diagnostic_sources(tmp_path):
+    with pytest.raises(FuturesLogPublishError, match="NO_FUTURES_DIAGNOSTIC_FILES"):
+        build_futures_log_files(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -86,7 +108,7 @@ def test_expected_origin_rejects_other_repositories_and_hosts():
     assert not _expected_origin("https://example.com/Fedor-Sumkin/Piluitus.git")
 
 
-def test_git_log_publish_refuses_non_futures_branch_before_archive_creation(tmp_path, monkeypatch):
+def test_git_log_publish_refuses_non_futures_branch_before_snapshot_creation(tmp_path, monkeypatch):
     import monitoring.futures_log_publish as module
 
     calls = []
@@ -161,4 +183,3 @@ def test_log_snapshot_holds_operational_handler_lock_during_read(tmp_path, monke
     assert handler.lock_held is False
     assert len(snapshots) == 1
     assert snapshots[0][1] == b"latest complete line\n"
-
