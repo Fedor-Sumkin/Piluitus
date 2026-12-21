@@ -10,6 +10,7 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
     log_dir = tmp_path / "test-logs"
     log_dir.mkdir()
     (log_dir / "futures.log").write_text(
+        "2026-12-21 18:59:59,000 INFO uvicorn.error: Started server process [7109]\n"
         "2026-12-21 19:00:00,000 INFO Piluitus.FuturesApp: "
         "[FUTURES AUTO FEED] state=RUNNING connected=True symbols=2 "
         "book_processed=100 trades_processed=50 rejected=3\n"
@@ -52,11 +53,16 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         INSERT INTO market_events VALUES(
           1,'2026-12-21T19:00:00Z','2026-12-21T19:00:00Z',
           'SIH7@RTSX','INSTRUMENT_TRADES','ACCEPTED',
-          '{"sample_count":5,"last_event_metrics":{"reason":"OK"}}'
+          '{"sample_count":5,"last_event_metrics":{"best_bid_price":"80000"}}'
+        );
+        INSERT INTO market_events VALUES(
+          2,'2026-12-21T19:00:02Z','2026-12-21T19:00:02Z',
+          'SIH7@RTSX','INSTRUMENT_TRADES','REJECTED_STALE_EXCHANGE_TIMESTAMP',
+          '{"sample_count":2,"rejection_reason_counts":{"STALE_EXCHANGE_TIMESTAMP":2},"last_event_metrics":{"rejection_reason":"STALE_EXCHANGE_TIMESTAMP"}}'
         );
         INSERT INTO strategy_decisions VALUES(
           1,'2026-12-21T19:00:01Z','SIH7@RTSX','SHADOW_READY',NULL,
-          '{"confidence":0.8,"closed_bar_count":30,"reasons":[]}'
+          '{"aggregated":true,"sample_count":10,"closed_bar_count":30,"setup":"SWING_BREAKOUT","direction":"BUY","evidence":["ORDER_FLOW_CONFIRMED"],"blockers":["NONE"],"structure_reason":"TREND_STRUCTURE_CONFIRMED","metric_ranges":{"spread_ticks":{"min":1,"max":2,"last":1}}}'
         );
         INSERT INTO paper_events VALUES(
           1,'2026-12-21T19:00:02Z','SIH7@RTSX','PAPER_FILLED','{}'
@@ -130,8 +136,22 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
     assert report["logs"]["last_feed_samples"][0]["book_processed"] == 100
     research_report = report["research_databases"][0]
     assert research_report["integrity"] == "ok"
-    assert research_report["tables"]["market_events"]["rows"] == 1
-    assert research_report["strategy_payload_summary"]["confidence_max"] == 0.8
+    assert research_report["tables"]["market_events"]["rows"] == 2
+    assert research_report["market_event_sample_summary"]["raw_samples_total"] == 7
+    assert research_report["market_event_sample_summary"]["rejection_reason_counts"] == [
+        {"reason": "STALE_EXCHANGE_TIMESTAMP", "count": 2}
+    ]
+    strategy_summary = research_report["strategy_payload_summary"]
+    assert strategy_summary["raw_observation_samples_total"] == 10
+    assert strategy_summary["closed_bar_count_min"] == 30
+    assert strategy_summary["setup_sample_counts"] == [
+        {"value": "SWING_BREAKOUT", "sample_count": 10}
+    ]
+    assert strategy_summary["blocker_sample_counts"] == [
+        {"value": "NONE", "sample_count": 10}
+    ]
+    assert strategy_summary["metric_ranges"]["spread_ticks"]["max"] == 2.0
+    assert report["logs"]["process_log_levels"]["7109"]["INFO"] == 1
     volume_report = report["volume_database"]
     assert volume_report["integrity"] == "ok"
     assert volume_report["rows"][0]["quantity_count"] == 5
