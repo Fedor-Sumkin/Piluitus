@@ -2881,6 +2881,58 @@ class FuturesRuntime:
                 automatic_task_error = (
                     type(task_exception).__name__ if task_exception is not None else None
                 )
+        volume_observations = self.volume_diagnostics.diagnostics()
+        contract_specs = {
+            spec.symbol.upper(): spec for spec in self.registry.all_specs()
+        }
+        for volume_row in volume_observations.get("reconciliation", ()):
+            if not isinstance(volume_row, dict):
+                continue
+            contract_spec = contract_specs.get(
+                str(volume_row.get("symbol") or "").strip().upper()
+            )
+            volume_row["contract_metadata"] = {
+                "exchange_lot_size": (
+                    str(contract_spec.exchange_lot_size)
+                    if contract_spec is not None and contract_spec.exchange_lot_size is not None
+                    else None
+                ),
+                "exchange_lot_size_source": (
+                    contract_spec.exchange_lot_size_source if contract_spec is not None else "unknown"
+                ),
+                "account_trade_lot_size": (
+                    contract_spec.quantity_step if contract_spec is not None else None
+                ),
+                "account_trade_lot_size_source": (
+                    contract_spec.quantity_step_source if contract_spec is not None else "unknown"
+                ),
+                "contract_size": (
+                    str(contract_spec.contract_size)
+                    if contract_spec is not None and contract_spec.contract_size is not None
+                    else None
+                ),
+                "contract_size_source": (
+                    contract_spec.contract_size_source if contract_spec is not None else "unknown"
+                ),
+                "market_data_quantity_unit_status": "UNVERIFIED",
+                "book_size_multiplier_to_contracts": None,
+                "trade_size_multiplier_to_contracts": None,
+                "contract_size_usable_as_market_data_multiplier": False,
+                "metadata_proves_market_data_units": False,
+                "paper_eligible": False,
+            }
+        volume_observations["unit_semantics"] = {
+            "status": "UNVERIFIED",
+            "order_book_size_fields": ["buy_size", "sell_size"],
+            "instrument_trade_size_field": "Trade.size",
+            "market_data_field_units_declared_by_provider_schema": False,
+            "exchange_lot_metadata_proves_market_data_units": False,
+            "contract_size_usable_as_market_data_multiplier": False,
+            "automatic_unit_inference": False,
+            "paper_eligible": False,
+            "required_evidence": "FINAM_WRITTEN_FIELD_UNIT_CONFIRMATION_OR_CONTROLLED_RECONCILIATION",
+        }
+        volume_observations["feeds_into_research_or_paper"] = False
         return {
             "application": "FUTURES_ONLY",
             "session": {
@@ -2964,7 +3016,7 @@ class FuturesRuntime:
                     "max_exchange_trade_age_sec": self._max_exchange_trade_age_sec,
                     "max_exchange_future_skew_sec": self._max_exchange_future_skew_sec,
                 },
-                "raw_volume_observations": self.volume_diagnostics.diagnostics(),
+                "raw_volume_observations": volume_observations,
             },
             "paper": self._paper_status(),
             "market_data": market_status,

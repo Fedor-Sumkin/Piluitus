@@ -364,7 +364,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <details class="activity-details acquisition-detail">
   <summary>Контроль единиц объёма · ручная сверка</summary>
   <p>Показываются сырые диапазоны и пригодность выборки для контролируемой сверки. Числа не преобразуются в контракты автоматически. Для ручной сверки требуется не менее пяти образцов каждого канала, время получения на сокете для каждого образца, разрыв каналов не более 5 секунд и общее окно не более 60 секунд.</p>
-  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Статус</th><th>Стакан: выборки / RAW</th><th>Сделки: выборки / RAW</th><th>Время получения · стакан</th><th>Время получения · сделки</th><th>Разрыв каналов</th><th>Блокировки</th></tr></thead><tbody id="volumeReconciliationTable"><tr><td colspan="8" class="empty-row">Ожидаем сырые объёмы для сверки…</td></tr></tbody></table></div>
+  <div class="acquisition-note" id="volumeUnitSemanticsSummary">Единицы buy_size/sell_size и Trade.size не определены схемой рыночных данных Finam; спецификация лота и размер контракта не считаются подтверждением единиц потока.</div>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Статус</th><th>Стакан: выборки / RAW</th><th>Сделки: выборки / RAW</th><th>Время получения · стакан</th><th>Время получения · сделки</th><th>Разрыв каналов</th><th>Метаданные Finam · справочно</th><th>Блокировки</th></tr></thead><tbody id="volumeReconciliationTable"><tr><td colspan="9" class="empty-row">Ожидаем сырые объёмы для сверки…</td></tr></tbody></table></div>
 </details>
 <details class="activity-details acquisition-detail">
   <summary>Календарные ошибки, временная валидация и отклонения</summary>
@@ -1377,13 +1378,14 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const volumeRows=volumeReport.reconciliation||[];
     const volumeBody=$("volumeReconciliationTable");volumeBody.replaceChildren();
     if(!volumeRows.length){
-      const row=document.createElement("tr"),cell=textCell(row,"Нет выборок для контролируемой сверки");cell.colSpan=8;volumeBody.appendChild(row);
+      const row=document.createElement("tr"),cell=textCell(row,"Нет выборок для контролируемой сверки");cell.colSpan=9;volumeBody.appendChild(row);
     }else{
       for(const item of volumeRows){
         const row=document.createElement("tr");
         const bookRange=item.book_raw_range||{},tradeRange=item.trade_raw_range||{};
         const gap=item.capture_alignment?.nearest_observation_gap_seconds;
         const maxGap=item.capture_alignment?.maximum_allowed_gap_seconds;
+        const metadata=item.contract_metadata||{};
         const status=String(item.status||"UNKNOWN");
         const state=status==="MANUAL_REVIEW_AVAILABLE"?"acquisition-state-warn":
           status==="WAITING_FOR_BOTH_FEEDS"?"": "acquisition-state-bad";
@@ -1400,6 +1402,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
         textCell(row,Number(item.trade_quantity_samples_with_ingress_timestamp||0)+
           " с · без: "+Number(item.trade_quantity_samples_without_ingress_timestamp||0));
         textCell(row,gap==null?"—":Number(gap).toFixed(3)+" / "+Number(maxGap||0).toFixed(1)+" с");
+        textCell(row,"бирж. лот "+(metadata.exchange_lot_size??"—")+" · торг. размер "+(metadata.account_trade_lot_size??"—")+" · размер контракта "+(metadata.contract_size??"—")+" (не множитель)","acquisition-state-warn");
         textCell(row,(item.blockers||[]).map(localizeReason).join("; ")||"Нужна ручная сверка");
         volumeBody.appendChild(row);
       }

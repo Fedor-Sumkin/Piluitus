@@ -91,6 +91,9 @@ class FuturesContractSpec:
     exchange_exercise_fee: Decimal | None = None
     exchange_fee_source: str = "unknown"
     contract_size_source: str = "unknown"
+    exchange_lot_size: Decimal | None = None
+    exchange_lot_size_source: str = "unknown"
+    quantity_step_source: str = "unknown"
 
     def __post_init__(self) -> None:
         symbol = str(self.symbol or "").strip().upper()
@@ -140,6 +143,19 @@ class FuturesContractSpec:
         object.__setattr__(
             self, "contract_size_source",
             str(self.contract_size_source or "unknown").strip(),
+        )
+        if self.exchange_lot_size is not None:
+            object.__setattr__(
+                self, "exchange_lot_size",
+                as_decimal(self.exchange_lot_size, field_name="exchange_lot_size"),
+            )
+        object.__setattr__(
+            self, "exchange_lot_size_source",
+            str(self.exchange_lot_size_source or "unknown").strip(),
+        )
+        object.__setattr__(
+            self, "quantity_step_source",
+            str(self.quantity_step_source or "unknown").strip(),
         )
         for name in ("initial_margin_long", "initial_margin_short"):
             value = getattr(self, name)

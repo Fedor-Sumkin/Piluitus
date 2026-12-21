@@ -165,6 +165,7 @@ def parse_finam_futures_contract(
         or _date(asset.get("last_trade_date"))
     )
     contract_size = _decimal(details.get("contract_size"))
+    exchange_lot_size = _decimal(asset.get("lot_size"))
     price_cost = _decimal(asset.get("price_cost"))
     long_margin_raw = _mapping(params.get("long_initial_margin"))
     short_margin_raw = _mapping(params.get("short_initial_margin"))
@@ -199,7 +200,12 @@ def parse_finam_futures_contract(
             "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE"
             if contract_size is not None else "unknown"
         ),
+        exchange_lot_size=exchange_lot_size,
+        exchange_lot_size_source=(
+            "FINAM_GET_ASSET_LOT_SIZE" if exchange_lot_size is not None else "unknown"
+        ),
         quantity_step=quantity_step,
+        quantity_step_source="FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
         minimum_quantity=quantity_step,
         initial_margin_long=long_margin,
         initial_margin_short=short_margin,

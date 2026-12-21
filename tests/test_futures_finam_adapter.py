@@ -14,6 +14,7 @@ def valid_asset(**overrides):
         "min_step": "1",
         "quote_currency": "RUB",
         "price_cost": 1,
+        "lot_size": {"value": "10"},
         "future_details": {
             "expiration_date": "2027-03-18T00:00:00Z",
             "contract_size": {"value": "1000"},
@@ -45,6 +46,10 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.price_tick == Decimal("1")
     assert spec.contract_size == Decimal("1000")
     assert spec.contract_size_source == "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE"
+    assert spec.exchange_lot_size == Decimal("10")
+    assert spec.exchange_lot_size_source == "FINAM_GET_ASSET_LOT_SIZE"
+    assert spec.quantity_step == 1
+    assert spec.quantity_step_source == "FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE"
     assert spec.has_verified_contract_size
     assert spec.initial_margin_long == Decimal("12000")
     assert spec.initial_margin_short == Decimal("12500")
@@ -56,6 +61,17 @@ def test_parse_finam_future_metadata_without_inventing_tick_value():
     assert spec.price_cost_source == "FINAM_GET_ASSET_PRICE_COST"
     assert spec.has_verified_price_cost
     assert spec.has_complete_pnl_spec
+
+
+def test_missing_exchange_lot_size_is_not_inferred_from_contract_size_or_trade_lot_size():
+    spec = parse_finam_futures_contract(
+        valid_asset(lot_size=None), valid_params(trade_lot_size="1")
+    )
+    assert spec is not None
+    assert spec.exchange_lot_size is None
+    assert spec.exchange_lot_size_source == "unknown"
+    assert spec.quantity_step == 1
+    assert spec.contract_size == Decimal("1000")
 
 
 def test_missing_contract_size_is_retained_as_unverified_not_invented():
