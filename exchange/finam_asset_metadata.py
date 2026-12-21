@@ -269,16 +269,19 @@ class FinamAssetMetadataMixin:
                                 },
                                 params=params,
                             )
-                            if response.status_code == 429 and request_attempt == 0:
-                                delay = _retry_after_seconds(response)
-                                logger.warning(
-                                    "Finam AllAssets page %d rate limited: HTTP 429; retry_after=%.2fs.",
-                                    page_number + 1, delay,
-                                )
-                                request_attempt += 1
-                                await asyncio.sleep(delay)
-                                continue
-                            response.raise_for_status()
+                            try:
+                                response.raise_for_status()
+                            except httpx.HTTPStatusError as exc:
+                                if exc.response.status_code == 429 and request_attempt == 0:
+                                    delay = _retry_after_seconds(exc.response)
+                                    logger.warning(
+                                        "Finam AllAssets page %d rate limited: HTTP 429; retry_after=%.2fs.",
+                                        page_number + 1, delay,
+                                    )
+                                    request_attempt += 1
+                                    await asyncio.sleep(delay)
+                                    continue
+                                raise
                             break
                         payload = response.json()
                         if self.jwt_token != request_jwt:
