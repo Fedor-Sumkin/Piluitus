@@ -72,6 +72,34 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .discovery-progress-track{height:7px;margin-top:8px;border-radius:99px;background:#26364b;overflow:hidden}
 .discovery-progress-track span{display:block;width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#548bd0,#73b8fa);transition:width .25s ease}
 .discovery-progress-detail{margin-top:6px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.acquisition-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.acquisition-card{min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(145deg,#1b293d,#151f30)}
+.acquisition-card strong{display:block;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.acquisition-card p{margin:5px 0 0;color:#c1cedf;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.acquisition-card .muted{font-size:10px}
+.acquisition-progress-track{height:6px;margin-top:8px;border-radius:99px;background:#26364b;overflow:hidden}
+.acquisition-progress-track span{display:block;width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#548bd0,#73b8fa);transition:width .25s ease}
+.acquisition-meta{margin-top:5px;color:var(--muted);font-size:9px;overflow-wrap:anywhere}
+.acquisition-kpis{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.acquisition-kpi{padding:5px 8px;border:1px solid var(--line-soft);border-radius:7px;background:rgba(7,14,24,.35);color:var(--muted);font-size:10px}
+.acquisition-kpi strong{color:#e5edf7;font-size:11px;font-variant-numeric:tabular-nums}
+.acquisition-table{margin-top:10px}
+.acquisition-table table{min-width:760px}
+.acquisition-table td{white-space:normal;vertical-align:top}
+.acquisition-table td:first-child{font-weight:700;color:#e3edfb}
+.acquisition-state-good{color:#9be7bf!important}
+.acquisition-state-warn{color:#f1ce87!important}
+.acquisition-state-bad{color:#ffaaaa!important}
+.acquisition-note{margin-top:7px;color:var(--muted);font-size:10px;line-height:1.45}
+.acquisition-snapshot-status{font-size:10px;color:var(--muted);margin-left:7px}
+.acquisition-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.acquisition-detail{margin-top:9px}
+.acquisition-detail summary{padding:2px 0}
+.acquisition-detail .table-wrap{margin-top:8px}
+.acquisition-detail p{font-size:10px;color:var(--muted)}
+@media(max-width:1150px){.acquisition-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.acquisition-grid{grid-template-columns:1fr}.acquisition-actions{width:100%}.acquisition-actions button{width:100%}}
+
 .activity-timeline{padding:1px 3px 4px}
 .timeline-row{display:grid;grid-template-columns:20px minmax(185px,1fr) minmax(120px,auto) minmax(260px,2fr);align-items:center;gap:9px;min-height:31px;padding:4px 3px;border-bottom:1px solid var(--line-soft)}
 .timeline-row:last-child{border-bottom:0}
@@ -280,6 +308,64 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       <div class="gate-empty">Ожидаем диагностику выбранных контрактов…</div>
     </div>
   </div>
+</details>
+</section>
+<section class="content" id="acquisitionDiagnostics">
+<div class="section-title">
+  <div><h2>Получение и обработка данных Finam</h2><div class="muted">REST-каталог, спецификации, торговые расписания, WebSocket, доставка событий и контроль качества.</div></div>
+  <div class="acquisition-actions"><button type="button" class="secondary" id="copyDiagnosticSnapshot">Скопировать диагностику</button><span class="acquisition-snapshot-status" id="diagnosticSnapshotStatus">Снимок без секретов, обновляется каждые 5 секунд.</span></div>
+</div>
+<div class="acquisition-grid">
+  <div class="acquisition-card">
+    <div class="activity-label">Каталог Finam · AllAssets</div>
+    <strong id="catalogTelemetryStatus">Ожидание запуска</strong>
+    <div class="acquisition-progress-track"><span id="catalogTelemetryProgress"></span></div>
+    <p id="catalogTelemetryDetail">Страницы каталога и число обнаруженных активов.</p>
+    <div class="acquisition-meta" id="catalogTelemetryMeta">Длительность, результат и причина завершения.</div>
+  </div>
+  <div class="acquisition-card">
+    <div class="activity-label">Обогащение спецификаций</div>
+    <strong id="metadataTelemetryStatus">Ожидание каталога</strong>
+    <div class="acquisition-progress-track"><span id="metadataTelemetryProgress"></span></div>
+    <p id="metadataTelemetryDetail">Проверка каждого контракта по данным Finam.</p>
+    <div class="acquisition-meta" id="metadataTelemetryMeta">Скорость, ETA, активные символы и исключения.</div>
+  </div>
+  <div class="acquisition-card">
+    <div class="activity-label">Торговые календари</div>
+    <strong id="calendarTelemetryStatus">Ожидание расписаний</strong>
+    <div class="acquisition-progress-track"><span id="calendarTelemetryProgress"></span></div>
+    <p id="calendarTelemetryDetail">Проверка точного расписания каждого выбранного контракта.</p>
+    <div class="acquisition-meta" id="calendarTelemetryMeta">Загружено, заблокировано, выполняется и ожидает.</div>
+  </div>
+  <div class="acquisition-card">
+    <div class="activity-label">WebSocket · подписки</div>
+    <strong id="streamTelemetryStatus">Поток не запущен</strong>
+    <p id="streamTelemetryDetail">Подключение, переподключения, время активной сессии.</p>
+    <div class="acquisition-meta" id="streamTelemetryMeta">Состояние отправленных подписок по стакану и сделкам.</div>
+  </div>
+</div>
+<div class="acquisition-kpis" aria-live="polite">
+  <span class="acquisition-kpi">Событий стакана/с <strong id="bookEventRate">—</strong></span>
+  <span class="acquisition-kpi">Событий ленты/с <strong id="tradeEventRate">—</strong></span>
+  <span class="acquisition-kpi">Очередь <strong id="marketQueueDetail">—</strong></span>
+  <span class="acquisition-kpi">Возраст обработки <strong id="processingLagDetail">—</strong></span>
+  <span class="acquisition-kpi">Целостность доставки <strong id="deliveryIntegrityDetail">—</strong></span>
+</div>
+<div class="acquisition-table">
+  <div class="activity-label">Путь событий · WebSocket → очередь → обработчик</div>
+  <div class="table-wrap"><table><thead><tr><th>Канал</th><th>Получено</th><th>В очередь</th><th>Обработано</th><th>Ожидает</th><th>Фильтры</th><th>Потери</th><th>Ошибки</th><th>Очередь переполнена</th></tr></thead><tbody id="feedDeliveryTable"><tr><td colspan="9" class="empty-row">Ожидаем рыночные события Finam…</td></tr></tbody></table></div>
+</div>
+<div class="acquisition-note" id="feedQualitySummary">Проверка качества входящих сообщений и биржевых временных меток ожидает данных.</div>
+<details class="activity-details acquisition-detail">
+  <summary>Состояние каждого контракта в рыночном потоке</summary>
+  <p>Показывается локальное состояние приёма данных. «Подписка отправлена» не является подтверждением подписки со стороны Finam: API не предоставляет отдельный ACK в текущем протоколе.</p>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Лента</th><th>Подписки</th><th>Полный снимок</th><th>Допуск PAPER</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="7" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
+</details>
+<details class="activity-details acquisition-detail">
+  <summary>Календарные ошибки, временная валидация и отклонения</summary>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Результат расписания</th><th>Сессий Finam</th><th>Типы сессий</th><th>Формы интервалов</th></tr></thead><tbody id="calendarFailuresTable"><tr><td colspan="5" class="empty-row">Ошибки расписаний не зарегистрированы.</td></tr></tbody></table></div>
+  <p id="exchangeQualityDetail">Ожидаем статистику контроля биржевого времени.</p>
+  <p id="orderFlowQualityDetail">Ожидаем статистику нормализации Order Flow.</p>
 </details>
 </section>
 <section class="content">
@@ -1099,7 +1185,257 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       waiting+" ожидание · "+working+" работают";
   }
 
+  let previousMarketRateSnapshot=null;
+  let latestStatusSnapshot=null;
+  function textCell(row,value,className=""){
+    const cell=document.createElement("td");
+    cell.textContent=value==null?"—":String(value);
+    if(className)cell.className=className;
+    row.appendChild(cell);
+    return cell;
+  }
+  function displayAge(feed){
+    if(!feed||feed.age_sec==null)return "нет данных";
+    return Number(feed.age_sec).toFixed(3)+" / "+Number(feed.max_age_sec??0).toFixed(2)+" с · "+
+      (feed.fresh?"свежее":"устарело");
+  }
+  function setAcquisitionProgress(statusId,detailId,barId,metaId,pct,detail,meta){
+    $(statusId).textContent=String(pct==null?"—":Math.max(0,Math.min(100,pct)).toFixed(0)+"%");
+    $(detailId).textContent=detail||"—";
+    $(barId).style.width=(pct==null?0:Math.max(0,Math.min(100,pct)))+"%";
+    $(metaId).textContent=meta||"";
+  }
+  function renderAcquisitionDiagnostics(data){
+    latestStatusSnapshot=data;
+    const discovery=data.contract_discovery_progress||{};
+    const pagination=discovery.catalog_pagination||{};
+    const enrichment=discovery.metadata_enrichment||{};
+    const pageLimit=Number(pagination.page_limit||0), pages=Number(pagination.pages_scanned||0);
+    const pagePct=pageLimit>0?Math.min(100,pages/pageLimit*100):null;
+    const scanActive=pagination.status==="RUNNING";
+    const scanHasData=pages>0||Boolean(pagination.started_at);
+    $("catalogTelemetryStatus").textContent=(scanActive?"Сканирование каталога":
+      (pagination.status==="COMPLETE"?"Каталог просмотрен":(scanHasData?"Сканирование завершено":
+       (discovery.status==="STARTED"?"Запрос каталога аккаунта":"Каталог ещё не запрашивался"))))+
+      (pagePct==null?"":" · "+pagePct.toFixed(0)+"%");
+    setAcquisitionProgress("catalogTelemetryStatus","catalogTelemetryDetail","catalogTelemetryProgress","catalogTelemetryMeta",
+      scanHasData?pagePct:null,
+      "Страниц: "+pages+(pageLimit?"/"+pageLimit:"")+" · активов найдено: "+Number(pagination.asset_count||0)+
+        " · в последней странице: "+Number(pagination.last_page_asset_count||0),
+      "Статус: "+localizeStatus(pagination.stop_reason||"NOT_STARTED")+
+        " · время: "+(pagination.elapsed_seconds==null?"—":Number(pagination.elapsed_seconds).toFixed(1)+" с")+
+        (pagination.error_kind?" · ошибка: "+pagination.error_kind:""));
+    // The title and percentage remain separate; the card headline is the meaningful state.
+    $("catalogTelemetryStatus").textContent=scanActive?"Сканирование каталога":
+      (pagination.status==="COMPLETE"?"Каталог просмотрен":(scanHasData?"Сканирование завершено":"Каталог ещё не запрашивался"));
+    const total=Number(enrichment.total_candidates||0), processed=Number(enrichment.processed_candidates||0);
+    const enrichPct=total>0?Math.min(100,Number(enrichment.progress_pct??(processed/total*100))):null;
+    const enrichActive=enrichment.status==="RUNNING";
+    $("metadataTelemetryStatus").textContent=(total>0?(processed>=total?"Обработка завершена":(enrichActive?"Обогащение спецификаций":"Ожидание обработки")):"Ожидание каталога")+
+      (enrichPct==null?"":" · "+enrichPct.toFixed(0)+"%");
+    setAcquisitionProgress("metadataTelemetryStatus","metadataTelemetryDetail","metadataTelemetryProgress","metadataTelemetryMeta",
+      enrichPct,
+      "Контрактов обработано: "+processed+" / "+total+" · осталось: "+Number(enrichment.remaining_candidates??Math.max(0,total-processed))+
+        " · выполняется: "+Number(enrichment.in_flight||0)+
+        (Number(enrichment.exception_count||0)?" · исключений: "+Number(enrichment.exception_count):""),
+      "Скорость: "+(enrichment.rate_per_sec==null?"—":Number(enrichment.rate_per_sec).toFixed(2)+" контрактов/с")+
+        " · ETA: "+(enrichment.eta_seconds==null?"—":formatDuration(enrichment.eta_seconds))+
+        " · активные: "+((enrichment.in_flight_symbols||[]).join(", ")||"нет")+
+        (enrichment.last_completed_symbol?" · последний: "+enrichment.last_completed_symbol+" ("+String(enrichment.last_completed_result||"")+")":""));
+    $("calendarTelemetryStatus").textContent="Ожидание расписаний";
+    const calendar= (data.automation||{}).session_refresh_progress||{};
+    const calendarTotal=Number(calendar.total||0), calendarDone=Number(calendar.completed||0);
+    const calendarPct=calendarTotal>0?Math.min(100,Number(calendar.progress_pct??calendarDone/calendarTotal*100)):null;
+    $("calendarTelemetryStatus").textContent=(calendar.status==="RUNNING"?"Загрузка календарей":
+      (calendar.status==="COMPLETE"?"Календари обработаны":(calendarTotal>0?"Ожидание повторного обновления":"Ожидание расписаний")))+
+      (calendarPct==null?"":" · "+calendarPct.toFixed(0)+"%");
+    setAcquisitionProgress("calendarTelemetryStatus","calendarTelemetryDetail","calendarTelemetryProgress","calendarTelemetryMeta",
+      calendarPct,
+      "Расписаний: "+calendarDone+" / "+calendarTotal+" · загружено: "+Number(calendar.loaded||0)+
+        " · заблокировано: "+Number(calendar.blocked||0)+" · в работе: "+Number(calendar.in_flight||0)+
+        " · в очереди: "+Number(calendar.queued||0),
+      "Скорость: "+(calendar.rate_per_sec==null?"—":Number(calendar.rate_per_sec).toFixed(2)+" контрактов/с")+
+        " · ETA: "+(calendar.eta_seconds==null?"—":formatDuration(calendar.eta_seconds))+
+        " · сейчас: "+((calendar.current_symbols||[]).join(", ")||"нет")+
+        (calendar.last_completed_symbol?" · последний: "+calendar.last_completed_symbol+" ("+String(calendar.last_completed_result||"")+")":""));
+    const market=data.market_data||{}, connection=market.connection_diagnostics||{};
+    const subscriptions=market.subscription_diagnostics||{};
+    const bookSub=subscriptions.ORDER_BOOK||{}, tradeSub=subscriptions.INSTRUMENT_TRADES||{};
+    $("streamTelemetryStatus").textContent=localizeStatus(market.status||"NOT_STARTED")+
+      (market.connected?" · соединение активно":" · соединение не активно");
+    $("streamTelemetryDetail").textContent="Символов: "+(market.symbols||[]).length+
+      " · попыток подключения: "+Number(connection.attempts||0)+
+      " · переподключений: "+Number(connection.reconnects||0)+
+      " · время соединения: "+(connection.current_uptime_sec==null?"—":formatDuration(connection.current_uptime_sec));
+    $("streamTelemetryMeta").textContent="Стакан: "+Number(bookSub.requested||0)+"/"+Number(bookSub.expected||0)+
+      " · лента: "+Number(tradeSub.requested||0)+"/"+Number(tradeSub.expected||0)+
+      " · поколение потока: "+String(market.stream_generation??"—")+
+      " · ACK брокера: недоступен";
+    const counts=market.counts||{}, integrity=market.delivery_integrity||{};
+    const deliveryRows=[
+      ["Стакан",integrity.order_book||{},counts.order_book,counts.enqueued_order_book,counts.processed_order_book,
+        counts.stale_order_book_dropped,counts.processing_rejected_order_book,counts.processing_errors_order_book,counts.queue_saturated_order_book],
+      ["Сделки",integrity.trades||{},counts.trades,counts.enqueued_trades,counts.processed_trades,
+        counts.stale_trades_dropped,counts.processing_rejected_trades,counts.processing_errors_trades,counts.queue_saturated_trades]
+    ];
+    const deliveryBody=$("feedDeliveryTable");deliveryBody.replaceChildren();
+    for(const [name,report,received,enqueued,processed,stale,rejected,errors,saturated] of deliveryRows){
+      const row=document.createElement("tr");
+      textCell(row,name);
+      textCell(row,report.received??received??0);
+      textCell(row,report.enqueued??enqueued??0);
+      textCell(row,report.processed??processed??0);
+      textCell(row,report.pending??0);
+      textCell(row,Number(report.stale_dropped||stale||0)+Number(report.session_dropped||0)+Number(report.application_filtered||rejected||0));
+      textCell(row,report.loss_events??0,Number(report.loss_events||0)>0?"acquisition-state-bad":"acquisition-state-good");
+      textCell(row,report.processing_errors??errors??0,Number(report.processing_errors||errors||0)>0?"acquisition-state-bad":"");
+      textCell(row,report.queue_saturated??saturated??0,Number(report.queue_saturated||saturated||0)>0?"acquisition-state-warn":"");
+      deliveryBody.appendChild(row);
+    }
+    const queue=market.queue_diagnostics||{};
+    $("marketQueueDetail").textContent=Number(market.queue_depth||0)+" / "+Number(queue.capacity||0)+
+      " · пик "+Number(queue.high_watermark||0);
+    const lag=market.feed_health?.last_processed_lag_sec;
+    $("processingLagDetail").textContent=lag==null?"—":Number(lag).toFixed(3)+" с";
+    $("deliveryIntegrityDetail").textContent=localizeStatus(integrity.status||"NO_DATA");
+    const now=performance.now();
+    if(previousMarketRateSnapshot){
+      const elapsed=Math.max(.001,(now-previousMarketRateSnapshot.at)/1000);
+      const bookCount=Number(counts.processed_order_book||0), tradeCount=Number(counts.processed_trades||0);
+      $("bookEventRate").textContent=Math.max(0,(bookCount-previousMarketRateSnapshot.book)/elapsed).toFixed(2);
+      $("tradeEventRate").textContent=Math.max(0,(tradeCount-previousMarketRateSnapshot.trades)/elapsed).toFixed(2);
+    }else{$("bookEventRate").textContent="сбор…";$("tradeEventRate").textContent="сбор…";}
+    previousMarketRateSnapshot={at:now,book:Number(counts.processed_order_book||0),trades:Number(counts.processed_trades||0)};
+    const symbols=market.symbol_health||{}, symbolBody=$("feedSymbolHealthTable");symbolBody.replaceChildren();
+    const symbolNames=Object.keys(symbols).sort();
+    if(!symbolNames.length){
+      const row=document.createElement("tr"),cell=textCell(row,"Данные по контрактам ещё не получены");cell.colSpan=7;symbolBody.appendChild(row);
+    }else{
+      for(const symbol of symbolNames){
+        const health=symbols[symbol]||{}, book=health.order_book||{}, trades=health.trades||{}, subs=health.subscriptions||{};
+        const row=document.createElement("tr");
+        textCell(row,symbol);
+        textCell(row,displayAge(book),book.fresh?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,displayAge(trades),trades.fresh?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,(subs.order_book_requested?"стакан ✓":"стакан —")+" · "+(subs.trades_requested?"лента ✓":"лента —"));
+        textCell(row,book.full_snapshot_required?"Требуется":"Получен",book.full_snapshot_required?"acquisition-state-warn":"acquisition-state-good");
+        textCell(row,health.ready_for_paper?"Готов":"Ожидание",health.ready_for_paper?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,(health.readiness_reasons||[]).map(localizeReason).join("; ")||"—");
+        symbolBody.appendChild(row);
+      }
+    }
+    const automation=data.automation||{}, calendarFailures=automation.session_profiles_blocked_details||[];
+    const calendarBody=$("calendarFailuresTable");calendarBody.replaceChildren();
+    if(!calendarFailures.length){
+      const row=document.createElement("tr");const cell=textCell(row,"Блокировок расписаний нет");cell.colSpan=5;calendarBody.appendChild(row);
+    }else{
+      for(const item of calendarFailures){
+        const row=document.createElement("tr"),provider=item.provider_diagnostics||{};
+        textCell(row,item.symbol);textCell(row,localizeReason(item.reason));
+        textCell(row,provider.session_count??"—");
+        textCell(row,JSON.stringify(provider.session_types||{}));
+        textCell(row,JSON.stringify(provider.interval_shapes||{}));
+        calendarBody.appendChild(row);
+      }
+    }
+    const validation=data.research?.feed_validation||{}, timeCheck=data.research?.exchange_time_validation||{};
+    $("feedQualitySummary").textContent="Проверка сообщений: получено "+Number(validation.received||0)+
+      " · принято "+Number(validation.accepted||0)+" · неверный формат "+Number(validation.malformed||0)+
+      " · неизвестный символ "+Number(validation.unexpected_symbol||0)+
+      " · дубликаты сделок "+Number(validation.duplicate_trade_id||0)+
+      " · отклонено исследовательским контуром "+Number(validation.research_rejected||0)+
+      " · контроль временных меток "+Number(timeCheck.checked||0)+
+      " · устаревшие стаканы/сделки "+Number(timeCheck.rejected_stale_order_book||0)+"/"+
+      Number(timeCheck.rejected_stale_trades||0)+" · будущие метки "+Number(timeCheck.rejected_future||0)+
+      " · невалидное время "+Number(timeCheck.rejected_missing_or_invalid||0)+".";
+    $("exchangeQualityDetail").textContent="Биржевое время: максимальный возраст стакана "+
+      Number(timeCheck.max_exchange_book_age_sec||0).toFixed(2)+" с · сделки "+
+      Number(timeCheck.max_exchange_trade_age_sec||0).toFixed(2)+" с · максимальное опережение "+
+      Number(timeCheck.max_exchange_future_skew_sec||0).toFixed(2)+" с · последняя причина отклонения "+
+      String(timeCheck.last_rejection||"нет");
+    const orderFlow=data.research?.diagnostics?.order_flow||{};
+    const rejected=orderFlow.rejected||{};
+    const topRejected=Object.entries(rejected).filter(([,v])=>Number(v)>0).sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,8);
+    $("orderFlowQualityDetail").textContent="Order Flow: событий "+Number(orderFlow.events||0)+
+      " · обработано "+Number(orderFlow.processed||0)+
+      " · причины отклонений: "+(topRejected.map(([k,v])=>k+"="+v).join(", ")||"нет данных");
+  }
+
+  function buildDiagnosticSnapshot(data){
+    const automation=data.automation||{}, research=data.research||{}, paper=data.paper||{};
+    return {
+      captured_at:new Date().toISOString(),
+      application:data.application,
+      session:data.session,
+      resource_usage:data.resource_usage,
+      finam:{
+        status:data.finam?.status,
+        jwt_available:data.finam?.jwt_available===true,
+        error:data.finam?.error||null,
+        schedule_auth:data.finam?.schedule_auth||{},
+        order_book_stream:data.finam?.order_book_stream||{}
+      },
+      contracts:data.contracts||{},
+      contract_discovery_progress:data.contract_discovery_progress||{},
+      automation:{
+        status:automation.status,
+        message:automation.message,
+        updated_at:automation.updated_at,
+        last_error:automation.last_error,
+        task_state:automation.task_state,
+        task_error:automation.task_error,
+        selected_market_symbols:automation.selected_market_symbols||[],
+        session_refresh_progress:automation.session_refresh_progress||{},
+        session_profiles_loaded:automation.session_profiles_loaded||0,
+        session_profiles_blocked:automation.session_profiles_blocked||0,
+        session_profiles_blocked_details:automation.session_profiles_blocked_details||[]
+      },
+      market_data:data.market_data||{},
+      research:{
+        unit_mapping:research.unit_mapping||{},
+        feed_validation:research.feed_validation||{},
+        exchange_time_validation:research.exchange_time_validation||{},
+        diagnostics:{
+          order_flow:research.diagnostics?.order_flow||{},
+          closed_bar_counts:research.diagnostics?.closed_bar_counts||{}
+        },
+        candidate_diagnostics:research.candidate_diagnostics||{},
+        raw_volume_observations:research.raw_volume_observations||{}
+      },
+      paper:{
+        status:paper.status,
+        worker_started:paper.worker_started,
+        execution_routed:paper.execution_routed,
+        order_submission_enabled:paper.order_submission_enabled,
+        auto_start:paper.auto_start||{},
+        readiness:paper.readiness||{},
+        ledger_audit:paper.ledger_audit||{}
+      },
+      diagnostic_journal:data.diagnostic_journal||{},
+      operational_logs:data.operational_logs||{}
+    };
+  }
+  async function copyDiagnosticSnapshot(){
+    if(!latestStatusSnapshot)return;
+    const payload=JSON.stringify(buildDiagnosticSnapshot(latestStatusSnapshot),null,2);
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        await navigator.clipboard.writeText(payload);
+      }else{
+        const area=document.createElement("textarea");
+        area.value=payload;area.setAttribute("readonly","");area.style.position="fixed";
+        area.style.opacity="0";document.body.appendChild(area);area.select();
+        const copied=document.execCommand("copy");area.remove();
+        if(!copied)throw new Error("COPY_NOT_AVAILABLE");
+      }
+      $("diagnosticSnapshotStatus").textContent="Диагностика скопирована · "+new Date().toLocaleTimeString("ru-RU");
+    }catch(error){
+      $("diagnosticSnapshotStatus").textContent="Не удалось скопировать: выделите данные из консоли браузера или пришлите логи.";
+    }
+  }
+
   function render(data) {
+    renderAcquisitionDiagnostics(data);
     renderDiscoveryProgress(data);
     const finam = data.finam || {};
     const market = data.market_data || {};
@@ -1216,6 +1552,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       $("systemMessage").textContent = "Действие не выполнено: " + localizeDiagnostic(error);
     } finally { actionsBusy.delete(id); await refresh(); }
   }
+  $("copyDiagnosticSnapshot").addEventListener("click",copyDiagnosticSnapshot);
   $("stopPaper").addEventListener("click",()=>action("stopPaper","/api/v1/futures/paper/stop"));
   $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
   $("stopSoak").addEventListener("click",()=>action("stopSoak","/api/v1/futures/paper/soak/stop"));

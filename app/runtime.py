@@ -682,6 +682,11 @@ class FuturesRuntime:
             self._automatic_data_state.update({
                 "session_profiles_loaded": 0,
                 "session_profiles_blocked": len(requested),
+                "session_refresh_progress": {
+                    "status": "FAILED", "total": len(requested), "completed": 0,
+                    "loaded": 0, "blocked": len(requested), "progress_pct": 0,
+                    "reason": "FINAM_SCHEDULE_API_UNAVAILABLE",
+                },
             })
             logger.warning(
                 "[FUTURES AUTO SESSIONS] Finam schedule API unavailable; "
@@ -690,30 +695,134 @@ class FuturesRuntime:
             return result
 
         semaphore = asyncio.Semaphore(4)
+        progress_started_monotonic = time.monotonic()
+        progress_started_at = datetime.now(timezone.utc).isoformat()
+        progress_lock = asyncio.Lock()
+        active_symbols: set[str] = set()
+        recent_results: list[dict[str, str]] = []
+        completed_count = 0
+        loaded_count = 0
+        blocked_count = 0
+        calendar_progress: dict[str, Any] = {
+            "status": "RUNNING",
+            "started_at": progress_started_at,
+            "updated_at": progress_started_at,
+            "finished_at": None,
+            "total": len(requested),
+            "completed": 0,
+            "loaded": 0,
+            "blocked": 0,
+            "in_flight": 0,
+            "queued": len(requested),
+            "progress_pct": 0,
+            "concurrency": 4,
+            "current_symbols": [],
+            "last_completed_symbol": None,
+            "last_completed_result": None,
+            "recent_results": [],
+            "elapsed_seconds": 0.0,
+            "rate_per_sec": 0.0,
+            "eta_seconds": None,
+        }
+        self._automatic_data_state.update({
+            "status": "REFRESHING_SESSION_CALENDARS",
+            "message": f"Finam: загрузка торговых календарей 0/{len(requested)}.",
+            "session_refresh_progress": dict(calendar_progress),
+            "updated_at": progress_started_at,
+        })
+
+        async def publish_calendar_progress(symbol: str, *, started: bool, outcome: Any = None):
+            nonlocal completed_count, loaded_count, blocked_count
+            async with progress_lock:
+                result_label = None
+                if started:
+                    active_symbols.add(symbol)
+                else:
+                    active_symbols.discard(symbol)
+                    completed_count += 1
+                    is_loaded = (
+                        isinstance(outcome, tuple)
+                        and len(outcome) >= 2
+                        and outcome[1] is not None
+                    )
+                    if is_loaded:
+                        loaded_count += 1
+                        result_label = "LOADED"
+                    else:
+                        blocked_count += 1
+                        result_label = (
+                            str(outcome[2]) if isinstance(outcome, tuple) and len(outcome) > 2
+                            else type(outcome).__name__ if isinstance(outcome, BaseException)
+                            else "FINAM_SCHEDULE_UNAVAILABLE"
+                        )
+                    recent_results.append({
+                        "symbol": symbol, "result": result_label,
+                    })
+                    del recent_results[:-12]
+                elapsed = max(0.001, time.monotonic() - progress_started_monotonic)
+                remaining = max(0, len(requested) - completed_count)
+                rate = completed_count / elapsed
+                calendar_progress.update(
+                    status="RUNNING",
+                    updated_at=datetime.now(timezone.utc).isoformat(),
+                    completed=completed_count,
+                    loaded=loaded_count,
+                    blocked=blocked_count,
+                    in_flight=len(active_symbols),
+                    queued=remaining - len(active_symbols),
+                    progress_pct=int(completed_count * 100 / max(1, len(requested))),
+                    current_symbols=sorted(active_symbols)[:8],
+                    recent_results=list(recent_results),
+                    elapsed_seconds=round(elapsed, 3),
+                    rate_per_sec=round(rate, 2),
+                    eta_seconds=round(remaining / rate, 1) if rate > 0 else None,
+                )
+                if not started:
+                    calendar_progress["last_completed_symbol"] = symbol
+                    calendar_progress["last_completed_result"] = result_label
+                progress_message = (
+                    f"Finam: торговые календари {completed_count}/{len(requested)} "
+                    f"· загружено {loaded_count} · заблокировано {blocked_count}."
+                )
+                self._automatic_data_state.update({
+                    "status": "REFRESHING_SESSION_CALENDARS",
+                    "message": progress_message,
+                    "session_refresh_progress": dict(calendar_progress),
+                    "updated_at": calendar_progress["updated_at"],
+                })
 
         async def fetch_one(symbol: str):
             async with semaphore:
-                payload = await get_schedule(symbol)
-            if not isinstance(payload, Mapping):
-                return (
-                    symbol, None, "FINAM_SCHEDULE_UNAVAILABLE",
-                    {"payload_type": type(payload).__name__},
-                )
-            provider_diagnostics = finam_schedule_diagnostics(payload)
-            reported_symbol = str(payload.get("symbol") or "").strip().upper()
-            if reported_symbol != symbol:
-                return (
-                    symbol, None, "FINAM_SCHEDULE_SYMBOL_MISMATCH",
-                    provider_diagnostics,
-                )
-            try:
-                profile = finam_schedule_to_calendar_profile(payload)
-            except (TypeError, ValueError, OverflowError) as exc:
-                return (
-                    symbol, None, str(exc) or "FINAM_SCHEDULE_INVALID",
-                    provider_diagnostics,
-                )
-            return symbol, profile, None, provider_diagnostics
+                await publish_calendar_progress(symbol, started=True)
+                outcome = None
+                try:
+                    payload = await get_schedule(symbol)
+                    if not isinstance(payload, Mapping):
+                        outcome = (
+                            symbol, None, "FINAM_SCHEDULE_UNAVAILABLE",
+                            {"payload_type": type(payload).__name__},
+                        )
+                        return outcome
+                    provider_diagnostics = finam_schedule_diagnostics(payload)
+                    reported_symbol = str(payload.get("symbol") or "").strip().upper()
+                    if reported_symbol != symbol:
+                        outcome = (
+                            symbol, None, "FINAM_SCHEDULE_SYMBOL_MISMATCH",
+                            provider_diagnostics,
+                        )
+                        return outcome
+                    try:
+                        profile = finam_schedule_to_calendar_profile(payload)
+                    except (TypeError, ValueError, OverflowError) as exc:
+                        outcome = (
+                            symbol, None, str(exc) or "FINAM_SCHEDULE_INVALID",
+                            provider_diagnostics,
+                        )
+                        return outcome
+                    outcome = (symbol, profile, None, provider_diagnostics)
+                    return outcome
+                finally:
+                    await publish_calendar_progress(symbol, started=False, outcome=outcome)
 
         outcomes = await asyncio.gather(
             *(fetch_one(symbol) for symbol in requested),
@@ -761,7 +870,29 @@ class FuturesRuntime:
 
         self._session_calendars = profiles
         self._session_calendar = FuturesSessionCalendar(profiles)
+        calendar_elapsed = round(
+            max(0.0, time.monotonic() - progress_started_monotonic), 3
+        )
+        calendar_progress.update(
+            status="COMPLETE",
+            completed=len(requested),
+            loaded=loaded,
+            blocked=len(blocked),
+            queued=0,
+            in_flight=0,
+            progress_pct=100,
+            elapsed_seconds=calendar_elapsed,
+            rate_per_sec=round(len(requested) / max(0.001, calendar_elapsed), 2),
+            eta_seconds=0.0,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+            blocked_symbols=[
+                {"symbol": item["symbol"], "reason": item["reason"]}
+                for item in blocked[:20]
+            ],
+        )
         self._automatic_data_state.update({
+            "session_refresh_progress": dict(calendar_progress),
             "session_profiles_loaded": loaded,
             "session_profiles_blocked": len(blocked),
             "session_profiles_excluded_types": dict(sorted(excluded_session_types.items())),

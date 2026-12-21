@@ -120,3 +120,20 @@ def test_console_handles_missing_feed_age_and_displays_session_state():
     assert 'CLOSED:"Торговая сессия закрыта"' in template
     assert "session_next_open_at" in template
     assert "следующее открытие:" in template
+
+def test_console_exposes_live_data_acquisition_telemetry_and_copyable_snapshot():
+    template = _template()
+    assert 'id="acquisitionDiagnostics"' in template
+    assert 'id="catalogTelemetryProgress"' in template
+    assert 'id="metadataTelemetryProgress"' in template
+    assert 'id="calendarTelemetryProgress"' in template
+    assert 'id="streamTelemetryStatus"' in template
+    assert 'id="feedDeliveryTable"' in template
+    assert 'id="feedSymbolHealthTable"' in template
+    assert 'id="calendarFailuresTable"' in template
+    assert 'id="copyDiagnosticSnapshot"' in template
+    assert "buildDiagnosticSnapshot" in template
+    assert "session_refresh_progress" in template
+    assert "connection_diagnostics" in template
+    assert "ACK брокера: недоступен" in template
+    assert "execution_routed" in template

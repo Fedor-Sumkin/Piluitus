@@ -231,9 +231,18 @@ class FinamAssetMetadataMixin:
         seen_cursors: set[str] = set()
         seen_symbols: set[str] = set()
         assets: list[dict[str, Any]] = []
+        scan_started_monotonic = time.monotonic()
+        scan_started_at = datetime.now(timezone.utc).isoformat()
         scan_diagnostics: dict[str, Any] = {
+            "status": "RUNNING",
+            "started_at": scan_started_at,
+            "updated_at": scan_started_at,
+            "finished_at": None,
+            "elapsed_seconds": 0.0,
+            "current_page": 0,
             "pages_scanned": 0,
             "asset_count": 0,
+            "last_page_asset_count": 0,
             "page_limit": page_limit,
             "pagination_truncated": False,
             "complete": False,
@@ -242,6 +251,10 @@ class FinamAssetMetadataMixin:
             "error_kind": None,
         }
         self._finam_all_assets_diagnostics = scan_diagnostics
+        active_discovery = getattr(self, "_futures_contract_discovery_diagnostics", None)
+        if isinstance(active_discovery, dict):
+            # Publish the live diagnostics object so the status API can report each page.
+            active_discovery["catalog_pagination"] = scan_diagnostics
         logger.info(
             "Finam AllAssets scan started: only_active=%s page_limit=%d.",
             bool(only_active), page_limit,
@@ -250,6 +263,11 @@ class FinamAssetMetadataMixin:
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
                 for page_number in range(page_limit):
+                    scan_diagnostics.update(
+                        current_page=page_number + 1,
+                        updated_at=datetime.now(timezone.utc).isoformat(),
+                        elapsed_seconds=round(time.monotonic() - scan_started_monotonic, 3),
+                    )
                     # A pagination cursor belongs to the scan that produced it. Never
                     # continue a catalog with a rotated JWT, even if the new session
                     # can access the same endpoint.
@@ -327,7 +345,13 @@ class FinamAssetMetadataMixin:
                             if identity and identity not in seen_symbols:
                                 seen_symbols.add(identity)
                                 assets.append(dict(item))
-                        scan_diagnostics["asset_count"] = len(assets)
+                        scan_diagnostics.update(
+                            status="RUNNING",
+                            asset_count=len(assets),
+                            last_page_asset_count=len(rows),
+                            updated_at=datetime.now(timezone.utc).isoformat(),
+                            elapsed_seconds=round(time.monotonic() - scan_started_monotonic, 3),
+                        )
                         if (
                             scan_diagnostics["pages_scanned"] == 1
                             or scan_diagnostics["pages_scanned"] % 10 == 0
@@ -411,8 +435,15 @@ class FinamAssetMetadataMixin:
             )
         if not scan_diagnostics["complete"] and scan_diagnostics["stop_reason"] == "NOT_STARTED":
             scan_diagnostics["stop_reason"] = "SCAN_INCOMPLETE"
-        scan_diagnostics["pagination_truncated"] = not scan_diagnostics["complete"]
-        scan_diagnostics["asset_count"] = len(assets)
+        scan_diagnostics.update(
+            status="COMPLETE" if scan_diagnostics["complete"] else "INCOMPLETE",
+            pagination_truncated=not scan_diagnostics["complete"],
+            asset_count=len(assets),
+            current_page=0,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+            elapsed_seconds=round(time.monotonic() - scan_started_monotonic, 3),
+        )
 
         logger.info(
             "Finam AllAssets scan finished: status=%s assets=%d pages=%d/%d "
@@ -793,11 +824,32 @@ class FinamAssetMetadataMixin:
 
         total_candidates = len(futures)
         processed_candidates = 0
+        enrichment_started_monotonic = time.monotonic()
+        enrichment_started_at = datetime.now(timezone.utc).isoformat()
+        active_symbols: set[str] = set()
+        recent_completions: list[dict[str, str]] = []
+        enrichment_exceptions = 0
         progress_lock = asyncio.Lock()
+        diagnostics["status"] = "ENRICHING_METADATA"
         diagnostics["metadata_enrichment"] = {
+            "status": "RUNNING" if total_candidates else "COMPLETE",
+            "started_at": enrichment_started_at,
+            "updated_at": enrichment_started_at,
+            "finished_at": None,
+            "elapsed_seconds": 0.0,
+            "rate_per_sec": 0.0,
+            "eta_seconds": 0.0 if total_candidates == 0 else None,
+            "concurrency": 4,
             "total_candidates": total_candidates,
             "processed_candidates": 0,
             "remaining_candidates": total_candidates,
+            "in_flight": 0,
+            "in_flight_symbols": [],
+            "last_started_symbol": None,
+            "last_completed_symbol": None,
+            "last_completed_result": None,
+            "recent_completions": [],
+            "exception_count": 0,
             "progress_pct": 0,
         }
         logger.info(
@@ -806,17 +858,52 @@ class FinamAssetMetadataMixin:
         )
 
         async def enrich_with_progress(symbol: str, item: dict[str, Any]):
-            nonlocal processed_candidates
+            nonlocal processed_candidates, enrichment_exceptions
+            completion_result = "ERROR"
+            async with progress_lock:
+                active_symbols.add(symbol)
+                state = diagnostics["metadata_enrichment"]
+                state.update(
+                    in_flight=len(active_symbols),
+                    in_flight_symbols=sorted(active_symbols)[:8],
+                    last_started_symbol=symbol,
+                    updated_at=datetime.now(timezone.utc).isoformat(),
+                )
             try:
-                return await enrich(symbol, item)
+                outcome = await enrich(symbol, item)
+                completion_result = "NORMALIZED" if outcome[0] is not None else "SKIPPED"
+                return outcome
+            except Exception:
+                enrichment_exceptions += 1
+                raise
             finally:
                 async with progress_lock:
+                    active_symbols.discard(symbol)
                     processed_candidates += 1
+                    elapsed = max(0.001, time.monotonic() - enrichment_started_monotonic)
                     progress_pct = int(processed_candidates * 100 / max(1, total_candidates))
-                    diagnostics["metadata_enrichment"].update(
+                    recent_completions.append({
+                        "symbol": symbol, "result": completion_result,
+                    })
+                    del recent_completions[:-8]
+                    state = diagnostics["metadata_enrichment"]
+                    state.update(
                         processed_candidates=processed_candidates,
                         remaining_candidates=total_candidates - processed_candidates,
                         progress_pct=progress_pct,
+                        in_flight=len(active_symbols),
+                        in_flight_symbols=sorted(active_symbols)[:8],
+                        last_completed_symbol=symbol,
+                        last_completed_result=completion_result,
+                        recent_completions=list(recent_completions),
+                        exception_count=enrichment_exceptions,
+                        elapsed_seconds=round(elapsed, 3),
+                        rate_per_sec=round(processed_candidates / elapsed, 2),
+                        eta_seconds=round(
+                            max(0, total_candidates - processed_candidates)
+                            / max(0.001, processed_candidates / elapsed), 1
+                        ) if processed_candidates else None,
+                        updated_at=datetime.now(timezone.utc).isoformat(),
                     )
                     if (
                         processed_candidates == 1
@@ -824,13 +911,27 @@ class FinamAssetMetadataMixin:
                         or processed_candidates == total_candidates
                     ):
                         logger.info(
-                            "[FUTURES DISCOVERY] metadata enrichment progress=%d/%d (%d%%).",
+                            "[FUTURES DISCOVERY] metadata enrichment progress=%d/%d (%d%%), "
+                            "in_flight=%d, rate=%.2f contracts/sec.",
                             processed_candidates, total_candidates, progress_pct,
+                            len(active_symbols), state["rate_per_sec"],
                         )
 
         results = await asyncio.gather(
             *(enrich_with_progress(symbol, item) for symbol, item in futures),
             return_exceptions=True,
+        )
+        enrichment_elapsed = round(
+            max(0.0, time.monotonic() - enrichment_started_monotonic), 3
+        )
+        diagnostics["metadata_enrichment"].update(
+            status="COMPLETE",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+            elapsed_seconds=enrichment_elapsed,
+            in_flight=0,
+            in_flight_symbols=[],
+            remaining_candidates=max(0, total_candidates - processed_candidates),
         )
         specs: list[Any] = []
         skipped: dict[str, int] = {}

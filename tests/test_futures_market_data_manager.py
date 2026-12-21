@@ -1470,3 +1470,15 @@ def test_symbol_readiness_stays_blocked_until_full_order_book_snapshot():
         for item in manager.symbols
     )
     assert recovered["ready_for_paper"] is True
+
+def test_market_status_exposes_websocket_connection_attempts_and_uptime():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._connection_attempts = 4
+    manager._connected = True
+    manager._connection_started_monotonic = time.monotonic() - 3.0
+    diagnostics = manager.status()["connection_diagnostics"]
+    assert diagnostics["attempts"] == 4
+    assert diagnostics["reconnects"] == 3
+    assert diagnostics["current_uptime_sec"] >= 3.0
+    assert diagnostics["connected_since_elapsed_sec"] >= 3.0
+    assert diagnostics["last_disconnect_age_sec"] is None

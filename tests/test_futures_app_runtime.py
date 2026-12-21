@@ -2603,3 +2603,54 @@ def test_provisional_raw_units_still_cannot_be_promoted_to_contracts():
     accepted, rejected = validate_order_flow_units(raw, allow_provisional_research=False)
     assert accepted == {}
     assert rejected
+
+def test_calendar_refresh_publishes_incremental_progress_during_finam_requests():
+    class SlowScheduleBroker:
+        def __init__(self):
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def get_asset_schedule(self, symbol: str):
+            self.started.set()
+            await self.release.wait()
+            return {
+                "symbol": symbol,
+                "sessions": [{
+                    "type": "TRADE",
+                    "interval": {
+                        "start_time": "2026-12-15T10:00:00+03:00",
+                        "end_time": "2026-12-15T18:50:00+03:00",
+                    },
+                }],
+            }
+
+    runtime = FuturesRuntime(finam_token="test-token")
+    runtime._connected = True
+    broker = SlowScheduleBroker()
+    runtime.broker = broker
+
+    async def scenario():
+        task = asyncio.create_task(runtime._refresh_finam_session_calendars(
+            ("RIH7@RTSX", "SIH7@RTSX")
+        ))
+        await asyncio.wait_for(broker.started.wait(), timeout=1.0)
+        await asyncio.sleep(0)
+        progress = runtime.status()["automation"]["session_refresh_progress"]
+        assert progress["status"] == "RUNNING"
+        assert progress["total"] == 2
+        assert progress["completed"] == 0
+        assert progress["in_flight"] >= 1
+        assert progress["queued"] <= 1
+
+        broker.release.set()
+        result = await task
+        final_progress = runtime.status()["automation"]["session_refresh_progress"]
+        assert result["loaded"] == 2
+        assert final_progress["status"] == "COMPLETE"
+        assert final_progress["completed"] == 2
+        assert final_progress["loaded"] == 2
+        assert final_progress["blocked"] == 0
+        assert final_progress["progress_pct"] == 100
+        assert final_progress["eta_seconds"] == 0.0
+
+    asyncio.run(scenario())

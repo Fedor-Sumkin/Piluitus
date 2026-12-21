@@ -140,6 +140,10 @@ class FuturesMarketDataManager:
         self._consumer_task: asyncio.Task | None = None
         self._status = "NOT_STARTED"
         self._error: str | None = None
+        self._connection_attempts = 0
+        self._connection_started_monotonic: float | None = None
+        self._connected_duration_total_sec = 0.0
+        self._last_disconnect_monotonic: float | None = None
         self._counts = {
             "order_book": 0, "trades": 0, "rejected": 0,
             "malformed_json": 0, "malformed_envelope": 0,
@@ -192,6 +196,10 @@ class FuturesMarketDataManager:
         self._disconnect_invalidated = False
         self._drain_queue()
         self._error = None
+        self._connection_attempts = 0
+        self._connection_started_monotonic = None
+        self._connected_duration_total_sec = 0.0
+        self._last_disconnect_monotonic = None
         self._counts = {
             "order_book": 0, "trades": 0, "rejected": 0,
             "malformed_json": 0, "malformed_envelope": 0,
@@ -368,6 +376,13 @@ class FuturesMarketDataManager:
     async def _notify_disconnect(self) -> None:
         # The disconnect transition owns transport health, even when invoked
         # directly by shutdown/recovery code rather than the stream exception path.
+        disconnected_at = time.monotonic()
+        if self._connection_started_monotonic is not None:
+            self._connected_duration_total_sec += max(
+                0.0, disconnected_at - self._connection_started_monotonic
+            )
+            self._connection_started_monotonic = None
+            self._last_disconnect_monotonic = disconnected_at
         self._connected = False
         # The exception path and task-finally path both call this method.
         # Invalidate/drain a stream generation only once; a later successful
@@ -428,6 +443,7 @@ class FuturesMarketDataManager:
         try:
             while not self._stop.is_set():
                 connection_started_at: float | None = None
+                self._connection_attempts += 1
                 try:
                     # Do not present prior-socket sends as current during reconnect.
                     self._reset_subscription_diagnostics()
@@ -488,6 +504,7 @@ class FuturesMarketDataManager:
                         self._error = None
                         self._status = "RUNNING"
                         connection_started_at = time.monotonic()
+                        self._connection_started_monotonic = connection_started_at
                         logger.info("[FUTURES WS] active symbols=%d", len(self.symbols))
                         while not self._stop.is_set():
                             await self._resubscribe_invalidated_order_books(ws)
@@ -745,6 +762,13 @@ class FuturesMarketDataManager:
         book_health = feed_state("order_book", self.max_book_age_sec)
         trade_health = feed_state("trades", self.max_trade_age_sec)
         queue_depth = self.queue.qsize()
+        connection_uptime = self._connected_duration_total_sec
+        if self._connection_started_monotonic is not None:
+            connection_uptime += max(0.0, now - self._connection_started_monotonic)
+        last_disconnect_age = (
+            max(0.0, now - self._last_disconnect_monotonic)
+            if self._last_disconnect_monotonic is not None else None
+        )
         ready_reasons = []
         if not self._connected:
             ready_reasons.append("MARKET_DATA_DISCONNECTED")
@@ -906,6 +930,19 @@ class FuturesMarketDataManager:
             ready_reasons.append("CONTRACT_MARKET_DATA_NOT_READY")
         return {
             "status": self._status, "connected": self._connected,
+            "connection_diagnostics": {
+                "attempts": self._connection_attempts,
+                "reconnects": max(0, self._connection_attempts - 1),
+                "current_uptime_sec": round(connection_uptime, 3),
+                "last_disconnect_age_sec": (
+                    round(last_disconnect_age, 3) if last_disconnect_age is not None else None
+                ),
+                "connected_since_elapsed_sec": (
+                    round(max(0.0, now - self._connection_started_monotonic), 3)
+                    if self._connected and self._connection_started_monotonic is not None
+                    else None
+                ),
+            },
             "symbols": list(self.symbols),
             "symbol_health": symbol_health,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
