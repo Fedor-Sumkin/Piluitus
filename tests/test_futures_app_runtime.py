@@ -893,6 +893,8 @@ def test_duplicate_provider_trade_is_not_counted_as_malformed_feed_data() -> Non
             "price_tick": "10",
         }
     })
+    captured_volume_samples = []
+    runtime.volume_diagnostics.record = lambda event: captured_volume_samples.append(dict(event))
     event = {
         "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7",
         "symbol": "RIH7@RTSX", "price": "100", "size": "1",
@@ -901,8 +903,11 @@ def test_duplicate_provider_trade_is_not_counted_as_malformed_feed_data() -> Non
         "received_monotonic": time.monotonic(),
     }
     assert runtime._on_market_event(event) is True
+    assert len(captured_volume_samples) == 1
     duplicate = {**event, "received_monotonic": event["received_monotonic"] + 0.01}
     assert runtime._on_market_event(duplicate) is False
+    assert len(captured_volume_samples) == 1
+    assert captured_volume_samples[0]["trade_id"] == "same-provider-trade"
     counters = runtime.status()["research"]["feed_validation"]
     assert counters["malformed"] == 0
     assert counters["duplicate_trade_id"] == 1

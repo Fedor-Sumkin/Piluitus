@@ -1709,10 +1709,10 @@ class FuturesRuntime:
                 self._invalidate_rejected_order_book(event, "REJECTED_STALE_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_STALE_EXCHANGE_TIMESTAMP")
 
-        # Preserve the raw Finam scale before Research applies any provisional or
-        # verified multiplier. Calibration never consumes transformed quantities.
-        self.volume_diagnostics.record(event)
-
+        # Research validates IDs and event ordering but does not mutate the raw event.
+        # Keep raw samples for malformed/order-flow-rejected observations so they remain
+        # diagnosable, but do not count a duplicate provider trade as a new independent
+        # calibration observation.
         research_event = event
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
@@ -1724,6 +1724,8 @@ class FuturesRuntime:
                     self.research, "last_ingest_rejection_reason", None
                 )
                 rejection_reason = str(rejection_reason or "UNSPECIFIED_RESEARCH_REJECTION")[:160]
+                if rejection_reason != "DUPLICATE_TRADE_ID":
+                    self.volume_diagnostics.record(event)
                 event["_research_rejection_reason"] = rejection_reason
                 if rejection_reason == "DUPLICATE_TRADE_ID":
                     self._feed_validation["duplicate_trade_id"] += 1
@@ -1741,6 +1743,7 @@ class FuturesRuntime:
                 # invalidates shadow state; resetting the upstream chain here
                 # creates needless unsubscribe/resubscribe loops and stalls books.
                 return finish("REJECTED_RESEARCH_VALIDATION")
+        self.volume_diagnostics.record(event)
         self._feed_validation["accepted"] += 1
         if observation is not None:
             self.diagnostics.record(observation)
