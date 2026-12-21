@@ -129,14 +129,20 @@ def test_research_journal_aggregates_rejected_events_without_raw_payload(tmp_pat
             "bid_levels": [[100, number + 1]],
             "_diagnostic_rejection_reason": "MALFORMED_EVENT:access_token=must-not-be-stored",
         }, "REJECTED_RESEARCH_VALIDATION")
+    journal.record_market_event({
+        "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+        "timestamp": "2026-12-16T07:00:00Z",
+        "bid_levels": [[100, 1]],
+        "_diagnostic_rejection_reason": "INVALID_PROVIDER_BOOK:CROSSED_BBO",
+    }, "REJECTED_ORDER_FLOW")
     status = journal.close(timeout_sec=5)
-    assert status["counts"]["market_events_nonaccepted"] == 12
+    assert status["counts"]["market_events_nonaccepted"] == 13
     assert status["event_processing_ms"]["p50"] == 2.5
     with sqlite3.connect(journal._shard_path(1)) as connection:
         rows = connection.execute(
             "SELECT symbol,event_type,outcome,payload_json FROM market_events"
         ).fetchall()
-    assert sum(json.loads(row[3])["sample_count"] for row in rows) == 12
+    assert sum(json.loads(row[3])["sample_count"] for row in rows) == 13
     summaries = {}
     for row in rows:
         payload = json.loads(row[3])
@@ -152,6 +158,10 @@ def test_research_journal_aggregates_rejected_events_without_raw_payload(tmp_pat
     assert summaries["REJECTED_RESEARCH_VALIDATION"] == {
         "samples": 2,
         "reasons": {"MALFORMED_EVENT": 2},
+    }
+    assert summaries["REJECTED_ORDER_FLOW"] == {
+        "samples": 1,
+        "reasons": {"INVALID_PROVIDER_BOOK:CROSSED_BBO": 1},
     }
     assert all("bid_levels" not in row[3] for row in rows)
     assert all("access_token" not in row[3] and "must-not-be-stored" not in row[3] for row in rows)
