@@ -9,6 +9,7 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
+from math import isfinite
 from pathlib import Path
 import re
 import sqlite3
@@ -256,25 +257,32 @@ def _research_database(path: Path) -> dict[str, Any]:
                             "max": max(numeric),
                             "last": numeric[-1],
                             "aggregate_rows": 0,
-                            "sum": 0.0,
-                            "count": 0,
+                            "_mean_sum": 0.0,
+                            "_mean_count": 0,
+                            "_mean_complete": True,
                         },
                     )
                     target["min"] = min(float(target["min"]), min(numeric))
                     target["max"] = max(float(target["max"]), max(numeric))
                     target["last"] = float(raw_range.get("last", numeric[-1]))
                     target["aggregate_rows"] = int(target["aggregate_rows"]) + 1
-                    if has_mean:
-                        target["sum"] = float(target["sum"]) + metric_sum
-                        target["count"] = int(target["count"]) + metric_count
+                    has_mean = has_mean and isfinite(metric_sum)
+                    if has_mean and target["_mean_complete"]:
+                        target["_mean_sum"] = float(target["_mean_sum"]) + metric_sum
+                        target["_mean_count"] = int(target["_mean_count"]) + metric_count
                     else:
-                        # Old snapshots only stored min/max/last. Preserve their
-                        # diagnostics but do not claim a statistically valid mean.
-                        target.pop("sum", None)
-                        target.pop("count", None)
+                        # If any aggregate row comes from an older schema without
+                        # sum/count, do not report a misleading partial mean.
+                        target["_mean_complete"] = False
                 for target in metric_ranges.values():
-                    if target.get("count", 0):
-                        target["mean"] = float(target["sum"]) / int(target["count"])
+                    if target.get("_mean_complete") and target.get("_mean_count", 0):
+                        target["mean"] = (
+                            float(target["_mean_sum"]) / int(target["_mean_count"])
+                        )
+                        target["mean_sample_count"] = int(target["_mean_count"])
+                    target.pop("_mean_sum", None)
+                    target.pop("_mean_count", None)
+                    target.pop("_mean_complete", None)
 
             def top(counter: Counter[str]) -> list[dict[str, Any]]:
                 return [
