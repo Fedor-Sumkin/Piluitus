@@ -374,8 +374,8 @@ class FuturesRuntime:
             "max_socket_ingress_age_sec": {"order_book": None, "trades": None},
             "socket_ingress_age_samples": {"order_book": 0, "trades": 0},
             "socket_ingress_age_buckets": {
-                "order_book": {"0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
-                "trades": {"0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+                "order_book": {"FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+                "trades": {"FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
             },
             "event_age_buckets": {
                 "order_book": {
@@ -1490,17 +1490,19 @@ class FuturesRuntime:
             try:
                 event_at = _event_datetime(timestamp_value)
                 event_age_sec = (datetime.now(timezone.utc) - event_at).total_seconds()
-                received_at_value = event.get("received_at_utc")
-                if received_at_value not in (None, ""):
-                    received_at = _event_datetime(received_at_value)
-                    socket_ingress_age_sec = (received_at - event_at).total_seconds()
-                else:
-                    socket_ingress_age_sec = None
             except (TypeError, ValueError, ArithmeticError, OverflowError):
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "INVALID_EXCHANGE_TIMESTAMP"
                 self._invalidate_rejected_order_book(event, "REJECTED_INVALID_EXCHANGE_TIMESTAMP")
                 return finish("REJECTED_INVALID_EXCHANGE_TIMESTAMP")
+
+            received_at_value = event.get("received_at_utc")
+            if received_at_value not in (None, ""):
+                try:
+                    received_at = _event_datetime(received_at_value)
+                    socket_ingress_age_sec = (received_at - event_at).total_seconds()
+                except (TypeError, ValueError, ArithmeticError, OverflowError):
+                    socket_ingress_age_sec = None
 
             self._exchange_time_validation["checked"] += 1
             self._exchange_time_validation["last_event_age_sec"] = round(event_age_sec, 3)
@@ -1516,6 +1518,7 @@ class FuturesRuntime:
                     max(float(prior_ingress_max or 0.0), ingress_age), 3
                 )
                 ingress_bucket = (
+                    "FUTURE" if ingress_age < 0 else
                     "0_TO_1_SEC" if ingress_age <= 1 else
                     "1_TO_3_SEC" if ingress_age <= 3 else
                     "3_TO_10_SEC" if ingress_age <= 10 else
