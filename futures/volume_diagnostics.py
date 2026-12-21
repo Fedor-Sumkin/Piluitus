@@ -7,7 +7,7 @@ not input to Research, risk, sizing, or PAPER execution.
 from __future__ import annotations
 
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from threading import Lock
 import json
@@ -433,16 +433,50 @@ class FuturesFeedVolumeDiagnostics:
                     suffix.reverse()
                     return suffix, False
 
-                book_samples, book_tail_missing_ingress = current_ingress_samples(book)
-                trade_samples, trade_tail_missing_ingress = current_ingress_samples(trade)
-                book_with_ingress = sum(
-                    bool(item.get("received_at_utc")) for item in book_samples
+                book_candidate_samples, book_tail_missing_ingress = current_ingress_samples(book)
+                trade_candidate_samples, trade_tail_missing_ingress = current_ingress_samples(trade)
+
+                def ingress_time(item: Mapping[str, Any]) -> datetime | None:
+                    raw_timestamp = item.get("received_at_utc")
+                    if not raw_timestamp:
+                        return None
+                    try:
+                        parsed = datetime.fromisoformat(str(raw_timestamp).replace("Z", "+00:00"))
+                    except (TypeError, ValueError):
+                        return None
+                    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+                book_timed = [
+                    (item, timestamp)
+                    for item in book_candidate_samples
+                    if (timestamp := ingress_time(item)) is not None
+                ]
+                trade_timed = [
+                    (item, timestamp)
+                    for item in trade_candidate_samples
+                    if (timestamp := ingress_time(item)) is not None
+                ]
+                candidate_times = [timestamp for _, timestamp in (*book_timed, *trade_timed)]
+                selection_end = max(candidate_times) if candidate_times else None
+                selection_start = (
+                    selection_end - timedelta(seconds=self.MAX_CAPTURE_WINDOW_SECONDS)
+                    if selection_end is not None else None
                 )
-                trade_with_ingress = sum(
-                    bool(item.get("received_at_utc")) for item in trade_samples
-                )
-                book_without_ingress = len(book_samples) - book_with_ingress
-                trade_without_ingress = len(trade_samples) - trade_with_ingress
+                # Keep only the newest common socket-ingress window. This allows a
+                # long-running capture to become reviewable without widening the
+                # 60-second evidence window or reusing old observations.
+                book_samples = [
+                    item for item, timestamp in book_timed
+                    if selection_start is not None and selection_start <= timestamp <= selection_end
+                ]
+                trade_samples = [
+                    item for item, timestamp in trade_timed
+                    if selection_start is not None and selection_start <= timestamp <= selection_end
+                ]
+                book_with_ingress = len(book_samples)
+                trade_with_ingress = len(trade_samples)
+                book_without_ingress = 0
+                trade_without_ingress = 0
                 book_values = [
                     value for item in book_samples
                     if (value := self._number(item.get("quantity"))) is not None
@@ -457,17 +491,19 @@ class FuturesFeedVolumeDiagnostics:
                 trade_raw_range = {
                     "min": str(min(trade_values)), "max": str(max(trade_values))
                 } if trade_values else None
+
                 alignment_gap = None
                 capture_span = None
-                if book and trade:
-                    book_times = [
-                        datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00"))
-                        for item in book_samples if item.get("received_at_utc")
-                    ]
-                    trade_times = [
-                        datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00"))
-                        for item in trade_samples if item.get("received_at_utc")
-                    ]
+                candidate_capture_span = None
+                if candidate_times:
+                    candidate_capture_span = (
+                        max(candidate_times) - min(candidate_times)
+                    ).total_seconds()
+                if book_samples and trade_samples:
+                    book_times = [ingress_time(item) for item in book_samples]
+                    trade_times = [ingress_time(item) for item in trade_samples]
+                    book_times = [value for value in book_times if value is not None]
+                    trade_times = [value for value in trade_times if value is not None]
                     if book_times and trade_times:
                         book_start, book_end = min(book_times), max(book_times)
                         trade_start, trade_end = min(trade_times), max(trade_times)
@@ -489,8 +525,15 @@ class FuturesFeedVolumeDiagnostics:
                     review_status = "WAITING_FOR_BOTH_FEEDS"
                 elif book_tail_missing_ingress or trade_tail_missing_ingress:
                     review_status = "MISSING_SOCKET_INGRESS_TIMESTAMP"
-                elif min(len(book_samples), len(trade_samples)) < 5:
+                elif min(len(book_candidate_samples), len(trade_candidate_samples)) < 5:
                     review_status = "INSUFFICIENT_OBSERVATIONS"
+                elif min(len(book_samples), len(trade_samples)) < 5:
+                    review_status = (
+                        "CAPTURE_WINDOW_TOO_WIDE"
+                        if candidate_capture_span is not None
+                        and candidate_capture_span > self.MAX_CAPTURE_WINDOW_SECONDS
+                        else "INSUFFICIENT_OBSERVATIONS"
+                    )
                 elif (
                     book_without_ingress > 0
                     or trade_without_ingress > 0
@@ -511,6 +554,8 @@ class FuturesFeedVolumeDiagnostics:
                     "missing_feeds": missing,
                     "book_quantity_count": len(book_samples),
                     "trade_quantity_count": len(trade_samples),
+                    "book_quantity_candidate_count": len(book_candidate_samples),
+                    "trade_quantity_candidate_count": len(trade_candidate_samples),
                     "book_quantity_count_total": int(book.get("quantity_count", 0)) if book else 0,
                     "trade_quantity_count_total": int(trade.get("quantity_count", 0)) if trade else 0,
                     "book_quantity_samples_with_ingress_timestamp": book_with_ingress,
@@ -524,13 +569,27 @@ class FuturesFeedVolumeDiagnostics:
                     "capture_alignment": {
                         "status": "ALIGNED" if aligned else (
                             "NOT_ALIGNED" if alignment_gap is not None and alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS
-                            else "WINDOW_TOO_WIDE" if capture_span is not None and capture_span > self.MAX_CAPTURE_WINDOW_SECONDS
+                            else "WINDOW_TOO_WIDE" if (
+                                review_status == "CAPTURE_WINDOW_TOO_WIDE"
+                                or (capture_span is not None and capture_span > self.MAX_CAPTURE_WINDOW_SECONDS)
+                            )
                             else "UNKNOWN"
                         ),
                         "capture_window_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
                         "nearest_observation_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
                         "maximum_allowed_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                         "combined_capture_window_seconds": round(capture_span, 3) if capture_span is not None else None,
+                        "candidate_combined_capture_window_seconds": (
+                            round(candidate_capture_span, 3) if candidate_capture_span is not None else None
+                        ),
+                        "selected_window_start_utc": (
+                            selection_start.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                            if selection_start is not None else None
+                        ),
+                        "selected_window_end_utc": (
+                            selection_end.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                            if selection_end is not None else None
+                        ),
                         "maximum_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
                         "uses_socket_ingress_timestamps": True,
                         "processing_timestamps_are_not_used_for_alignment": True,
@@ -554,6 +613,9 @@ class FuturesFeedVolumeDiagnostics:
                     "maximum_combined_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
                     "timestamps_are_socket_ingress_receive_times_not_processing_times_or_exchange_event_times": True,
                     "every_quantity_sample_in_current_contiguous_window_requires_ingress_timestamp": True,
+                    "selection": "NEWEST_COMMON_SOCKET_INGRESS_WINDOW",
+                    "selection_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
+                    "selection_uses_processing_timestamps": False,
                     "legacy_untimestamped_samples_are_retained_in_lifetime_statistics_but_excluded_from_current_review": True,
                     "raw_ranges_are_not_proof_of_equivalent_units": True,
                     "automatic_unit_inference": False,

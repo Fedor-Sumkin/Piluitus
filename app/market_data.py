@@ -812,7 +812,8 @@ class FuturesMarketDataManager:
         if queue_depth > self.max_queue_depth_for_ready:
             ready_reasons.append("MARKET_DATA_QUEUE_BACKLOG")
         symbol_health = {}
-        for symbol, timestamps in self._symbol_event_monotonic.items():
+        for symbol in self.symbols:
+            timestamps = self._symbol_event_monotonic.get(symbol, {})
             book_at = timestamps.get("order_book")
             trades_at = timestamps.get("trades")
             book_age = max(0.0, now - book_at) if book_at is not None else None
@@ -901,6 +902,49 @@ class FuturesMarketDataManager:
         all_symbols_ready = bool(self.symbols) and all(
             item["ready_for_paper"] for item in symbol_health.values()
         )
+        symbols_total = len(self.symbols)
+        symbols_with_fresh_book = sum(
+            bool(item["order_book"]["fresh"]) for item in symbol_health.values()
+        )
+        symbols_with_fresh_trades = sum(
+            bool(item["trades"]["fresh"]) for item in symbol_health.values()
+        )
+        symbols_with_both_feeds_fresh = sum(
+            bool(item["order_book"]["fresh"] and item["trades"]["fresh"])
+            for item in symbol_health.values()
+        )
+        symbols_with_any_fresh_feed = sum(
+            bool(item["order_book"]["fresh"] or item["trades"]["fresh"])
+            for item in symbol_health.values()
+        )
+        symbols_ready_for_paper = sum(
+            bool(item["ready_for_paper"]) for item in symbol_health.values()
+        )
+        symbols_not_fresh = sorted(
+            symbol for symbol, item in symbol_health.items()
+            if not (item["order_book"]["fresh"] and item["trades"]["fresh"])
+        )
+        symbols_not_ready = sorted(
+            symbol for symbol, item in symbol_health.items()
+            if not item["ready_for_paper"]
+        )
+        symbol_freshness_state = (
+            "NO_SYMBOLS" if symbols_total == 0 else
+            "ALL_FRESH" if symbols_with_both_feeds_fresh == symbols_total else
+            "PARTIALLY_FRESH" if symbols_with_any_fresh_feed > 0 else
+            "NONE_FRESH"
+        )
+        symbol_summary = {
+            "state": symbol_freshness_state,
+            "symbols_total": symbols_total,
+            "symbols_with_fresh_order_book": symbols_with_fresh_book,
+            "symbols_with_fresh_trades": symbols_with_fresh_trades,
+            "symbols_with_both_feeds_fresh": symbols_with_both_feeds_fresh,
+            "symbols_ready_for_paper": symbols_ready_for_paper,
+            "symbols_not_fresh": symbols_not_fresh,
+            "symbols_not_ready": symbols_not_ready,
+            "freshness_is_per_symbol": True,
+        }
 
         def delivery_report(feed_key: str) -> dict[str, Any]:
             received = self._counts[feed_key]
@@ -981,6 +1025,7 @@ class FuturesMarketDataManager:
             },
             "symbols": list(self.symbols),
             "symbol_health": symbol_health,
+            "symbol_summary": symbol_summary,
             "subscription_types": ["ORDER_BOOK", "INSTRUMENT_TRADES"],
             "subscription_diagnostics": {
                 kind: {

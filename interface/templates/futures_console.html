@@ -1086,13 +1086,32 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       Number(orderBookDelivery.not_enqueued||0)+Number(tradeDelivery.not_enqueued||0);
     const feedLosses=Number(orderBookDelivery.loss_events||0)+Number(tradeDelivery.loss_events||0);
     const feedReady=market.connected===true&&readiness.market_data_ready===true;
+    const symbolSummary=market.symbol_summary||{};
+    const symbolsTotal=Number(symbolSummary.symbols_total??Object.keys(market.symbol_health||{}).length);
+    const freshBookSymbols=Number(symbolSummary.symbols_with_fresh_order_book||0);
+    const freshTradeSymbols=Number(symbolSummary.symbols_with_fresh_trades||0);
+    const bothFreshSymbols=Number(symbolSummary.symbols_with_both_feeds_fresh||0);
+    const freshnessState=String(symbolSummary.state||"NO_SYMBOLS");
+    const notFreshSymbols=Array.isArray(symbolSummary.symbols_not_fresh)?symbolSummary.symbols_not_fresh:[];
+    const freshnessDetail=symbolsTotal>0
+      ? " · свежие стаканы "+freshBookSymbols+"/"+symbolsTotal+
+        " · свежая лента "+freshTradeSymbols+"/"+symbolsTotal+
+        " · оба потока "+bothFreshSymbols+"/"+symbolsTotal+
+        (notFreshSymbols.length?" · не свежи: "+notFreshSymbols.join(", "):"")
+      : "";
+    const feedLabel=symbolsTotal===0
+      ? (feedReady?"Данные свежие":localizeStatus(market.status||"NOT_STARTED"))
+      : freshnessState==="ALL_FRESH"
+        ? (feedReady?"Все контракты свежие":"Потоки свежие · есть другие блокировки")
+        : freshnessState==="PARTIALLY_FRESH"?"Не все контракты свежие":"Свежесть не подтверждена";
     const feedState=market.status==="FAILED"||feedErrors>0?"bad":
-      (feedReady&&integrity.status==="CLEAN"?"good":
-        (integrity.status==="DEGRADED"||feedLosses>0?"warn":"wait"));
-    add("Рыночные потоки стакана и сделок",feedState,
-      feedReady?"Данные свежие":localizeStatus(market.status||"NOT_STARTED"),
+      (freshnessState==="PARTIALLY_FRESH"||freshnessState==="NONE_FRESH"||
+       integrity.status==="DEGRADED"||feedLosses>0?"warn":
+        (feedReady&&freshnessState==="ALL_FRESH"&&integrity.status==="CLEAN"?"good":"wait"));
+    add("Рыночные потоки стакана и сделок",feedState,feedLabel,
       "Стакан: "+(bookHealth.age_sec==null?"нет данных":String(bookHealth.age_sec)+" с")+
       " · лента: "+(tradeHealth.age_sec==null?"нет данных":String(tradeHealth.age_sec)+" с")+
+      freshnessDetail+
       " · обработано: "+processedBook+"/"+processedTrades+
       " · очередь: "+String(market.queue_depth??0)+" · потери/отклонения: "+feedLosses+
       (market.error?" · "+localizeDiagnostic(market.error):""));
@@ -1370,9 +1389,11 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
           status==="WAITING_FOR_BOTH_FEEDS"?"": "acquisition-state-bad";
         textCell(row,item.symbol);
         textCell(row,localizeStatus(status),state);
-        textCell(row,Number(item.book_quantity_count||0)+" / "+
+        textCell(row,Number(item.book_quantity_count||0)+" из "+
+          Number(item.book_quantity_candidate_count??item.book_quantity_count??0)+" · "+
           (bookRange.min??"—")+"–"+(bookRange.max??"—"));
-        textCell(row,Number(item.trade_quantity_count||0)+" / "+
+        textCell(row,Number(item.trade_quantity_count||0)+" из "+
+          Number(item.trade_quantity_candidate_count??item.trade_quantity_count??0)+" · "+
           (tradeRange.min??"—")+"–"+(tradeRange.max??"—"));
         textCell(row,Number(item.book_quantity_samples_with_ingress_timestamp||0)+
           " с · без: "+Number(item.book_quantity_samples_without_ingress_timestamp||0));

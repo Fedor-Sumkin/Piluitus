@@ -1515,3 +1515,38 @@ def test_notify_disconnect_resets_per_symbol_accepted_counts_for_new_connection(
         assert health["trades"]["age_sec"] is None
 
     asyncio.run(scenario())
+
+
+def test_aggregate_freshness_summary_exposes_one_stale_symbol_even_when_global_feed_is_fresh():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._connected = True
+    manager.symbols = ("CRH7@RTSX", "SIH7@RTSX")
+    _mark_all_subscriptions_requested(manager)
+    now = time.monotonic()
+    manager._last_event_monotonic = {"order_book": now, "trades": now}
+    manager._symbol_event_monotonic = {
+        "CRH7@RTSX": {"order_book": now, "trades": now},
+        "SIH7@RTSX": {"order_book": now, "trades": now - 10.0},
+    }
+
+    status = manager.status()
+    summary = status["symbol_summary"]
+
+    # The global last-event clock can still look fresh because CRH7 is active.
+    assert status["feed_health"]["trades"]["fresh"] is True
+    assert summary["state"] == "PARTIALLY_FRESH"
+    assert summary["symbols_total"] == 2
+    assert summary["symbols_with_fresh_order_book"] == 2
+    assert summary["symbols_with_fresh_trades"] == 1
+    assert summary["symbols_with_both_feeds_fresh"] == 1
+    assert summary["symbols_not_fresh"] == ["SIH7@RTSX"]
+    assert summary["symbols_ready_for_paper"] == 1
+    assert status["ready_for_paper"] is False
+
+
+def test_symbol_freshness_summary_does_not_claim_ready_when_no_symbol_is_configured():
+    status = FuturesMarketDataManager(FakeBroker(), lambda event: None).status()
+    assert status["symbol_summary"]["state"] == "NO_SYMBOLS"
+    assert status["symbol_summary"]["symbols_total"] == 0
+    assert status["symbol_summary"]["symbols_with_both_feeds_fresh"] == 0
+

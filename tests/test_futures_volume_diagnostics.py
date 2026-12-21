@@ -423,7 +423,45 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             })
         report = diagnostics.diagnostics()["reconciliation"][0]
         self.assertEqual(report["status"], "CAPTURE_WINDOW_TOO_WIDE")
-        self.assertEqual(report["capture_alignment"]["combined_capture_window_seconds"], 80.0)
+        self.assertEqual(report["book_quantity_count"], 4)
+        self.assertEqual(report["trade_quantity_count"], 4)
+        self.assertEqual(report["book_quantity_candidate_count"], 5)
+        self.assertEqual(report["trade_quantity_candidate_count"], 5)
+        self.assertEqual(report["capture_alignment"]["combined_capture_window_seconds"], 60.0)
+        self.assertEqual(report["capture_alignment"]["candidate_combined_capture_window_seconds"], 80.0)
+
+
+    def test_reconciliation_selects_newest_common_samples_inside_60_second_window(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=20)
+        start = datetime.fromisoformat("2026-12-17T10:00:00+00:00")
+        for index in range(20):
+            book_time = start + timedelta(seconds=index * 4.4)
+            trade_time = book_time + timedelta(milliseconds=83)
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "CRH7@RTSX",
+                "received_at_utc": book_time.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "bid_levels": [[100, index + 1]],
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "CRH7@RTSX",
+                "received_at_utc": trade_time.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "size": index + 1,
+            })
+
+        snapshot = diagnostics.diagnostics()
+        report = snapshot["reconciliation"][0]
+        self.assertEqual(report["status"], "MANUAL_REVIEW_AVAILABLE")
+        self.assertEqual(report["book_quantity_candidate_count"], 20)
+        self.assertEqual(report["trade_quantity_candidate_count"], 20)
+        self.assertGreaterEqual(report["book_quantity_count"], 5)
+        self.assertGreaterEqual(report["trade_quantity_count"], 5)
+        self.assertEqual(report["book_raw_range"], {"min": "7", "max": "20"})
+        self.assertEqual(report["trade_raw_range"], {"min": "7", "max": "20"})
+        self.assertGreater(report["capture_alignment"]["candidate_combined_capture_window_seconds"], 60.0)
+        self.assertLessEqual(report["capture_alignment"]["combined_capture_window_seconds"], 60.0)
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
+        self.assertFalse(snapshot["feeds_into_research_or_paper"])
 
 
 if __name__ == "__main__":
