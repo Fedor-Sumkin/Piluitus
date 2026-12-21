@@ -539,11 +539,14 @@ class FuturesResearchJournal:
                 if metric is None:
                     aggregate["metric_ranges"][name] = {
                         "min": value, "max": value, "last": value,
+                        "sum": value, "count": 1,
                     }
                 else:
                     metric["min"] = min(float(metric["min"]), value)
                     metric["max"] = max(float(metric["max"]), value)
                     metric["last"] = value
+                    metric["sum"] = float(metric.get("sum", 0.0)) + value
+                    metric["count"] = int(metric.get("count", 0) or 0) + 1
         return True
 
     def _flush_strategy_decision_aggregates(self, *, force: bool = False) -> int:
