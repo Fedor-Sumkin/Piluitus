@@ -62,7 +62,7 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         );
         INSERT INTO strategy_decisions VALUES(
           1,'2026-12-21T19:00:01Z','SIH7@RTSX','SHADOW_READY',NULL,
-          '{"aggregated":true,"sample_count":10,"closed_bar_count":30,"setup":"SWING_BREAKOUT","direction":"BUY","evidence":["ORDER_FLOW_CONFIRMED"],"blockers":["NONE"],"structure_reason":"TREND_STRUCTURE_CONFIRMED","metric_ranges":{"spread_ticks":{"min":1,"max":2,"last":1}}}'
+          '{"aggregated":true,"sample_count":10,"closed_bar_count":30,"setup":"SWING_BREAKOUT","direction":"BUY","evidence":["ORDER_FLOW_CONFIRMED"],"blockers":["NONE"],"structure_reason":"TREND_STRUCTURE_CONFIRMED","metric_ranges":{"spread_ticks":{"min":1,"max":2,"last":1,"sum":14,"count":10}}}'
         );
         INSERT INTO paper_events VALUES(
           1,'2026-12-21T19:00:02Z','SIH7@RTSX','PAPER_FILLED','{}'
@@ -160,6 +160,8 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         {"value": "NONE", "sample_count": 10}
     ]
     assert strategy_summary["metric_ranges"]["spread_ticks"]["max"] == 2.0
+    assert strategy_summary["metric_ranges"]["spread_ticks"]["mean"] == 1.4
+    assert strategy_summary["metric_ranges"]["spread_ticks"]["mean_sample_count"] == 10
     assert report["logs"]["process_log_levels"]["7109"]["INFO"] == 2
     volume_report = report["volume_database"]
     assert volume_report["integrity"] == "ok"
