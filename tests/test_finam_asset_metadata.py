@@ -309,7 +309,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         async def fake_sleep(delay):
             sleeps.append(delay)
 
-        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient), \\
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient), \
              patch("exchange.finam_asset_metadata.asyncio.sleep", fake_sleep):
             assets = asyncio.run(client.get_all_assets(max_pages=2))
 
@@ -413,8 +413,6 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["headers"]["Authorization"], "Bearer test-jwt")
         self.assertEqual(payload["symbol"], "RIH7@RTSX")
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -564,3 +562,6 @@ if __name__ == "__main__":
             "refresh_failure_count": 1,
             "retry_401_count": 0,
         })
+
+if __name__ == "__main__":
+    unittest.main()
