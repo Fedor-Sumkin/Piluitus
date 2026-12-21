@@ -358,8 +358,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <div class="acquisition-note" id="feedQualitySummary">Проверка качества входящих сообщений и биржевых временных меток ожидает данных.</div>
 <details class="activity-details acquisition-detail">
   <summary>Состояние каждого контракта в рыночном потоке</summary>
-  <p>Показывается локальное состояние приёма данных. «Подписка отправлена» не является подтверждением подписки со стороны Finam: API не предоставляет отдельный ACK в текущем протоколе.</p>
-  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Принято стаканов</th><th>Лента</th><th>Принято сделок</th><th>Подписки</th><th>Полный снимок</th><th>Готовность потока</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="9" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
+  <p>Счётчики принятых событий сбрасываются при переподключении и относятся к текущему WebSocket-соединению. «Подписка отправлена» не является подтверждением подписки со стороны Finam: API не предоставляет отдельный ACK в текущем протоколе.</p>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Принято стаканов · текущее соединение</th><th>Лента</th><th>Принято сделок · текущее соединение</th><th>Подписки</th><th>Полный снимок</th><th>Готовность потока</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="9" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
 </details>
 <details class="activity-details acquisition-detail">
   <summary>Контроль единиц объёма · ручная сверка</summary>

@@ -1491,3 +1491,27 @@ def test_market_status_exposes_websocket_connection_attempts_and_uptime():
     assert diagnostics["current_uptime_sec"] >= 3.0
     assert diagnostics["connected_since_elapsed_sec"] >= 3.0
     assert diagnostics["last_disconnect_age_sec"] is None
+
+
+def test_notify_disconnect_resets_per_symbol_accepted_counts_for_new_connection():
+    symbol = "RIH7@RTSX"
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = (symbol,)
+    manager._connected = True
+    manager._symbol_event_monotonic = {
+        symbol: {"order_book": time.monotonic(), "trades": time.monotonic()}
+    }
+    manager._symbol_processed_counts = {
+        symbol: {"order_book": 12, "trades": 7}
+    }
+
+    async def scenario():
+        await manager._notify_disconnect()
+        status = manager.status()
+        health = status["symbol_health"][symbol]
+        assert health["counts"]["processed_order_book"] == 0
+        assert health["counts"]["processed_trades"] == 0
+        assert health["order_book"]["age_sec"] is None
+        assert health["trades"]["age_sec"] is None
+
+    asyncio.run(scenario())

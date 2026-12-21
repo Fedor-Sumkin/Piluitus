@@ -147,3 +147,9 @@ def test_console_distinguishes_broker_commission_from_exchange_fee_and_shows_uni
     assert "trade_quantity_samples_without_ingress_timestamp" in template
     assert "processed_order_book" in template
     assert "processed_trades" in template
+
+def test_console_labels_per_symbol_event_counts_as_current_connection_counts():
+    template = _template()
+    assert "Принято стаканов · текущее соединение" in template
+    assert "Принято сделок · текущее соединение" in template
+    assert "сбрасываются при переподключении" in template

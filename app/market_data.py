@@ -399,9 +399,15 @@ class FuturesMarketDataManager:
             self._counts["session_dropped"] += self._drain_queue()
             # A reconnect must obtain fresh observations for every contract.
             self._last_event_monotonic = {"order_book": None, "trades": None}
-            for timestamps in self._symbol_event_monotonic.values():
+            for symbol, timestamps in self._symbol_event_monotonic.items():
                 timestamps["order_book"] = None
                 timestamps["trades"] = None
+                # Per-symbol accepted counts describe this WebSocket generation,
+                # not lifetime totals. Global delivery counters retain history.
+                counts = self._symbol_processed_counts.get(symbol)
+                if counts is not None:
+                    counts["order_book"] = 0
+                    counts["trades"] = 0
         # Notify the runtime once per successfully established WS session.
         # The exception path and task-finally path can both reach this method;
         # repeated cleanup must not disarm PAPER or reset research twice.
