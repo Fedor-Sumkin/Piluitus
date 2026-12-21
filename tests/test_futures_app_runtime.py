@@ -2981,3 +2981,121 @@ def test_runtime_pause_entries_preserves_worker_position_management_and_disarms_
     assert runtime.paper_control.status()["armed"] is False
     assert runtime._paper_auto_paused is True
 
+
+
+def test_market_event_journal_persists_bounded_exchange_rejection_reason():
+    class InvalidatingBroker(FakeBroker):
+        def invalidate_order_book_stream_state(self, symbol, *, reason):
+            return True
+
+    runtime = FuturesRuntime()
+    runtime.broker = InvalidatingBroker(token="test-token", is_demo=True)
+    runtime.broker.jwt_token = "test-jwt"
+    runtime._active_market_symbols = frozenset({"RIH7@RTSX"})
+    captured = []
+    runtime.research_journal.record_market_event = (
+        lambda event, outcome: captured.append((dict(event), outcome)) or True
+    )
+    event = _valid_book_event(time.monotonic())
+    event["order_book_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=2)
+    ).isoformat()
+
+    assert runtime._on_market_event(event) is False
+    assert len(captured) == 1
+    persisted_event, outcome = captured[0]
+    assert outcome == "REJECTED_STALE_EXCHANGE_TIMESTAMP"
+    assert persisted_event["_diagnostic_rejection_reason"] == "STALE_EXCHANGE_TIMESTAMP"
+
+
+def test_automatic_paper_state_journals_only_meaningful_transitions():
+    runtime = FuturesRuntime()
+    recorded = []
+    runtime.research_journal.record_runtime_event = (
+        lambda level, event_type, payload: recorded.append(
+            (level, event_type, dict(payload))
+        ) or True
+    )
+
+    runtime._set_automatic_paper_state(
+        "WAITING_FOR_MARKET_READINESS",
+        "first message",
+        ["MARKET_DATA_NOT_READY"],
+    )
+    runtime._set_automatic_paper_state(
+        "WAITING_FOR_MARKET_READINESS",
+        "updated user-facing wording",
+        ["MARKET_DATA_NOT_READY"],
+    )
+    runtime._set_automatic_paper_state(
+        "BLOCKED_CONFIGURATION",
+        "blocked by verified fee schedule",
+        ["VERIFIED_FEE_SCHEDULE_MISSING"],
+    )
+
+    assert len(recorded) == 2
+    assert recorded[0][1] == "PAPER_AUTO_START_STATE_CHANGED"
+    assert recorded[0][2]["status"] == "WAITING_FOR_MARKET_READINESS"
+    assert recorded[1][0] == "WARNING"
+    assert recorded[1][2]["reasons"] == ["VERIFIED_FEE_SCHEDULE_MISSING"]
+
+
+def test_system_metrics_include_compact_paper_readiness_and_automation_state():
+    runtime = FuturesRuntime()
+    captured = []
+    runtime._paper_readiness = lambda: {
+        "status": "BLOCKED",
+        "enabled": True,
+        "ready_contract_count": 0,
+        "total_contract_count": 2,
+        "reasons": ["VERIFIED_FEE_SCHEDULE_MISSING"],
+        "market_data_ready": False,
+        "market_data_reasons": ["TRADES_NOT_FRESH"],
+        "contracts": [
+            {
+                "symbol": "SIH7@RTSX",
+                "ready": False,
+                "selected_for_paper": True,
+                "reasons": ["VERIFIED_FEE_SCHEDULE_MISSING"],
+            },
+            {
+                "symbol": "CRH7@RTSX",
+                "ready": False,
+                "selected_for_paper": True,
+                "reasons": ["TRADES_NOT_FRESH"],
+            },
+        ],
+    }
+    runtime._paper_auto_start_state.update({
+        "enabled": True,
+        "status": "WAITING_FOR_MARKET_READINESS",
+        "reasons": ["MARKET_DATA_NOT_READY"],
+        "updated_at": "2026-12-21T19:00:00Z",
+    })
+    runtime._automatic_data_state.update({
+        "status": "COLLECTING_MARKET_DATA",
+        "last_error": None,
+        "last_catalog_refresh_at": "2026-12-21T18:00:00Z",
+    })
+    runtime.research_journal.status = lambda: {
+        "running": True, "queue_depth": 0, "counts": {},
+    }
+    runtime.research_journal.record_system_metrics = (
+        lambda component, payload: captured.append((component, dict(payload))) or True
+    )
+    runtime.resource_monitor.snapshot = lambda: {}
+
+    runtime._record_system_metrics()
+
+    assert len(captured) == 1
+    component, payload = captured[0]
+    assert component == "FUTURES_RUNTIME"
+    assert payload["paper_readiness"]["status"] == "BLOCKED"
+    assert payload["paper_readiness"]["ready_contract_count"] == 0
+    assert payload["paper_readiness"]["market_data_reasons"] == ["TRADES_NOT_FRESH"]
+    assert {
+        item["symbol"] for item in payload["paper_readiness"]["selected_contracts"]
+    } == {"SIH7@RTSX", "CRH7@RTSX"}
+    assert payload["paper_auto_start"]["status"] == "WAITING_FOR_MARKET_READINESS"
+    assert payload["automatic_data"]["status"] == "COLLECTING_MARKET_DATA"
+    assert payload["paper"]["execution_routed"] is False
