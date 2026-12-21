@@ -377,6 +377,36 @@ def _is_diagnostic_repo_path(value: str) -> bool:
     return bool(_PUBLISHABLE_NAME.fullmatch(name) or _OLD_ARCHIVE_NAME.fullmatch(name))
 
 
+def _validate_publish_worktree(root: Path) -> None:
+    """Allow unrelated unstaged edits while protecting the upload/index scope.
+
+    The publisher creates its own commit, so pre-staged user changes must be
+    rejected. Unstaged edits elsewhere in the repository are safe because this
+    uploader stages exact test-logs paths only. Local changes under test-logs
+    are rejected to avoid overwriting operator-managed diagnostic files.
+    """
+    staged = _git(root, "diff", "--cached", "--name-only")
+    if staged:
+        raise FuturesLogPublishError(
+            "GIT_INDEX_DIRTY",
+            detail="сначала создайте отдельный коммит или снимите пользовательские изменения из индекса",
+        )
+
+    diagnostic_changes = _git(
+        root,
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        "test-logs",
+    )
+    if diagnostic_changes:
+        raise FuturesLogPublishError(
+            "GIT_DIAGNOSTIC_DIRECTORY_DIRTY",
+            detail="проверьте локальные изменения в test-logs перед отправкой",
+        )
+
+
 def publish_futures_logs_to_git(
     repo_root: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -422,11 +452,7 @@ def publish_futures_logs_to_git(
                 detail="задайте git config user.name и git config user.email",
             )
 
-        if _git(root, "status", "--porcelain", "--untracked-files=normal"):
-            raise FuturesLogPublishError(
-                "GIT_WORKTREE_DIRTY",
-                detail="сначала сохраните или уберите незакоммиченные изменения",
-            )
+        _validate_publish_worktree(root)
 
         _git(
             root,
