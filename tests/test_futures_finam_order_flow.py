@@ -429,10 +429,16 @@ def test_duplicate_trade_id_remains_rejected_after_tape_buffer_reset():
         "received_monotonic": 10.1,
     }
     assert shadow.ingest_trade(first) is not None
+    assert shadow.diagnostics()["buffered_trades"] == 1
+
+    # Simulate the rolling tape being reset while its deduplication watermark
+    # remains intact; replayed provider prints must not be reintroduced.
+    shadow._trades["SI-3.27@RTSX"].clear()
     assert shadow.ingest_trade({**first, "received_monotonic": 10.2}) is None
     assert shadow.diagnostics()["buffered_trades"] == 0
     assert shadow.ingest_trade({**first, "received_monotonic": 10.3}) is None
     assert shadow.diagnostics()["buffered_trades"] == 0
+    assert shadow.diagnostics()["rejected"]["duplicate_trade_id"] == 2
 
 
 
