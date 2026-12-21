@@ -348,3 +348,33 @@ def test_portfolio_risk_rejects_position_mark_that_disagrees_with_aggregate(tmp_
     invalid = replace(marked, positions=(invalid_position,))
     with pytest.raises(FuturesPortfolioRiskError, match="margin does not match"):
         evaluate_portfolio_risk(snapshot=invalid, daily_realized_pnl="0", consecutive_losses=0)
+
+
+def test_portfolio_risk_rejects_duplicate_position_symbols(tmp_path):
+    from dataclasses import replace
+
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    open_long(store)
+    marked = snapshot(store)
+    duplicate = replace(
+        marked,
+        positions=(marked.positions[0], marked.positions[0]),
+        gross_unrealized_pnl=marked.gross_unrealized_pnl * 2,
+        net_unrealized_pnl=marked.net_unrealized_pnl * 2,
+        margin_reserved=marked.margin_reserved * 2,
+        available_equity=marked.equity - marked.margin_reserved * 2,
+        margin_utilization=marked.margin_reserved * 2 / marked.equity,
+    )
+    with pytest.raises(FuturesPortfolioRiskError, match="duplicate portfolio position symbol"):
+        evaluate_portfolio_risk(
+            snapshot=duplicate, daily_realized_pnl="0", consecutive_losses=0,
+        )
+
+
+def test_portfolio_risk_rejects_non_policy_input_with_domain_error(tmp_path):
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    with pytest.raises(FuturesPortfolioRiskError, match="valid portfolio risk policy"):
+        evaluate_portfolio_risk(
+            snapshot=snapshot(store), daily_realized_pnl="0",
+            consecutive_losses=0, policy=None,
+        )

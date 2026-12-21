@@ -201,11 +201,19 @@ def _validate_risk_snapshot(snapshot: FuturesPortfolioSnapshot) -> None:
     gross_total = Decimal(0)
     net_total = Decimal(0)
     margin_total = Decimal(0)
+    seen_symbols: set[str] = set()
     for index, position in enumerate(snapshot.positions):
         if not isinstance(position, FuturesPositionMark):
             raise FuturesPortfolioRiskError(f"positions[{index}] is not a valid position mark")
-        if not isinstance(position.symbol, str) or not position.symbol.strip():
-            raise FuturesPortfolioRiskError(f"positions[{index}].symbol is required")
+        if (
+            not isinstance(position.symbol, str)
+            or not position.symbol.strip()
+            or position.symbol != position.symbol.strip()
+        ):
+            raise FuturesPortfolioRiskError(f"positions[{index}].symbol is invalid")
+        if position.symbol in seen_symbols:
+            raise FuturesPortfolioRiskError(f"duplicate portfolio position symbol: {position.symbol}")
+        seen_symbols.add(position.symbol)
         if position.side not in {"BUY", "SELL"}:
             raise FuturesPortfolioRiskError(f"positions[{index}].side is invalid")
         if isinstance(position.quantity, bool) or not isinstance(position.quantity, int) or position.quantity <= 0:
@@ -246,6 +254,8 @@ def evaluate_portfolio_risk(
     policy: FuturesPortfolioRiskPolicy = FuturesPortfolioRiskPolicy(),
 ) -> FuturesPortfolioRiskDecision:
     """Evaluate portfolio-wide limits before any additional PAPER entry."""
+    if not isinstance(policy, FuturesPortfolioRiskPolicy):
+        raise FuturesPortfolioRiskError("a valid portfolio risk policy is required")
     _validate_risk_snapshot(snapshot)
     daily_pnl = _signed_decimal(daily_realized_pnl, "daily_realized_pnl")
     margin_pct = _decimal(policy.max_margin_utilization_pct, "max_margin_utilization_pct", positive=True)
