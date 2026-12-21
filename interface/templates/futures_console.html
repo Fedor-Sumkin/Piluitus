@@ -325,7 +325,13 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     ENTRY_LATENCY_EXPIRED:"Истекло время ожидания исполнения",
     ENTRY_CANCELLED_AFTER_LATENCY_WAIT:"Вход отменён после ожидания",
     ENTRY_BLOCKED_POSITION_MANAGEMENT:"Вход заблокирован из-за ошибки сопровождения позиции",
-    OBSERVE:"Наблюдение"
+    OBSERVE:"Наблюдение",
+    AUTHENTICATED:"Авторизация подтверждена", AUTHENTICATING:"Выполняется авторизация",
+    DISCONNECTED:"Нет соединения", CONNECTION_FAILED:"Ошибка соединения", RETRYING:"Повторная попытка",
+    STOPPING:"Останавливается", PAUSED:"Приостановлено", COMPLETE:"Завершено", COMPLETED:"Завершено",
+    SUCCEEDED:"Успешно", PENDING:"Ожидает выполнения", ACTIVE:"Активно", INACTIVE:"Неактивно",
+    AVAILABLE:"Доступно", UNAVAILABLE:"Недоступно", HEALTHY:"Работает штатно", UNHEALTHY:"Есть нарушения",
+    VALID:"Корректно", INVALID:"Некорректно"
   });
   const REASON_LABELS = Object.freeze({
     FUTURES_PAPER_POLICY_INVALID:"Настройки PAPER некорректны",
@@ -553,7 +559,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("agentCpuDetails").textContent = formatPercent(process.cpu_cores_percent) +
       " одного ядра · " + String(system.cpu_count ?? "—") + " лог. ядер";
     $("agentMemoryUsage").textContent = formatBytes(process.memory_rss_bytes);
-    $("agentMemoryDetails").textContent = formatPercent(process.memory_percent) + " от RAM сервера";
+    $("agentMemoryDetails").textContent = formatPercent(process.memory_percent) + " от ОЗУ сервера";
     $("hostCpuUsage").textContent = formatPercent(system.cpu_percent);
     $("hostMemoryAvailable").textContent = formatBytes(system.memory_available_bytes);
     $("hostMemoryDetails").textContent = formatBytes(system.memory_available_bytes) +
@@ -725,7 +731,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const discovery=data.contracts?.discovery||{};
     if(discovery.status==="REFRESH_FAILED")issue("Каталог контрактов","обновление спецификаций завершилось ошибкой");
     const unitErrors=data.research?.unit_mapping?.invalid||[];
-    if(unitErrors.length)issue("Единицы Order Flow",unitErrors.slice(0,3).map(row=>
+    if(unitErrors.length)issue("Единицы объёма потока заявок",unitErrors.slice(0,3).map(row=>
       String(row.symbol||"контракт")+": "+(row.reasons||[]).map(localizeReason).join(", ")).join("; "));
     if(["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(String(auto.status||""))){
       issue("Допуск PAPER",(auto.reasons||[]).slice(0,4).map(localizeReason).join("; ")||localizeStatus(auto.status));
@@ -1026,7 +1032,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("paperDiagnostic").textContent = "Режим: " + localizeStatus(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
       " · автозапуск: " + localizeStatus(autoStart.status || "UNKNOWN") +
       " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус") +
-      " · баланс/PnL только по закрытым сделкам";
+      " · баланс и финансовый результат учитываются только по закрытым сделкам";
   }
   async function refresh() {
     if (refreshBusy || actionsBusy.size || document.visibilityState !== "visible") return;
