@@ -23,12 +23,13 @@ def _configure_futures_logging() -> None:
     root = logging.getLogger()
     root.setLevel(logging.WARNING)
     for logger_name in (
-        "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics", "uvicorn.error"
+        "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics",
+        "Piluitus.FinamGateway", "uvicorn.error"
     ):
         logging.getLogger(logger_name).setLevel(logging.INFO)
     for logger_name in (
         "httpx", "httpcore", "uvicorn.access", "websockets", "grpc", "grpc.aio",
-        "FinamCore", "Piluitus.FinamGateway", "Piluitus.Market",
+        "FinamCore", "Piluitus.Market",
         "Piluitus.MarketDataManager", "Piluitus.ExecutionLayer",
     ):
         logging.getLogger(logger_name).setLevel(logging.WARNING)

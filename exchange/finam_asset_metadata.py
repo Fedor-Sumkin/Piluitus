@@ -191,7 +191,11 @@ class FinamAssetMetadataMixin:
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         continue
-                logger.warning("Finam asset directory unavailable: HTTP %s; static metadata fallback remains active.", exc.response.status_code)
+                logger.warning(
+                    "Finam account asset directory unavailable: HTTP %s; "
+                    "futures discovery will try the paginated active asset directory.",
+                    exc.response.status_code,
+                )
                 return []
             except (httpx.RequestError, ValueError, TypeError) as exc:
                 logger.warning("Finam asset directory unavailable (%s); static metadata fallback remains active.", type(exc).__name__)
@@ -238,6 +242,10 @@ class FinamAssetMetadataMixin:
             "error_kind": None,
         }
         self._finam_all_assets_diagnostics = scan_diagnostics
+        logger.info(
+            "Finam AllAssets scan started: only_active=%s page_limit=%d.",
+            bool(only_active), page_limit,
+        )
 
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
@@ -320,6 +328,14 @@ class FinamAssetMetadataMixin:
                                 seen_symbols.add(identity)
                                 assets.append(dict(item))
                         scan_diagnostics["asset_count"] = len(assets)
+                        if (
+                            scan_diagnostics["pages_scanned"] == 1
+                            or scan_diagnostics["pages_scanned"] % 10 == 0
+                        ):
+                            logger.info(
+                                "Finam AllAssets scan progress: pages=%d/%d assets=%d.",
+                                scan_diagnostics["pages_scanned"], page_limit, len(assets),
+                            )
                         next_cursor = str(payload.get("next_cursor") or "").strip()
                         if not next_cursor or next_cursor == "0":
                             scan_diagnostics.update(
@@ -646,6 +662,9 @@ class FinamAssetMetadataMixin:
             return []
         diagnostics["metadata_account_resolved"] = True
 
+        logger.info(
+            "[FUTURES DISCOVERY] loading the account-available Finam asset directory."
+        )
         tradable_catalog = await self.get_assets()
         def _future_rows(
             rows: list[dict[str, Any]],
@@ -680,6 +699,10 @@ class FinamAssetMetadataMixin:
         futures, excluded_mics, total_future_rows = _future_rows(catalog)
         catalog_source = "ASSETS"
         if not futures:
+            logger.warning(
+                "[FUTURES DISCOVERY] account asset directory contained no eligible futures; "
+                "falling back to paginated active Finam catalog."
+            )
             all_catalog = await self.get_all_assets(only_active=True, max_pages=50)
             diagnostics["catalog_pagination"] = dict(
                 getattr(self, "_finam_all_assets_diagnostics", {})

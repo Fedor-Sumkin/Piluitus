@@ -19,7 +19,10 @@ class FuturesTextFormatter(logging.Formatter):
 
 class FuturesOperationalFilter(logging.Filter):
     _ALLOWED_WARNING_PREFIXES = ("Piluitus.", "FinamCore", "uvicorn.error")
-    _ALLOWED_INFO_PREFIXES = ("Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics", "uvicorn.error")
+    _ALLOWED_INFO_PREFIXES = (
+        "Piluitus.FuturesApp", "Piluitus.FuturesDiagnostics",
+        "Piluitus.FinamGateway", "uvicorn.error",
+    )
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.levelno >= logging.WARNING:

@@ -1145,6 +1145,10 @@ class FuturesRuntime:
                 "reasons": ["FINAM_CONTRACT_DISCOVERY_IN_PROGRESS"],
             },
         )
+        logger.info(
+            "[FUTURES AUTO] contract discovery started; allowed_mics=%s.",
+            ",".join(sorted(self._allowed_mics)),
+        )
         try:
             specs = await self.broker.get_futures_contract_specs()
         except Exception as exc:
@@ -1179,6 +1183,12 @@ class FuturesRuntime:
         ):
             catalog_complete = False
         filtered = [spec for spec in specs if spec.exchange.upper() in self._allowed_mics]
+        logger.info(
+            "[FUTURES AUTO] contract discovery returned specs=%d allowed_mic_specs=%d "
+            "catalog_complete=%s discovery_status=%s.",
+            len(specs), len(filtered), catalog_complete,
+            str(discovery.get("status") or "UNKNOWN"),
+        )
         count = self.registry.replace(
             filtered,
             catalog_complete=catalog_complete,

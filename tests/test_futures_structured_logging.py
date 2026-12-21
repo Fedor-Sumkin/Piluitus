@@ -31,6 +31,9 @@ def test_operational_filter_excludes_unrelated_vendor_chatter():
         "Piluitus.FuturesApp", logging.INFO, __file__, 1, "runtime cycle", (), None
     ))
     assert log_filter.filter(logging.LogRecord(
+        "Piluitus.FinamGateway", logging.INFO, __file__, 1, "catalog enrichment progress", (), None
+    ))
+    assert log_filter.filter(logging.LogRecord(
         "FinamCore.Client", logging.WARNING, __file__, 1, "request retry", (), None
     ))
     assert not log_filter.filter(logging.LogRecord(
