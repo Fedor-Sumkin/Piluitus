@@ -318,7 +318,9 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertEqual(calls[1], {"only_active": "true"})
         self.assertEqual(sleeps[0], 0.5)
         self.assertEqual(len(sleeps), 2)
-        self.assertAlmostEqual(sleeps[1], 0.35, places=2)
+        # The slot is reserved before the HTTP request; request/response
+        # handling consumes a small part of the 350 ms interval before retry.
+        self.assertAlmostEqual(sleeps[1], 0.35, delta=0.03)
         self.assertEqual(len(assets), 1)
         self.assertTrue(client._finam_all_assets_diagnostics["complete"])
         self.assertEqual(client._finam_all_assets_diagnostics["pages_scanned"], 1)

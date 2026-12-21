@@ -1667,23 +1667,22 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         },
     })()
 
-    # Synthetic exchange timestamps must advance independently of the
-    # wall-clock resolution of the Windows CI runner. Repeated millisecond
-    # timestamps can be rejected as duplicate/out-of-order book updates.
-    book_event_sequence = 0
-    book_event_exchange_time = datetime.now(timezone.utc) - timedelta(seconds=1)
+    # Each synthetic snapshot gets a fresh exchange timestamp. A timestamp
+    # anchored once at test startup can become stale during the multi-step
+    # exit/recovery scenario and correctly be rejected by the 1.5 s gate.
+    book_event_exchange_time = datetime.now(timezone.utc) - timedelta(milliseconds=10)
 
     def book_event(bids, asks):
-        nonlocal book_event_sequence
-        book_event_sequence += 1
+        nonlocal book_event_exchange_time
+        event_time = datetime.now(timezone.utc)
+        if event_time <= book_event_exchange_time:
+            event_time = book_event_exchange_time + timedelta(milliseconds=1)
+        book_event_exchange_time = event_time
         return {
             "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
             "bid_levels": bids, "ask_levels": asks, "book_valid": True,
             "received_monotonic": time.monotonic(),
-            "order_book_timestamp": (
-                book_event_exchange_time
-                + timedelta(milliseconds=book_event_sequence)
-            ).isoformat(),
+            "order_book_timestamp": event_time.isoformat(),
         }
 
     runtime._on_market_event(book_event([[100, 10]], [[110, 10]]))
@@ -1886,6 +1885,9 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         # completed exit and clear the sidecar without creating another order.
         runtime.stop_paper()
         runtime._on_market_event(book_event(final_exit_book, [[220, 10], [230, 10]]))
+        restart_readiness = runtime._paper_readiness()
+        assert restart_readiness["status"] == "READY_FOR_EXPLICIT_START", restart_readiness
+        assert restart_readiness["market_data_ready"] is True, restart_readiness
         restarted = runtime.start_paper()
         assert restarted["worker_started"] is True
         recovered = runtime.paper_worker._position_manager(observation)
