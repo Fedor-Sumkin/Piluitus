@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import unittest
+import json
+import sqlite3
 from datetime import datetime, timedelta
 import tempfile
 from pathlib import Path
@@ -13,7 +15,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=2)
         diagnostics.record({
             "event_type": "ORDER_BOOK",
-            "ticker": "SiH7@RTSX",
+            "ticker": "SiH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
             "timestamp": "2026-12-17T10:00:00.123Z",
             "sequence": 12345,
             "bid_levels": [[92000, 2], [91999, 5]],
@@ -225,6 +227,49 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertIsNone(report["trade_samples"][0]["received_at_utc"])
         self.assertIsNotNone(report["trade_samples"][0]["processing_at_utc"])
         self.assertEqual(report["trade_quantity_count"], 5)
+
+
+    def test_legacy_persisted_processing_times_are_not_promoted_to_ingress_times(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "legacy.sqlite3")
+            legacy_row = {
+                "symbol": "RIH7@RTSX",
+                "event_type": "INSTRUMENT_TRADE",
+                "unit": "UNVERIFIED_RAW_PROVIDER_UNITS",
+                "event_count": 1,
+                "quantity_count": 1,
+                "min_raw_quantity": "2",
+                "max_raw_quantity": "2",
+                "samples": ["2"],
+                "sample_details": [{
+                    "quantity": "2",
+                    "received_at_utc": "2026-12-17T10:00:00.000Z",
+                }],
+                "events_without_quantity": 0,
+                "events_with_provider_timestamp": 0,
+                "events_with_provider_sequence": 0,
+                "events_with_trade_id": 0,
+                "first_received_at_utc": "2026-12-17T10:00:00.000Z",
+                "last_received_at_utc": "2026-12-17T10:00:00.000Z",
+            }
+            with sqlite3.connect(path) as db:
+                db.execute(
+                    "CREATE TABLE volume_diagnostics (symbol TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(symbol,event_type))"
+                )
+                db.execute(
+                    "INSERT INTO volume_diagnostics VALUES(?,?,?,?)",
+                    ("RIH7@RTSX", "INSTRUMENT_TRADE", json.dumps(legacy_row), "2026-12-17T10:00:00.000Z"),
+                )
+            diagnostics = FuturesFeedVolumeDiagnostics(storage_path=path)
+            self.addCleanup(diagnostics.close)
+            row = diagnostics.diagnostics()["contracts_event_types"][0]
+            self.assertIsNone(row["first_received_at_utc"])
+            self.assertEqual(row["quantity_samples_without_ingress_timestamp"], 1)
+            self.assertIsNone(row["sample_details"][0]["received_at_utc"])
+            self.assertEqual(
+                row["sample_details"][0]["processing_at_utc"],
+                "2026-12-17T10:00:00.000Z",
+            )
 
 
 if __name__ == "__main__":

@@ -65,7 +65,28 @@ class FuturesFeedVolumeDiagnostics:
                         if raw_number is not None:
                             row[field] = Decimal(str(raw_number))
                     row["samples"] = deque(row.get("samples", []), maxlen=self._history_limit)
-                    row["sample_details"] = deque(row.get("sample_details", []), maxlen=self._history_limit)
+                    details = row.get("sample_details", [])
+                    # Older persisted diagnostics labelled processing time as receive
+                    # time. It cannot be retroactively promoted to socket-ingress time.
+                    if "quantity_samples_with_ingress_timestamp" not in row:
+                        for item in details:
+                            legacy_time = item.get("received_at_utc")
+                            if legacy_time and not item.get("processing_at_utc"):
+                                item["processing_at_utc"] = legacy_time
+                            item["received_at_utc"] = None
+                            item["ingress_timestamp_available"] = False
+                        row["events_with_ingress_timestamp"] = 0
+                        row["events_without_ingress_timestamp"] = int(row.get("event_count", 0))
+                        row["quantity_samples_with_ingress_timestamp"] = 0
+                        row["quantity_samples_without_ingress_timestamp"] = int(row.get("quantity_count", 0))
+                        row["first_received_at_utc"] = None
+                        row["last_received_at_utc"] = None
+                    row.setdefault("events_with_ingress_timestamp", 0)
+                    row.setdefault("events_without_ingress_timestamp", 0)
+                    row.setdefault("quantity_samples_with_ingress_timestamp", 0)
+                    row.setdefault("quantity_samples_without_ingress_timestamp", 0)
+                    row.setdefault("last_processing_at_utc", None)
+                    row["sample_details"] = deque(details, maxlen=self._history_limit)
                     self._rows[(symbol, event_type)] = row
                 except (TypeError, ValueError):
                     continue
