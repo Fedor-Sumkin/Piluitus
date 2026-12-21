@@ -574,7 +574,7 @@ class FuturesFeedVolumeDiagnostics:
                     "book_samples": book_samples,
                     "trade_samples": trade_samples,
                     "capture_alignment": {
-                        "status": "ALIGNED" if aligned else (
+                        "status": "ALIGNED" if aligned and review_status != "CAPTURE_WINDOW_TOO_WIDE" else (
                             "NOT_ALIGNED" if alignment_gap is not None and alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS
                             else "WINDOW_TOO_WIDE" if (
                                 review_status == "CAPTURE_WINDOW_TOO_WIDE"
