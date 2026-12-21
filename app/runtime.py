@@ -370,6 +370,13 @@ class FuturesRuntime:
             "rejected_future": 0,
             "rejected_missing_or_invalid": 0,
             "last_event_age_sec": None,
+            "socket_ingress_age_sec": {"order_book": None, "trades": None},
+            "max_socket_ingress_age_sec": {"order_book": None, "trades": None},
+            "socket_ingress_age_samples": {"order_book": 0, "trades": 0},
+            "socket_ingress_age_buckets": {
+                "order_book": {"0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+                "trades": {"0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+            },
             "event_age_buckets": {
                 "order_book": {
                     "FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
@@ -1437,6 +1444,7 @@ class FuturesRuntime:
         processing_started = time.perf_counter()
 
         event_age_sec: float | None = None
+        socket_ingress_age_sec: float | None = None
 
         def finish(outcome: str) -> bool:
             if isinstance(event, Mapping):
@@ -1444,6 +1452,8 @@ class FuturesRuntime:
                 journal_event["_processing_latency_ms"] = (time.perf_counter() - processing_started) * 1000.0
                 if event_age_sec is not None:
                     journal_event["_exchange_event_age_sec"] = event_age_sec
+                if socket_ingress_age_sec is not None:
+                    journal_event["_provider_event_age_at_socket_ingress_sec"] = socket_ingress_age_sec
                 self.research_journal.record_market_event(journal_event, outcome)
             else:
                 self.research_journal.record_runtime_event(
@@ -1480,6 +1490,12 @@ class FuturesRuntime:
             try:
                 event_at = _event_datetime(timestamp_value)
                 event_age_sec = (datetime.now(timezone.utc) - event_at).total_seconds()
+                received_at_value = event.get("received_at_utc")
+                if received_at_value not in (None, ""):
+                    received_at = _event_datetime(received_at_value)
+                    socket_ingress_age_sec = (received_at - event_at).total_seconds()
+                else:
+                    socket_ingress_age_sec = None
             except (TypeError, ValueError, ArithmeticError, OverflowError):
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "INVALID_EXCHANGE_TIMESTAMP"
@@ -1488,10 +1504,28 @@ class FuturesRuntime:
 
             self._exchange_time_validation["checked"] += 1
             self._exchange_time_validation["last_event_age_sec"] = round(event_age_sec, 3)
+            age_kind = "order_book" if kind == "ORDER_BOOK" else "trades"
+            if socket_ingress_age_sec is None or not isfinite(socket_ingress_age_sec):
+                self._exchange_time_validation["socket_ingress_age_buckets"][age_kind]["INVALID"] += 1
+            else:
+                ingress_age = round(socket_ingress_age_sec, 3)
+                self._exchange_time_validation["socket_ingress_age_sec"][age_kind] = ingress_age
+                self._exchange_time_validation["socket_ingress_age_samples"][age_kind] += 1
+                prior_ingress_max = self._exchange_time_validation["max_socket_ingress_age_sec"][age_kind]
+                self._exchange_time_validation["max_socket_ingress_age_sec"][age_kind] = round(
+                    max(float(prior_ingress_max or 0.0), ingress_age), 3
+                )
+                ingress_bucket = (
+                    "0_TO_1_SEC" if ingress_age <= 1 else
+                    "1_TO_3_SEC" if ingress_age <= 3 else
+                    "3_TO_10_SEC" if ingress_age <= 10 else
+                    "10_TO_30_SEC" if ingress_age <= 30 else
+                    "OVER_30_SEC"
+                )
+                self._exchange_time_validation["socket_ingress_age_buckets"][age_kind][ingress_bucket] += 1
             self._exchange_time_validation["last_event_type"] = kind
             self._exchange_time_validation["last_symbol"] = symbol
             self._exchange_time_validation["last_rejection"] = None
-            age_kind = "order_book" if kind == "ORDER_BOOK" else "trades"
             if event_age_sec < 0:
                 age_bucket = "FUTURE"
             elif event_age_sec <= 1:

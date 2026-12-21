@@ -105,6 +105,21 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertNotIn(symbol, self.client._order_book_snapshot_required)
         self.assertEqual(self.client._order_book_state[symbol]["bids"][100.0], 10.0)
 
+    def test_trade_parser_preserves_socket_ingress_timestamp(self) -> None:
+        received_at = datetime.now(timezone.utc).isoformat()
+        envelope = {
+            "timestamp": self.now.isoformat(),
+            "_received_monotonic": time.monotonic(),
+            "_received_at_utc": received_at,
+            "payload": {"trades": [{
+                "symbol": "RIH7@RTSX", "tradeId": "ingress-1",
+                "price": "100", "size": "1", "timestamp": self.now.isoformat(),
+            }]},
+        }
+        trades = self.client._extract_instrument_trades(envelope)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["received_at_utc"], received_at)
+
     def test_order_book_invalidation_rejects_unqualified_symbol(self) -> None:
         self.assertFalse(self.client.invalidate_order_book_stream_state("RIH7"))
         self.assertEqual(self.client._order_book_stream_invalidation_count, 0)
@@ -149,6 +164,19 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 1100)
         self.assertEqual(len(update), 1)
         self.assertTrue(update[0]["book_valid"])
+
+    def test_socket_ingress_timestamp_is_preserved_on_book_updates(self) -> None:
+        received_at = datetime.now(timezone.utc).isoformat()
+        snapshot = {
+            "symbol": "RIH7@RTSX", "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        envelope = self.envelope(self.now, snapshot)
+        envelope["_received_at_utc"] = received_at
+        updates = self.client._extract_order_book_updates(envelope)
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0]["received_at_utc"], received_at)
 
     def test_missing_event_timestamp_does_not_initialize_or_mutate_book(self) -> None:
         snapshot = {

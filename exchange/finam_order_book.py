@@ -437,6 +437,7 @@ class FinamOrderBookMixin:
                     or envelope_timestamp
                 ),
                 "received_monotonic": received,
+                "received_at_utc": envelope.get("_received_at_utc"),
             })
         return result
 
@@ -978,5 +979,9 @@ class FinamOrderBookMixin:
                     if crossed_recovered_after is not None else None
                 ),
             })
+        received_at_utc = envelope.get("_received_at_utc")
+        if received_at_utc not in (None, ""):
+            for update in updates:
+                update["received_at_utc"] = received_at_utc
         return updates
 

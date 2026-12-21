@@ -929,6 +929,7 @@ class FinamMarketStreamMixin:
                         # turn an old message without a provider timestamp into a
                         # fresh BBO confirmation when the worker finally handles it.
                         envelope["_received_monotonic"] = time.monotonic()
+                        envelope["_received_at_utc"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
                         message_type = str(envelope.get("type", "")).upper()
                         if message_type == "ERROR" or envelope.get("error_info"):
