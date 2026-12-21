@@ -274,6 +274,53 @@ class FinamAssetMetadataTests(unittest.TestCase):
         self.assertFalse(client._finam_all_assets_diagnostics["pagination_truncated"])
         self.assertEqual(client._finam_all_assets_diagnostics["pages_scanned"], 2)
 
+    def test_get_all_assets_retries_rate_limited_page_without_advancing_cursor(self):
+        import httpx
+
+        calls = []
+        sleeps = []
+
+        class _AsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, url, *, headers, params):
+                calls.append(dict(params))
+                if len(calls) == 1:
+                    return httpx.Response(
+                        429, headers={"Retry-After": "0.5"},
+                        request=httpx.Request("GET", url),
+                    )
+                return httpx.Response(
+                    200,
+                    json={"assets": [{"ticker": "RIH7", "mic": "RTSX"}], "next_cursor": ""},
+                    request=httpx.Request("GET", url),
+                )
+
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "test-jwt"
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+
+        with patch("exchange.finam_asset_metadata.httpx.AsyncClient", _AsyncClient), \\
+             patch("exchange.finam_asset_metadata.asyncio.sleep", fake_sleep):
+            assets = asyncio.run(client.get_all_assets(max_pages=2))
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], {"only_active": "true"})
+        self.assertEqual(calls[1], {"only_active": "true"})
+        self.assertEqual(sleeps, [0.5])
+        self.assertEqual(len(assets), 1)
+        self.assertTrue(client._finam_all_assets_diagnostics["complete"])
+        self.assertEqual(client._finam_all_assets_diagnostics["pages_scanned"], 1)
+
     def test_get_all_assets_reports_page_limit_as_incomplete(self):
         import httpx
 

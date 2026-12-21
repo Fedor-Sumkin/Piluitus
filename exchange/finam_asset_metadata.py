@@ -258,16 +258,28 @@ class FinamAssetMetadataMixin:
                     if cursor:
                         params["cursor"] = cursor
                     try:
-                        await self._wait_for_metadata_request_slot()
-                        response = await client.get(
-                            url,
-                            headers={
-                                "Authorization": f"Bearer {request_jwt}",
-                                "Accept": "application/json",
-                            },
-                            params=params,
-                        )
-                        response.raise_for_status()
+                        request_attempt = 0
+                        while True:
+                            await self._wait_for_metadata_request_slot()
+                            response = await client.get(
+                                url,
+                                headers={
+                                    "Authorization": f"Bearer {request_jwt}",
+                                    "Accept": "application/json",
+                                },
+                                params=params,
+                            )
+                            if response.status_code == 429 and request_attempt == 0:
+                                delay = _retry_after_seconds(response)
+                                logger.warning(
+                                    "Finam AllAssets page %d rate limited: HTTP 429; retry_after=%.2fs.",
+                                    page_number + 1, delay,
+                                )
+                                request_attempt += 1
+                                await asyncio.sleep(delay)
+                                continue
+                            response.raise_for_status()
+                            break
                         payload = response.json()
                         if self.jwt_token != request_jwt:
                             scan_diagnostics.update(
