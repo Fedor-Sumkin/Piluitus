@@ -1676,17 +1676,20 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
     # anchored once at test startup can become stale during the multi-step
     # exit/recovery scenario and correctly be rejected by the 1.5 s gate.
     book_event_exchange_time = datetime.now(timezone.utc) - timedelta(milliseconds=10)
+    book_event_receive_sequence = 0
 
     def book_event(bids, asks):
-        nonlocal book_event_exchange_time
+        nonlocal book_event_exchange_time, book_event_receive_sequence
         event_time = datetime.now(timezone.utc)
         if event_time <= book_event_exchange_time:
             event_time = book_event_exchange_time + timedelta(milliseconds=1)
         book_event_exchange_time = event_time
+        book_event_receive_sequence += 1
         return {
             "event_type": "ORDER_BOOK", "ticker": "RIH7", "symbol": symbol,
             "bid_levels": bids, "ask_levels": asks, "book_valid": True,
             "received_monotonic": time.monotonic(),
+            "receive_sequence": book_event_receive_sequence,
             "order_book_timestamp": event_time.isoformat(),
         }
 
