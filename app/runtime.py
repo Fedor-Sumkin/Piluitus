@@ -18,6 +18,11 @@ from futures.research import FuturesResearchShadow, _event_datetime
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
+from futures.finam_market_data_units import (
+    FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
+    build_finam_rtsx_futures_unit_profile,
+    is_verified_order_flow_unit_evidence,
+)
 from futures.paper_readiness import (
     build_futures_paper_readiness, build_readiness_reason_details,
 )
@@ -119,11 +124,28 @@ def validate_order_flow_units(
         if book_multiplier is None:
             reasons.append("BOOK_LOT_SIZE_EXPLICIT_POSITIVE_MULTIPLIER_REQUIRED")
         book_evidence = str(raw_spec.get("book_lot_size_evidence") or "").strip().upper()
-        book_evidence_valid = book_evidence == "CONTROLLED_RECONCILIATION" or (
+        provider_book_evidence = (
+            book_evidence == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+        )
+        provider_book_evidence_valid = (
+            provider_book_evidence
+            and finam_symbol.endswith("@RTSX")
+            and declared_unit == "CONTRACTS"
+            and book_multiplier == 1
+        )
+        book_evidence_valid = (
+            is_verified_order_flow_unit_evidence(book_evidence)
+            and (
+                not provider_book_evidence
+                or provider_book_evidence_valid
+            )
+        ) or (
             allow_provisional_research
             and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
         )
-        if not book_evidence:
+        if provider_book_evidence and not provider_book_evidence_valid:
+            reasons.append("FINAM_RTSX_DOCUMENTED_UNITS_REQUIRE_RTSX_CONTRACTS_1_TO_1")
+        elif not book_evidence:
             reasons.append("BOOK_LOT_SIZE_CONTROLLED_RECONCILIATION_REQUIRED")
         elif not book_evidence_valid:
             reasons.append("BOOK_LOT_SIZE_EVIDENCE_NOT_ACCEPTED")
@@ -175,17 +197,40 @@ def validate_order_flow_units(
                 except (TypeError, ValueError):
                     reasons.append("PRICE_TICK_BANDS_INVALID")
 
+        declared_trade_unit = str(
+            raw_spec.get("trade_quantity_unit") or declared_unit
+        ).strip().upper()
+        if declared_trade_unit not in {"CONTRACTS", "RAW_FEED_UNITS"}:
+            reasons.append("TRADE_NORMALIZED_QUANTITY_UNIT_INVALID")
+
         trade_multiplier = None
         trade_evidence = str(raw_spec.get("trade_size_multiplier_evidence") or "").strip().upper()
         if raw_spec.get("trade_size_multiplier") not in (None, ""):
             trade_multiplier = positive_multiplier("trade_size_multiplier")
             if trade_multiplier is None:
                 reasons.append("TRADE_SIZE_MULTIPLIER_INVALID")
-            trade_evidence_valid = trade_evidence == "CONTROLLED_RECONCILIATION" or (
+            provider_trade_evidence = (
+                trade_evidence == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+            )
+            provider_trade_evidence_valid = (
+                provider_trade_evidence
+                and finam_symbol.endswith("@RTSX")
+                and declared_trade_unit == "CONTRACTS"
+                and trade_multiplier == 1
+            )
+            trade_evidence_valid = (
+                is_verified_order_flow_unit_evidence(trade_evidence)
+                and (
+                    not provider_trade_evidence
+                    or provider_trade_evidence_valid
+                )
+            ) or (
                 allow_provisional_research
                 and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
             )
-            if not trade_evidence:
+            if provider_trade_evidence and not provider_trade_evidence_valid:
+                reasons.append("FINAM_RTSX_DOCUMENTED_UNITS_REQUIRE_RTSX_CONTRACTS_1_TO_1")
+            elif not trade_evidence:
                 reasons.append("TRADE_SIZE_MULTIPLIER_CONTROLLED_RECONCILIATION_REQUIRED")
             elif not trade_evidence_valid:
                 reasons.append("TRADE_SIZE_MULTIPLIER_EVIDENCE_NOT_ACCEPTED")
@@ -195,9 +240,12 @@ def validate_order_flow_units(
         if reasons:
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
             continue
-        book_verified = book_evidence == "CONTROLLED_RECONCILIATION"
+        book_verified = is_verified_order_flow_unit_evidence(book_evidence)
         book_provisional = book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
-        trade_verified = trade_multiplier is not None and trade_evidence == "CONTROLLED_RECONCILIATION"
+        trade_verified = (
+            trade_multiplier is not None
+            and is_verified_order_flow_unit_evidence(trade_evidence)
+        )
         trade_provisional = (
             trade_multiplier is not None
             and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
@@ -229,6 +277,18 @@ def validate_order_flow_units(
             ),
             "unit_mapping_status": unit_status,
         })
+        if book_evidence == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE:
+            normalized["market_data_source_unit"] = str(
+                raw_spec.get("market_data_source_unit") or "LOTS"
+            ).strip().upper()
+        if (
+            book_evidence == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+            or trade_evidence == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+        ):
+            normalized["unit_evidence_source"] = (
+                raw_spec.get("source")
+                or FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+            )
         if normalized_bands:
             normalized["price_tick_bands"] = normalized_bands
         else:
@@ -1326,18 +1386,15 @@ class FuturesRuntime:
             discovery_diagnostics=discovery,
         )
 
-        # Finam publishes trade_lot_size for orders, but its API schema does
-        # not explicitly define the unit of MarketData order-book/trade sizes.
-        # Keep these observations in raw provider units until a Finam-specific
-        # reconciliation confirms the scale; raw units are research-only.
+        # Official Finam Trade API semantics: market-data sizes are instrument
+        # lots; on the MOEX FUT/RTSX board one lot is one futures contract.
+        # Auto-apply only to exact, selected RTSX futures whose GetAsset.lot_size
+        # independently confirms 1. Never use contract_size or account
+        # trade_lot_size as a market-data conversion multiplier.
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
-        if (
-            self._allow_provisional_research_units
-            and isinstance(execution_profiles, Mapping)
-            and isinstance(exit_profiles, Mapping)
-        ):
+        if isinstance(execution_profiles, Mapping) and isinstance(exit_profiles, Mapping):
             for spec in filtered:
                 symbol = spec.symbol.strip().upper()
                 root = symbol.split("@", 1)[0]
@@ -1345,37 +1402,11 @@ class FuturesRuntime:
                     symbol not in execution_profiles
                     or symbol not in exit_profiles
                     or root in raw_units
-                    or spec.exchange.upper() != "RTSX"
-                    or not spec.is_tradable
-                    or spec.metadata_conflicts
-                    or not spec.has_complete_pnl_spec
-                    or not spec.has_margin_spec
-                    or not spec.has_verified_price_cost
-                    or spec.currency != "RUB"
-                    or spec.quantity_step != 1
-                    or spec.minimum_quantity != 1
                 ):
                     continue
-                evidence = "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
-                raw_units[root] = {
-                    "finam_symbol": symbol,
-                    "quantity_unit": "RAW_FEED_UNITS",
-                    "trade_quantity_unit": "RAW_FEED_UNITS",
-                    "book_lot_size": 1,
-                    "book_lot_size_evidence": evidence,
-                    "trade_size_multiplier": 1,
-                    "trade_size_multiplier_evidence": evidence,
-                    "price_tick": str(spec.price_tick),
-                    "price_tick_bands": [
-                        {
-                            "min_price": str(band.min_price) if band.min_price is not None else None,
-                            "max_price": str(band.max_price) if band.max_price is not None else None,
-                            "tick": str(band.tick),
-                        }
-                        for band in spec.price_tick_bands
-                    ],
-                    "source": evidence,
-                }
+                documented_profile = build_finam_rtsx_futures_unit_profile(spec)
+                if documented_profile is not None:
+                    raw_units[root] = documented_profile
 
         self._base_order_flow_units = {
             str(root): dict(profile)
@@ -2700,8 +2731,22 @@ class FuturesRuntime:
             row_reasons = list(contract.reasons)
             if session.get("status") == "UNKNOWN":
                 row_reasons.append(str(session.get("reason") or "SESSION_CALENDAR_UNKNOWN"))
-            book_units_verified = bool(exact_mapping and unit_spec.get("book_unit_status") == "VERIFIED" and unit_spec.get("quantity_unit") == "CONTRACTS" and unit_spec.get("book_lot_size_evidence") == "CONTROLLED_RECONCILIATION")
-            trade_units_verified = bool(exact_mapping and unit_spec.get("trade_unit_status") == "VERIFIED" and unit_spec.get("trade_quantity_unit") == "CONTRACTS" and unit_spec.get("trade_size_multiplier_evidence") == "CONTROLLED_RECONCILIATION")
+            book_units_verified = bool(
+                exact_mapping
+                and unit_spec.get("book_unit_status") == "VERIFIED"
+                and unit_spec.get("quantity_unit") == "CONTRACTS"
+                and is_verified_order_flow_unit_evidence(
+                    unit_spec.get("book_lot_size_evidence")
+                )
+            )
+            trade_units_verified = bool(
+                exact_mapping
+                and unit_spec.get("trade_unit_status") == "VERIFIED"
+                and unit_spec.get("trade_quantity_unit") == "CONTRACTS"
+                and is_verified_order_flow_unit_evidence(
+                    unit_spec.get("trade_size_multiplier_evidence")
+                )
+            )
             if not book_units_verified:
                 row_reasons.append("FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED")
             if not trade_units_verified:
@@ -2888,9 +2933,25 @@ class FuturesRuntime:
         for volume_row in volume_observations.get("reconciliation", ()):
             if not isinstance(volume_row, dict):
                 continue
-            contract_spec = contract_specs.get(
-                str(volume_row.get("symbol") or "").strip().upper()
+            symbol = str(volume_row.get("symbol") or "").strip().upper()
+            contract_spec = contract_specs.get(symbol)
+            root = symbol.split("@", 1)[0] if symbol.count("@") == 1 else ""
+            unit_spec = self.units.get(root, {}) if root else {}
+            exact_unit_profile = (
+                isinstance(unit_spec, Mapping)
+                and str(unit_spec.get("finam_symbol") or "").strip().upper() == symbol
             )
+            book_verified = bool(
+                exact_unit_profile
+                and unit_spec.get("book_unit_status") == "VERIFIED"
+                and unit_spec.get("quantity_unit") == "CONTRACTS"
+            )
+            trade_verified = bool(
+                exact_unit_profile
+                and unit_spec.get("trade_unit_status") == "VERIFIED"
+                and unit_spec.get("trade_quantity_unit") == "CONTRACTS"
+            )
+            profile_verified = book_verified and trade_verified
             volume_row["contract_metadata"] = {
                 "exchange_lot_size": (
                     str(contract_spec.exchange_lot_size)
@@ -2914,24 +2975,71 @@ class FuturesRuntime:
                 "contract_size_source": (
                     contract_spec.contract_size_source if contract_spec is not None else "unknown"
                 ),
-                "market_data_quantity_unit_status": "UNVERIFIED",
-                "book_size_multiplier_to_contracts": None,
-                "trade_size_multiplier_to_contracts": None,
+                "market_data_quantity_unit_status": (
+                    "VERIFIED" if profile_verified
+                    else "PARTIAL" if book_verified or trade_verified
+                    else "UNVERIFIED"
+                ),
+                "market_data_source_unit": (
+                    unit_spec.get("market_data_source_unit")
+                    if exact_unit_profile else None
+                ),
+                "unit_evidence_source": (
+                    (unit_spec.get("unit_evidence_source") or unit_spec.get("source"))
+                    if exact_unit_profile else None
+                ),
+                "book_unit_evidence": (
+                    unit_spec.get("book_lot_size_evidence")
+                    if exact_unit_profile else None
+                ),
+                "trade_unit_evidence": (
+                    unit_spec.get("trade_size_multiplier_evidence")
+                    if exact_unit_profile else None
+                ),
+                "book_size_multiplier_to_contracts": (
+                    str(unit_spec.get("book_lot_size"))
+                    if book_verified else None
+                ),
+                "trade_size_multiplier_to_contracts": (
+                    str(unit_spec.get("trade_size_multiplier"))
+                    if trade_verified else None
+                ),
+                "lot_to_contract_multiplier": (
+                    1 if profile_verified
+                    and unit_spec.get("book_lot_size") == 1
+                    and unit_spec.get("trade_size_multiplier") == 1
+                    else None
+                ),
                 "contract_size_usable_as_market_data_multiplier": False,
                 "metadata_proves_market_data_units": False,
+                "paper_unit_gate_passed": profile_verified,
                 "paper_eligible": False,
             }
         volume_observations["unit_semantics"] = {
-            "status": "UNVERIFIED",
+            "status": "DOCUMENTED_RTSX_FUTURES_LOT_UNITS",
             "order_book_size_fields": ["buy_size", "sell_size"],
             "instrument_trade_size_field": "Trade.size",
-            "market_data_field_units_declared_by_provider_schema": False,
+            "market_data_source_unit": "LOTS",
+            "lot_to_contract_multiplier": 1,
+            "market_data_fields_share_the_same_unit": True,
+            "field_semantics_source": (
+                "FINAM_TRADE_API_OFFICIAL_DOCUMENTATION_AND_RTSX_FUTURES_REFERENCE_IMPLEMENTATIONS"
+            ),
+            "protobuf_field_comments_explicitly_state_units": False,
+            "equity_or_non_rtsx_conversion_inferred": False,
             "exchange_lot_metadata_proves_market_data_units": False,
             "contract_size_usable_as_market_data_multiplier": False,
             "automatic_unit_inference": False,
+            "verified_profile_count": sum(
+                1 for value in self.units.values()
+                if isinstance(value, Mapping)
+                and value.get("unit_mapping_status") == "VERIFIED"
+            ),
             "paper_eligible": False,
-            "required_evidence": "FINAM_WRITTEN_FIELD_UNIT_CONFIRMATION_OR_CONTROLLED_RECONCILIATION",
+            "remaining_paper_gates_are_independent": True,
         }
+        # The diagnostic recorder keeps raw observations; normalized live feeds
+        # enter Research only through the validated per-contract unit profiles.
         volume_observations["feeds_into_research_or_paper"] = False
         return {
             "application": "FUTURES_ONLY",

@@ -832,3 +832,15 @@ def test_futures_discovery_uses_full_active_catalog_when_primary_assets_unavaila
     assert diagnostics["catalog_complete"] is True
     assert diagnostics["catalog_pagination"]["complete"] is True
     assert diagnostics["status"] == "COMPLETE"
+
+
+def test_money_value_of_minimum_tick_is_price_cost_times_active_minimum_step():
+    spec = parse_finam_futures_contract(
+        valid_asset(min_step="25", decimals=2, price_cost="12"),
+        valid_params(),
+    )
+    assert spec is not None
+    assert spec.price_tick == Decimal("0.25")
+    assert spec.price_cost == Decimal("12")
+    assert spec.tick_value_for("92000") == Decimal("3.00")
+

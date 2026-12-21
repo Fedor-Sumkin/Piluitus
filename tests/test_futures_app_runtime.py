@@ -12,6 +12,10 @@ from app.factory import create_app
 from app.market_data import validate_finam_symbols
 from app.runtime import FuturesRuntime, load_order_flow_units, validate_order_flow_units
 from futures.contracts import FuturesContractSpec
+from futures.finam_market_data_units import (
+    FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
+    build_finam_rtsx_futures_unit_profile,
+)
 
 
 class FakeBroker:
@@ -2682,3 +2686,169 @@ def test_paper_status_distinguishes_verified_broker_turnover_fee_from_missing_ex
     assert commission["broker_commission"]["verified"] is True
     assert commission["broker_commission"]["rate"] == "0.0001"
     assert commission["exchange_fee_schedules"]["configured_symbols"] == []
+
+
+def test_official_finam_rtsx_lot_semantics_are_verified_contract_units():
+    raw = {
+        "SIH7": {
+            "finam_symbol": "SIH7@RTSX",
+            "quantity_unit": "CONTRACTS",
+            "trade_quantity_unit": "CONTRACTS",
+            "book_lot_size": 1,
+            "book_lot_size_evidence": FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
+            "trade_size_multiplier": 1,
+            "trade_size_multiplier_evidence": FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
+            "market_data_source_unit": "LOTS",
+            "price_tick": "1",
+            "source": "FINAM_OFFICIAL_RTSX_FUTURES_MARKET_DATA_LOTS",
+        }
+    }
+    accepted, rejected = validate_order_flow_units(
+        raw, allow_provisional_research=False
+    )
+    assert rejected == []
+    profile = accepted["SIH7"]
+    assert profile["quantity_unit"] == "CONTRACTS"
+    assert profile["trade_quantity_unit"] == "CONTRACTS"
+    assert profile["book_unit_status"] == "VERIFIED"
+    assert profile["trade_unit_status"] == "VERIFIED"
+    assert profile["unit_mapping_status"] == "VERIFIED"
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+
+
+def test_official_finam_rtsx_unit_evidence_cannot_be_reused_for_other_mics_or_scales():
+    evidence = FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+    base = {
+        "quantity_unit": "CONTRACTS",
+        "trade_quantity_unit": "CONTRACTS",
+        "book_lot_size": 1,
+        "book_lot_size_evidence": evidence,
+        "trade_size_multiplier": 1,
+        "trade_size_multiplier_evidence": evidence,
+        "price_tick": "1",
+    }
+    wrong_mic, wrong_mic_errors = validate_order_flow_units({
+        "SBER": {"finam_symbol": "SBER@MISX", **base}
+    })
+    wrong_scale, wrong_scale_errors = validate_order_flow_units({
+        "SIH7": {"finam_symbol": "SIH7@RTSX", **{**base, "book_lot_size": 2}}
+    })
+    raw_unit, raw_unit_errors = validate_order_flow_units({
+        "SIH7": {"finam_symbol": "SIH7@RTSX", **{**base, "quantity_unit": "RAW_FEED_UNITS"}}
+    })
+    assert wrong_mic == {}
+    assert wrong_scale == {}
+    assert raw_unit == {}
+    assert wrong_mic_errors and wrong_scale_errors and raw_unit_errors
+
+
+def _verified_rtsx_future_spec(**overrides):
+    values = {
+        "symbol": "SIH7@RTSX",
+        "exchange": "RTSX",
+        "currency": "RUB",
+        "price_tick": Decimal("1"),
+        "tick_value": Decimal("1"),
+        "tick_value_source": "FINAM_GET_ASSET_PRICE_COST",
+        "price_cost": Decimal("1"),
+        "price_cost_source": "FINAM_GET_ASSET_PRICE_COST",
+        "contract_size": Decimal("1000"),
+        "contract_size_source": "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        "exchange_lot_size": Decimal("1"),
+        "exchange_lot_size_source": "FINAM_GET_ASSET_LOT_SIZE",
+        "quantity_step": 1,
+        "quantity_step_source": "FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
+        "minimum_quantity": 1,
+        "initial_margin_long": Decimal("12000"),
+        "initial_margin_short": Decimal("12500"),
+        "expiration_date": date(2027, 3, 18),
+        "last_trade_date": date(2027, 3, 18),
+        "is_tradable": True,
+        "metadata_source": "FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    }
+    values.update(overrides)
+    return FuturesContractSpec(**values)
+
+
+def test_finam_rtsx_futures_profile_uses_one_to_one_lot_mapping():
+    profile = build_finam_rtsx_futures_unit_profile(_verified_rtsx_future_spec())
+    assert profile is not None
+    assert profile["finam_symbol"] == "SIH7@RTSX"
+    assert profile["quantity_unit"] == "CONTRACTS"
+    assert profile["trade_quantity_unit"] == "CONTRACTS"
+    assert profile["market_data_source_unit"] == "LOTS"
+    assert profile["lot_to_contract_multiplier"] == 1
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+    assert profile["book_lot_size_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+    assert profile["trade_size_multiplier_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+
+
+def test_finam_rtsx_futures_profile_requires_exact_rtsx_and_lot_size_one():
+    assert build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(symbol="SIH7@MISX", exchange="MISX")
+    ) is None
+    assert build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(exchange_lot_size=Decimal("10"))
+    ) is None
+    assert build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(exchange_lot_size_source="unknown")
+    ) is None
+    assert build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(is_tradable=False)
+    ) is None
+    assert build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(metadata_conflicts=("PRICE_TICK_CONFLICT",))
+    ) is None
+
+
+def test_refresh_applies_official_rtsx_unit_profile_without_provisional_research_flag():
+    symbol = "SIH7@RTSX"
+    spec = FuturesContractSpec(
+        symbol=symbol,
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("1"),
+        tick_value=Decimal("1"),
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
+        price_cost=Decimal("1"),
+        price_cost_source="FINAM_GET_ASSET_PRICE_COST",
+        exchange_lot_size=Decimal("1"),
+        exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
+        quantity_step=1,
+        quantity_step_source="FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
+        minimum_quantity=1,
+        is_tradable=True,
+    )
+
+    class UnitBroker:
+        async def get_futures_contract_specs(self):
+            return [spec]
+
+    runtime = FuturesRuntime(
+        paper_config={
+            "enabled": True,
+            "fees": {},
+            "execution_profiles": {symbol: {"source": "TEST"}},
+            "exit_profiles": {symbol: {"source": "TEST"}},
+        },
+        market_data_config={
+            "allow_provisional_market_data_units_for_research": False,
+            "allow_provisional_market_data_units_for_paper": False,
+        },
+    )
+    runtime._connected = True
+    runtime.broker = UnitBroker()
+    asyncio.run(runtime.refresh_contracts())
+
+    profile = runtime.units["SIH7"]
+    assert profile["finam_symbol"] == symbol
+    assert profile["quantity_unit"] == "CONTRACTS"
+    assert profile["trade_quantity_unit"] == "CONTRACTS"
+    assert profile["unit_mapping_status"] == "VERIFIED"
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+    assert profile["book_lot_size_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+    assert profile["trade_size_multiplier_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
+
