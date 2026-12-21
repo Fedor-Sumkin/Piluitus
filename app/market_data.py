@@ -822,6 +822,7 @@ class FuturesMarketDataManager:
                 },
                 "order_book": {
                     "age_sec": round(book_age, 3) if book_age is not None else None,
+                    "max_age_sec": self.max_book_age_sec,
                     "fresh": book_fresh,
                     "full_snapshot_required": book_snapshot_pending,
                     "state": "WAITING_FOR_DATA" if book_age is None else (
@@ -830,6 +831,7 @@ class FuturesMarketDataManager:
                 },
                 "trades": {
                     "age_sec": round(trades_age, 3) if trades_age is not None else None,
+                    "max_age_sec": self.max_trade_age_sec,
                     "fresh": trades_fresh,
                     "state": "WAITING_FOR_DATA" if trades_age is None else (
                         "FRESH" if trades_fresh else "STALE"

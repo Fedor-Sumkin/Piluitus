@@ -18,7 +18,9 @@ from futures.research import FuturesResearchShadow, _event_datetime
 from futures.research_diagnostics import FuturesResearchDiagnostics
 from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
-from futures.paper_readiness import build_futures_paper_readiness
+from futures.paper_readiness import (
+    build_futures_paper_readiness, build_readiness_reason_details,
+)
 from futures.session_calendar import (
     FuturesSessionCalendar, finam_schedule_diagnostics,
     finam_schedule_to_calendar_profile,
@@ -2606,6 +2608,9 @@ class FuturesRuntime:
                 contract["ready"] = False
                 if ledger_reason not in contract["reasons"]:
                     contract["reasons"].append(ledger_reason)
+                contract["reason_details"] = build_readiness_reason_details(
+                    contract["reasons"]
+                )
             readiness["ready_contract_count"] = 0
             if readiness.get("enabled"):
                 readiness["status"] = "BLOCKED"

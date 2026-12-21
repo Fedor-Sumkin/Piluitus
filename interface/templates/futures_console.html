@@ -83,6 +83,24 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .activity-details{margin-top:7px;padding:7px 10px;border:1px solid var(--line-soft);border-radius:8px;background:rgba(9,17,29,.28)}
 .activity-details summary{font-size:10px}
 .activity-details .activity-grid{margin-top:8px}
+.gate-diagnostics{margin-top:12px;padding-top:10px;border-top:1px solid var(--line-soft)}
+.gate-diagnostics>p{margin:4px 0 8px;color:var(--muted);font-size:10px}
+.gate-contract-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:8px}
+.gate-contract-card{min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(18,29,45,.68)}
+.gate-contract-head{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.gate-contract-head strong{font-size:12px}
+.gate-contract-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.gate-check{min-width:0;padding:6px 7px;border-radius:6px;background:rgba(7,14,24,.35)}
+.gate-check small{display:block;color:var(--muted);font-size:9px;margin-bottom:2px}
+.gate-check span{display:block;font-size:10px;overflow-wrap:anywhere}
+.gate-check[data-state=good] span{color:#9be7bf}
+.gate-check[data-state=bad] span{color:#ffaaaa}
+.gate-check[data-state=wait] span{color:#f1ce87}
+.gate-reason-group{margin-top:8px;padding-top:7px;border-top:1px solid var(--line-soft)}
+.gate-reason-group strong{display:block;font-size:10px;margin-bottom:3px}
+.gate-reason-group p{margin:0;color:#f1ce87;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.gate-reason-group[data-kind=required] p{color:#ffb5a8}
+.gate-empty{padding:10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:11px}
 .activity-card{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-3)}
 .activity-card.full{grid-column:1/-1;border-color:#51452e;background:linear-gradient(90deg,rgba(76,60,31,.27),rgba(16,26,42,.8))}
 .activity-label{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.055em;margin-bottom:3px}
@@ -157,6 +175,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   .runtime-card{padding:8px 9px}.runtime-card strong{font-size:14px}
   .content{padding:12px 10px}
   .activity-grid{grid-template-columns:1fr}
+  .gate-contract-grid{grid-template-columns:1fr}
+  .gate-contract-checks{grid-template-columns:1fr 1fr}
   .timeline-row{grid-template-columns:19px minmax(0,1fr) auto;gap:7px}
   .timeline-detail{grid-column:2/-1;padding-bottom:3px}
   .activity-card.full{grid-column:auto}
@@ -239,6 +259,13 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       <strong id="paperGateStatus">Проверка готовности</strong>
       <p id="paperGateMessage">Проверяем спецификации, расписания и накопление истории стратегии.</p>
       <div class="activity-meta" id="paperGateReasons"></div>
+    </div>
+  </div>
+  <div class="gate-diagnostics">
+    <div class="activity-label">Проверки выбранных контрактов</div>
+    <p>Возраст считается от последнего успешно обработанного события. Слева — фактический возраст, справа — допустимый порог. Диагностическая классификация не меняет правила допуска.</p>
+    <div class="gate-contract-grid" id="paperContractDiagnostics">
+      <div class="gate-empty">Ожидаем диагностику выбранных контрактов…</div>
     </div>
   </div>
 </details>
@@ -669,6 +696,84 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       body.appendChild(row);
     }
   }
+  function gateFeedAge(feed) {
+    if(!feed || !Number.isFinite(Number(feed.age_sec))) return "нет принятого события";
+    const age=Number(feed.age_sec);
+    const limit=Number(feed.max_age_sec);
+    return Number.isFinite(limit)
+      ? age.toFixed(2)+" с / порог "+limit.toFixed(2)+" с"
+      : age.toFixed(2)+" с";
+  }
+  function gateCheck(container,label,value,state) {
+    const item=document.createElement("div");
+    item.className="gate-check";
+    item.dataset.state=state||"wait";
+    const caption=document.createElement("small");
+    caption.textContent=label;
+    const detail=document.createElement("span");
+    detail.textContent=value;
+    item.append(caption,detail);
+    container.appendChild(item);
+  }
+  function renderPaperContractDiagnostics(readiness) {
+    const target=$("paperContractDiagnostics");
+    if(!target) return;
+    target.replaceChildren();
+    const rows=(readiness.contracts||[]).filter(row=>row&&row.selected_for_paper===true);
+    if(!rows.length) {
+      const empty=document.createElement("div");
+      empty.className="gate-empty";
+      empty.textContent="Пока нет контрактов, выбранных для PAPER. Каталог может содержать много инструментов, но это не означает, что они подписаны и прошли проверки.";
+      target.appendChild(empty);
+      return;
+    }
+    for(const contract of rows) {
+      const card=document.createElement("article");
+      card.className="gate-contract-card";
+      const head=document.createElement("div");
+      head.className="gate-contract-head";
+      const symbol=document.createElement("strong");
+      symbol.textContent=String(contract.symbol||"Контракт без символа");
+      const status=document.createElement("span");
+      status.className="pill "+(contract.ready===true?"good":"wait");
+      status.textContent=contract.ready===true?"Допущен":"Есть блокировки";
+      head.append(symbol,status);
+      card.appendChild(head);
+
+      const market=contract.market_data||{};
+      const book=market.order_book||{};
+      const trades=market.trades||{};
+      const checks=document.createElement("div");
+      checks.className="gate-contract-checks";
+      gateCheck(checks,"Стакан",gateFeedAge(book)+(book.full_snapshot_required?" · нужен полный снимок":""),book.fresh===true&&!book.full_snapshot_required?"good":"wait");
+      gateCheck(checks,"Лента сделок",gateFeedAge(trades),trades.fresh===true?"good":"wait");
+      gateCheck(checks,"Единицы объёма","Стакан: "+(contract.book_units_verified===true?"подтверждены":"не подтверждены")+" · сделки: "+(contract.trade_units_verified===true?"подтверждены":"не подтверждены"),contract.book_units_verified===true&&contract.trade_units_verified===true?"good":"bad");
+      gateCheck(checks,"Комиссии",contract.verified_fees===true?"тариф для контракта подтверждён":"тариф не подтверждён",contract.verified_fees===true?"good":"bad");
+      const sessionState=contract.session_status?localizeStatus(contract.session_status):"состояние неизвестно";
+      const sessionDate=contract.exchange_date?" · дата биржи: "+contract.exchange_date:"";
+      gateCheck(checks,"Торговое расписание",(contract.verified_session_calendar===true?"календарь подтверждён":"календарь не подтверждён")+" · "+sessionState+sessionDate,contract.verified_session_calendar===true?"good":"bad");
+      gateCheck(checks,"Профили исполнения / выхода","Исполнение: "+(contract.execution_profile_accepted===true?"принято":"не подтверждено")+" · выход: "+(contract.exit_profile_accepted===true?"принят":"не подтверждён"),contract.execution_profile_accepted===true&&contract.exit_profile_accepted===true?"good":"bad");
+      card.appendChild(checks);
+
+      const details=Array.isArray(contract.reason_details)?contract.reason_details:[];
+      const temporary=details.filter(item=>item&&item.category==="TEMPORARY").map(item=>item.code);
+      const required=details.filter(item=>item&&item.category!=="TEMPORARY").map(item=>item.code);
+      const appendReasons=(title,items,kind,emptyText)=>{
+        const group=document.createElement("div");
+        group.className="gate-reason-group";
+        if(kind==="required") group.dataset.kind="required";
+        const label=document.createElement("strong");
+        label.textContent=title;
+        const message=document.createElement("p");
+        message.textContent=items.length?localizeList(items," · "):emptyText;
+        group.append(label,message);
+        card.appendChild(group);
+      };
+      appendReasons("Временные ожидания",temporary,"temporary","Нет временных блокировок.");
+      appendReasons("Требуют настройки или подтверждения",required,"required","Нет блокировок по настройкам и подтверждениям.");
+      target.appendChild(card);
+    }
+  }
   function renderCurrentActivity(data) {
     const automation=data.automation||{}, paper=data.paper||{}, auto=paper.auto_start||{};
     const finam=data.finam||{}, market=data.market_data||{}, journal=data.diagnostic_journal||{};
@@ -987,6 +1092,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
     renderSessionAndResources(data);
     renderContracts(market, automation);
+    renderPaperContractDiagnostics(readiness);
     renderPortfolio(portfolio);
     renderCurrentActivity(data);
     renderSubsystems(data);

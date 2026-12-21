@@ -95,3 +95,18 @@ def test_console_reports_operational_log_segments_and_sqlite_health():
     assert "oversized_legacy_shards" in template
     assert "queue_dropped" in template
     assert "write_errors" in template
+
+
+
+def test_console_exposes_per_contract_paper_gate_diagnostics():
+    template = _template()
+    assert 'id="paperContractDiagnostics"' in template
+    assert "renderPaperContractDiagnostics(readiness)" in template
+    assert "gateFeedAge(feed)" in template
+    assert "max_age_sec" in template
+    assert "Единицы объёма" in template
+    assert "Комиссии" in template
+    assert "Торговое расписание" in template
+    assert "Временные ожидания" in template
+    assert "Требуют настройки или подтверждения" in template
+    assert 'item.category==="TEMPORARY"' in template

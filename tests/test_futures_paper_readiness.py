@@ -513,3 +513,25 @@ def test_missing_explicit_order_flow_unit_evidence_blocks_contract():
     assert contract["trade_units_verified"] is False
     assert "BOOK_UNIT_VERIFICATION_FLAG_MISSING" in contract["reasons"]
     assert "TRADE_UNIT_VERIFICATION_FLAG_MISSING" in contract["reasons"]
+
+
+
+def test_readiness_diagnostics_separate_recoverable_feed_blocks_from_verification_blocks():
+    from futures.paper_readiness import build_readiness_reason_details
+
+    details = build_readiness_reason_details([
+        "CONTRACT_OR_BOOK_NOT_READY",
+        "ORDER_BOOK_NOT_FRESH",
+        "TRADES_NOT_FRESH",
+        "VERIFIED_FEE_SCHEDULE_MISSING",
+        "BOOK_QUANTITY_UNITS_UNVERIFIED",
+        "SESSION_CALENDAR_UNVERIFIED",
+    ])
+    categories = {item["code"]: item["category"] for item in details}
+
+    assert categories["ORDER_BOOK_NOT_FRESH"] == "TEMPORARY"
+    assert categories["TRADES_NOT_FRESH"] == "TEMPORARY"
+    assert categories["CONTRACT_OR_BOOK_NOT_READY"] == "TEMPORARY"
+    assert categories["VERIFIED_FEE_SCHEDULE_MISSING"] == "CONFIRMATION_REQUIRED"
+    assert categories["BOOK_QUANTITY_UNITS_UNVERIFIED"] == "CONFIRMATION_REQUIRED"
+    assert categories["SESSION_CALENDAR_UNVERIFIED"] == "CONFIRMATION_REQUIRED"

@@ -34,6 +34,61 @@ def _verified_source(value: Any) -> bool:
     }
 
 
+# These blockers can clear automatically as the live feed/session changes.
+# Everything not explicitly listed remains a verification/configuration blocker.
+_RECOVERABLE_READINESS_REASONS = frozenset({
+    "BOOK_STALE",
+    "FRESH_CONTRACTS_BOOK_MISSING",
+    "ORDER_BOOK_NOT_FRESH",
+    "TRADES_NOT_FRESH",
+    "MARKET_DATA_NOT_READY",
+    "MARKET_DATA_NOT_STARTED",
+    "MARKET_DATA_DISCONNECTED",
+    "MARKET_DATA_QUEUE_BACKLOG",
+    "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED",
+    "CONTRACT_MARKET_DATA_NOT_READY",
+    "SUBSCRIPTION_DIAGNOSTICS_NOT_CURRENT",
+    "ORDER_BOOK_SUBSCRIPTION_NOT_REQUESTED",
+    "TRADES_SUBSCRIPTION_NOT_REQUESTED",
+    "ORDER_BOOK_FULL_SNAPSHOT_REQUIRED",
+    "SUBSCRIPTION_REQUESTS_INCOMPLETE",
+    "OUTSIDE_VERIFIED_SESSION",
+    "TRADING_SESSION_CLOSED",
+})
+
+
+def _readiness_reason_code(reason: Any) -> str:
+    raw = str(reason or "").strip().upper()
+    if ":" in raw:
+        prefix, suffix = raw.split(":", 1)
+        if "@" in prefix:
+            return suffix.strip()
+    return raw
+
+
+def build_readiness_reason_details(
+    reasons: Sequence[Any],
+) -> list[dict[str, str]]:
+    """Classify blockers for diagnostics only; never changes readiness decisions."""
+    normalized = list(dict.fromkeys(
+        str(reason).strip() for reason in reasons
+        if isinstance(reason, str) and reason.strip()
+    ))
+    codes = {_readiness_reason_code(reason) for reason in normalized}
+    has_recoverable_feed_reason = bool(codes & _RECOVERABLE_READINESS_REASONS)
+    details: list[dict[str, str]] = []
+    for reason in normalized:
+        code = _readiness_reason_code(reason)
+        recoverable = code in _RECOVERABLE_READINESS_REASONS
+        if code == "CONTRACT_OR_BOOK_NOT_READY" and has_recoverable_feed_reason:
+            recoverable = True
+        details.append({
+            "code": reason,
+            "category": "TEMPORARY" if recoverable else "CONFIRMATION_REQUIRED",
+        })
+    return details
+
+
 def build_futures_paper_readiness(
     config: Mapping[str, object],
     contracts: Sequence[Mapping[str, Any]],
@@ -294,6 +349,11 @@ def build_futures_paper_readiness(
             "session_reason": raw.get("session_reason"),
             "reasons": list(dict.fromkeys(row_reasons)),
         })
+
+    for contract_row in contract_rows:
+        contract_row["reason_details"] = build_readiness_reason_details(
+            contract_row.get("reasons", ())
+        )
 
     if not contract_rows:
         reasons.append("CONTRACT_METADATA_NOT_REFRESHED")

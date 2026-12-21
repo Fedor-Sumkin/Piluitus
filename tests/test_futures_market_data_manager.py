@@ -985,6 +985,8 @@ def test_global_paper_readiness_requires_every_subscribed_contract():
     status = manager.status()
     assert status["symbol_health"]["RIH7@RTSX"]["ready_for_paper"] is True
     assert status["symbol_health"]["SIH7@RTSX"]["ready_for_paper"] is False
+    assert status["symbol_health"]["RIH7@RTSX"]["order_book"]["max_age_sec"] == manager.max_book_age_sec
+    assert status["symbol_health"]["RIH7@RTSX"]["trades"]["max_age_sec"] == manager.max_trade_age_sec
     assert status["ready_for_paper"] is False
     assert "CONTRACT_MARKET_DATA_NOT_READY" in status["readiness_reasons"]
 
