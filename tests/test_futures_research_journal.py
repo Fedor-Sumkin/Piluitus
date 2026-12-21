@@ -320,19 +320,19 @@ def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_clos
     assert payload["sample_count"] == 25
     assert payload["setup"] == "TREND_CONTINUATION"
     assert payload["metric_ranges"]["queue_imbalance"] == {
-        "min": 0.0, "max": 0.24, "last": 0.24,
+        "min": 0.0, "max": 0.24, "last": 0.24, "sum": 3.0, "count": 25,
     }
     assert payload["metric_ranges"]["structure_age_sec"] == {
-        "min": 12.0, "max": 12.0, "last": 12.0,
+        "min": 12.0, "max": 12.0, "last": 12.0, "sum": 300.0, "count": 25,
     }
     assert payload["metric_ranges"]["book_age_sec"] == {
-        "min": 0.2, "max": 0.2, "last": 0.2,
+        "min": 0.2, "max": 0.2, "last": 0.2, "sum": 5.0, "count": 25,
     }
     assert payload["metric_ranges"]["trade_age_sec"] == {
-        "min": 0.4, "max": 0.4, "last": 0.4,
+        "min": 0.4, "max": 0.4, "last": 0.4, "sum": 10.0, "count": 25,
     }
     assert payload["metric_ranges"]["stale_trade_count"] == {
-        "min": 2.0, "max": 2.0, "last": 2.0,
+        "min": 2.0, "max": 2.0, "last": 2.0, "sum": 50.0, "count": 25,
     }
     assert payload["trade_data_available"] is True
     assert payload["trade_data_fresh"] is True
