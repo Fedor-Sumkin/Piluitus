@@ -1980,3 +1980,55 @@ def test_strict_ledger_audit_requires_an_execution_report_for_every_order(tmp_pa
     )
     assert not strict.consistent
     assert "MISSING_PAPER_EXECUTION_REPORT:order-without-report" in strict.issues
+
+
+def test_account_aggregates_interleaved_fills_across_contracts_after_restart(tmp_path):
+    path = tmp_path / "multi-contract-paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    si = make_spec(symbol="Si-3.27@RTSX")
+    ri = make_spec(symbol="Ri-3.27@RTSX")
+
+    def commit(spec, order_id, side, quantity, price, fee):
+        store.record_order(
+            order_id=order_id, symbol=spec.symbol, side=side, quantity=quantity,
+        )
+        return store.apply_fill(
+            spec=spec, fill_id=f"{order_id}:fill", order_id=order_id,
+            side=side, quantity=quantity, price=price, fee=fee,
+        )
+
+    commit(si, "si-open", "BUY", 2, "100", "2")
+    commit(ri, "ri-open", "BUY", 1, "200", "1")
+    first_si_exit = commit(si, "si-close-one", "SELL", 1, "103", "0.5")
+    assert first_si_exit.realized_pnl_delta == Decimal("1.5")
+    assert first_si_exit.position.quantity == 1
+
+    ri_exit = commit(ri, "ri-close", "SELL", 1, "197", "0.5")
+    assert ri_exit.realized_pnl_delta == Decimal("-4.5")
+    assert ri_exit.position is None
+
+    last_si_exit = commit(si, "si-close-two", "SELL", 1, "101", "0.5")
+    assert last_si_exit.realized_pnl_delta == Decimal("-0.5")
+    assert last_si_exit.position is None
+
+    expected_totals = {
+        "realized_pnl": Decimal("-3.5"),
+        "fees_total": Decimal("4.5"),
+        "margin_reserved": Decimal("0"),
+    }
+    assert store.portfolio_totals() == expected_totals
+    assert store.completed_trade_totals() == {
+        "count": 2, "realized_pnl": Decimal("-3.5"),
+    }
+    assert store.completed_trade_pnl_for_order("si-close-two", si.symbol) == Decimal("1")
+    assert store.completed_trade_pnl_for_order("ri-close", ri.symbol) == Decimal("-4.5")
+    assert store.audit_ledger().consistent
+
+    restarted = FuturesPaperStateStore(path)
+    assert restarted.portfolio_totals() == expected_totals
+    assert restarted.completed_trade_totals() == {
+        "count": 2, "realized_pnl": Decimal("-3.5"),
+    }
+    assert restarted.get_position(si.symbol) is None
+    assert restarted.get_position(ri.symbol) is None
+    assert restarted.audit_ledger().consistent
