@@ -24,6 +24,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics.record({
             "event_type": "INSTRUMENT_TRADE",
             "ticker": "SiH7@RTSX",
+            "received_at_utc": "2026-12-17T10:00:00.001Z",
             "timestamp": "2026-12-17T10:00:00.124Z",
             "sequence_number": 12346,
             "trade_id": "trade-001",
@@ -252,24 +253,34 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
                 "first_received_at_utc": "2026-12-17T10:00:00.000Z",
                 "last_received_at_utc": "2026-12-17T10:00:00.000Z",
             }
-            with sqlite3.connect(path) as db:
-                db.execute(
-                    "CREATE TABLE volume_diagnostics (symbol TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(symbol,event_type))"
-                )
-                db.execute(
-                    "INSERT INTO volume_diagnostics VALUES(?,?,?,?)",
-                    ("RIH7@RTSX", "INSTRUMENT_TRADE", json.dumps(legacy_row), "2026-12-17T10:00:00.000Z"),
-                )
+            db = sqlite3.connect(path)
+            try:
+                with db:
+                    db.execute(
+                        "CREATE TABLE volume_diagnostics (symbol TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(symbol,event_type))"
+                    )
+                    db.execute(
+                        "INSERT INTO volume_diagnostics VALUES(?,?,?,?)",
+                        ("RIH7@RTSX", "INSTRUMENT_TRADE", json.dumps(legacy_row), "2026-12-17T10:00:00.000Z"),
+                    )
+            finally:
+                # sqlite3.Connection's context manager commits/rolls back but does
+                # not close the handle (which prevents TemporaryDirectory cleanup
+                # on Windows).
+                db.close()
+
             diagnostics = FuturesFeedVolumeDiagnostics(storage_path=path)
-            self.addCleanup(diagnostics.close)
-            row = diagnostics.diagnostics()["contracts_event_types"][0]
-            self.assertIsNone(row["first_received_at_utc"])
-            self.assertEqual(row["quantity_samples_without_ingress_timestamp"], 1)
-            self.assertIsNone(row["sample_details"][0]["received_at_utc"])
-            self.assertEqual(
-                row["sample_details"][0]["processing_at_utc"],
-                "2026-12-17T10:00:00.000Z",
-            )
+            try:
+                row = diagnostics.diagnostics()["contracts_event_types"][0]
+                self.assertIsNone(row["first_received_at_utc"])
+                self.assertEqual(row["quantity_samples_without_ingress_timestamp"], 1)
+                self.assertIsNone(row["sample_details"][0]["received_at_utc"])
+                self.assertEqual(
+                    row["sample_details"][0]["processing_at_utc"],
+                    "2026-12-17T10:00:00.000Z",
+                )
+            finally:
+                diagnostics.close()
 
 
 if __name__ == "__main__":
