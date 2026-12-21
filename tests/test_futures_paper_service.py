@@ -238,6 +238,102 @@ def test_report_is_persisted_atomically_before_any_fill(tmp_path, monkeypatch):
     assert restarted.store.audit_ledger().consistent
 
 
+def test_partial_exit_commit_recovers_fees_and_realized_pnl_after_restart(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    spec = make_spec()
+
+    opening = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="BUY", requested_quantity=3,
+        filled_quantity=3, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("3"),
+        fills=(FuturesPaperFill(
+            3, Decimal("100"), Decimal("3"), "BOOK_DEPTH",
+            exchange_fee=Decimal("3"), broker_commission=Decimal("0"),
+        ),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST_OPEN",
+    )
+    service.commit_report(spec=spec, order_id="open-three", report=opening)
+    assert store.get_position(spec.symbol).quantity == 3
+
+    closing = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="SELL", requested_quantity=2,
+        filled_quantity=2, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("101.5"), total_fee=Decimal("0.2"),
+        fills=(
+            FuturesPaperFill(
+                1, Decimal("101"), Decimal("0.1"), "BOOK_DEPTH",
+                exchange_fee=Decimal("0.1"), broker_commission=Decimal("0"),
+            ),
+            FuturesPaperFill(
+                1, Decimal("102"), Decimal("0.1"), "BOOK_DEPTH",
+                exchange_fee=Decimal("0.1"), broker_commission=Decimal("0"),
+            ),
+        ),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST_PARTIAL_EXIT",
+    )
+
+    original_apply = store.apply_fill
+    calls = 0
+
+    def crash_before_second_exit_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated crash during partial exit")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_second_exit_fill)
+    with pytest.raises(RuntimeError, match="during partial exit"):
+        service.commit_report(
+            spec=spec, order_id="close-two", report=closing,
+        )
+
+    interrupted = store.get_position(spec.symbol)
+    assert interrupted is not None
+    assert interrupted.quantity == 2
+    assert interrupted.entry_fees_remaining == Decimal("2")
+    assert interrupted.realized_pnl == Decimal("8.9")
+    assert store.portfolio_totals()["realized_pnl"] == Decimal("8.9")
+    assert store.portfolio_totals()["fees_total"] == Decimal("3.1")
+    assert store.audit_ledger(require_execution_reports=True, require_fee_breakdown=True).consistent
+
+    restarted = FuturesPaperExecutionService(FuturesPaperStateStore(path))
+    recovered = restarted.recover_report(spec=spec, order_id="close-two")
+
+    position = restarted.store.get_position(spec.symbol)
+    assert recovered.order.status == "FILLED"
+    assert recovered.order.filled_quantity == 2
+    assert recovered.fills[0].duplicate
+    assert not recovered.fills[1].duplicate
+    assert position is not None
+    assert position.quantity == 1
+    assert position.side == "BUY"
+    assert position.average_entry_price == Decimal("100")
+    assert position.entry_fees_remaining == Decimal("1")
+    assert position.realized_pnl == Decimal("27.8")
+    assert restarted.store.portfolio_totals() == {
+        "realized_pnl": Decimal("27.8"),
+        "fees_total": Decimal("3.2"),
+        "margin_reserved": Decimal("12000"),
+    }
+    assert restarted.store.completed_trade_totals() == {
+        "count": 0, "realized_pnl": Decimal("0"),
+    }
+    assert restarted.store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    ).consistent
+
+    replay = restarted.recover_report(spec=spec, order_id="close-two")
+    assert replay.replayed
+    assert restarted.store.get_position(spec.symbol) == position
+    assert restarted.store.portfolio_totals()["realized_pnl"] == Decimal("27.8")
+    assert restarted.store.portfolio_totals()["fees_total"] == Decimal("3.2")
+
+
 def test_partial_simulation_persists_fills_and_cancels_unfilled_remainder(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     result = FuturesPaperExecutionService(store).commit_report(
