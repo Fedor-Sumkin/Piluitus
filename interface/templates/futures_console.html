@@ -573,7 +573,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const number = Number(value);
     if (!Number.isFinite(number)) return "—";
     return new Intl.NumberFormat("ru-RU", {minimumFractionDigits:2, maximumFractionDigits:2}).format(number) +
-      (currency === "RUB" ? " ₽" : " " + currency);
+      (currency === "RUB" ? " ₽" : currency === "B" ? " Б" : " " + currency);
   }
   function renderPortfolio(portfolio) {
     const currency = portfolio.currency || "RUB";
@@ -768,7 +768,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const orderBookDelivery=integrity.order_book||{}, tradeDelivery=integrity.trades||{};
     const selected=(readiness.contracts||[]).filter(row=>row&&row.selected_for_paper===true);
     const readyCount=Number(readiness.ready_contract_count||0);
-    const reasons=values=>[...new Set((values||[]).map(localizeReason).filter(Boolean))].slice(0,3).join("; ');
+    const reasons=values=>[...new Set((values||[]).map(localizeReason).filter(Boolean))].slice(0,3).join("; ");
     const cards=[], add=(name,state,label,detail)=>cards.push({name,state,label,detail:String(detail||"—")});
     const taskState=automation.task_state||"NOT_STARTED";
     add("Фоновая автоматизация",taskState==="RUNNING"&&!automation.last_error&&!automation.task_error?"good":
@@ -858,7 +858,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     add("Диагностические логи",logState,
       journalHealthy&&operationalHealthy?"Все каналы записи работают":"Проверить запись",
       "TXT/JSONL: "+(logStreams||"нет файловых потоков")+
-      " · SQLite: "+String(journal.shard_count??0)+" сегм. / "+
+      " · SQLite: "+String(journal.shard_count??0)+" сегментов / +
       money(journal.total_storage_bytes,"B")+" · очередь: "+String(journal.queue_depth??0)+
       " · лимит файла: "+money(journal.max_file_bytes,"B"));
     const soak=paper.soak_test||{};
@@ -955,7 +955,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("paperAutoState").textContent = autoLabel;
     $("paperAutoState").className = "pill " + autoColor;
 
-    $("systemMessage").textContent = automation.message || autoStart.message || "Автоматическая инициализация выполняется.";
+    $("systemMessage").textContent = localizeDiagnostic(automation.message || autoStart.message || "Автоматическая инициализация выполняется.");
     $("contractCount").textContent = String(contracts.count ?? 0);
     $("subscribedCount").textContent = String((market.symbols || []).length);
     $("bookCount").textContent = String(counts.processed_order_book ?? 0);
@@ -974,7 +974,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     renderSubsystems(data);
 
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
-    $("readinessSummary").firstChild.textContent = String(autoStart.message ||
+    $("readinessSummary").firstChild.textContent = localizeDiagnostic(autoStart.message ||
       ("PAPER ожидает готовности: " + localizeStatus(readiness.status || "NOT_READY")));
     const reasons = $("readinessReasons");
     reasons.replaceChildren();
@@ -1024,7 +1024,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       if (!response.ok) throw new Error("HTTP " + response.status);
       render(await response.json());
     } catch (error) {
-      $("systemMessage").textContent = "Не удалось обновить статус: " + String(error);
+      $("systemMessage").textContent = "Не удалось обновить статус: " + localizeDiagnostic(error);
     } finally { refreshBusy = false; }
   }
   async function action(id, endpoint) {
@@ -1035,7 +1035,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || ("HTTP " + response.status));
     } catch (error) {
-      $("systemMessage").textContent = "Действие не выполнено: " + String(error);
+      $("systemMessage").textContent = "Действие не выполнено: " + localizeDiagnostic(error);
     } finally { actionsBusy.delete(id); await refresh(); }
   }
   $("stopPaper").addEventListener("click",()=>action("stopPaper","/api/v1/futures/paper/stop"));
