@@ -2526,6 +2526,7 @@ class FuturesRuntime:
                 "exchange_date": exchange_date.isoformat() if exchange_date else None,
                 "session_status": session.get("status"),
                 "session_reason": session.get("reason"),
+                "session_next_open_at": session.get("next_open_at"),
             })
         market_status = self.market_manager.status() if self.market_manager else {}
         symbol_health_available = isinstance(market_status.get("symbol_health"), Mapping)

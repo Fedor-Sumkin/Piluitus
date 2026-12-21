@@ -329,6 +329,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     CLEAN:"Нарушений не обнаружено", NO_DATA:"Нет данных", REQUESTED:"Запрошено",
     PARTIAL:"Частично", NOT_REQUESTED:"Не запрошено", WAITING_FOR_DATA:"Ожидание данных",
     READY:"Готово", NOT_READY:"Не готово", READY_FOR_EXPLICIT_START:"Готово к запуску после допуска",
+    OPEN:"Торговая сессия открыта", CLOSED:"Торговая сессия закрыта",
     INVALID_CONFIGURATION:"Некорректная конфигурация", REFRESH_FAILED:"Ошибка обновления",
     REFRESHING:"Обновляется", LOCAL_PAPER_SIMULATOR_ONLY:"Только локальный симулятор PAPER",
     PAPER_FILLED:"Сделка исполнена в PAPER", ALREADY_PROCESSED:"Уже обработано",
@@ -697,8 +698,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     }
   }
   function gateFeedAge(feed) {
-    if(!feed || !Number.isFinite(Number(feed.age_sec))) return "нет принятого события";
+    if(!feed || feed.age_sec===null || feed.age_sec===undefined || feed.age_sec==="") return "нет принятого события";
     const age=Number(feed.age_sec);
+    if(!Number.isFinite(age)) return "нет принятого события";
     const limit=Number(feed.max_age_sec);
     return Number.isFinite(limit)
       ? age.toFixed(2)+" с / порог "+limit.toFixed(2)+" с"
@@ -751,7 +753,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       gateCheck(checks,"Комиссии",contract.verified_fees===true?"тариф для контракта подтверждён":"тариф не подтверждён",contract.verified_fees===true?"good":"bad");
       const sessionState=contract.session_status?localizeStatus(contract.session_status):"состояние неизвестно";
       const sessionDate=contract.exchange_date?" · дата биржи: "+contract.exchange_date:"";
-      gateCheck(checks,"Торговое расписание",(contract.verified_session_calendar===true?"календарь подтверждён":"календарь не подтверждён")+" · "+sessionState+sessionDate,contract.verified_session_calendar===true?"good":"bad");
+      const nextOpen=contract.session_next_open_at
+        ?" · следующее открытие: "+new Date(contract.session_next_open_at).toLocaleString("ru-RU"):"";
+      const sessionReason=contract.session_reason?" · "+localizeReason(contract.session_reason):"";
+      gateCheck(checks,"Торговое расписание",(contract.verified_session_calendar===true?"календарь подтверждён":"календарь не подтверждён")+" · "+sessionState+sessionDate+nextOpen+sessionReason,contract.verified_session_calendar===true?"good":"bad");
       gateCheck(checks,"Профили исполнения / выхода","Исполнение: "+(contract.execution_profile_accepted===true?"принято":"не подтверждено")+" · выход: "+(contract.exit_profile_accepted===true?"принят":"не подтверждён"),contract.execution_profile_accepted===true&&contract.exit_profile_accepted===true?"good":"bad");
       card.appendChild(checks);
 

@@ -110,3 +110,13 @@ def test_console_exposes_per_contract_paper_gate_diagnostics():
     assert "Временные ожидания" in template
     assert "Требуют настройки или подтверждения" in template
     assert 'item.category==="TEMPORARY"' in template
+
+
+
+def test_console_handles_missing_feed_age_and_displays_session_state():
+    template = _template()
+    assert 'feed.age_sec===null' in template
+    assert 'OPEN:"Торговая сессия открыта"' in template
+    assert 'CLOSED:"Торговая сессия закрыта"' in template
+    assert "session_next_open_at" in template
+    assert "следующее открытие:" in template
