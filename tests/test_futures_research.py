@@ -170,6 +170,36 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
 
 
 class FuturesResearchShadowTests(unittest.TestCase):
+    def test_scenario_structure_age_tracks_the_market_structure_hard_age_limit(self):
+        default_engine = FuturesResearchShadow({
+            "SIH7@RTSX": {
+                "quantity_unit": "CONTRACTS",
+                "book_lot_size": 1,
+                "trade_size_multiplier": 1,
+                "price_tick": "1",
+            }
+        })
+        self.assertEqual(
+            default_engine.scenario_policy.max_structure_age_sec,
+            default_engine.structure_policy.max_bar_age_sec,
+        )
+        self.assertEqual(default_engine.scenario_policy.max_structure_age_sec, 120.0)
+
+        explicit_engine = FuturesResearchShadow(
+            {
+                "SIH7@RTSX": {
+                    "quantity_unit": "CONTRACTS",
+                    "book_lot_size": 1,
+                    "trade_size_multiplier": 1,
+                    "price_tick": "1",
+                }
+            },
+            structure_policy=MarketStructurePolicy(
+                lookback_bars=8, min_bars=8, max_bar_age_sec=45.0
+            ),
+        )
+        self.assertEqual(explicit_engine.scenario_policy.max_structure_age_sec, 45.0)
+
     def test_combines_finam_data_and_closed_bars_without_execution(self):
         engine = FuturesResearchShadow(
             {
@@ -220,7 +250,7 @@ class FuturesResearchShadowTests(unittest.TestCase):
         self.assertIsNotNone(observation.order_flow)
         self.assertIn(observation.status, {"OBSERVE", "BLOCKED", "SHADOW_READY"})
 
-        received += 10.0
+        received += 130.0
         stale_stamp = (start + timedelta(minutes=9, seconds=5)).isoformat()
         stale_observation = engine.ingest({
             "event_type": "ORDER_BOOK",
