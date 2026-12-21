@@ -89,70 +89,165 @@ def _research_database(path: Path) -> dict[str, Any]:
                 "groups": _group_rows(connection, table, groups),
             }
 
+        if "market_events" in tables:
+            raw_samples_total = 0
+            samples_by_group: dict[tuple[str, str, str], int] = defaultdict(int)
+            rejection_reasons: Counter[str] = Counter()
+            legacy_reason_fallbacks = 0
+            last_exchange_ages: list[float] = []
+            rows = connection.execute(
+                "SELECT symbol,event_type,outcome,payload_json FROM market_events"
+            )
+            for row in rows:
+                payload = _json(row["payload_json"])
+                if not isinstance(payload, dict):
+                    continue
+                count = payload.get("sample_count", 1)
+                try:
+                    sample_count = max(0, int(count))
+                except (TypeError, ValueError, OverflowError):
+                    sample_count = 1
+                raw_samples_total += sample_count
+                samples_by_group[(
+                    str(row["symbol"]), str(row["event_type"]), str(row["outcome"])
+                )] += sample_count
+
+                reason_map = payload.get("rejection_reason_counts")
+                if isinstance(reason_map, dict) and reason_map:
+                    for reason, reason_count in reason_map.items():
+                        try:
+                            parsed_count = max(0, int(reason_count))
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+                        rejection_reasons[str(reason)] += parsed_count
+                else:
+                    metrics = payload.get("last_event_metrics")
+                    reason = metrics.get("rejection_reason") if isinstance(metrics, dict) else None
+                    if reason:
+                        rejection_reasons[str(reason)] += sample_count
+                        legacy_reason_fallbacks += sample_count
+
+                age = payload.get("last_exchange_event_age_sec")
+                if isinstance(age, (int, float)) and not isinstance(age, bool):
+                    last_exchange_ages.append(float(age))
+
+            result["market_event_sample_summary"] = {
+                "aggregate_rows": result["tables"]["market_events"]["rows"],
+                "raw_samples_total": raw_samples_total,
+                "raw_samples_by_symbol_event_outcome": [
+                    {
+                        "symbol": symbol,
+                        "event_type": event_type,
+                        "outcome": outcome,
+                        "sample_count": count,
+                    }
+                    for (symbol, event_type, outcome), count
+                    in sorted(samples_by_group.items())
+                ],
+                "rejection_reason_counts": [
+                    {"reason": key, "count": value}
+                    for key, value in rejection_reasons.most_common(50)
+                ],
+                "legacy_reason_fallback_sample_count": legacy_reason_fallbacks,
+                "aggregate_last_exchange_event_age_sample_count": len(last_exchange_ages),
+                "aggregate_last_exchange_event_age_max_sec": (
+                    max(last_exchange_ages) if last_exchange_ages else None
+                ),
+            }
+
         if "strategy_decisions" in tables:
             rows = connection.execute(
                 "SELECT symbol,status,reason,payload_json,recorded_at "
-                "FROM strategy_decisions ORDER BY recorded_at DESC LIMIT 10000"
+                "FROM strategy_decisions ORDER BY recorded_at"
             )
-            confidence = []
-            closed_bars = []
-            reasons = Counter()
-            decision_payloads = 0
+            sample_total = 0
+            closed_bars: list[int] = []
+            blockers: Counter[str] = Counter()
+            evidence: Counter[str] = Counter()
+            setups: Counter[str] = Counter()
+            directions: Counter[str] = Counter()
+            structure_reasons: Counter[str] = Counter()
+            metric_ranges: dict[str, dict[str, float | int]] = {}
+            parsed_rows = 0
             for row in rows:
                 payload = _json(row["payload_json"])
                 if not isinstance(payload, dict):
                     continue
-                decision_payloads += 1
-                for key in ("confidence", "score", "signal_confidence"):
+                parsed_rows += 1
+                try:
+                    sample_count = max(0, int(payload.get("sample_count", 1) or 1))
+                except (TypeError, ValueError, OverflowError):
+                    sample_count = 1
+                sample_total += sample_count
+
+                closed = payload.get("closed_bar_count")
+                if isinstance(closed, int) and not isinstance(closed, bool):
+                    closed_bars.append(closed)
+
+                for key, counter in (
+                    ("blockers", blockers),
+                    ("evidence", evidence),
+                ):
+                    values = payload.get(key)
+                    if isinstance(values, list):
+                        for value in values:
+                            counter[str(value)] += sample_count
+                for key, counter in (
+                    ("setup", setups),
+                    ("direction", directions),
+                    ("structure_reason", structure_reasons),
+                ):
                     value = payload.get(key)
-                    if isinstance(value, (int, float)) and not isinstance(value, bool):
-                        confidence.append(float(value))
-                        break
-                for key in ("closed_bar_count", "closed_bars", "bar_count"):
-                    value = payload.get(key)
-                    if isinstance(value, int) and not isinstance(value, bool):
-                        closed_bars.append(value)
-                        break
-                for reason in payload.get("reasons", []) if isinstance(payload.get("reasons"), list) else []:
-                    reasons[str(reason)] += 1
+                    if value not in (None, ""):
+                        counter[str(value)] += sample_count
+
+                raw_ranges = payload.get("metric_ranges")
+                if not isinstance(raw_ranges, dict):
+                    continue
+                for name, raw_range in raw_ranges.items():
+                    if not isinstance(raw_range, dict):
+                        continue
+                    values = [
+                        raw_range.get(field)
+                        for field in ("min", "max", "last")
+                    ]
+                    numeric = [
+                        float(value) for value in values
+                        if isinstance(value, (int, float)) and not isinstance(value, bool)
+                    ]
+                    if not numeric:
+                        continue
+                    target = metric_ranges.setdefault(
+                        str(name),
+                        {
+                            "min": min(numeric),
+                            "max": max(numeric),
+                            "last": numeric[-1],
+                            "aggregate_rows": 0,
+                        },
+                    )
+                    target["min"] = min(float(target["min"]), min(numeric))
+                    target["max"] = max(float(target["max"]), max(numeric))
+                    target["last"] = float(raw_range.get("last", numeric[-1]))
+                    target["aggregate_rows"] = int(target["aggregate_rows"]) + 1
+
+            def top(counter: Counter[str]) -> list[dict[str, Any]]:
+                return [
+                    {"value": key, "sample_count": value}
+                    for key, value in counter.most_common(30)
+                ]
+
             result["strategy_payload_summary"] = {
-                "parsed_rows": decision_payloads,
-                "confidence_count": len(confidence),
-                "confidence_min": min(confidence) if confidence else None,
-                "confidence_max": max(confidence) if confidence else None,
+                "parsed_aggregate_rows": parsed_rows,
+                "raw_observation_samples_total": sample_total,
                 "closed_bar_count_min": min(closed_bars) if closed_bars else None,
                 "closed_bar_count_max": max(closed_bars) if closed_bars else None,
-                "payload_reasons": [
-                    {"reason": key, "count": value}
-                    for key, value in reasons.most_common(30)
-                ],
-            }
-
-        if "market_events" in tables:
-            reason_counts: Counter[str] = Counter()
-            event_age_values: list[float] = []
-            rows = connection.execute(
-                "SELECT event_type,outcome,payload_json FROM market_events"
-            )
-            for row in rows:
-                payload = _json(row["payload_json"])
-                if not isinstance(payload, dict):
-                    continue
-                metrics = payload.get("last_event_metrics")
-                if isinstance(metrics, dict):
-                    for key, value in metrics.items():
-                        if key in {"reason", "rejection_reason", "validation_reason"} and value:
-                            reason_counts[str(value)] += int(payload.get("sample_count", 1) or 1)
-                age = payload.get("last_exchange_event_age_sec")
-                if isinstance(age, (int, float)) and not isinstance(age, bool):
-                    event_age_values.append(float(age))
-            result["market_event_payload_summary"] = {
-                "last_event_reasons": [
-                    {"reason": key, "count": value}
-                    for key, value in reason_counts.most_common(30)
-                ],
-                "last_exchange_event_age_sample_count": len(event_age_values),
-                "last_exchange_event_age_max_sec": max(event_age_values) if event_age_values else None,
+                "setup_sample_counts": top(setups),
+                "direction_sample_counts": top(directions),
+                "structure_reason_sample_counts": top(structure_reasons),
+                "blocker_sample_counts": top(blockers),
+                "evidence_sample_counts": top(evidence),
+                "metric_ranges": metric_ranges,
             }
         return result
     finally:
@@ -258,42 +353,52 @@ _LEVEL_RE = re.compile(r"\s(INFO|WARNING|ERROR|DEBUG)\s")
 
 
 def _logs(repo_root: Path) -> dict[str, Any]:
-    paths = [
-        repo_root / "test-logs" / "futures.log",
-        repo_root / "test-logs" / "diagnostics.jsonl",
-    ]
+    log_dir = repo_root / "test-logs"
+    text_paths = []
+    if log_dir.is_dir():
+        text_paths.extend(log_dir.glob("futures*.log"))
+        text_paths.extend(log_dir.glob("diagnostics*.jsonl"))
+    text_paths = sorted(
+        (path for path in text_paths if path.is_file() and not path.is_symlink()),
+        key=lambda path: (path.stat().st_mtime_ns, path.name),
+    )
+
     text_summary: dict[str, Any] = {}
     warnings: list[dict[str, str]] = []
     feed: list[dict[str, Any]] = []
     process_counters: dict[str, Counter[str]] = defaultdict(Counter)
+    current_process = "UNKNOWN"
     json_levels: Counter[str] = Counter()
     json_loggers: Counter[str] = Counter()
-    for path in paths:
-        if not path.is_file():
-            continue
+    for path in text_paths:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         text_summary[path.name] = {"lines": len(lines), "size_bytes": path.stat().st_size}
         for line in lines:
-            if path.name == "futures.log":
+            if path.name.startswith("futures") and path.name.endswith(".log"):
+                started = re.search(r"Started server process\s*\[(\d+)\]", line)
+                if started:
+                    current_process = started.group(1)
+                process_match = re.search(
+                    r"(?:process_id|process)\s*[=:]\s*(\d+)", line
+                )
+                process = process_match.group(1) if process_match else current_process
                 match = _LEVEL_RE.search(line)
                 level = match.group(1) if match else "UNKNOWN"
-                process = "UNKNOWN"
-                process_match = re.search(r"process(?:_id)?[ =:]+(\d+)", line)
-                if process_match:
-                    process = process_match.group(1)
                 process_counters[process][level] += 1
                 if level in {"WARNING", "ERROR"} and len(warnings) < 100:
-                    warnings.append({"level": level, "message": line[:700]})
+                    warnings.append({"level": level, "file": path.name, "message": line[:700]})
                 found = _FEED_RE.search(line)
                 if found:
                     feed.append({
                         "timestamp": line[:23],
+                        "file": path.name,
+                        "process_id": process,
                         "state": found.group(1),
                         "book_processed": int(found.group(2)),
                         "trades_processed": int(found.group(3)),
                         "rejected": int(found.group(4)),
                     })
-            elif path.name == "diagnostics.jsonl":
+            elif path.name.startswith("diagnostics") and path.name.endswith(".jsonl"):
                 item = _json(line)
                 if isinstance(item, dict):
                     json_levels[str(item.get("level") or "UNKNOWN")] += 1
