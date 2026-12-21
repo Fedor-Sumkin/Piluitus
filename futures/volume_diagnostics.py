@@ -275,9 +275,6 @@ class FuturesFeedVolumeDiagnostics:
             row["events_with_provider_timestamp"] += int(provider_context["provider_timestamp"] is not None)
             row["events_with_provider_sequence"] += int(provider_context["provider_sequence"] is not None)
             row["events_with_trade_id"] += int(provider_context["trade_id"] is not None)
-            if row["first_received_at_utc"] is None:
-                row["first_received_at_utc"] = received_at
-            row["last_received_at_utc"] = received_at
             row["event_count"] += 1
             if not observations:
                 row["events_without_quantity"] += 1
