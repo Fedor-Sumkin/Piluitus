@@ -477,7 +477,11 @@ class FuturesFeedVolumeDiagnostics:
                 "storage": {
                     "enabled": bool(self._storage_path),
                     "backend": "SQLITE" if self._storage_path else "MEMORY_ONLY",
-                    "status": "OK" if self._db is not None else ("DISABLED" if not self._storage_path else "ERROR"),
+                    "status": (
+                        "ERROR"
+                        if self._storage_error is not None or (self._storage_path and self._db is None)
+                        else "OK" if self._db is not None else "DISABLED"
+                    ),
                     "error": self._storage_error,
                     "max_contract_event_rows": self._max_contract_event_rows,
                 },

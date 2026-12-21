@@ -230,6 +230,45 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["trade_quantity_count"], 5)
 
 
+    def test_sqlite_write_failures_are_reported_and_recover_after_successful_write(self):
+        class FailingConnection:
+            def execute(self, *_args, **_kwargs):
+                raise sqlite3.OperationalError("disk is full")
+
+            def close(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "volume.sqlite3")
+            diagnostics = FuturesFeedVolumeDiagnostics(storage_path=path)
+            try:
+                event = {
+                    "event_type": "INSTRUMENT_TRADE",
+                    "ticker": "RIH7@RTSX",
+                    "received_at_utc": "2026-12-17T10:00:00.000Z",
+                    "size": "1",
+                }
+                diagnostics.record(event)
+                database = diagnostics._db
+                diagnostics._db = FailingConnection()
+                try:
+                    diagnostics.record({**event, "size": "2"})
+                finally:
+                    diagnostics._db = database
+
+                failed_storage = diagnostics.diagnostics()["storage"]
+                self.assertEqual(failed_storage["status"], "ERROR")
+                self.assertEqual(failed_storage["error"], "OperationalError")
+
+                # A later successful commit clears the transient storage error.
+                diagnostics.record({**event, "size": "3"})
+                recovered_storage = diagnostics.diagnostics()["storage"]
+                self.assertEqual(recovered_storage["status"], "OK")
+                self.assertIsNone(recovered_storage["error"])
+            finally:
+                diagnostics.close()
+
+
     def test_legacy_persisted_processing_times_are_not_promoted_to_ingress_times(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "legacy.sqlite3")

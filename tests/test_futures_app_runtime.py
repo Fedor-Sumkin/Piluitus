@@ -2406,6 +2406,7 @@ def test_contract_refresh_does_not_invent_external_exchange_fees(tmp_path):
 
 
 def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
+    received_at = datetime.now(timezone.utc).isoformat()
     runtime = FuturesRuntime()
     captured = []
 
@@ -2424,12 +2425,14 @@ def test_raw_volume_diagnostics_capture_event_before_research_unit_rejection():
         "size": "2",
         "trade_id": "provider-trade-42",
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "received_at_utc": received_at,
         "received_monotonic": time.monotonic(),
     }
 
     assert runtime._on_market_event(event) is False
     assert len(captured) == 1
     assert captured[0]["trade_id"] == "provider-trade-42"
+    assert captured[0]["received_at_utc"] == received_at
 
 
 
