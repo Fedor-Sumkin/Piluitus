@@ -95,8 +95,9 @@ def _research_database(path: Path) -> dict[str, Any]:
             rejection_reasons: Counter[str] = Counter()
             legacy_reason_fallbacks = 0
             last_exchange_ages: list[float] = []
+            exchange_age_outliers: list[dict[str, Any]] = []
             rows = connection.execute(
-                "SELECT symbol,event_type,outcome,payload_json FROM market_events"
+                "SELECT symbol,event_type,outcome,recorded_at,payload_json FROM market_events"
             )
             for row in rows:
                 payload = _json(row["payload_json"])
@@ -129,7 +130,17 @@ def _research_database(path: Path) -> dict[str, Any]:
 
                 age = payload.get("last_exchange_event_age_sec")
                 if isinstance(age, (int, float)) and not isinstance(age, bool):
-                    last_exchange_ages.append(float(age))
+                    age_value = float(age)
+                    last_exchange_ages.append(age_value)
+                    exchange_age_outliers.append({
+                        "symbol": str(row["symbol"]),
+                        "event_type": str(row["event_type"]),
+                        "outcome": str(row["outcome"]),
+                        "recorded_at": row["recorded_at"],
+                        "last_seen_at": payload.get("last_seen_at"),
+                        "event_age_sec": age_value,
+                        "sample_count": sample_count,
+                    })
 
             result["market_event_sample_summary"] = {
                 "aggregate_rows": result["tables"]["market_events"]["rows"],
@@ -153,6 +164,11 @@ def _research_database(path: Path) -> dict[str, Any]:
                 "aggregate_last_exchange_event_age_max_sec": (
                     max(last_exchange_ages) if last_exchange_ages else None
                 ),
+                "worst_exchange_event_age_aggregate_rows": sorted(
+                    exchange_age_outliers,
+                    key=lambda item: item["event_age_sec"],
+                    reverse=True,
+                )[:20],
             }
 
         if "strategy_decisions" in tables:
