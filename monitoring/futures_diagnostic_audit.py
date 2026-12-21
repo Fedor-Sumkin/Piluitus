@@ -233,6 +233,22 @@ def _research_database(path: Path) -> dict[str, Any]:
                     ]
                     if not numeric:
                         continue
+                    raw_sum = raw_range.get("sum")
+                    raw_count = raw_range.get("count")
+                    try:
+                        metric_sum = float(raw_sum)
+                        metric_count = int(raw_count)
+                        has_mean = (
+                            isinstance(raw_sum, (int, float))
+                            and not isinstance(raw_sum, bool)
+                            and isinstance(raw_count, int)
+                            and not isinstance(raw_count, bool)
+                            and metric_count > 0
+                        )
+                    except (TypeError, ValueError, OverflowError):
+                        has_mean = False
+                        metric_sum = 0.0
+                        metric_count = 0
                     target = metric_ranges.setdefault(
                         str(name),
                         {
@@ -240,12 +256,25 @@ def _research_database(path: Path) -> dict[str, Any]:
                             "max": max(numeric),
                             "last": numeric[-1],
                             "aggregate_rows": 0,
+                            "sum": 0.0,
+                            "count": 0,
                         },
                     )
                     target["min"] = min(float(target["min"]), min(numeric))
                     target["max"] = max(float(target["max"]), max(numeric))
                     target["last"] = float(raw_range.get("last", numeric[-1]))
                     target["aggregate_rows"] = int(target["aggregate_rows"]) + 1
+                    if has_mean:
+                        target["sum"] = float(target["sum"]) + metric_sum
+                        target["count"] = int(target["count"]) + metric_count
+                    else:
+                        # Old snapshots only stored min/max/last. Preserve their
+                        # diagnostics but do not claim a statistically valid mean.
+                        target.pop("sum", None)
+                        target.pop("count", None)
+                for target in metric_ranges.values():
+                    if target.get("count", 0):
+                        target["mean"] = float(target["sum"]) / int(target["count"])
 
             def top(counter: Counter[str]) -> list[dict[str, Any]]:
                 return [
