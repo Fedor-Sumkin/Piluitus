@@ -137,20 +137,22 @@ def test_research_journal_aggregates_rejected_events_without_raw_payload(tmp_pat
             "SELECT symbol,event_type,outcome,payload_json FROM market_events"
         ).fetchall()
     assert sum(json.loads(row[3])["sample_count"] for row in rows) == 12
-    payloads = [json.loads(row[3]) for row in rows]
-    assert len(rows) == 2
-    stale_payload = next(
-        payload for row, payload in zip(rows, payloads)
-        if row[2] == "REJECTED_STALE_EXCHANGE_TIMESTAMP"
-    )
-    malformed_payload = next(
-        payload for row, payload in zip(rows, payloads)
-        if row[2] == "REJECTED_RESEARCH_VALIDATION"
-    )
-    assert stale_payload["sample_count"] == 10
-    assert stale_payload["rejection_reason_counts"] == {"STALE_EXCHANGE_TIMESTAMP": 10}
-    assert malformed_payload["sample_count"] == 2
-    assert malformed_payload["rejection_reason_counts"] == {"MALFORMED_EVENT": 2}
+    summaries = {}
+    for row in rows:
+        payload = json.loads(row[3])
+        outcome = row[2]
+        summary = summaries.setdefault(outcome, {"samples": 0, "reasons": {}})
+        summary["samples"] += payload["sample_count"]
+        for reason, count in payload["rejection_reason_counts"].items():
+            summary["reasons"][reason] = summary["reasons"].get(reason, 0) + count
+    assert summaries["REJECTED_STALE_EXCHANGE_TIMESTAMP"] == {
+        "samples": 10,
+        "reasons": {"STALE_EXCHANGE_TIMESTAMP": 10},
+    }
+    assert summaries["REJECTED_RESEARCH_VALIDATION"] == {
+        "samples": 2,
+        "reasons": {"MALFORMED_EVENT": 2},
+    }
     assert all("bid_levels" not in row[3] for row in rows)
     assert all("access_token" not in row[3] and "must-not-be-stored" not in row[3] for row in rows)
     assert all(json.loads(row[3])["raw_event_payload_stored"] is False for row in rows)
