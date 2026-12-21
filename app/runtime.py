@@ -2734,6 +2734,12 @@ class FuturesRuntime:
                 },
             },
             "contracts": self._contract_summary(),
+            "contract_discovery_progress": (
+                dict(getattr(self.broker, "_futures_contract_discovery_diagnostics", {}))
+                if self.broker is not None and isinstance(
+                    getattr(self.broker, "_futures_contract_discovery_diagnostics", {}), Mapping
+                ) else {}
+            ),
             "research": {
                 "enabled": self.research is not None,
                 "configured_symbols": sorted(self.units),
