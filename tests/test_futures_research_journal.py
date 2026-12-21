@@ -276,7 +276,7 @@ def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_clos
         evidence=("SPREAD_ACCEPTABLE", "QUEUE_IMBALANCE_SUPPORTS_DIRECTION"),
         blockers=(),
     )
-    structure = SimpleNamespace(reason="TREND_CONFIRMED")
+    structure = SimpleNamespace(reason="TREND_CONFIRMED", context=SimpleNamespace(structure_age_sec=12.0))
     for number in range(25):
         flow = SimpleNamespace(
             valid=True,
@@ -285,6 +285,11 @@ def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_clos
             order_flow_imbalance=number / 10,
             trade_imbalance=0.25,
             classified_trade_ratio=0.8,
+            book_age_sec=0.2,
+            trade_age_sec=0.4,
+            stale_trade_count=2,
+            trade_data_available=True,
+            trade_data_fresh=True,
         )
         observation = SimpleNamespace(
             symbol="RIH7@RTSX",
@@ -317,6 +322,20 @@ def test_strategy_decisions_are_coalesced_with_metric_ranges_and_flushed_on_clos
     assert payload["metric_ranges"]["queue_imbalance"] == {
         "min": 0.0, "max": 0.24, "last": 0.24,
     }
+    assert payload["metric_ranges"]["structure_age_sec"] == {
+        "min": 12.0, "max": 12.0, "last": 12.0,
+    }
+    assert payload["metric_ranges"]["book_age_sec"] == {
+        "min": 0.2, "max": 0.2, "last": 0.2,
+    }
+    assert payload["metric_ranges"]["trade_age_sec"] == {
+        "min": 0.4, "max": 0.4, "last": 0.4,
+    }
+    assert payload["metric_ranges"]["stale_trade_count"] == {
+        "min": 2.0, "max": 2.0, "last": 2.0,
+    }
+    assert payload["trade_data_available"] is True
+    assert payload["trade_data_fresh"] is True
 
 
 def test_research_journal_rejects_writes_after_writer_thread_exits(tmp_path):
