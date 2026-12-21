@@ -15,6 +15,7 @@ data/futures/paper_state.sqlite3: it is durable simulator state, not a log. Neve
 | diagnostics.jsonl | Same actionable operational records in machine-readable JSON Lines format, one JSON object per line. | 10 MiB |
 | diagnostics_partNN.jsonl | Rotated structured diagnostic segments; keeps at most nine numbered segments plus the current file. | 10 MiB |
 | research_NNNNNN.sqlite3 | Structured research/statistics journal, split into independently readable SQLite databases. | 10 MiB |
+| volume_diagnostics.sqlite3 | Bounded raw Finam OrderBook and Trade quantity samples by exact contract/event type, with socket-ingress receive time and provider timestamp/sequence/trade ID. Units remain unverified; this file is for controlled reconciliation only. | 100 contract/event rows × 20 recent quantity samples per row (defaults) |
 
 TXT and JSONL contain operational events only. Debug-level traffic, routine HTTP/WebSocket/GRPC chatter
 and raw per-tick messages are not copied into these files. JSONL includes UTC timestamp, level,
@@ -30,6 +31,12 @@ numbered segments are retained per stream.
 
 SQLite is retained for data that benefits from filtering, joining and statistical analysis.
 It is not the general-purpose text log.
+
+The separate `volume_diagnostics.sqlite3` database is not part of the sharded research journal.
+It retains a bounded window of raw Finam Book/Trade size observations and their socket-ingress
+timestamps for contract-specific controlled reconciliation. It deliberately does not assign
+quantity units and does not feed Research or PAPER. Include this database in any archive intended
+to investigate provider quantity scales or ingress-time coverage.
 
 | Table | Contents |
 |---|---|
@@ -90,9 +97,12 @@ client; it cannot prove that the provider omitted no upstream events.
 2. Automatic PAPER starts only after exact contract identity/specification, verified economics,
    Finam TRADE calendar, selected order-flow mapping, fresh connected market data, ledger
    integrity and the required strategy warm-up pass. Broker routing remains disabled.
-3. Stop the agent cleanly before packaging logs/futures/.
-4. Include the dashboard diagnostic status and exact test interval with the archive.
-5. Do not copy .env, data/futures/paper_state.sqlite3 unless specifically requested, or any
+3. Stop the agent cleanly before packaging logs/futures/ so SQLite files are closed.
+4. Include the complete `logs/futures/` directory, especially `volume_diagnostics.sqlite3`
+   and all `research_NNNNNN.sqlite3` shards; do not omit the raw-volume database when requesting
+   Finam Book/Trade unit reconciliation.
+5. Include the dashboard diagnostic status and exact test interval with the archive.
+6. Do not copy .env, data/futures/paper_state.sqlite3 unless specifically requested, or any
    credential files.
 
 ## Commission model
