@@ -119,7 +119,7 @@ def test_log_snapshot_holds_operational_handler_lock_during_read(tmp_path, monke
     log_dir = tmp_path / "logs" / "futures"
     log_dir.mkdir(parents=True)
     log_file = log_dir / "futures.log"
-    log_file.write_text("latest complete line\n", encoding="utf-8")
+    log_file.write_bytes(b"latest complete line\n")
 
     class LockAwareHandler(logging.Handler):
         def __init__(self):
