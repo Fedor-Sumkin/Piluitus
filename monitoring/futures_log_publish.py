@@ -1,13 +1,11 @@
-"""Safely package and publish only Futures operational log files to GitHub."""
+"""Publish allow-listed Futures logs and consistent SQLite snapshots as files."""
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import re
+import sqlite3
 import subprocess
 import threading
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,9 +17,9 @@ REPOSITORY_FULL_NAME = "Fedor-Sumkin/Piluitus"
 PUBLISH_BRANCH = "futures"
 MAX_LOG_SEGMENTS_PER_STREAM = 4
 MAX_LOG_FILE_BYTES = 10 * 1024 * 1024
-MAX_BUNDLE_INPUT_BYTES = 40 * 1024 * 1024
-MAX_ARCHIVE_BYTES = 45 * 1024 * 1024
-MAX_RETAINED_ARCHIVES = 5
+MAX_SQLITE_FILE_BYTES = 25 * 1024 * 1024
+MAX_RESEARCH_SHARDS = 8
+MAX_PUBLISH_BYTES = 80 * 1024 * 1024
 
 _SECRET_ENV_NAME = re.compile(
     r"(?i)(?:TOKEN|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|ACCOUNT_ID)"
@@ -30,11 +28,17 @@ _STREAM_PATTERNS = {
     "futures": re.compile(r"^futures(?:_part\d+)?\.log$"),
     "diagnostics": re.compile(r"^diagnostics(?:_part\d+)?\.jsonl$"),
 }
+_RESEARCH_DATABASE = re.compile(r"^research_\d{6}\.sqlite3$")
+_PUBLISHABLE_NAME = re.compile(
+    r"^(?:futures(?:_part\d+)?\.log|diagnostics(?:_part\d+)?\.jsonl|"
+    r"research(?:_\d{6})?\.sqlite3|volume_diagnostics\.sqlite3)$"
+)
+_OLD_ARCHIVE_NAME = re.compile(r"^futures_diagnostics_\d{8}T\d{12}Z\.zip$")
 _PUBLISH_LOCK = threading.Lock()
 
 
 class FuturesLogPublishError(RuntimeError):
-    """Sanitized operator-facing failure for a log publication action."""
+    """Sanitized operator-facing failure for a diagnostic publication action."""
 
     def __init__(
         self,
@@ -67,7 +71,6 @@ def _known_secrets() -> tuple[str, ...]:
         value = os.environ.get(name, "")
         if len(value) >= 6:
             values.append(value)
-    # FINAM_ACCOUNT_ID may intentionally live in settings.json rather than env.
     try:
         from config import get_setting
         configured_account = str(get_setting("FINAM_ACCOUNT_ID", "") or "").strip()
@@ -87,7 +90,7 @@ def redact_log_text(value: str, *, secrets: tuple[str, ...] | None = None) -> st
         safe,
     )
     safe = re.sub(
-        r'(?i)("(?:account[_ -]?id|client[_ -]?id|accountId|clientId)"\s*:\s*)"[^"]*"',
+        r'(?i)("(?:account[_ -]?id|client[_ -]?id|accountId|clientId)"\s*:\s*)\"[^\"]*\"',
         r'\1"<REDACTED>"',
         safe,
     )
@@ -96,8 +99,31 @@ def redact_log_text(value: str, *, secrets: tuple[str, ...] | None = None) -> st
     return safe
 
 
+def _log_candidates(log_dir: Path) -> list[Path]:
+    if not log_dir.is_dir():
+        return []
+    selected: list[tuple[int, Path]] = []
+    for pattern in _STREAM_PATTERNS.values():
+        candidates: list[tuple[int, Path]] = []
+        for candidate in log_dir.iterdir():
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+            if not pattern.fullmatch(candidate.name):
+                continue
+            try:
+                stat = candidate.stat()
+            except OSError:
+                continue
+            if 0 < stat.st_size <= MAX_LOG_FILE_BYTES:
+                candidates.append((stat.st_mtime_ns, candidate))
+        candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+        selected.extend(candidates[:MAX_LOG_SEGMENTS_PER_STREAM])
+    selected.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+    return [path for _, path in selected]
+
+
 def _snapshot_log_payloads(log_dir: Path) -> list[tuple[Path, bytes, int, str]]:
-    """Read allow-listed log files while excluding concurrent handler writes."""
+    """Read allow-listed text logs while excluding concurrent handler writes."""
     import logging
 
     handlers = [
@@ -116,9 +142,8 @@ def _snapshot_log_payloads(log_dir: Path) -> list[tuple[Path, bytes, int, str]]:
             except (OSError, ValueError):
                 continue
 
-        candidates = _log_candidates(log_dir)
         snapshots = []
-        for path in candidates:
+        for path in _log_candidates(log_dir):
             try:
                 raw = path.read_bytes()
                 stat = path.stat()
@@ -139,131 +164,158 @@ def _snapshot_log_payloads(log_dir: Path) -> list[tuple[Path, bytes, int, str]]:
             handler.release()
 
 
-def _log_candidates(log_dir: Path) -> list[Path]:
+def _sqlite_candidates(log_dir: Path) -> list[Path]:
+    """Return only the volume database and bounded Research journal shards."""
     if not log_dir.is_dir():
-        raise FuturesLogPublishError("FUTURES_LOG_DIRECTORY_MISSING")
-    selected: list[tuple[int, Path]] = []
-    for pattern in _STREAM_PATTERNS.values():
-        candidates = []
-        for candidate in log_dir.iterdir():
-            if candidate.is_symlink() or not candidate.is_file():
-                continue
-            if not pattern.fullmatch(candidate.name):
-                continue
-            try:
-                stat = candidate.stat()
-            except OSError:
-                continue
-            if stat.st_size <= 0 or stat.st_size > MAX_LOG_FILE_BYTES:
-                continue
-            candidates.append((stat.st_mtime_ns, candidate))
-        candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
-        selected.extend(candidates[:MAX_LOG_SEGMENTS_PER_STREAM])
+        return []
+    candidates: list[Path] = []
+    volume_database = log_dir / "volume_diagnostics.sqlite3"
+    if volume_database.is_file() and not volume_database.is_symlink():
+        candidates.append(volume_database)
 
-    # Pick the newest segments across both streams first if the total cap applies.
-    selected.sort(key=lambda item: (item[0], item[1].name), reverse=True)
-    if not selected:
-        raise FuturesLogPublishError("NO_FUTURES_LOG_FILES")
-    return [path for _, path in selected]
+    research = []
+    for candidate in log_dir.iterdir():
+        if (
+            candidate.is_symlink()
+            or not candidate.is_file()
+            or not _RESEARCH_DATABASE.fullmatch(candidate.name)
+        ):
+            continue
+        try:
+            stat = candidate.stat()
+        except OSError:
+            continue
+        if 0 < stat.st_size <= MAX_SQLITE_FILE_BYTES:
+            research.append((stat.st_mtime_ns, candidate))
+    research.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+    candidates.extend(path for _, path in research[:MAX_RESEARCH_SHARDS])
+
+    # Include the legacy unsplit journal only when it is present. Never include
+    # paper_state.sqlite3, arbitrary *.sqlite3 files, or SQLite sidecars.
+    legacy = log_dir / "research.sqlite3"
+    if legacy.is_file() and not legacy.is_symlink():
+        try:
+            if 0 < legacy.stat().st_size <= MAX_SQLITE_FILE_BYTES:
+                candidates.append(legacy)
+        except OSError:
+            pass
+    return candidates
 
 
-def build_futures_log_archive(
+def _snapshot_sqlite_database(source: Path, destination: Path) -> int:
+    """Create a transactionally consistent standalone SQLite backup.
+
+    SQLite's backup API reads committed pages including committed WAL content;
+    it does not copy transient -wal/-shm files or interrupt the running writer.
+    """
+    if source.is_symlink() or not source.is_file():
+        raise FuturesLogPublishError("FUTURES_SQLITE_SOURCE_UNAVAILABLE", detail=source.name)
+    try:
+        source_size = source.stat().st_size
+    except OSError as exc:
+        raise FuturesLogPublishError(
+            "FUTURES_SQLITE_READ_FAILED", detail=source.name
+        ) from exc
+    if source_size <= 0 or source_size > MAX_SQLITE_FILE_BYTES:
+        raise FuturesLogPublishError(
+            "FUTURES_SQLITE_SIZE_LIMIT",
+            detail=f"{source.name} exceeds {MAX_SQLITE_FILE_BYTES // (1024 * 1024)} MiB",
+        )
+
+    destination.unlink(missing_ok=True)
+    source_connection = None
+    target_connection = None
+    try:
+        source_uri = source.resolve().as_uri() + "?mode=ro"
+        source_connection = sqlite3.connect(
+            source_uri, uri=True, timeout=15.0
+        )
+        target_connection = sqlite3.connect(str(destination), timeout=15.0)
+        source_connection.backup(target_connection, pages=256, sleep=0.01)
+        target_connection.commit()
+        check = target_connection.execute("PRAGMA quick_check").fetchone()
+        if not check or str(check[0]).lower() != "ok":
+            raise sqlite3.DatabaseError("SQLite snapshot integrity check failed")
+    except (OSError, sqlite3.Error) as exc:
+        destination.unlink(missing_ok=True)
+        raise FuturesLogPublishError(
+            "FUTURES_SQLITE_SNAPSHOT_FAILED",
+            detail=f"{source.name}: {type(exc).__name__}",
+        ) from exc
+    finally:
+        if target_connection is not None:
+            target_connection.close()
+        if source_connection is not None:
+            source_connection.close()
+
+    size = destination.stat().st_size
+    if size <= 0 or size > MAX_SQLITE_FILE_BYTES:
+        destination.unlink(missing_ok=True)
+        raise FuturesLogPublishError(
+            "FUTURES_SQLITE_SIZE_LIMIT", detail=destination.name
+        )
+    return size
+
+
+def build_futures_log_files(
     repo_root: str | Path | None = None,
-    *,
-    created_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Create a redacted ZIP of allow-listed log streams; never includes SQLite."""
+    """Write sanitized text logs and SQLite backup snapshots as separate files."""
     root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
     log_dir = root / "logs" / "futures"
     output_dir = root / "test-logs"
     known_secrets = _known_secrets()
-    raw_snapshots = _snapshot_log_payloads(log_dir)
+    raw_logs = _snapshot_log_payloads(log_dir)
+    databases = _sqlite_candidates(log_dir)
+    if not raw_logs and not databases:
+        raise FuturesLogPublishError("NO_FUTURES_DIAGNOSTIC_FILES")
 
-    payloads: list[tuple[Path, bytes, int, str]] = []
-    total_input_bytes = 0
-    for path, raw, original_size, modified_at in raw_snapshots:
-        total_input_bytes += original_size
-        if total_input_bytes > MAX_BUNDLE_INPUT_BYTES:
-            total_input_bytes -= original_size
-            continue
-        decoded = raw.decode("utf-8", errors="replace")
-        redacted = "\n".join(
-            redact_log_text(line, secrets=known_secrets)
-            for line in decoded.splitlines()
-        )
-        if decoded.endswith(("\n", "\r")):
-            redacted += "\n"
-        sanitized = redacted.encode("utf-8")
-        payloads.append((path, sanitized, original_size, modified_at))
-
-    if not payloads:
-        raise FuturesLogPublishError("NO_FUTURES_LOG_FILES")
-
-    timestamp = created_at or datetime.now(timezone.utc)
-    if timestamp.tzinfo is None:
-        raise ValueError("created_at must be timezone-aware")
-    stamp = timestamp.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output_dir.mkdir(parents=True, exist_ok=True)
-    archive_path = output_dir / f"futures_diagnostics_{stamp}.zip"
-
-    manifest_files = []
-    for path, content, original_size, modified_at in payloads:
-        manifest_files.append({
-            "name": path.name,
-            "original_size_bytes": original_size,
-            "archived_size_bytes": len(content),
-            "modified_at": modified_at,
-            "sha256": hashlib.sha256(content).hexdigest(),
-        })
-    manifest = {
-        "schema_version": 1,
-        "created_at": timestamp.astimezone(timezone.utc).isoformat(
-            timespec="seconds"
-        ).replace("+00:00", "Z"),
-        "repository": REPOSITORY_FULL_NAME,
-        "branch": PUBLISH_BRANCH,
-        "contents": "Redacted Futures operational text logs only.",
-        "excluded": [
-            "SQLite databases and WAL/SHM files",
-            "PAPER account state and execution ledger",
-            "environment files and settings",
-            "raw market-data databases",
-        ],
-        "files": manifest_files,
-    }
-
+    created_paths: list[Path] = []
+    files: list[str] = []
+    total_bytes = 0
     try:
-        with zipfile.ZipFile(
-            archive_path,
-            mode="w",
-            compression=zipfile.ZIP_DEFLATED,
-            compresslevel=6,
-        ) as archive:
-            archive.writestr(
-                "manifest.json",
-                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        for source, raw, _, _ in raw_logs:
+            decoded = raw.decode("utf-8", errors="replace")
+            redacted = "\n".join(
+                redact_log_text(line, secrets=known_secrets)
+                for line in decoded.splitlines()
             )
-            for path, content, _, _ in payloads:
-                archive.writestr(f"logs/futures/{path.name}", content)
-    except OSError as exc:
-        archive_path.unlink(missing_ok=True)
-        raise FuturesLogPublishError(
-            "FUTURES_LOG_ARCHIVE_FAILED",
-            detail=type(exc).__name__,
-        ) from exc
+            if decoded.endswith(("\n", "\r")):
+                redacted += "\n"
+            content = redacted.encode("utf-8")
+            if len(content) > MAX_LOG_FILE_BYTES:
+                raise FuturesLogPublishError(
+                    "FUTURES_LOG_SIZE_LIMIT", detail=source.name
+                )
+            destination = output_dir / source.name
+            destination.write_bytes(content)
+            created_paths.append(destination)
+            files.append(destination.name)
+            total_bytes += len(content)
 
-    archive_size = archive_path.stat().st_size
-    if archive_size > MAX_ARCHIVE_BYTES:
-        archive_path.unlink(missing_ok=True)
-        raise FuturesLogPublishError("FUTURES_LOG_ARCHIVE_TOO_LARGE")
+        for source in databases:
+            destination = output_dir / source.name
+            size = _snapshot_sqlite_database(source, destination)
+            created_paths.append(destination)
+            files.append(destination.name)
+            total_bytes += size
+
+        if total_bytes > MAX_PUBLISH_BYTES:
+            raise FuturesLogPublishError(
+                "FUTURES_DIAGNOSTIC_TOTAL_SIZE_LIMIT",
+                detail=f"{total_bytes // (1024 * 1024)} MiB exceeds {MAX_PUBLISH_BYTES // (1024 * 1024)} MiB",
+            )
+    except Exception:
+        for path in created_paths:
+            path.unlink(missing_ok=True)
+        raise
 
     return {
-        "path": archive_path,
-        "archive": archive_path.name,
-        "files_count": len(payloads),
-        "files": [item["name"] for item in manifest_files],
-        "input_bytes": total_input_bytes,
-        "archive_bytes": archive_size,
+        "files": sorted(files),
+        "files_count": len(files),
+        "total_bytes": total_bytes,
+        "paths": [output_dir / name for name in sorted(files)],
     }
 
 
@@ -317,22 +369,31 @@ def _git(
     return (result.stdout or "").strip()
 
 
+def _is_diagnostic_repo_path(value: str) -> bool:
+    normalized = str(value).replace("\\", "/")
+    if not normalized.startswith("test-logs/"):
+        return False
+    name = normalized.removeprefix("test-logs/")
+    return bool(_PUBLISHABLE_NAME.fullmatch(name) or _OLD_ARCHIVE_NAME.fullmatch(name))
+
+
 def publish_futures_logs_to_git(
     repo_root: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Commit and push one sanitized log archive to the configured Futures branch.
+    """Commit and push individually allow-listed logs and SQLite snapshots.
 
     The operation refuses a dirty worktree, non-Futures branch, unexpected origin,
-    missing author identity, or local branch that is not exactly up to date.
-    It stages exactly one new archive plus pruning of old archives from this
-    uploader, and never invokes git add -A.
+    missing author identity, or local branch that is not exactly up to date. It
+    stages only files created by this uploader and removes only its old diagnostic
+    files, never invoking git add -A.
     """
     if not _PUBLISH_LOCK.acquire(blocking=False):
         raise FuturesLogPublishError("LOG_UPLOAD_ALREADY_RUNNING")
-    archive_path: Path | None = None
+    root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    bundle: dict[str, Any] | None = None
+    touched_paths: list[str] = []
     committed = False
     try:
-        root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
         top_level = Path(_git(root, "rev-parse", "--show-toplevel")).resolve()
         if top_level != root:
             raise FuturesLogPublishError("GIT_REPOSITORY_ROOT_MISMATCH")
@@ -383,26 +444,25 @@ def publish_futures_logs_to_git(
                 detail="обновите futures через git pull --ff-only origin futures",
             )
 
-        bundle = build_futures_log_archive(root)
-        archive_path = Path(bundle["path"])
-        relative_archive = archive_path.relative_to(root).as_posix()
-
-        tracked_archives = _git(
-            root, "ls-files", "--", "test-logs/futures_diagnostics_*.zip"
-        ).splitlines()
-        tracked_archives = [
-            item for item in tracked_archives
-            if re.fullmatch(r"test-logs/futures_diagnostics_\d{8}T\d{12}Z\.zip", item)
+        bundle = build_futures_log_files(root)
+        new_paths = [
+            path.relative_to(root).as_posix()
+            for path in bundle["paths"]
         ]
-        all_archives = sorted(set(tracked_archives + [relative_archive]))
-        archives_to_remove = all_archives[:-MAX_RETAINED_ARCHIVES]
+        tracked = _git(root, "ls-files", "--", "test-logs").splitlines()
+        stale_paths = sorted(
+            path for path in tracked
+            if _is_diagnostic_repo_path(path) and path not in new_paths
+        )
+        touched_paths = sorted(set(new_paths + stale_paths))
 
-        _git(root, "add", "--force", "--", relative_archive)
-        for old_archive in archives_to_remove:
-            _git(root, "rm", "--", old_archive)
+        if new_paths:
+            _git(root, "add", "--force", "--", *new_paths)
+        for stale_path in stale_paths:
+            _git(root, "rm", "--", stale_path)
 
         staged = sorted(_git(root, "diff", "--cached", "--name-only").splitlines())
-        expected_staged = sorted([relative_archive, *archives_to_remove])
+        expected_staged = sorted(set(new_paths + stale_paths))
         if staged != expected_staged:
             raise FuturesLogPublishError("GIT_STAGING_SCOPE_MISMATCH")
 
@@ -411,7 +471,7 @@ def publish_futures_logs_to_git(
             root,
             "commit",
             "-m",
-            f"Add Futures diagnostic logs {stamp}",
+            f"Add Futures diagnostic files {stamp}",
             timeout=45,
         )
         committed = True
@@ -435,22 +495,22 @@ def publish_futures_logs_to_git(
         return {
             "status": "PUBLISHED",
             "commit_sha": commit_sha,
-            "archive": archive_path.name,
-            "files_count": bundle["files_count"],
             "files": bundle["files"],
-            "archive_bytes": bundle["archive_bytes"],
-            "retained_archive_limit": MAX_RETAINED_ARCHIVES,
+            "files_count": bundle["files_count"],
+            "total_bytes": bundle["total_bytes"],
         }
     except FuturesLogPublishError:
-        if archive_path is not None and not committed:
+        if not committed and touched_paths:
             try:
-                _git(root, "restore", "--worktree", "--staged", "--", "test-logs")
+                _git(root, "restore", "--worktree", "--staged", "--", *touched_paths)
             except Exception:
                 pass
-            try:
-                archive_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if not committed and bundle is not None:
+            for path in bundle.get("paths", []):
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except OSError:
+                    pass
         raise
     finally:
         _PUBLISH_LOCK.release()
