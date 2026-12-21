@@ -334,6 +334,124 @@ def test_partial_exit_commit_recovers_fees_and_realized_pnl_after_restart(tmp_pa
     assert restarted.store.portfolio_totals()["fees_total"] == Decimal("3.2")
 
 
+def test_reversal_report_recovers_across_zero_with_fee_attribution(tmp_path, monkeypatch):
+    path = tmp_path / "paper.sqlite"
+    store = FuturesPaperStateStore(path)
+    service = FuturesPaperExecutionService(store)
+    spec = make_spec()
+
+    opening = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="BUY", requested_quantity=2,
+        filled_quantity=2, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("100"), total_fee=Decimal("2"),
+        fills=(FuturesPaperFill(
+            2, Decimal("100"), Decimal("2"), "BOOK_DEPTH",
+            exchange_fee=Decimal("2"), broker_commission=Decimal("0"),
+        ),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST_OPEN_LONG",
+    )
+    service.commit_report(spec=spec, order_id="reversal-open-long", report=opening)
+
+    reversal = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="SELL", requested_quantity=3,
+        filled_quantity=3, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("110.6666666666666666666666667"),
+        total_fee=Decimal("3"),
+        fills=(
+            FuturesPaperFill(
+                1, Decimal("110"), Decimal("1"), "BOOK_DEPTH",
+                exchange_fee=Decimal("1"), broker_commission=Decimal("0"),
+            ),
+            FuturesPaperFill(
+                2, Decimal("111"), Decimal("2"), "BOOK_DEPTH",
+                exchange_fee=Decimal("2"), broker_commission=Decimal("0"),
+            ),
+        ),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST_REVERSAL",
+    )
+
+    original_apply = store.apply_fill
+    calls = 0
+
+    def crash_before_second_reversal_fill(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated crash during reversal")
+        return original_apply(**kwargs)
+
+    monkeypatch.setattr(store, "apply_fill", crash_before_second_reversal_fill)
+    with pytest.raises(RuntimeError, match="during reversal"):
+        service.commit_report(spec=spec, order_id="reversal-order", report=reversal)
+
+    interrupted = store.get_position(spec.symbol)
+    assert interrupted is not None
+    assert interrupted.side == "BUY"
+    assert interrupted.quantity == 1
+    assert interrupted.entry_fees_remaining == Decimal("1")
+    assert store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    ).consistent
+
+    restarted = FuturesPaperExecutionService(FuturesPaperStateStore(path))
+    recovered = restarted.recover_report(spec=spec, order_id="reversal-order")
+    position = restarted.store.get_position(spec.symbol)
+    assert recovered.order.status == "FILLED"
+    assert recovered.order.filled_quantity == 3
+    assert recovered.fills[0].duplicate
+    assert not recovered.fills[1].duplicate
+    assert position is not None
+    assert position.side == "SELL"
+    assert position.quantity == 1
+    assert position.average_entry_price == Decimal("111")
+    assert position.entry_fees_remaining == Decimal("1")
+    assert position.realized_pnl == Decimal("206")
+    assert restarted.store.portfolio_totals() == {
+        "realized_pnl": Decimal("206"),
+        "fees_total": Decimal("5"),
+        "margin_reserved": Decimal("12500"),
+    }
+    assert restarted.store.completed_trade_totals() == {
+        "count": 1, "realized_pnl": Decimal("206"),
+    }
+    assert restarted.store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    ).consistent
+
+    cover = FuturesPaperExecutionReport(
+        symbol=spec.symbol, side="BUY", requested_quantity=1,
+        filled_quantity=1, remaining_quantity=0, status="FILLED",
+        average_price=Decimal("105"), total_fee=Decimal("1"),
+        fills=(FuturesPaperFill(
+            1, Decimal("105"), Decimal("1"), "BOOK_DEPTH",
+            exchange_fee=Decimal("1"), broker_commission=Decimal("0"),
+        ),),
+        latency_ms=Decimal("0"), adverse_selection_ticks=Decimal("0"),
+        reason="TEST_CLOSE_SHORT",
+    )
+    closed = restarted.commit_report(
+        spec=spec, order_id="reversal-close-short", report=cover,
+    )
+    assert closed.order.status == "FILLED"
+    assert restarted.store.get_position(spec.symbol) is None
+    assert restarted.store.portfolio_totals() == {
+        "realized_pnl": Decimal("264"),
+        "fees_total": Decimal("6"),
+        "margin_reserved": Decimal("0"),
+    }
+    assert restarted.store.completed_trade_totals() == {
+        "count": 2, "realized_pnl": Decimal("264"),
+    }
+    completed = restarted.store.list_completed_trades()
+    assert len(completed) == 2
+    assert {item["realized_pnl"] for item in completed} == {"206", "58"}
+    assert restarted.store.audit_ledger(
+        require_execution_reports=True, require_fee_breakdown=True,
+    ).consistent
+
+
 def test_partial_simulation_persists_fills_and_cancels_unfilled_remainder(tmp_path):
     store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
     result = FuturesPaperExecutionService(store).commit_report(
