@@ -53,12 +53,12 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         INSERT INTO market_events VALUES(
           1,'2026-12-21T19:00:00Z','2026-12-21T19:00:00Z',
           'SIH7@RTSX','INSTRUMENT_TRADES','ACCEPTED',
-          '{"sample_count":5,"last_event_metrics":{"best_bid_price":"80000"}}'
+          '{"sample_count":5,"last_seen_at":"2026-12-21T19:00:00Z","last_exchange_event_age_sec":3.2,"last_event_metrics":{"best_bid_price":"80000"}}'
         );
         INSERT INTO market_events VALUES(
           2,'2026-12-21T19:00:02Z','2026-12-21T19:00:02Z',
           'SIH7@RTSX','INSTRUMENT_TRADES','REJECTED_STALE_EXCHANGE_TIMESTAMP',
-          '{"sample_count":2,"rejection_reason_counts":{"STALE_EXCHANGE_TIMESTAMP":2},"last_event_metrics":{"rejection_reason":"STALE_EXCHANGE_TIMESTAMP"}}'
+          '{"sample_count":2,"last_seen_at":"2026-12-21T19:00:02Z","last_exchange_event_age_sec":37.5,"rejection_reason_counts":{"STALE_EXCHANGE_TIMESTAMP":2},"last_event_metrics":{"rejection_reason":"STALE_EXCHANGE_TIMESTAMP"}}'
         );
         INSERT INTO strategy_decisions VALUES(
           1,'2026-12-21T19:00:01Z','SIH7@RTSX','SHADOW_READY',NULL,
@@ -141,6 +141,15 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
     assert research_report["market_event_sample_summary"]["rejection_reason_counts"] == [
         {"reason": "STALE_EXCHANGE_TIMESTAMP", "count": 2}
     ]
+    assert research_report["market_event_sample_summary"]["worst_exchange_event_age_aggregate_rows"][0] == {
+        "symbol": "SIH7@RTSX",
+        "event_type": "INSTRUMENT_TRADES",
+        "outcome": "REJECTED_STALE_EXCHANGE_TIMESTAMP",
+        "recorded_at": "2026-12-21T19:00:02Z",
+        "last_seen_at": "2026-12-21T19:00:02Z",
+        "event_age_sec": 37.5,
+        "sample_count": 2,
+    }
     strategy_summary = research_report["strategy_payload_summary"]
     assert strategy_summary["raw_observation_samples_total"] == 10
     assert strategy_summary["closed_bar_count_min"] == 30
