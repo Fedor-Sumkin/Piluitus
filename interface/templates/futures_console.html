@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1220"><title>PILUITUS Futures</title>
+<meta name="theme-color" content="#0b1220"><title>PILUITUS Futures — фьючерсный скальпинг</title>
 <style>
 :root{
   color-scheme:dark;
@@ -207,10 +207,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <div class="section-title"><div><h2>Сессия и ресурсы агента</h2><div class="muted">Отсчёт с запуска Futures-приложения · использование процесса и всего сервера.</div></div><span class="pill wait" id="resourceStatus">Получаем метрики</span></div>
 <div class="runtime-grid">
   <div class="runtime-card session"><small>Длительность сессии</small><strong id="agentSessionDuration">—</strong><span id="agentSessionStartedAt">С момента запуска агента</span></div>
-  <div class="runtime-card"><small>CPU · агент</small><strong id="agentCpuUsage">—</strong><span id="agentCpuDetails">Доля общей мощности CPU</span></div>
-  <div class="runtime-card"><small>RAM · агент</small><strong id="agentMemoryUsage">—</strong><span id="agentMemoryDetails">Память процесса</span></div>
-  <div class="runtime-card"><small>CPU · сервер</small><strong id="hostCpuUsage">—</strong><span>Общая загрузка процессоров</span></div>
-  <div class="runtime-card"><small>RAM · сервер</small><strong id="hostMemoryAvailable">—</strong><span id="hostMemoryDetails">Доступно / всего</span></div>
+  <div class="runtime-card"><small>Процессор · агент</small><strong id="agentCpuUsage">—</strong><span id="agentCpuDetails">Доля общей мощности процессора</span></div>
+  <div class="runtime-card"><small>ОЗУ · агент</small><strong id="agentMemoryUsage">—</strong><span id="agentMemoryDetails">Оперативная память процесса</span></div>
+  <div class="runtime-card"><small>Процессор · сервер</small><strong id="hostCpuUsage">—</strong><span>Общая загрузка процессоров сервера</span></div>
+  <div class="runtime-card"><small>ОЗУ · сервер</small><strong id="hostMemoryAvailable">—</strong><span id="hostMemoryDetails">Доступно / всего</span></div>
   <div class="runtime-card"><small>Диск</small><strong id="hostDiskFree">—</strong><span id="hostDiskDetails">Свободно / всего</span></div>
   <div class="runtime-card"><small>Потоки процесса</small><strong id="agentThreadCount">—</strong><span id="agentProcessId">Количество потоков агента</span></div>
 </div>
@@ -248,10 +248,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <div class="health-grid" id="subsystemGrid"><div class="health-card" data-state="wait">Получаем статусы подсистем…</div></div>
 </section>
 <section class="content" id="portfolioSection">
-<div class="section-title"><div><h2>Виртуальный счёт PAPER</h2><div class="muted">Баланс и PnL учитывают только полностью завершённые сделки; открытый PnL не включён.</div></div><span class="pill" id="portfolioCurrency">RUB</span></div>
+<div class="section-title"><div><h2>Виртуальный счёт PAPER</h2><div class="muted">Баланс и финансовый результат (PnL) учитывают только полностью закрытые сделки; результат по открытым позициям не включён.</div></div><span class="pill" id="portfolioCurrency">RUB</span></div>
 <div class="portfolio-metrics">
   <div class="portfolio-card"><small>Текущий баланс</small><strong id="paperBalance">50 000 ₽</strong></div>
-  <div class="portfolio-card"><small>PnL закрытых сделок</small><strong id="paperClosedPnl">0 ₽</strong></div>
+  <div class="portfolio-card"><small>Финансовый результат закрытых сделок</small><strong id="paperClosedPnl">0 ₽</strong></div>
   <div class="portfolio-card"><small>Завершено сделок</small><strong id="paperCompletedCount">0</strong></div>
 </div>
 <div class="trade-section">
@@ -260,7 +260,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 </div>
 <div class="trade-section">
   <div class="section-title"><div><h2>Завершённые сделки</h2><div class="muted">PnL фиксируется после полного закрытия позиции.</div></div></div>
-  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый PnL</th><th>Цена выхода</th><th>Время закрытия</th><th>ID ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый результат</th><th>Цена выхода</th><th>Время закрытия</th><th>ID ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
 </div>
 </section>
 <section class="content">
@@ -291,6 +291,177 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   const $ = id => document.getElementById(id);
   let refreshBusy = false;
   const actionsBusy = new Set();
+
+  // Локализация только отображения: значения API и машинные коды не изменяются.
+  const STATUS_LABELS = Object.freeze({
+    IDLE:"Не запущен", NOT_STARTED:"Не запущен", STARTING:"Запускается",
+    RUNNING:"Выполняется", PASSED:"Проверка пройдена", FAILED:"Обнаружена ошибка",
+    STOPPED:"Остановлен досрочно", UNKNOWN:"Неизвестно", NOT_CONFIGURED:"Не настроено",
+    AUTH_FAILED:"Ошибка авторизации", CONNECTED:"Подключено", RECONNECTING:"Переподключение",
+    DISABLED:"Отключено", BLOCKED:"Заблокировано", DEGRADED:"Есть нарушения",
+    CLEAN:"Нарушений не обнаружено", NO_DATA:"Нет данных", REQUESTED:"Запрошено",
+    PARTIAL:"Частично", NOT_REQUESTED:"Не запрошено", WAITING_FOR_DATA:"Ожидание данных",
+    READY:"Готово", NOT_READY:"Не готово", READY_FOR_EXPLICIT_START:"Готово к запуску после допуска",
+    INVALID_CONFIGURATION:"Некорректная конфигурация", REFRESH_FAILED:"Ошибка обновления",
+    REFRESHING:"Обновляется", LOCAL_PAPER_SIMULATOR_ONLY:"Только локальный симулятор PAPER",
+    PAPER_FILLED:"Сделка исполнена в PAPER", ALREADY_PROCESSED:"Уже обработано",
+    BLOCKED_CONFIGURATION:"Конфигурация заблокирована", WAITING_FOR_STARTUP:"Ожидание запуска приложения",
+    WAITING_FOR_FINAM_TOKEN:"Ожидание токена Finam", CONNECTING:"Подключение к Finam",
+    CONNECTION_RETRY:"Повторное подключение к Finam", REFRESHING_CONTRACTS:"Обновление каталога контрактов",
+    WAITING_FOR_ELIGIBLE_CONTRACTS:"Поиск доступных контрактов", STARTING_MARKET_DATA:"Запуск рыночных потоков",
+    COLLECTING_MARKET_DATA:"Получение рыночных данных", RECONNECTING_MARKET_DATA:"Восстановление рыночного соединения",
+    WAITING_FOR_MARKET_DATA:"Ожидание рыночных данных",
+    PAPER_ACTIVE_REFRESH_DEFERRED:"Обновление каталога отложено на время PAPER",
+    AUTOMATIC_RETRY:"Повтор фоновой операции", WAITING_FOR_CONFIGURATION:"Ожидание конфигурации",
+    WAITING_FOR_MARKET_READINESS:"Ожидание готовности рынка",
+    WAITING_FOR_RESEARCH_CONFIGURATION:"Ожидание настроек потока заявок",
+    COLLECTING_STRATEGY_HISTORY:"Накопление истории для прогрева стратегии",
+    START_BLOCKED:"Запуск заблокирован защитной проверкой", READINESS_ERROR:"Ошибка проверки готовности",
+    PAUSED_BY_OPERATOR:"Автозапуск приостановлен оператором", SHADOW_READY:"Сигнал готов к проверке",
+    SHADOW_ONLY:"Только аналитический режим", RECOVERY_BLOCKED:"Восстановление заблокировано",
+    EXIT_FILLED:"Позиция закрыта", EXIT_PARTIAL_OR_PENDING:"Закрытие позиции продолжается",
+    NO_OPEN_POSITION:"Открытой позиции нет", MANAGED:"Позиция сопровождается",
+    ENTRY_PENDING_LATENCY:"Ожидание исполнения с учётом задержки",
+    ENTRY_LATENCY_EXPIRED:"Истекло время ожидания исполнения",
+    ENTRY_CANCELLED_AFTER_LATENCY_WAIT:"Вход отменён после ожидания",
+    ENTRY_BLOCKED_POSITION_MANAGEMENT:"Вход заблокирован из-за ошибки сопровождения позиции",
+    OBSERVE:"Наблюдение"
+  });
+  const REASON_LABELS = Object.freeze({
+    FUTURES_PAPER_POLICY_INVALID:"Настройки PAPER некорректны",
+    FUTURES_PAPER_DISABLED:"PAPER отключён настройками",
+    PAPER_POLICY_DISABLED:"Торговая политика PAPER отключена",
+    SESSION_CALENDAR_INPUT_INVALID:"Некорректные данные торгового календаря",
+    CONTRACT_READINESS_INPUT_INVALID:"Некорректные данные готовности контрактов",
+    CONTRACT_READINESS_ROW_INVALID:"Некорректная запись готовности контракта",
+    CONTRACT_SYMBOL_MISSING:"Не указан символ контракта",
+    CONTRACT_READINESS_REASONS_INVALID:"Некорректный список причин готовности",
+    CONTRACT_READINESS_REASON_INVALID:"Некорректная причина готовности",
+    CONTRACT_READINESS_FLAG_INVALID:"Некорректный признак готовности",
+    CONTRACT_OR_BOOK_NOT_READY:"Контракт или стакан ещё не готовы",
+    DUPLICATE_CONTRACT_READINESS_ROW:"Повторная запись готовности контракта",
+    BOOK_UNIT_VERIFICATION_FLAG_MISSING:"Не подтверждены единицы объёма стакана",
+    BOOK_UNIT_VERIFICATION_FLAG_INVALID:"Некорректное подтверждение единиц стакана",
+    TRADE_UNIT_VERIFICATION_FLAG_MISSING:"Не подтверждены единицы объёма сделок",
+    TRADE_UNIT_VERIFICATION_FLAG_INVALID:"Некорректное подтверждение единиц сделок",
+    BOOK_QUANTITY_UNITS_UNVERIFIED:"Единицы объёма стакана не подтверждены",
+    TRADE_QUANTITY_UNITS_UNVERIFIED:"Единицы объёма сделок не подтверждены",
+    PROVISIONAL_ORDER_FLOW_UNITS_NOT_ALLOWED_FOR_PAPER:"Предварительные единицы потока заявок запрещены для PAPER",
+    PROVISIONAL_PAPER_UNIT_OVERRIDE_UNSUPPORTED:"Подмена предварительных единиц PAPER не поддерживается",
+    VERIFIED_FEE_SCHEDULE_MISSING:"Нет подтверждённого тарифа комиссий",
+    BROKER_TURNOVER_PRICE_COST_UNVERIFIED:"Не подтверждена стоимость оборота для расчёта комиссии",
+    VERIFIED_EXECUTION_PROFILE_MISSING_OR_INVALID:"Нет корректного подтверждённого профиля исполнения",
+    VERIFIED_EXIT_PROFILE_MISSING_OR_INVALID:"Нет корректного подтверждённого профиля выхода",
+    CONTRACT_METADATA_NOT_REFRESHED:"Каталог и спецификации контрактов ещё не обновлены",
+    NO_CONTRACT_WITH_VERIFIED_FEES_BOOK_AND_SESSION:"Нет контракта с подтверждёнными комиссиями, стаканом и расписанием",
+    PROVISIONAL_ASSUMPTIONS_ACTIVE_PAPER_CALIBRATION_ONLY:"В PAPER используются предварительные калибровочные допущения",
+    PROVISIONAL_ORDER_FLOW_UNITS_BLOCK_PAPER:"Предварительные единицы потока заявок блокируют PAPER",
+    CONTRACT_METADATA_MISSING:"Спецификация контракта отсутствует",
+    INVALID_EXPIRY_VALIDATION_DATE:"Некорректная дата проверки экспирации",
+    CONTRACT_CATALOG_INCOMPLETE:"Каталог контрактов загружен не полностью",
+    CONTRACT_NOT_CONFIRMED_TRADABLE:"Торговая доступность контракта не подтверждена",
+    CONTRACT_SIZE_UNCONFIRMED:"Размер контракта не подтверждён",
+    VARIABLE_TICK_BANDS_PRICE_COST_UNCONFIRMED:"Не подтверждены ценовые диапазоны шага цены",
+    CONTRACT_TICK_VALUE_UNCONFIRMED:"Стоимость шага цены не подтверждена",
+    CONTRACT_MARGIN_UNCONFIRMED:"Гарантийное обеспечение не подтверждено",
+    CONTRACT_EXPIRATION_DATE_UNCONFIRMED:"Дата экспирации не подтверждена",
+    CONTRACT_EXPIRED:"Срок действия контракта истёк",
+    CONTRACT_METADATA_SOURCE_UNCONFIRMED:"Источник спецификации контракта не подтверждён",
+    BOOK_FRESHNESS_POLICY_INVALID:"Некорректное правило свежести стакана",
+    FRESH_CONTRACTS_BOOK_MISSING:"Нет свежего стакана по контракту",
+    BOOK_INVALID:"Некорректный стакан", BOOK_SYMBOL_MISMATCH:"Символ стакана не совпадает с контрактом",
+    BOOK_QUANTITY_UNIT_NOT_CONTRACTS:"Объём стакана задан не в контрактах",
+    BOOK_RECEIVE_TIMESTAMP_INVALID:"Некорректное время получения стакана",
+    BOOK_RECEIVE_TIMESTAMP_IN_FUTURE:"Время получения стакана находится в будущем",
+    BOOK_STALE:"Стакан устарел", SESSION_CALENDAR_INVALID:"Торговый календарь некорректен",
+    SESSION_CALENDAR_MISSING:"Торговый календарь отсутствует",
+    SESSION_CALENDAR_UNVERIFIED:"Торговый календарь не подтверждён",
+    SESSION_SCHEDULE_EMPTY:"В торговом календаре нет расписания",
+    SESSION_WINDOWS_OVERLAP:"Интервалы торговой сессии пересекаются",
+    SESSION_OPEN:"Торговая сессия открыта", OUTSIDE_VERIFIED_SESSION:"Сейчас вне подтверждённой торговой сессии",
+    MARKET_DATA_DISCONNECTED:"Рыночный поток отключён", ORDER_BOOK_NOT_FRESH:"Нет свежего стакана",
+    TRADES_NOT_FRESH:"Нет свежих сделок", MARKET_DATA_QUEUE_BACKLOG:"Очередь рыночных событий перегружена",
+    SUBSCRIPTION_DIAGNOSTICS_NOT_CURRENT:"Диагностика подписок устарела",
+    ORDER_BOOK_SUBSCRIPTION_NOT_REQUESTED:"Подписка на стакан не запрошена",
+    TRADES_SUBSCRIPTION_NOT_REQUESTED:"Подписка на ленту сделок не запрошена",
+    ORDER_BOOK_FULL_SNAPSHOT_REQUIRED:"Для стакана требуется полный снимок",
+    SUBSCRIPTION_REQUESTS_INCOMPLETE:"Не все рыночные подписки запрошены",
+    CONTRACT_MARKET_DATA_NOT_READY:"Рыночные данные по контракту ещё не готовы",
+    FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED:"Не подтверждены единицы объёма стакана Finam",
+    FINAM_TRADE_QUANTITY_UNVERIFIED:"Не подтверждены единицы объёма сделок Finam",
+    SOAK_RUNTIME_SHUTDOWN:"Проверка прервана остановкой приложения",
+    SOAK_SAMPLE_GAP_EXCEEDED:"Превышен допустимый интервал между контрольными измерениями",
+    SOAK_MARKET_FEED_DISCONNECTED:"Во время проверки отключился рыночный поток",
+    SOAK_PAPER_WORKER_NOT_RUNNING_OR_ROUTED:"PAPER-обработчик остановлен или обнаружена маршрутизация заявок",
+    SOAK_PAPER_LEDGER_INCONSISTENT:"Обнаружено расхождение в журнале виртуального счёта",
+    SOAK_CONTRACT_READINESS_NOT_READY:"Контракты потеряли готовность к PAPER",
+    SOAK_CONTRACT_READINESS_ROWS_MISSING:"Отсутствуют данные готовности контрактов",
+    SOAK_MARKET_QUEUE_BACKLOG:"Во время проверки перегрузилась очередь рыночных событий",
+    SOAK_SYMBOL_HEALTH_UNAVAILABLE:"Недоступна проверка состояния контрактов",
+    SOAK_DELIVERY_INTEGRITY_NOT_CLEAN:"Обнаружены нарушения доставки рыночных событий",
+    SOAK_DELIVERY_REPORT_MISSING:"Отсутствует отчёт о доставке рыночных событий",
+    SOAK_FEED_NO_EVENTS:"В рыночном потоке нет обработанных событий",
+    SOAK_DELIVERY_LOSS_OR_BACKLOG:"Обнаружена потеря событий или накопление очереди",
+    SOAK_PAPER_WORKER_DIAGNOSTICS_MISSING:"Недоступна диагностика PAPER-обработчика",
+    SOAK_PAPER_WORKER_ERRORS:"Во время проверки обнаружены ошибки PAPER-обработчика",
+    SOAK_SAMPLE_COUNT_INSUFFICIENT:"Недостаточно контрольных измерений для успешного результата",
+    SOAK_DIAGNOSTIC_JOURNAL_NOT_STARTED:"Диагностический журнал не запущен",
+    SOAK_DIAGNOSTIC_JOURNAL_NOT_RUNNING:"Диагностический журнал остановлен",
+    SOAK_DIAGNOSTIC_JOURNAL_QUEUE_DROPPED_INCREASED:"Диагностический журнал теряет записи",
+    SOAK_DIAGNOSTIC_JOURNAL_WRITE_ERRORS_INCREASED:"Возникли ошибки записи диагностического журнала",
+    SOAK_DIAGNOSTIC_JOURNAL_ENQUEUE_FAILED:"Не удалось записать контрольное измерение",
+    WAITING_FOR_CLOSED_BARS:"Ожидание закрытия свечей",
+    INSUFFICIENT_CLOSED_BARS:"Недостаточно закрытых свечей",
+    ORDER_FLOW_INVALID:"Данные потока заявок некорректны",
+    PAPER_ORDER_FLOW_UNITS_UNVERIFIED:"Единицы потока заявок не подтверждены для PAPER",
+    TRADING_SESSION_CLOSED:"Торговая сессия закрыта"
+  });
+  function localizeCode(value) {
+    const raw=String(value??"").trim();
+    if(!raw)return "";
+    if(STATUS_LABELS[raw])return STATUS_LABELS[raw];
+    if(REASON_LABELS[raw])return REASON_LABELS[raw]+" ("+raw+")";
+    const parts=raw.split(":");const code=parts.shift();
+    if(!/^[A-Z][A-Z0-9_]*$/.test(code))return raw;
+    const words={
+      WAITING:"ожидание",STARTUP:"запуска",START:"запуска",RUNNING:"выполняется",NOT:"не",
+      STARTED:"запущен",FAILED:"ошибка",FAILURE:"сбой",ERROR:"ошибка",BLOCKED:"заблокировано",
+      DISABLED:"отключено",STOPPED:"остановлено",STOP:"остановка",READY:"готово",UNKNOWN:"неизвестно",
+      INVALID:"некорректно",MISSING:"отсутствует",UNVERIFIED:"не подтверждено",VERIFIED:"подтверждено",
+      MARKET:"рынка",DATA:"данных",PAPER:"PAPER",CONTRACT:"контракт",CONTRACTS:"контрактов",
+      METADATA:"спецификаций",SESSION:"сессии",CALENDAR:"календаря",FEE:"комиссии",FEES:"комиссий",
+      BOOK:"стакана",ORDER:"заявок",FLOW:"потока",TRADE:"сделок",TRADES:"сделок",UNITS:"единицы",
+      QUEUE:"очередь",BACKLOG:"перегрузка",STALE:"устарело",FRESH:"свежее",REFRESH:"обновление",
+      REFRESHED:"обновлено",CONNECTION:"соединение",CONNECTED:"подключено",DISCONNECTED:"отключено",
+      AUTH:"авторизация",TOKEN:"токен",CONFIGURATION:"конфигурация",RESEARCH:"аналитика",
+      STRATEGY:"стратегии",HISTORY:"истории",POSITION:"позиция",POSITIONS:"позиций",
+      EXECUTION:"исполнение",ROUTED:"направлено",LEDGER:"журнал",INCONSISTENT:"есть расхождения",
+      INTEGRITY:"целостность",DIAGNOSTIC:"диагностики",JOURNAL:"журнала",SAMPLE:"измерение",
+      SAMPLES:"измерений",GAP:"интервал",EXCEEDED:"превышен",EXPIRED:"истёк",OUTSIDE:"вне",
+      INCOMPLETE:"неполный",COMPLETE:"завершён",REQUESTED:"запрошено",PARTIAL:"частично",
+      ENABLED:"включено",NO:"нет"
+    };
+    const readable=code.split("_").map(word=>words[word]||word.toLowerCase()).join(" ");
+    return readable.charAt(0).toUpperCase()+readable.slice(1)+" ("+code+")"+
+      (parts.length?": "+parts.join(":"):"");
+  }
+  function localizeStatus(value) {
+    const raw=String(value??"").trim();
+    return raw ? (STATUS_LABELS[raw]||localizeCode(raw)) : "Неизвестно";
+  }
+  function localizeReason(value) {
+    const raw=String(value??"").trim();if(!raw)return "";
+    const parts=raw.split(":");const code=parts.shift();
+    const label=REASON_LABELS[code]||STATUS_LABELS[code];
+    return label ? label+" ("+code+")"+(parts.length?": "+parts.join(":"):"") : localizeCode(raw);
+  }
+  function localizeDiagnostic(value) {
+    const raw=String(value??"").trim();
+    return /^[A-Z][A-Z0-9_]*(?::.*)?$/.test(raw)?localizeReason(raw):raw;
+  }
+  function localizeList(values,separator=" · ") {
+    return [...new Set((values||[]).map(localizeReason).filter(Boolean))].join(separator);
+  }
   let sessionElapsedBaseSeconds = null;
   let sessionAnchorPerformanceMs = null;
 
@@ -302,8 +473,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const secs = total % 60;
     const two = value => String(value).padStart(2, "0");
     return days > 0
-      ? days + "д " + two(hours) + "ч " + two(minutes) + "м " + two(secs) + "с"
-      : two(hours) + "ч " + two(minutes) + "м " + two(secs) + "с";
+      ? days + " дн " + two(hours) + " ч " + two(minutes) + " мин " + two(secs) + " с"
+      : two(hours) + " ч " + two(minutes) + " мин " + two(secs) + " с";
   }
   function updateSessionDuration() {
     if (sessionElapsedBaseSeconds === null || sessionAnchorPerformanceMs === null) return;
@@ -314,9 +485,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   function formatBytes(value) {
     const bytes = Number(value);
     if (!Number.isFinite(bytes) || bytes < 0) return "—";
-    if (bytes < 1024) return Math.round(bytes) + " B";
-    const units = ["KiB","MiB","GiB","TiB"];
-    let amount = bytes, unit = "B", index = -1;
+    if (bytes < 1024) return Math.round(bytes) + " Б";
+    const units = ["КиБ","МиБ","ГиБ","ТиБ"];
+    let amount = bytes, unit = "Б", index = -1;
     while (amount >= 1024 && index < units.length - 1) {
       amount /= 1024;
       unit = units[++index];
@@ -353,7 +524,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const available = usage.available === true;
     $("resourceStatus").textContent = available
       ? "Мониторинг активен"
-      : (usage.error || "Метрики недоступны");
+      : (localizeDiagnostic(usage.error || "Метрики недоступны"));
     $("resourceStatus").className = "pill " + (available ? "good" : "wait");
     if (!available) {
       for (const id of ["agentCpuUsage","agentMemoryUsage","hostCpuUsage",
@@ -421,7 +592,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     } else for (const position of positions) {
       const row = document.createElement("tr");
       addCell(row, String(position.symbol || "—"));
-      addCell(row, String(position.side || "—"));
+      const side=String(position.side||"");
+      addCell(row,side==="BUY"?"Покупка":side==="SELL"?"Продажа":localizeStatus(side||"—"));
       addCell(row, String(position.quantity ?? "—"));
       addCell(row, money(position.average_entry_price, currency));
       addCell(row, money(position.margin_reserved, currency));
@@ -519,32 +691,32 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       (taskBad?"Фоновая задача завершилась с ошибкой":"Фоновая задача не запущена");
     $("automationTaskState").className="pill "+(taskRunning?"good":(taskBad?"bad":"wait"));
     const stage=String(automation.status||"WAITING_FOR_STARTUP");
-    $("automationStage").textContent=stageLabels[stage]||stage.replaceAll("_"," ").toLowerCase();
-    $("automationMessage").textContent=String(automation.message||"Фоновая автоматизация ещё не сообщила о текущем этапе.");
+    $("automationStage").textContent=stageLabels[stage]||localizeStatus(stage);
+    $("automationMessage").textContent=localizeDiagnostic(automation.message||"Фоновая автоматизация ещё не сообщила о текущем этапе.");
     const changedAt=automation.updated_at||automation.last_attempt_at;
     const parsedAt=changedAt?new Date(changedAt):null;
     $("automationUpdated").textContent=parsedAt&&Number.isFinite(parsedAt.getTime())
       ?"Последнее изменение: "+parsedAt.toLocaleString("ru-RU"):"Время последнего изменения неизвестно";
 
     const gateStatus=String(auto.status||"WAITING_FOR_STARTUP");
-    $("paperGateStatus").textContent=paperLabels[gateStatus]||gateStatus.replaceAll("_"," ").toLowerCase();
-    $("paperGateMessage").textContent=String(auto.message||"Автозапуск PAPER ожидает проверки готовности.");
+    $("paperGateStatus").textContent=paperLabels[gateStatus]||localizeStatus(gateStatus);
+    $("paperGateMessage").textContent=localizeDiagnostic(auto.message||"Автозапуск PAPER ожидает проверки готовности.");
     const gateReasons=[...(auto.reasons||[]),...(paper.readiness?.reasons||[])];
     $("paperGateReasons").textContent=gateReasons.length
-      ?"Блокировки: "+[...new Set(gateReasons.map(String))].slice(0,5).join(" · ")
+      ?"Блокировки: "+localizeList(gateReasons).split(" · ").slice(0,5).join(" · ")
       :"Защитные проверки не сообщают о блокировках.";
 
     const issues=[];
-    const issue=(source,value)=>{if(value)issues.push(source+": "+String(value));};
+    const issue=(source,value)=>{if(value)issues.push(source+": "+localizeDiagnostic(value));};
     issue("Фоновая автоматизация",automation.last_error);
     issue("Фоновая задача",automation.task_error);
     const discovery=data.contracts?.discovery||{};
     if(discovery.status==="REFRESH_FAILED")issue("Каталог контрактов","обновление спецификаций завершилось ошибкой");
     const unitErrors=data.research?.unit_mapping?.invalid||[];
     if(unitErrors.length)issue("Единицы Order Flow",unitErrors.slice(0,3).map(row=>
-      String(row.symbol||"контракт")+": "+(row.reasons||[]).join(", ")).join("; "));
+      String(row.symbol||"контракт")+": "+(row.reasons||[]).map(localizeReason).join(", ")).join("; "));
     if(["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(String(auto.status||""))){
-      issue("Допуск PAPER",(auto.reasons||[]).slice(0,4).join("; ")||auto.status);
+      issue("Допуск PAPER",(auto.reasons||[]).slice(0,4).map(localizeReason).join("; ")||localizeStatus(auto.status));
     }
     issue("Авторизация Finam",finam.error);
     issue("Рыночный поток",market.error);
@@ -552,9 +724,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     if(Number(jc.queue_dropped||0)>0)issue("Журнал","потеряно записей: "+jc.queue_dropped);
     if(Number(jc.write_errors||0)>0)issue("Журнал","ошибок записи: "+jc.write_errors);
     if(ledger.available===true&&ledger.consistent===false){
-      issue("PAPER ledger",(ledger.issues||[]).slice(0,4).join("; ")||"целостность не подтверждена");
+      issue("Журнал виртуального счёта PAPER",(ledger.issues||[]).slice(0,4).map(localizeReason).join("; ")||"целостность не подтверждена");
     } else if(ledger.available===false&&paper.worker_started){
-      issue("PAPER ledger","хранилище недоступно при работающем PAPER");
+      issue("Журнал виртуального счёта PAPER","хранилище недоступно при работающем PAPER");
     }
     if(logs.configured!==true)issue("Файловые логи","не подключены оба потока TXT/JSONL");
     for(const stream of (logs.streams||[])){
@@ -596,23 +768,23 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const orderBookDelivery=integrity.order_book||{}, tradeDelivery=integrity.trades||{};
     const selected=(readiness.contracts||[]).filter(row=>row&&row.selected_for_paper===true);
     const readyCount=Number(readiness.ready_contract_count||0);
-    const reasons=values=>[...new Set((values||[]).map(x=>String(x||"")).filter(Boolean))].slice(0,3).join("; ");
+    const reasons=values=>[...new Set((values||[]).map(localizeReason).filter(Boolean))].slice(0,3).join("; ');
     const cards=[], add=(name,state,label,detail)=>cards.push({name,state,label,detail:String(detail||"—")});
     const taskState=automation.task_state||"NOT_STARTED";
     add("Фоновая автоматизация",taskState==="RUNNING"&&!automation.last_error&&!automation.task_error?"good":
       (automation.last_error||automation.task_error?"bad":"wait"),
       taskState==="RUNNING"?"Работает":(taskState==="FAILED"?"Ошибка":"Не запущена"),
-      String(automation.status||"UNKNOWN")+" · "+String(automation.message||"Ожидает запуска"));
+      localizeStatus(automation.status||"UNKNOWN")+" · "+localizeDiagnostic(automation.message||"Ожидает запуска"));
     const finamState=finam.jwt_available===true?"good":
       (finam.status==="AUTH_FAILED"||Boolean(finam.error)?"bad":"wait");
     add("Авторизация Finam",finamState,finam.jwt_available?"Подключён":
-      (finam.status==="NOT_CONFIGURED"?"Нет токена":String(finam.status||"Ожидание")),
-      finam.error?"Ошибка: "+finam.error:"JWT-сессия и доступ к торговому API.");
+      (finam.status==="NOT_CONFIGURED"?"Нет токена":localizeStatus(finam.status||"Ожидание")),
+      finam.error?"Ошибка: "+localizeDiagnostic(finam.error):"JWT-сессия и доступ к торговому API.");
     const discovery=contracts.discovery||{};
     const catalogState=discovery.status==="REFRESH_FAILED"?"bad":
       (contracts.catalog_complete===true&&Number(contracts.count||0)>0?"good":"wait");
     add("Каталог и спецификации",catalogState,
-      contracts.catalog_complete===true?"Каталог загружен":String(discovery.status||"Ожидание"),
+      contracts.catalog_complete===true?"Каталог загружен":localizeStatus(discovery.status||"IDLE"),
       "Контрактов: "+String(contracts.count??0)+" · готовы: "+String(contracts.ready_count??0)+
       " · заблокированы: "+String(contracts.blocked_count??0)+
       " · конфликтов метаданных: "+String(contracts.metadata_conflicted_count??0));
@@ -633,18 +805,18 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       (feedReady&&integrity.status==="CLEAN"?"good":
         (integrity.status==="DEGRADED"||feedLosses>0?"warn":"wait"));
     add("Рыночные потоки стакана и сделок",feedState,
-      feedReady?"Данные свежие":String(market.status||"Не запущен"),
+      feedReady?"Данные свежие":localizeStatus(market.status||"NOT_STARTED"),
       "Стакан: "+(bookHealth.age_sec==null?"нет данных":String(bookHealth.age_sec)+" с")+
       " · лента: "+(tradeHealth.age_sec==null?"нет данных":String(tradeHealth.age_sec)+" с")+
       " · обработано: "+processedBook+"/"+processedTrades+
       " · очередь: "+String(market.queue_depth??0)+" · потери/отклонения: "+feedLosses+
-      (market.error?" · "+market.error:""));
+      (market.error?" · "+localizeDiagnostic(market.error):""));
     const invalidUnits=Array.isArray(units.invalid)?units.invalid:[];
     const validUnits=(units.valid_symbols||[]).length;
     const provisionalUnits=(units.provisional_symbols||[]).length;
     const researchState=research.enabled!==true?"wait":
       (invalidUnits.length>0?"bad":(provisionalUnits>0?"warn":"good"));
-    add("Нормализация данных и Order Flow",researchState,
+    add("Нормализация данных и потока заявок (Order Flow)",researchState,
       research.enabled!==true?"Не активна":(invalidUnits.length?"Ошибки единиц":(provisionalUnits?"Есть предварительные единицы":"Активна")),
       "Проверенных карт: "+validUnits+" · предварительных: "+provisionalUnits+
       " · некорректных: "+invalidUnits.length+" · принято событий: "+String(feedValidation.accepted??0)+
@@ -657,8 +829,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const bars=diagnostics.closed_bar_counts||{};
     const warmed=selected.filter(row=>Number(bars[row.symbol]||0)>0).length;
     add("Стратегия и накопление истории",strategyState,
-      strategyGood?"Стратегия запущена":(autoStatus==="COLLECTING_STRATEGY_HISTORY"?"Прогрев":String(autoStatus)),
-      String(auto.message||"Ожидание истории стратегии")+
+      strategyGood?"Стратегия запущена":(autoStatus==="COLLECTING_STRATEGY_HISTORY"?"Прогрев":localizeStatus(autoStatus)),
+      localizeDiagnostic(auto.message||"Ожидание истории стратегии")+
       " · контрактов с барами: "+warmed+"/"+selected.length+
       " · наблюдений: "+String(candidate.retained??0));
     const paperState=paper.worker_started===true?"good":
@@ -667,7 +839,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     add("PAPER-симулятор",paperState,paper.worker_started?"Работает":"Ожидание допуска",
       "Режим: локальные псевдосделки · автозапуск: "+autoStatus+
       " · реальные заявки Finam: "+(paper.execution_routed===false?"отключены":"проверить")+
-      " · "+String(auto.message||""));
+      " · "+localizeDiagnostic(auto.message||""));
     const ledgerState=ledger.consistent===true?"good":
       (ledger.available===false?"bad":"warn");
     add("Целостность виртуального счёта",ledgerState,
@@ -682,7 +854,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       (journal.last_error||Number(jc.queue_dropped||0)>0||Number(jc.write_errors||0)>0||
        (journal.oversized_legacy_shards||[]).length?"bad":"warn");
     const logStreams=(logs.streams||[]).map(stream=>stream.name+": "+
-      String(stream.file_count??0)+" файл(ов), "+money(stream.total_bytes,"B")).join(" · ");
+      String(stream.file_count??0)+" файлов, "+money(stream.total_bytes,"B")).join(" · ");
     add("Диагностические логи",logState,
       journalHealthy&&operationalHealthy?"Все каналы записи работают":"Проверить запись",
       "TXT/JSONL: "+(logStreams||"нет файловых потоков")+
@@ -693,16 +865,16 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const soakState=soak.status==="PASSED"||soak.status==="RUNNING"?"good":
       (soak.status==="FAILED"?"bad":"wait");
     add("Контроль качества PAPER",soakState,
-      soak.status==="PASSED"?"Проверка пройдена":(soak.status==="RUNNING"?"Идёт 2-часовой контроль":String(soak.status||"Не запущен")),
-      "Сэмплов: "+String(soak.sample_count??0)+" · максимум очереди: "+
-      String(soak.max_queue_depth??0)+(soak.reasons?.length?" · "+reasons(soak.reasons):""));
+      soak.status==="PASSED"?"Проверка пройдена":(soak.status==="RUNNING"?"Идёт 2-часовой контроль":localizeStatus(soak.status||"IDLE")),
+      "Контрольных измерений: "+String(soak.sample_count??0)+" · максимум очереди: "+
+      String(soak.max_queue_depth??0)+(soak.reasons?.length?" · "+localizeList(soak.reasons):""));
     const routeSafe=paper.execution_routed===false&&paper.order_submission_enabled===false;
     add("Маршрутизация реальных заявок",routeSafe?"good":"bad",
       routeSafe?"Заблокирована":"Критическая проверка",
       "PAPER исполняет ордера только внутри локального виртуального симулятора.");
     const timelineNames=new Set([
       "Авторизация Finam","Каталог и спецификации","Торговые календари Finam",
-      "Рыночные потоки стакана и сделок","Нормализация данных и Order Flow",
+      "Рыночные потоки стакана и сделок","Нормализация данных и потока заявок (Order Flow)",
       "Стратегия и накопление истории","PAPER-симулятор"
     ]);
     const timeline=$("activityTimeline");
@@ -724,7 +896,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const iconByName={
       "Фоновая автоматизация":"↻","Авторизация Finam":"◉","Каталог и спецификации":"▤",
       "Торговые календари Finam":"▦","Рыночные потоки стакана и сделок":"▥",
-      "Нормализация данных и Order Flow":"⇅","Стратегия и накопление истории":"⚙",
+      "Нормализация данных и потока заявок (Order Flow)":"⇅","Стратегия и накопление истории":"⚙",
       "PAPER-симулятор":"⬡","Целостность виртуального счёта":"◈",
       "Диагностические логи":"▣","Контроль качества PAPER":"◷",
       "Маршрутизация реальных заявок":"⇢"
@@ -767,10 +939,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const paperOk = paper.worker_started === true;
 
     indicator("finamIndicator","finamStatus",finamOk ? "good" : (finam.status === "NOT_CONFIGURED" ? "bad" : "wait"),
-      finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : "Подключение"));
+      finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : localizeStatus(finam.status || "CONNECTING")));
     indicator("feedIndicator","feedStatus",feedOk ? "good" :
       (market.status==="FAILED"?"bad":"wait"),
-      feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : "Ожидание"));
+      feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : localizeStatus(market.status || "IDLE")));
     const autoLabel = paperOk ? "Работает" : ({
       WAITING_FOR_CONFIGURATION:"Ожидание конфигурации", BLOCKED_CONFIGURATION:"Конфигурация заблокирована",
       COLLECTING_STRATEGY_HISTORY:"Прогрев стратегии", WAITING_FOR_MARKET_READINESS:"Ожидание рынка",
@@ -791,9 +963,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("queueDepth").textContent = String(market.queue_depth ?? 0);
     $("marketSummary").textContent = feedOk
       ? "Finam WebSocket подключён · стакан/сделки: " +
-        String((market.delivery_integrity||{}).status||"нет данных") +
+        localizeStatus((market.delivery_integrity||{}).status||"NO_DATA") +
         " · каталог " + (contracts.catalog_complete ? "полный" : "неполный")
-      : "Поток: "+String(market.status||"ожидание")+" · автоматическое восстановление выполняется фоновым процессом.";
+      : "Поток: "+localizeStatus(market.status||"IDLE")+" · автоматическое восстановление выполняется фоновым процессом.";
     $("updatedAt").textContent = "Обновлено " + new Date().toLocaleTimeString();
     renderSessionAndResources(data);
     renderContracts(market, automation);
@@ -803,7 +975,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 
     $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
     $("readinessSummary").firstChild.textContent = String(autoStart.message ||
-      ("PAPER ожидает готовности: " + String(readiness.status || "NOT_READY")));
+      ("PAPER ожидает готовности: " + localizeStatus(readiness.status || "NOT_READY")));
     const reasons = $("readinessReasons");
     reasons.replaceChildren();
     const allReasons = [...(readiness.reasons || [])];
@@ -812,24 +984,24 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     }
     for (const reason of [...new Set(allReasons)].slice(0,8)) {
       const li = document.createElement("li");
-      li.textContent = String(reason);
+      li.textContent = localizeReason(reason);
       reasons.appendChild(li);
     }
     const soak = paper.soak_test || {};
     const soakRunning = soak.status === "RUNNING";
     $("soakStatus").textContent = soak.status === "PASSED" ? "Пройден" :
-      (soakRunning ? "Идёт" : (soak.status || "Не запущен"));
+      (soakRunning ? "Идёт" : localizeStatus(soak.status || "IDLE"));
     $("soakStatus").className = "pill " + (soak.status === "PASSED" ? "good" : (soak.status === "FAILED" ? "bad" : "wait"));
-    $("soakMessage").textContent = soak.reason ? "Причина: " + String(soak.reason) :
+    $("soakMessage").textContent = soak.reason ? "Причина: " + localizeReason(soak.reason) :
       (soakRunning ? "Непрерывная проверка каналов и PAPER-журнала." : "После запуска PAPER и готовности двух контрактов.");
     $("startSoak").disabled = actionsBusy.has("startSoak") || !paperOk || soakRunning || Number(readiness.ready_contract_count || 0) < 2;
     $("stopSoak").disabled = actionsBusy.has("stopSoak") || !soakRunning;
 
-    $("automationDiagnostic").textContent = "Автоматизация: " + String(automation.status || "UNKNOWN") +
-      (automation.last_error ? " · ошибка: " + String(automation.last_error) : "") +
+    $("automationDiagnostic").textContent = "Автоматизация: " + localizeStatus(automation.status || "UNKNOWN") +
+      (automation.last_error ? " · ошибка: " + localizeDiagnostic(automation.last_error) : "") +
       " · календарей Finam: " + String(automation.session_profiles_loaded ?? 0) +
       " · без расписания: " + String(automation.session_profiles_blocked ?? 0);
-    $("feedDiagnostic").textContent = "Поток: " + String(market.status || "NOT_STARTED") +
+    $("feedDiagnostic").textContent = "Поток: " + localizeStatus(market.status || "NOT_STARTED") +
       " · обработано: " + String(counts.processed_order_book ?? 0) + " стаканов / " +
       String(counts.processed_trades ?? 0) + " сделок · отклонено: " + String(counts.rejected ?? 0);
     $("exchangeTimestampDiagnostic").textContent = exchangeTime.enabled === true
@@ -839,8 +1011,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
         ", будущее " + String(exchangeTime.rejected_future ?? 0) +
         ", некорректные/без метки " + String(exchangeTime.rejected_missing_or_invalid ?? 0)
       : "Биржевое время: проверка не включена";
-    $("paperDiagnostic").textContent = "Режим: " + String(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
-      " · автозапуск: " + String(autoStart.status || "UNKNOWN") +
+    $("paperDiagnostic").textContent = "Режим: " + localizeStatus(paper.execution_mode || "LOCAL_PAPER_SIMULATOR_ONLY") +
+      " · автозапуск: " + localizeStatus(autoStart.status || "UNKNOWN") +
       " · реальные заявки: " + (paper.execution_routed === false ? "отключены" : "проверить статус") +
       " · баланс/PnL только по закрытым сделкам";
   }
