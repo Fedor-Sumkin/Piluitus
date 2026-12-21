@@ -1628,6 +1628,15 @@ class FuturesRuntime:
                     journal_event["_exchange_event_age_sec"] = event_age_sec
                 if socket_ingress_age_sec is not None:
                     journal_event["_provider_event_age_at_socket_ingress_sec"] = socket_ingress_age_sec
+                if outcome != "ACCEPTED":
+                    rejection_reason = (
+                        journal_event.get("_research_rejection_reason")
+                        or journal_event.get("_feed_rejection_reason")
+                        or outcome
+                    )
+                    journal_event["_diagnostic_rejection_reason"] = str(
+                        rejection_reason
+                    )[:160]
                 self.research_journal.record_market_event(journal_event, outcome)
             else:
                 self.research_journal.record_runtime_event(
@@ -1645,9 +1654,11 @@ class FuturesRuntime:
         except (TypeError, ValueError, OverflowError):
             received = 0.0
         if kind not in {"ORDER_BOOK", "INSTRUMENT_TRADE", "INSTRUMENT_TRADES"} or not symbol or "@" not in symbol or received <= 0 or not isfinite(received):
+            event["_feed_rejection_reason"] = "MALFORMED_MARKET_ENVELOPE"
             self._feed_validation["malformed"] += 1
             return finish("REJECTED_INVALID_ENVELOPE")
         if self._active_market_symbols and symbol not in self._active_market_symbols:
+            event["_feed_rejection_reason"] = "UNEXPECTED_MARKET_SYMBOL"
             self._feed_validation["unexpected_symbol"] += 1
             return finish("REJECTED_UNEXPECTED_SYMBOL")
 
@@ -1657,6 +1668,7 @@ class FuturesRuntime:
                 if kind == "ORDER_BOOK" else event.get("timestamp")
             )
             if timestamp_value in (None, ""):
+                event["_feed_rejection_reason"] = "MISSING_EXCHANGE_TIMESTAMP"
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "MISSING_EXCHANGE_TIMESTAMP"
                 self._invalidate_rejected_order_book(event, "REJECTED_MISSING_EXCHANGE_TIMESTAMP")
@@ -1665,6 +1677,7 @@ class FuturesRuntime:
                 event_at = _event_datetime(timestamp_value)
                 event_age_sec = (datetime.now(timezone.utc) - event_at).total_seconds()
             except (TypeError, ValueError, ArithmeticError, OverflowError):
+                event["_feed_rejection_reason"] = "INVALID_EXCHANGE_TIMESTAMP"
                 self._exchange_time_validation["rejected_missing_or_invalid"] += 1
                 self._exchange_time_validation["last_rejection"] = "INVALID_EXCHANGE_TIMESTAMP"
                 self._invalidate_rejected_order_book(event, "REJECTED_INVALID_EXCHANGE_TIMESTAMP")
@@ -1722,6 +1735,7 @@ class FuturesRuntime:
                     max(float(previous_max or 0.0), event_age_sec), 3
                 )
             if event_age_sec < -self._max_exchange_future_skew_sec:
+                event["_feed_rejection_reason"] = "FUTURE_EXCHANGE_TIMESTAMP"
                 self._exchange_time_validation["rejected_future"] += 1
                 self._exchange_time_validation["last_rejection"] = "FUTURE_EXCHANGE_TIMESTAMP"
                 self._invalidate_rejected_order_book(event, "REJECTED_FUTURE_EXCHANGE_TIMESTAMP")
@@ -1731,6 +1745,7 @@ class FuturesRuntime:
                 if kind == "ORDER_BOOK" else self._max_exchange_trade_age_sec
             )
             if event_age_sec > max_exchange_age:
+                event["_feed_rejection_reason"] = "STALE_EXCHANGE_TIMESTAMP"
                 counter = (
                     "rejected_stale_order_book"
                     if kind == "ORDER_BOOK" else "rejected_stale_trades"
@@ -1875,12 +1890,39 @@ class FuturesRuntime:
     def _set_automatic_paper_state(
         self, status: str, message: str, reasons: tuple[str, ...] | list[str] = (),
     ) -> None:
+        normalized_status = str(status)
+        normalized_reasons = list(dict.fromkeys(
+            str(item) for item in reasons if str(item)
+        ))
+        previous = getattr(self, "_paper_auto_start_state", {})
+        changed = (
+            previous.get("status") != normalized_status
+            or previous.get("reasons") != normalized_reasons
+            or previous.get("enabled") is not self._automatic_paper_start_enabled
+        )
         self._paper_auto_start_state = {
             "enabled": self._automatic_paper_start_enabled,
-            "status": str(status), "message": str(message),
-            "reasons": list(dict.fromkeys(str(item) for item in reasons if str(item))),
+            "status": normalized_status, "message": str(message),
+            "reasons": normalized_reasons,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        # Record state transitions, not every five-second automation poll.
+        if changed:
+            level = (
+                "WARNING"
+                if normalized_status in {
+                    "READINESS_ERROR", "BLOCKED_CONFIGURATION", "START_BLOCKED"
+                }
+                else "INFO"
+            )
+            self.research_journal.record_runtime_event(
+                level, "PAPER_AUTO_START_STATE_CHANGED",
+                {
+                    "enabled": self._automatic_paper_start_enabled,
+                    "status": normalized_status,
+                    "reasons": normalized_reasons[:30],
+                },
+            )
 
     def _maybe_auto_start_paper(self) -> dict[str, Any]:
         """Arm local PAPER only after the feed, contract policy, and strategy warm-up are ready."""
@@ -2954,6 +2996,37 @@ class FuturesRuntime:
         worker = self.paper_worker.status()
         journal = self.research_journal.status()
         journal_counts = journal.get("counts", {}) if isinstance(journal, Mapping) else {}
+        try:
+            readiness = self._paper_readiness()
+            readiness_summary = {
+                "status": readiness.get("status"),
+                "enabled": readiness.get("enabled"),
+                "ready_contract_count": readiness.get("ready_contract_count", 0),
+                "total_contract_count": readiness.get("total_contract_count", 0),
+                "reasons": list(readiness.get("reasons") or [])[:30],
+                "market_data_ready": readiness.get("market_data_ready"),
+                "market_data_reasons": list(
+                    readiness.get("market_data_reasons") or []
+                )[:30],
+                "selected_contracts": [
+                    {
+                        "symbol": row.get("symbol"),
+                        "ready": row.get("ready"),
+                        "reasons": list(row.get("reasons") or [])[:20],
+                    }
+                    for row in readiness.get("contracts", [])
+                    if isinstance(row, Mapping)
+                    and row.get("selected_for_paper") is True
+                ][:20],
+            }
+        except Exception as exc:
+            readiness_summary = {
+                "status": "READINESS_ERROR",
+                "reasons": [type(exc).__name__],
+                "market_data_ready": False,
+            }
+        auto_start_state = self._paper_auto_start_state
+        automatic_data_state = self._automatic_data_state
         self.research_journal.record_system_metrics("FUTURES_RUNTIME", {
             "process_id": __import__("os").getpid(),
             "thread_count": threading.active_count(),
@@ -2967,6 +3040,26 @@ class FuturesRuntime:
                 "feed_health": dict(market.get("feed_health", {}) or {}),
             },
             "feed_validation": dict(self._feed_validation),
+            "automatic_data": {
+                "status": automatic_data_state.get("status"),
+                "last_error": automatic_data_state.get("last_error"),
+                "last_catalog_refresh_at": automatic_data_state.get(
+                    "last_catalog_refresh_at"
+                ),
+                "session_profiles_loaded": automatic_data_state.get(
+                    "session_profiles_loaded", 0
+                ),
+                "session_profiles_blocked": automatic_data_state.get(
+                    "session_profiles_blocked", 0
+                ),
+            },
+            "paper_auto_start": {
+                "enabled": auto_start_state.get("enabled"),
+                "status": auto_start_state.get("status"),
+                "reasons": list(auto_start_state.get("reasons") or [])[:30],
+                "updated_at": auto_start_state.get("updated_at"),
+            },
+            "paper_readiness": readiness_summary,
             "paper": {
                 "running": bool(worker.get("running")),
                 "counts": dict(worker.get("counts", {})),
