@@ -1613,7 +1613,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
           ? "Новые входы приостановлены. Открытые позиции продолжают сопровождаться; отправка логов не останавливает торговый процесс."
           : "Новые входы приостановлены, но сопровождение позиций не подтверждено. Проверьте состояние PAPER.")
         : paperOk
-          ? "PAPER работает. Можно отправить снимок диагностических логов без остановки сопровождения."
+          ? "PAPER работает. Можно отправить отдельные файлы текстовых логов и SQLite-диагностики без остановки сопровождения."
           : (autoStart.enabled === true
             ? "PAPER остановлен. Запуск произойдёт только после прохождения действующих проверок и прогрева стратегии."
             : "Автоматический запуск PAPER отключён настройкой.");
@@ -1679,9 +1679,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || ("HTTP " + response.status));
       if(id==="pushLogs"){
-        operatorActionMessage = "Логи отправлены в Git: "+
-          String(result.archive||"архив")+" · коммит "+String(result.commit_sha||"").slice(0,7)+
-          " · файлов: "+String(result.files_count??"—");
+        operatorActionMessage = "Диагностические файлы отправлены в Git: "+
+          String(result.files_count??"—")+" · коммит "+String(result.commit_sha||"").slice(0,7)+
+          " · размер: "+formatBytes(Number(result.total_bytes||0));
         $("operatorActionStatus").textContent = operatorActionMessage;
       }else if(id==="startPaper"){
         operatorActionMessage = "Запрос на возобновление принят. PAPER запустится только после всех проверок и прогрева.";
@@ -1707,7 +1707,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     action("stopPaper","/api/v1/futures/paper/pause");
   });
   $("pushLogs").addEventListener("click",()=>{
-    if(!window.confirm("Создать согласованный снимок разрешённых операционных логов и отправить его отдельным коммитом в ветку futures? Сопровождение позиций продолжится."))return;
+    if(!window.confirm("Снять согласованные копии разрешённых текстовых логов и диагностических SQLite-баз (без состояния PAPER) и отправить отдельные файлы в ветку futures? Сопровождение позиций продолжится."))return;
     action("pushLogs","/api/v1/futures/logs/push");
   });
   $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
