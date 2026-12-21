@@ -22,6 +22,18 @@ _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 _DEFAULT_FUTURES_MIC_CODES = frozenset({"RTSX"})
 _RETRYABLE_PROVIDER_HTTP_STATUSES = frozenset({500, 502, 503, 504})
 _TRANSIENT_RETRY_DELAY_SEC = 0.5
+_METADATA_REQUEST_INTERVAL_SEC = 0.35
+
+
+def _retry_after_seconds(response: httpx.Response, fallback: float = 1.0) -> float:
+    """Honor Finam Retry-After while bounding the wait to a safe interval."""
+    try:
+        delay = float(response.headers.get("Retry-After", fallback))
+    except (TypeError, ValueError, OverflowError):
+        delay = fallback
+    if not math.isfinite(delay):
+        delay = fallback
+    return min(30.0, max(0.25, delay))
 
 
 async def _finam_get_with_retry(
@@ -37,6 +49,7 @@ async def _finam_get_with_retry(
             kwargs: dict[str, Any] = {"headers": headers}
             if params is not None:
                 kwargs["params"] = params
+            await self._wait_for_metadata_request_slot()
             response = await client.get(url, **kwargs)
             response.raise_for_status()
             return response
@@ -63,6 +76,20 @@ async def _finam_get_with_retry(
 
 
 class FinamAssetMetadataMixin:
+    async def _wait_for_metadata_request_slot(self) -> None:
+        """Serialize metadata calls and enforce a conservative per-client rate."""
+        lock = getattr(self, "_finam_metadata_rate_lock", None)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._finam_metadata_rate_lock = lock
+        async with lock:
+            loop = asyncio.get_running_loop()
+            next_at = float(getattr(self, "_finam_metadata_next_request_at", 0.0) or 0.0)
+            delay = max(0.0, next_at - loop.time())
+            if delay:
+                await asyncio.sleep(delay)
+            self._finam_metadata_next_request_at = loop.time() + _METADATA_REQUEST_INTERVAL_SEC
+
     async def _request_asset_schedule(
         self, url: str, jwt_token: str
     ) -> dict[str, Any]:
@@ -103,6 +130,7 @@ class FinamAssetMetadataMixin:
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
+                    await self._wait_for_metadata_request_slot()
                     response = await client.get(
                         url,
                         headers={"Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json"},
@@ -141,6 +169,7 @@ class FinamAssetMetadataMixin:
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
+                    await self._wait_for_metadata_request_slot()
                     response = await client.get(url, headers={
                         "Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json",
                     })
@@ -151,6 +180,14 @@ class FinamAssetMetadataMixin:
                     return [item for item in assets if isinstance(item, dict)] if isinstance(assets, list) else []
                 return []
             except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 429 and attempt == 0:
+                    delay = _retry_after_seconds(exc.response)
+                    logger.warning(
+                        "Finam GetAssetParams %s rate limited: HTTP 429; retry_after=%.2fs.",
+                        normalized, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         continue
@@ -221,6 +258,7 @@ class FinamAssetMetadataMixin:
                     if cursor:
                         params["cursor"] = cursor
                     try:
+                        await self._wait_for_metadata_request_slot()
                         response = await client.get(
                             url,
                             headers={
@@ -382,6 +420,7 @@ class FinamAssetMetadataMixin:
             response: httpx.Response | None = None
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
+                    await self._wait_for_metadata_request_slot()
                     response = await client.get(
                         url,
                         headers={
@@ -412,6 +451,14 @@ class FinamAssetMetadataMixin:
                 return None
             except httpx.HTTPStatusError as exc:
                 status = int(exc.response.status_code)
+                if status == 429 and attempt == 0:
+                    delay = _retry_after_seconds(exc.response)
+                    logger.warning(
+                        "Finam GetAsset %s rate limited: HTTP 429; retry_after=%.2fs.",
+                        normalized, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 if status == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         request_jwt = self.jwt_token
@@ -460,6 +507,7 @@ class FinamAssetMetadataMixin:
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
+                    await self._wait_for_metadata_request_slot()
                     response = await client.get(url, headers={
                         "Authorization": f"Bearer {self.jwt_token}",
                         "Accept": "application/json",
