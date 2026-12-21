@@ -1,0 +1,38 @@
+name: Futures diagnostic data audit
+
+on:
+  push:
+    branches:
+      - futures
+    paths:
+      - "test-logs/**"
+      - "monitoring/futures_diagnostic_audit.py"
+      - ".github/workflows/futures-diagnostics-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: futures-diagnostic-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit-diagnostic-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout diagnostic snapshot
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit text logs and SQLite databases
+        run: python monitoring/futures_diagnostic_audit.py --repo-root . --output futures-diagnostic-audit.json
+      - name: Upload machine-readable audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: futures-diagnostic-audit-${{ github.sha }}
+          path: futures-diagnostic-audit.json
+          if-no-files-found: error
+          retention-days: 7
