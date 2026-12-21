@@ -261,24 +261,33 @@ class FuturesResearchJournal:
                 level, "size", getattr(level, "quantity", getattr(level, "volume", None))
             )
 
+        features: dict[str, Any] = {}
         if kind == "ORDER_BOOK":
             bid_price, bid_quantity = first_level(event.get("bid_levels"))
             ask_price, ask_quantity = first_level(event.get("ask_levels"))
-            return {
+            features = {
                 "best_bid_price": scalar(bid_price),
                 "best_bid_quantity": scalar(bid_quantity),
                 "best_ask_price": scalar(ask_price),
                 "best_ask_quantity": scalar(ask_quantity),
             }
-        if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
-            return {
+        elif kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+            features = {
                 "trade_price": scalar(event.get("price")),
                 "trade_quantity": scalar(
                     event.get("size", event.get("quantity", event.get("volume")))
                 ),
                 "trade_side": scalar(event.get("side")),
             }
-        return {}
+
+        raw_reason = event.get("_diagnostic_rejection_reason")
+        if raw_reason not in (None, ""):
+            # Persist a stable, bounded reason code only. Never copy exception
+            # text, IDs, provider payloads, paths, or credentials into Research.
+            reason = str(raw_reason).strip().split(":", 1)[0].upper()[:96]
+            if reason:
+                features["rejection_reason"] = reason
+        return features
 
     def _market_event_row(
         self, key: tuple[str, str, str], aggregate: Mapping[str, Any]
@@ -301,6 +310,7 @@ class FuturesResearchJournal:
             "last_processing_latency_ms": aggregate.get("last_processing_latency_ms"),
             "last_exchange_event_age_sec": aggregate.get("last_exchange_event_age_sec"),
             "last_event_metrics": dict(aggregate.get("last_event_metrics", {})),
+            "rejection_reason_counts": dict(aggregate.get("rejection_reason_counts", {})),
             "raw_event_payload_stored": False,
         }
         if "legacy_source_rows" in aggregate:
@@ -365,6 +375,7 @@ class FuturesResearchJournal:
                     "min_processing_latency_ms": None,
                     "max_processing_latency_ms": None,
                     "last_event_metrics": {},
+                    "rejection_reason_counts": {},
                 }
                 self._market_event_aggregates[key] = aggregate
             aggregate["count"] += 1
@@ -382,6 +393,12 @@ class FuturesResearchJournal:
                 aggregate["last_exchange_event_age_sec"] = age
             if features:
                 aggregate["last_event_metrics"] = features
+            rejection_reason = features.get("rejection_reason")
+            if rejection_reason:
+                reason_counts = aggregate.setdefault("rejection_reason_counts", {})
+                reason_counts[rejection_reason] = int(
+                    reason_counts.get(rejection_reason, 0) or 0
+                ) + 1
 
             now = time.monotonic()
             last_flush = self._market_event_last_flush.get(key)
