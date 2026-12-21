@@ -465,18 +465,25 @@ class FuturesFeedVolumeDiagnostics:
                 # Keep only the newest common socket-ingress window. This allows a
                 # long-running capture to become reviewable without widening the
                 # 60-second evidence window or reusing old observations.
-                book_samples = [
-                    item for item, timestamp in book_timed
-                    if selection_start is not None and selection_start <= timestamp <= selection_end
-                ]
-                trade_samples = [
-                    item for item, timestamp in trade_timed
-                    if selection_start is not None and selection_start <= timestamp <= selection_end
-                ]
-                book_with_ingress = len(book_samples)
-                trade_with_ingress = len(trade_samples)
-                book_without_ingress = 0
-                trade_without_ingress = 0
+                if book_tail_missing_ingress or trade_tail_missing_ingress:
+                    # Preserve the unreviewable tail in the report so operators can
+                    # see exactly which samples lack ingress timestamps. It remains
+                    # blocked and is never treated as timed reconciliation evidence.
+                    book_samples = book_candidate_samples
+                    trade_samples = trade_candidate_samples
+                else:
+                    book_samples = [
+                        item for item, timestamp in book_timed
+                        if selection_start is not None and selection_start <= timestamp <= selection_end
+                    ]
+                    trade_samples = [
+                        item for item, timestamp in trade_timed
+                        if selection_start is not None and selection_start <= timestamp <= selection_end
+                    ]
+                book_with_ingress = sum(bool(item.get("received_at_utc")) for item in book_samples)
+                trade_with_ingress = sum(bool(item.get("received_at_utc")) for item in trade_samples)
+                book_without_ingress = len(book_samples) - book_with_ingress
+                trade_without_ingress = len(trade_samples) - trade_with_ingress
                 book_values = [
                     value for item in book_samples
                     if (value := self._number(item.get("quantity"))) is not None
