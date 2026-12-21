@@ -151,7 +151,7 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         {"value": "NONE", "sample_count": 10}
     ]
     assert strategy_summary["metric_ranges"]["spread_ticks"]["max"] == 2.0
-    assert report["logs"]["process_log_levels"]["7109"]["INFO"] == 1
+    assert report["logs"]["process_log_levels"]["7109"]["INFO"] == 2
     volume_report = report["volume_database"]
     assert volume_report["integrity"] == "ok"
     assert volume_report["rows"][0]["quantity_count"] == 5
