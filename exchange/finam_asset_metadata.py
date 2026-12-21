@@ -49,7 +49,6 @@ async def _finam_get_with_retry(
             kwargs: dict[str, Any] = {"headers": headers}
             if params is not None:
                 kwargs["params"] = params
-            await self._wait_for_metadata_request_slot()
             response = await client.get(url, **kwargs)
             response.raise_for_status()
             return response
@@ -95,6 +94,7 @@ class FinamAssetMetadataMixin:
     ) -> dict[str, Any]:
         """Fetch one schedule using the supplied JWT."""
         async with httpx.AsyncClient(timeout=5.0) as client:
+            await self._wait_for_metadata_request_slot()
             response = await _finam_get_with_retry(
                 client, url,
                 headers={
@@ -183,8 +183,8 @@ class FinamAssetMetadataMixin:
                 if exc.response.status_code == 429 and attempt == 0:
                     delay = _retry_after_seconds(exc.response)
                     logger.warning(
-                        "Finam GetAssetParams %s rate limited: HTTP 429; retry_after=%.2fs.",
-                        normalized, delay,
+                        "Finam asset directory rate limited: HTTP 429; retry_after=%.2fs.",
+                        delay,
                     )
                     await asyncio.sleep(delay)
                     continue
@@ -516,6 +516,14 @@ class FinamAssetMetadataMixin:
                     payload = response.json()
                 return payload if isinstance(payload, dict) else None
             except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 429 and attempt == 0:
+                    delay = _retry_after_seconds(exc.response)
+                    logger.warning(
+                        "Finam GetAssetParams %s rate limited: HTTP 429; retry_after=%.2fs.",
+                        normalized, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
                         continue
