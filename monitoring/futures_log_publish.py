@@ -412,10 +412,10 @@ def publish_futures_logs_to_git(
 ) -> dict[str, Any]:
     """Commit and push individually allow-listed logs and SQLite snapshots.
 
-    The operation refuses a dirty worktree, non-Futures branch, unexpected origin,
-    missing author identity, or local branch that is not exactly up to date. It
-    stages only files created by this uploader and removes only its old diagnostic
-    files, never invoking git add -A.
+    The operation refuses pre-staged changes, local changes under test-logs,
+    a non-Futures branch, unexpected origin, missing author identity, or a local
+    branch that is not exactly up to date. Unstaged edits elsewhere are preserved.
+    It stages only uploader-created files and its own stale diagnostics.
     """
     if not _PUBLISH_LOCK.acquire(blocking=False):
         raise FuturesLogPublishError("LOG_UPLOAD_ALREADY_RUNNING")
