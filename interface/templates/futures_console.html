@@ -259,8 +259,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Направление</th><th>Количество</th><th>Средняя цена</th><th>Резерв маржи</th></tr></thead><tbody id="openPositionsTable"><tr><td colspan="5" class="empty-row">Открытых позиций пока нет.</td></tr></tbody></table></div>
 </div>
 <div class="trade-section">
-  <div class="section-title"><div><h2>Завершённые сделки</h2><div class="muted">PnL фиксируется после полного закрытия позиции.</div></div></div>
-  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый результат</th><th>Цена выхода</th><th>Время закрытия</th><th>ID ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
+  <div class="section-title"><div><h2>Завершённые сделки</h2><div class="muted">Финансовый результат фиксируется после полного закрытия позиции.</div></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый результат</th><th>Цена выхода</th><th>Время закрытия</th><th>Номер ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
 </div>
 </section>
 <section class="content">
@@ -414,7 +414,14 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     INSUFFICIENT_CLOSED_BARS:"Недостаточно закрытых свечей",
     ORDER_FLOW_INVALID:"Данные потока заявок некорректны",
     PAPER_ORDER_FLOW_UNITS_UNVERIFIED:"Единицы потока заявок не подтверждены для PAPER",
-    TRADING_SESSION_CLOSED:"Торговая сессия закрыта"
+    TRADING_SESSION_CLOSED:"Торговая сессия закрыта",
+    SOAK_CONTRACT_NOT_READY:"Один из выбранных контрактов потерял готовность",
+    SOAK_MONOTONIC_CLOCK_INVALID:"Обнаружена некорректная последовательность времени проверки",
+    SOAK_STATUS_INPUT_INVALID:"Получены некорректные данные состояния системы",
+    SOAK_DELIVERY_COUNTER_INVALID:"Некорректный счётчик доставки рыночных событий",
+    SOAK_DELIVERY_COUNTER_RESET:"Счётчик доставки рыночных событий неожиданно сброшен",
+    SOAK_PAPER_WORKER_COUNTER_INVALID:"Некорректный счётчик ошибок PAPER-обработчика",
+    SOAK_DIAGNOSTIC_JOURNAL_COUNTER_INVALID:"Некорректный счётчик диагностического журнала"
   });
   function localizeCode(value) {
     const raw=String(value??"").trim();
@@ -451,9 +458,14 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   }
   function localizeReason(value) {
     const raw=String(value??"").trim();if(!raw)return "";
-    const parts=raw.split(":");const code=parts.shift();
+    const parts=raw.split(":");
+    let symbol="";
+    if(parts.length>1 && /^[A-Z0-9._-]+@[A-Z0-9_-]+$/i.test(parts[0])) symbol=parts.shift();
+    const code=parts.shift();
     const label=REASON_LABELS[code]||STATUS_LABELS[code];
-    return label ? label+" ("+code+")"+(parts.length?": "+parts.join(":"):"") : localizeCode(raw);
+    const prefix=symbol ? symbol+": " : "";
+    return label ? prefix+label+" ("+code+")"+(parts.length?": "+parts.join(":"):"")
+      : localizeCode((symbol?symbol+": ":"")+code+(parts.length?":"+parts.join(":"):""));
   }
   function localizeDiagnostic(value) {
     const raw=String(value??"").trim();
@@ -779,7 +791,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       (finam.status==="AUTH_FAILED"||Boolean(finam.error)?"bad":"wait");
     add("Авторизация Finam",finamState,finam.jwt_available?"Подключён":
       (finam.status==="NOT_CONFIGURED"?"Нет токена":localizeStatus(finam.status||"Ожидание")),
-      finam.error?"Ошибка: "+localizeDiagnostic(finam.error):"JWT-сессия и доступ к торговому API.");
+      finam.error?"Ошибка: "+localizeDiagnostic(finam.error):"Сеанс авторизации JWT и доступ к торговому API.");
     const discovery=contracts.discovery||{};
     const catalogState=discovery.status==="REFRESH_FAILED"?"bad":
       (contracts.catalog_complete===true&&Number(contracts.count||0)>0?"good":"wait");
