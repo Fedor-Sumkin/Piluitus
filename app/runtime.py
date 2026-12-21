@@ -3002,7 +3002,7 @@ class FuturesRuntime:
                 "status": readiness.get("status"),
                 "enabled": readiness.get("enabled"),
                 "ready_contract_count": readiness.get("ready_contract_count", 0),
-                "total_contract_count": readiness.get("total_contract_count", 0),
+                "total_contract_count": readiness.get("contract_count", 0),
                 "reasons": list(readiness.get("reasons") or [])[:30],
                 "market_data_ready": readiness.get("market_data_ready"),
                 "market_data_reasons": list(
