@@ -399,8 +399,17 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <div class="table-wrap"><table><thead><tr><th>Тикер</th><th>Стакан</th><th>Сделки</th><th>Качество</th></tr></thead><tbody id="contractsTable"><tr><td colspan="4" class="muted">Ожидаем данные Finam…</td></tr></tbody></table></div>
 </section>
 <section class="paper">
-<div><h2>Paper-тестирование</h2><div class="paper-meta">Автозапуск после подтверждения качества данных и прогрева стратегии · только локальный симулятор · реальные заявки отключены</div></div>
-<div class="paper-actions"><span class="pill wait" id="paperAutoState">Ожидает проверки</span><button id="stopPaper" class="secondary" disabled>Остановить и приостановить автозапуск</button></div>
+<div><h2>Управление PAPER</h2><div class="paper-meta">Запуск и возобновление проходят через те же проверки готовности и прогрева стратегии · только локальный симулятор · реальные заявки отключены</div></div>
+<div class="paper-actions">
+  <span class="pill wait" id="paperAutoState">Ожидает проверки</span>
+  <button id="startPaper" class="secondary" disabled>Возобновить входы / запустить PAPER</button>
+  <button id="stopPaper" class="warn" disabled>Приостановить входы</button>
+</div>
+<p class="paper-meta" id="operatorActionStatus">Пауза блокирует новые входы, но не отключает сопровождение открытых позиций. Снимок логов можно отправить без остановки сопровождения.</p>
+<div class="paper-actions">
+  <button id="pushLogs" class="secondary" disabled>Отправить логи в Git</button>
+  <span class="muted">Создаётся согласованный снимок futures.log и diagnostics.jsonl с ротационными сегментами; отправка не останавливает сопровождение позиций. SQLite и состояние счёта исключены.</span>
+</div>
 </section>
 <section class="readiness" id="readinessSummary">Проверяем готовность PAPER…<ul id="readinessReasons"></ul></section>
 <section class="soak">
@@ -409,7 +418,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 </section>
 <details><summary>Техническая информация и файлы для анализа</summary><div class="diagnostics">
 <p id="automationDiagnostic">Автоматизация: инициализация.</p><p id="feedDiagnostic">Рыночный поток: ожидание.</p><p id="exchangeTimestampDiagnostic">Контроль биржевого времени: ожидание.</p><p id="paperDiagnostic">Реальные заявки отключены.</p>
-<p>Операционные логи: <strong>logs/futures/futures.log</strong> и <strong>diagnostics.jsonl</strong> · каждый файл не более 10 МиБ, ротация автоматическая.</p>
+<p>Операционные логи: <strong>logs/futures/futures.log</strong> и <strong>diagnostics.jsonl</strong> · каждый файл не более 10 МБ, ротация автоматическая.</p>
 <p>Статистика и события: <strong>logs/futures/research_*.sqlite3</strong> · структурированные записи, 30 дней хранения.</p>
 <p>Сырые принятые сообщения стакана/сделок поштучно не сохраняются; отклонения агрегируются по контракту, типу события и причине.</p>
 <p>Контроль объёмов: ограниченная выборка по контракту в памяти приложения; используется для проверки единиц стакана и сделок.</p>
@@ -422,6 +431,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   const $ = id => document.getElementById(id);
   let refreshBusy = false;
   const actionsBusy = new Set();
+  let operatorActionMessage = "";
 
   // Локализация только отображения: значения API и машинные коды не изменяются.
   const STATUS_LABELS = Object.freeze({
@@ -643,7 +653,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const bytes = Number(value);
     if (!Number.isFinite(bytes) || bytes < 0) return "—";
     if (bytes < 1024) return Math.round(bytes) + " Б";
-    const units = ["КиБ","МиБ","ГиБ","ТиБ"];
+    const units = ["КБ","МБ","ГБ","ТБ"];
     let amount = bytes, unit = "Б", index = -1;
     while (amount >= 1024 && index < units.length - 1) {
       amount /= 1024;
@@ -729,8 +739,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     if (value === null || value === undefined || value === "") return "—";
     const number = Number(value);
     if (!Number.isFinite(number)) return "—";
+    if (currency === "B") return formatBytes(number);
     return new Intl.NumberFormat("ru-RU", {minimumFractionDigits:2, maximumFractionDigits:2}).format(number) +
-      (currency === "RUB" ? " ₽" : currency === "B" ? " Б" : " " + currency);
+      (currency === "RUB" ? " ₽" : " " + currency);
   }
   function renderPortfolio(portfolio) {
     const currency = portfolio.currency || "RUB";
@@ -1551,20 +1562,24 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const finamOk = finam.jwt_available === true;
     const feedOk = market.connected === true;
     const paperOk = paper.worker_started === true;
+    const entriesEnabled = paperOk && paper.worker?.entries_enabled !== false;
+    const entriesPaused = paperOk && !entriesEnabled;
+    const positionManagementActive = paperOk && paper.worker?.position_management_active === true;
 
     indicator("finamIndicator","finamStatus",finamOk ? "good" : (finam.status === "NOT_CONFIGURED" ? "bad" : "wait"),
       finamOk ? "Подключён" : (finam.status === "NOT_CONFIGURED" ? "Нет токена" : localizeStatus(finam.status || "CONNECTING")));
     indicator("feedIndicator","feedStatus",feedOk ? "good" :
       (market.status==="FAILED"?"bad":"wait"),
       feedOk ? "Данные идут" : (market.status === "RECONNECTING" ? "Переподключение" : localizeStatus(market.status || "IDLE")));
-    const autoLabel = paperOk ? "Работает" : ({
+    const autoLabel = entriesPaused ? "Входы приостановлены" : paperOk ? "Работает" : ({
       WAITING_FOR_CONFIGURATION:"Ожидание конфигурации", BLOCKED_CONFIGURATION:"Конфигурация заблокирована",
       COLLECTING_STRATEGY_HISTORY:"Прогрев стратегии", WAITING_FOR_MARKET_READINESS:"Ожидание рынка",
       WAITING_FOR_RESEARCH_CONFIGURATION:"Нет настроек потока", PAUSED_BY_OPERATOR:"Пауза оператора",
       STARTING:"Запуск", START_BLOCKED:"Запуск заблокирован", READINESS_ERROR:"Ошибка проверки",
       DISABLED:"Автозапуск отключён"
     }[autoStart.status] || "Ожидание готовности");
-    const autoColor = paperOk ? "good" : (["BLOCKED_CONFIGURATION","START_BLOCKED","READINESS_ERROR"].includes(autoStart.status) ? "bad" : "wait");
+    const autoColor = entriesPaused ? "wait" : paperOk ? "good" :
+      (["BLOCKED_CONFIGURATION","START_BLOCKED","READINESS_ERROR"].includes(autoStart.status) ? "bad" : "wait");
     indicator("paperIndicator","paperStatus",autoColor,autoLabel);
     $("paperAutoState").textContent = autoLabel;
     $("paperAutoState").className = "pill " + autoColor;
@@ -1588,7 +1603,21 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     renderCurrentActivity(data);
     renderSubsystems(data);
 
-    $("stopPaper").disabled = actionsBusy.has("stopPaper") || !paperOk;
+    $("startPaper").disabled = actionsBusy.has("startPaper") ||
+      (paperOk && entriesEnabled) || (!paperOk && autoStart.enabled !== true);
+    $("stopPaper").disabled = actionsBusy.has("stopPaper") || !entriesEnabled;
+    $("pushLogs").disabled = actionsBusy.has("pushLogs");
+    if (!operatorActionMessage) {
+      $("operatorActionStatus").textContent = entriesPaused
+        ? (positionManagementActive
+          ? "Новые входы приостановлены. Открытые позиции продолжают сопровождаться; отправка логов не останавливает торговый процесс."
+          : "Новые входы приостановлены, но сопровождение позиций не подтверждено. Проверьте состояние PAPER.")
+        : paperOk
+          ? "PAPER работает. Можно отправить снимок диагностических логов без остановки сопровождения."
+          : (autoStart.enabled === true
+            ? "PAPER остановлен. Запуск произойдёт только после прохождения действующих проверок и прогрева стратегии."
+            : "Автоматический запуск PAPER отключён настройкой.");
+    }
     $("readinessSummary").firstChild.textContent = localizeDiagnostic(autoStart.message ||
       ("PAPER ожидает готовности: " + localizeStatus(readiness.status || "NOT_READY")));
     const reasons = $("readinessReasons");
@@ -1649,12 +1678,38 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       const response = await fetch(endpoint,{method:"POST"});
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || ("HTTP " + response.status));
+      if(id==="pushLogs"){
+        operatorActionMessage = "Логи отправлены в Git: "+
+          String(result.archive||"архив")+" · коммит "+String(result.commit_sha||"").slice(0,7)+
+          " · файлов: "+String(result.files_count??"—");
+        $("operatorActionStatus").textContent = operatorActionMessage;
+      }else if(id==="startPaper"){
+        operatorActionMessage = "Запрос на возобновление принят. PAPER запустится только после всех проверок и прогрева.";
+        $("operatorActionStatus").textContent = operatorActionMessage;
+      }else if(id==="stopPaper"){
+        operatorActionMessage = "Новые входы приостановлены; сопровождение открытых позиций продолжится.";
+        $("operatorActionStatus").textContent = operatorActionMessage;
+      }
     } catch (error) {
-      $("systemMessage").textContent = "Действие не выполнено: " + localizeDiagnostic(error);
+      const message = "Действие не выполнено: " + localizeDiagnostic(error);
+      $("systemMessage").textContent = message;
+      operatorActionMessage = message;
+      $("operatorActionStatus").textContent = message;
     } finally { actionsBusy.delete(id); await refresh(); }
   }
   $("copyDiagnosticSnapshot").addEventListener("click",copyDiagnosticSnapshot);
-  $("stopPaper").addEventListener("click",()=>action("stopPaper","/api/v1/futures/paper/stop"));
+  $("startPaper").addEventListener("click",()=>{
+    if(!window.confirm("Возобновить новые входы? Для активного PAPER повторно проверяются готовность рынка и виртуальный счёт."))return;
+    action("startPaper","/api/v1/futures/paper/start");
+  });
+  $("stopPaper").addEventListener("click",()=>{
+    if(!window.confirm("Приостановить новые входы? Открытые виртуальные позиции продолжат автоматически сопровождаться до закрытия."))return;
+    action("stopPaper","/api/v1/futures/paper/pause");
+  });
+  $("pushLogs").addEventListener("click",()=>{
+    if(!window.confirm("Создать согласованный снимок разрешённых операционных логов и отправить его отдельным коммитом в ветку futures? Сопровождение позиций продолжится."))return;
+    action("pushLogs","/api/v1/futures/logs/push");
+  });
   $("startSoak").addEventListener("click",()=>action("startSoak","/api/v1/futures/paper/soak/start"));
   $("stopSoak").addEventListener("click",()=>action("stopSoak","/api/v1/futures/paper/soak/stop"));
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refresh()});

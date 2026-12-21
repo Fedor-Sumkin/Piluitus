@@ -2852,3 +2852,111 @@ def test_refresh_applies_official_rtsx_unit_profile_without_provisional_research
     assert profile["book_lot_size_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
     assert profile["trade_size_multiplier_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
 
+
+def test_resume_paper_automation_reuses_existing_warmup_gates_without_direct_start():
+    runtime = FuturesRuntime(
+        market_data_config={"auto_start_paper": True},
+        paper_config={"enabled": True},
+    )
+    runtime._paper_auto_paused = True
+    calls = []
+
+    def gated_check():
+        calls.append("gates_checked")
+        return {"status": "COLLECTING_STRATEGY_HISTORY"}
+
+    runtime._maybe_auto_start_paper = gated_check
+    runtime._paper_status = lambda: {
+        "worker_started": False,
+        "auto_start": {"status": "COLLECTING_STRATEGY_HISTORY"},
+    }
+    result = runtime.resume_paper_automation()
+
+    assert runtime._paper_auto_paused is False
+    assert calls == ["gates_checked"]
+    assert result["worker_started"] is False
+    assert result["auto_start"]["status"] == "COLLECTING_STRATEGY_HISTORY"
+
+def test_resume_existing_paper_worker_requires_strategy_warmup_and_ledger_check():
+    from types import SimpleNamespace
+
+    runtime = FuturesRuntime(
+        paper_config={"enabled": True},
+        market_data_config={"auto_start_paper": True},
+    )
+    readiness = {
+        "status": "READY_FOR_EXPLICIT_START",
+        "enabled": True,
+        "market_data_ready": True,
+        "ready_contract_count": 2,
+        "contracts": [
+            {"symbol": "SIH7@RTSX", "ready": True, "selected_for_paper": True},
+            {"symbol": "CRH7@RTSX", "ready": True, "selected_for_paper": True},
+        ],
+    }
+    runtime.paper_worker.start(
+        armed=True,
+        readiness=readiness,
+        processor=lambda item: {"status": "PAPER_FILLED"},
+        position_manager=lambda item: {"status": "NO_OPEN_POSITION"},
+        started_at="test",
+    )
+    runtime.paper_worker.pause_entries()
+    runtime._paper_auto_paused = True
+    runtime.paper_control.disarm(changed_at="test")
+    runtime._paper_readiness = lambda: readiness
+    runtime._paper_ledger_audit = {"consistent": True}
+    runtime._refresh_paper_ledger_audit = lambda: None
+    runtime.research = SimpleNamespace(
+        diagnostics=lambda: {"closed_bar_counts": {
+            "SIH7@RTSX": 8, "CRH7@RTSX": 7,
+        }},
+        structure_policy=SimpleNamespace(min_bars=8),
+    )
+    runtime.research_journal.record_paper_event = lambda *args, **kwargs: None
+    runtime._paper_status = lambda: {"worker": runtime.paper_worker.status()}
+
+    with pytest.raises(RuntimeError, match="PAPER_STRATEGY_WARMUP_INCOMPLETE"):
+        runtime.resume_paper_automation()
+    assert runtime.paper_worker.status()["entries_enabled"] is False
+    assert runtime.paper_control.status()["armed"] is False
+
+    runtime.research = SimpleNamespace(
+        diagnostics=lambda: {"closed_bar_counts": {
+            "SIH7@RTSX": 8, "CRH7@RTSX": 8,
+        }},
+        structure_policy=SimpleNamespace(min_bars=8),
+    )
+    result = runtime.resume_paper_automation()
+    assert result["worker"]["running"] is True
+    assert result["worker"]["entries_enabled"] is True
+    assert result["worker"]["position_management_active"] is True
+    assert runtime.paper_control.status()["armed"] is True
+    assert runtime._paper_auto_paused is False
+
+def test_runtime_pause_entries_preserves_worker_position_management_and_disarms_new_entries():
+    runtime = FuturesRuntime()
+    readiness = {
+        "status": "READY_FOR_EXPLICIT_START",
+        "enabled": True,
+        "ready_contract_count": 1,
+    }
+    runtime.paper_control.arm(readiness, changed_at="test")
+    runtime.paper_worker.start(
+        armed=True,
+        readiness=readiness,
+        processor=lambda item: {"status": "PAPER_FILLED"},
+        position_manager=lambda item: {"status": "NO_OPEN_POSITION"},
+        started_at="test",
+    )
+    runtime.research_journal.record_paper_event = lambda *args, **kwargs: None
+    runtime._paper_status = lambda: {"worker": runtime.paper_worker.status()}
+
+    result = runtime.pause_paper_entries()
+
+    assert runtime.paper_worker.status()["running"] is True
+    assert result["worker"]["entries_enabled"] is False
+    assert result["worker"]["position_management_active"] is True
+    assert runtime.paper_control.status()["armed"] is False
+    assert runtime._paper_auto_paused is True
+

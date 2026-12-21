@@ -44,8 +44,30 @@ def test_console_uses_automatic_paper_start_and_keeps_real_orders_disabled():
     assert "COLLECTING_STRATEGY_HISTORY" in template
     assert "paper.execution_routed === false" in template
     assert "LOCAL_PAPER_SIMULATOR_ONLY" in template
-    assert "Остановить и приостановить автозапуск" in template
-    assert "Запустить PAPER" not in template
+    assert 'id="startPaper"' in template
+    assert 'id="stopPaper"' in template
+    assert "Возобновить входы / запустить PAPER" in template
+    assert "/api/v1/futures/paper/start" in template
+    assert "/api/v1/futures/paper/pause" in template
+    assert "position_management_active" in template
+    assert "positionManagementActive" in template
+
+
+def test_console_offers_a_curated_git_log_upload_without_stopping_position_management():
+    template = _template()
+    assert 'id="pushLogs"' in template
+    assert "/api/v1/futures/logs/push" in template
+    assert "futures.log" in template
+    assert "diagnostics.jsonl" in template
+    assert "SQLite и состояние счёта исключены" in template
+    assert "согласованный снимок" in template
+    assert '$("pushLogs").disabled = actionsBusy.has("pushLogs");' in template
+
+
+def test_console_uses_readable_byte_units_without_binary_prefixes():
+    template = _template()
+    assert 'const units = ["КБ","МБ","ГБ","ТБ"]' in template
+    assert '"КиБ","МиБ","ГиБ"' not in template
 
 
 def test_console_exposes_soak_only_after_paper_and_two_ready_contracts():

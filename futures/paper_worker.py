@@ -16,6 +16,7 @@ class FuturesPaperWorker:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._running = False
+        self._entries_enabled = False
         self._processor = None
         self._position_manager = None
         self._ready_latch: set[str] = set()
@@ -83,6 +84,9 @@ class FuturesPaperWorker:
             return {
                 "status": "RUNNING" if self._running else "STOPPED",
                 "running": self._running,
+                "entries_enabled": bool(self._running and self._entries_enabled),
+                "entries_paused": bool(self._running and not self._entries_enabled),
+                "position_management_active": bool(self._running and self._position_manager is not None),
                 "started_at": self._started_at,
                 "stopped_at": self._stopped_at,
                 "counts": dict(self._counts),
@@ -144,6 +148,7 @@ class FuturesPaperWorker:
                 return self.status()
             self._processor = processor
             self._position_manager = position_manager
+            self._entries_enabled = True
             self._execution_latency_ms_by_symbol = latency_map
             self._pending_entries.clear()
             self._ready_latch.clear()
@@ -152,9 +157,40 @@ class FuturesPaperWorker:
             self._stopped_at = None
             return self.status()
 
+    def pause_entries(self) -> dict[str, Any]:
+        """Disable new entries while continuing to manage every open position."""
+        with self._lock:
+            if not self._running:
+                raise ValueError("PAPER_WORKER_NOT_RUNNING")
+            self._entries_enabled = False
+            cancelled = len(self._pending_entries)
+            self._pending_entries.clear()
+            self._ready_latch.clear()
+            self._counts["latency_cancelled"] += cancelled
+            self._last_result = {
+                "status": "ENTRIES_PAUSED",
+                "reasons": ["OPERATOR_PAUSED_NEW_ENTRIES"],
+            }
+            return self.status()
+
+    def resume_entries(self) -> dict[str, Any]:
+        """Allow new entries after the runtime has re-checked all safety gates."""
+        with self._lock:
+            if not self._running or self._processor is None or self._position_manager is None:
+                raise ValueError("PAPER_WORKER_NOT_RUNNING")
+            self._entries_enabled = True
+            self._ready_latch.clear()
+            self._pending_entries.clear()
+            self._last_result = {
+                "status": "ENTRIES_RESUMED",
+                "reasons": [],
+            }
+            return self.status()
+
     def stop(self, *, stopped_at: str) -> dict[str, Any]:
         with self._lock:
             self._running = False
+            self._entries_enabled = False
             self._processor = None
             self._position_manager = None
             self._pending_entries.clear()
@@ -257,6 +293,16 @@ class FuturesPaperWorker:
                         management_error
                         or str(managed_status or "POSITION_MANAGER_STATUS_MISSING")
                     ],
+                }
+                return None
+
+            if not self._entries_enabled:
+                if observation.status != "SHADOW_READY":
+                    self._ready_latch.discard(symbol)
+                self._last_result = {
+                    "symbol": symbol,
+                    "status": "ENTRIES_PAUSED",
+                    "reasons": ["OPERATOR_PAUSED_NEW_ENTRIES"],
                 }
                 return None
 

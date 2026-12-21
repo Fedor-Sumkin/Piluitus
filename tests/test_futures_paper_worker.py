@@ -349,3 +349,96 @@ def test_changed_ready_scenario_restarts_latency_window_without_sticking_latch(m
     assert worker.status()["counts"]["latency_executed"] == 1
     assert worker.status()["pending_entry_symbols"] == []
 
+
+def test_pause_entries_keeps_position_manager_running_and_blocks_new_entries():
+    worker = FuturesPaperWorker()
+    entries = []
+    managed = []
+    worker.start(
+        armed=True,
+        readiness=ready(),
+        processor=lambda item: entries.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda item: managed.append(item) or {"status": "NO_OPEN_POSITION"},
+        started_at="now",
+    )
+
+    paused = worker.pause_entries()
+    assert paused["running"] is True
+    assert paused["entries_enabled"] is False
+    assert paused["position_management_active"] is True
+
+    assert worker.process_observation(obs()) is None
+    state = worker.status()
+    assert entries == []
+    assert len(managed) == 1
+    assert state["entries_paused"] is True
+    assert state["position_management_active"] is True
+
+    resumed = worker.resume_entries()
+    assert resumed["running"] is True
+    assert resumed["entries_enabled"] is True
+    worker.process_observation(obs("BLOCKED"))
+    worker.process_observation(obs())
+    assert len(entries) == 1
+
+
+def test_pause_entries_cancels_pending_latency_entry():
+    worker = FuturesPaperWorker()
+    worker.start(
+        armed=True,
+        readiness=ready(),
+        processor=lambda item: {"status": "PAPER_FILLED"},
+        position_manager=lambda item: {"status": "NO_OPEN_POSITION"},
+        execution_latency_ms_by_symbol={"SI-3.27@RTSX": "250"},
+        started_at="now",
+    )
+    from futures.research import FuturesResearchObservation
+
+    pending_observation = FuturesResearchObservation(
+        "SI-3.27@RTSX",
+        "SHADOW_READY",
+        "TEST",
+        0,
+        None,
+        None,
+        None,
+        received_monotonic=10.0,
+        book_received_monotonic=10.0,
+    )
+    pending = worker.process_observation(pending_observation)
+    assert pending["status"] == "ENTRY_PENDING_LATENCY"
+    paused = worker.pause_entries()
+    assert paused["pending_entries"] == []
+    assert paused["counts"]["latency_cancelled"] == 1
+
+
+def test_resume_entries_requires_running_worker():
+    worker = FuturesPaperWorker()
+    with pytest.raises(ValueError, match="PAPER_WORKER_NOT_RUNNING"):
+        worker.resume_entries()
+
+
+def test_pause_and_resume_new_entries_does_not_stop_position_manager():
+    worker = FuturesPaperWorker()
+    processed = []
+    managed = []
+    worker.start(
+        armed=True,
+        readiness=ready(),
+        processor=lambda item: processed.append(item) or {"status": "PAPER_FILLED"},
+        position_manager=lambda item: managed.append(item) or {"status": "NO_OPEN_POSITION"},
+        started_at="now",
+    )
+    worker.pause_entries()
+    worker.process_observation(obs("WAITING"))
+    worker.process_observation(obs())
+    assert processed == []
+    assert len(managed) == 2
+
+    worker.resume_entries()
+    worker.process_observation(obs("BLOCKED"))
+    worker.process_observation(obs())
+    assert len(processed) == 1
+    assert len(managed) == 4
+    assert worker.status()["position_management_active"] is True
+

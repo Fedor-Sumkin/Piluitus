@@ -2314,6 +2314,94 @@ class FuturesRuntime:
             return self._paper_status()
 
 
+    def pause_paper_entries(self) -> dict[str, Any]:
+        """Pause new entries while preserving open-position exit management."""
+        with self._paper_lifecycle_lock:
+            if self.paper_worker.status().get("running") is not True:
+                raise RuntimeError("PAPER_WORKER_NOT_RUNNING")
+            paused = self.paper_worker.pause_entries()
+            self._paper_auto_paused = True
+            self.paper_control.disarm(changed_at=datetime.now(timezone.utc).isoformat())
+            self._set_automatic_paper_state(
+                "PAUSED_BY_OPERATOR",
+                "Новые входы приостановлены; сопровождение открытых позиций продолжает работать.",
+                ["PAPER_NEW_ENTRIES_PAUSED_BY_OPERATOR"],
+            )
+            self.research_journal.record_paper_event("PAPER_ENTRIES_PAUSED", {
+                "worker": paused,
+                "position_management_active": True,
+                "execution_routed": False,
+            })
+            return self._paper_status()
+
+    def resume_paper_automation(self) -> dict[str, Any]:
+        """Resume PAPER only after the same readiness, ledger and warm-up gates pass."""
+        with self._paper_lifecycle_lock:
+            worker_state = self.paper_worker.status()
+            if worker_state.get("running") is True:
+                if worker_state.get("entries_enabled") is True:
+                    return self._paper_status()
+                readiness = self._paper_readiness()
+                if (
+                    readiness.get("status") != "READY_FOR_EXPLICIT_START"
+                    or readiness.get("market_data_ready") is not True
+                ):
+                    raise RuntimeError("FUTURES_PAPER_READINESS_BLOCKED")
+                if self.research is None:
+                    raise RuntimeError("FUTURES_PAPER_RESEARCH_NOT_AVAILABLE")
+                selected = {
+                    str(row.get("symbol") or "").strip().upper()
+                    for row in readiness.get("contracts", [])
+                    if isinstance(row, Mapping)
+                    and row.get("ready") is True
+                    and row.get("selected_for_paper") is True
+                }
+                diagnostics = self.research.diagnostics()
+                bar_counts = (
+                    diagnostics.get("closed_bar_counts", {})
+                    if isinstance(diagnostics, Mapping) else {}
+                )
+                min_bars = int(getattr(
+                    getattr(self.research, "structure_policy", None),
+                    "min_bars", 8,
+                ))
+                warmed = {
+                    symbol for symbol in selected
+                    if isinstance(bar_counts, Mapping)
+                    and int(bar_counts.get(symbol, 0) or 0) >= min_bars
+                }
+                if len(warmed) < self._automatic_paper_min_strategy_contracts:
+                    raise RuntimeError("PAPER_STRATEGY_WARMUP_INCOMPLETE")
+                self._refresh_paper_ledger_audit()
+                if not self._paper_ledger_audit.get("consistent", False):
+                    raise RuntimeError("PAPER_LEDGER_INCONSISTENT_BEFORE_RESUME")
+                self.paper_control.arm(
+                    readiness,
+                    changed_at=datetime.now(timezone.utc).isoformat(),
+                )
+                try:
+                    resumed = self.paper_worker.resume_entries()
+                except Exception:
+                    self.paper_control.disarm(
+                        changed_at=datetime.now(timezone.utc).isoformat()
+                    )
+                    self._paper_auto_paused = True
+                    raise
+                self._paper_auto_paused = False
+                self.research_journal.record_paper_event("PAPER_ENTRIES_RESUMED", {
+                    "worker": resumed,
+                    "execution_routed": False,
+                })
+                self._maybe_auto_start_paper()
+                return self._paper_status()
+
+            self._paper_auto_paused = False
+            # This path deliberately uses the same market-readiness and strategy
+            # warm-up checks as the background loop; it never starts the worker
+            # directly or bypasses the existing automatic PAPER checks.
+            self._maybe_auto_start_paper()
+            return self._paper_status()
+
     def _paper_portfolio_status(self) -> dict[str, Any]:
         """Expose headline balance/PnL only from fully completed trade cycles."""
         if self.paper_state is None:
