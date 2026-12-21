@@ -858,7 +858,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     add("Диагностические логи",logState,
       journalHealthy&&operationalHealthy?"Все каналы записи работают":"Проверить запись",
       "TXT/JSONL: "+(logStreams||"нет файловых потоков")+
-      " · SQLite: "+String(journal.shard_count??0)+" сегментов / +
+      " · SQLite: "+String(journal.shard_count??0)+" сегментов / "+
       money(journal.total_storage_bytes,"B")+" · очередь: "+String(journal.queue_depth??0)+
       " · лимит файла: "+money(journal.max_file_bytes,"B"));
     const soak=paper.soak_test||{};
