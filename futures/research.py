@@ -302,7 +302,13 @@ class FuturesResearchShadow:
             min_bars=min_bars,
             max_bar_age_sec=max(90.0, float(bar_seconds) * 2.0),
         )
-        self.scenario_policy = scenario_policy or ScenarioPolicy()
+        # Structure freshness is measured against the completed bar's receive
+        # time. Keep the scenario gate aligned with the analyzer's hard bar-age
+        # limit; a 5-second default here incorrectly discarded valid 1-minute
+        # structures that the analyzer itself considers fresh for up to 120s.
+        self.scenario_policy = scenario_policy or ScenarioPolicy(
+            max_structure_age_sec=self.structure_policy.max_bar_age_sec
+        )
         self._latest_structure: dict[str, MarketStructureResult] = {}
         self._counts: dict[str, int] = defaultdict(int)
         self._last_ingest_accepted = False
