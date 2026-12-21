@@ -65,7 +65,7 @@ def test_console_explains_current_automation_step_and_system_errors():
     assert 'id="systemIssues"' in template
     assert 'id="healthSummary"' in template
     assert "Фоновая автоматизация" in template
-    assert "Нормализация данных и Order Flow" in template
+    assert "Нормализация данных и потока заявок (Order Flow)" in template
     assert "Целостность виртуального счёта" in template
     assert "Маршрутизация реальных заявок" in template
     assert "delivery_integrity" in template
