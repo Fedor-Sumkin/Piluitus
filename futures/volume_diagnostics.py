@@ -54,10 +54,12 @@ class FuturesFeedVolumeDiagnostics:
                 updated_at TEXT NOT NULL, PRIMARY KEY(symbol, event_type)
             )""")
             self._db.commit()
-            for symbol, event_type, payload in self._db.execute(
-                "SELECT symbol, event_type, payload FROM volume_diagnostics ORDER BY updated_at DESC LIMIT ?",
+            migrated_rows: list[tuple[dict[str, Any], str | None]] = []
+            persisted_rows = self._db.execute(
+                "SELECT symbol, event_type, payload, updated_at FROM volume_diagnostics ORDER BY updated_at DESC LIMIT ?",
                 (self._max_contract_event_rows,),
-            ):
+            ).fetchall()
+            for symbol, event_type, payload, updated_at in persisted_rows:
                 try:
                     row = json.loads(payload)
                     for field in ("min_raw_quantity", "max_raw_quantity"):
@@ -68,7 +70,8 @@ class FuturesFeedVolumeDiagnostics:
                     details = row.get("sample_details", [])
                     # Older persisted diagnostics labelled processing time as receive
                     # time. It cannot be retroactively promoted to socket-ingress time.
-                    if "quantity_samples_with_ingress_timestamp" not in row:
+                    needs_legacy_migration = "quantity_samples_with_ingress_timestamp" not in row
+                    if needs_legacy_migration:
                         for item in details:
                             legacy_time = item.get("received_at_utc")
                             if legacy_time and not item.get("processing_at_utc"):
@@ -88,15 +91,24 @@ class FuturesFeedVolumeDiagnostics:
                     row.setdefault("last_processing_at_utc", None)
                     row["sample_details"] = deque(details, maxlen=self._history_limit)
                     self._rows[(symbol, event_type)] = row
+                    if needs_legacy_migration:
+                        migrated_rows.append((row, updated_at))
                 except (TypeError, ValueError):
                     continue
+
+            # Persist the declassification, not just the in-memory view. Keep the
+            # original updated_at so migration does not make old rows look newly observed.
+            for migrated_row, original_updated_at in migrated_rows:
+                self._persist_row(migrated_row, updated_at=original_updated_at)
+                if self._storage_error is not None:
+                    break
         except (OSError, sqlite3.Error) as exc:
             self._storage_error = type(exc).__name__
             if self._db is not None:
                 self._db.close()
                 self._db = None
 
-    def _persist_row(self, row: Mapping[str, Any]) -> None:
+    def _persist_row(self, row: Mapping[str, Any], *, updated_at: str | None = None) -> None:
         if self._db is None:
             return
         try:
@@ -108,7 +120,7 @@ class FuturesFeedVolumeDiagnostics:
             self._db.execute(
                 "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "
                 "ON CONFLICT(symbol,event_type) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
-                (row["symbol"], row["event_type"], json.dumps(payload, separators=(",", ":")), row.get("last_processing_at_utc") or datetime.now(timezone.utc).isoformat()),
+                (row["symbol"], row["event_type"], json.dumps(payload, separators=(",", ":")), updated_at or row.get("last_processing_at_utc") or datetime.now(timezone.utc).isoformat()),
             )
             self._db.execute(
                 "DELETE FROM volume_diagnostics WHERE (symbol,event_type) NOT IN "
@@ -478,9 +490,10 @@ class FuturesFeedVolumeDiagnostics:
                     "enabled": bool(self._storage_path),
                     "backend": "SQLITE" if self._storage_path else "MEMORY_ONLY",
                     "status": (
-                        "ERROR"
-                        if self._storage_error is not None or (self._storage_path and self._db is None)
-                        else "OK" if self._db is not None else "DISABLED"
+                        "ERROR" if self._storage_error is not None
+                        else "OK" if self._db is not None
+                        else "CLOSED" if self._storage_path
+                        else "DISABLED"
                     ),
                     "error": self._storage_error,
                     "max_contract_event_rows": self._max_contract_event_rows,

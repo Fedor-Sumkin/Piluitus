@@ -100,6 +100,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             self.addCleanup(bounded.close)
             self.assertLessEqual(len(bounded.diagnostics()["contracts_event_types"]), 1)
             bounded.close()
+            self.assertEqual(bounded.diagnostics()["storage"]["status"], "CLOSED")
 
     def test_reconciliation_requires_both_feeds_and_never_assigns_units(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
@@ -320,6 +321,37 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
                 )
             finally:
                 diagnostics.close()
+
+            # Migration must be durable in SQLite, not only in the in-memory API view.
+            db = sqlite3.connect(path)
+            try:
+                payload = db.execute(
+                    "SELECT payload FROM volume_diagnostics WHERE symbol=? AND event_type=?",
+                    ("RIH7@RTSX", "INSTRUMENT_TRADE"),
+                ).fetchone()[0]
+            finally:
+                db.close()
+            migrated_payload = json.loads(payload)
+            self.assertIn("quantity_samples_with_ingress_timestamp", migrated_payload)
+            self.assertEqual(migrated_payload["quantity_samples_with_ingress_timestamp"], 0)
+            self.assertEqual(migrated_payload["events_with_ingress_timestamp"], 0)
+            self.assertIsNone(migrated_payload["sample_details"][0]["received_at_utc"])
+            self.assertEqual(
+                migrated_payload["sample_details"][0]["processing_at_utc"],
+                "2026-12-17T10:00:00.000Z",
+            )
+
+            reopened = FuturesFeedVolumeDiagnostics(storage_path=path)
+            try:
+                reopened_row = reopened.diagnostics()["contracts_event_types"][0]
+                self.assertIsNone(reopened_row["sample_details"][0]["received_at_utc"])
+                self.assertEqual(
+                    reopened_row["sample_details"][0]["processing_at_utc"],
+                    "2026-12-17T10:00:00.000Z",
+                )
+                self.assertEqual(reopened.diagnostics()["storage"]["status"], "OK")
+            finally:
+                reopened.close()
 
 
 if __name__ == "__main__":
