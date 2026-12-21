@@ -2327,6 +2327,56 @@ class FuturesRuntime:
         worker = self.paper_worker.status()
         operator = self.paper_control.status()
         status = "RUNNING" if worker.get("running") else "DISARMED"
+        readiness = self._paper_readiness()
+        try:
+            paper_policy = FuturesPaperRiskConfig.from_mapping(self._paper_config)
+        except FuturesPaperPolicyError:
+            paper_policy = None
+        broker_commission = {
+            "mode": (
+                "TURNOVER_RATE" if paper_policy is not None
+                and paper_policy.broker_commission_rate > 0 else "NOT_CONFIGURED"
+            ),
+            "rate": (
+                str(paper_policy.broker_commission_rate)
+                if paper_policy is not None else "0"
+            ),
+            "currency": "RUB",
+            "source": (
+                paper_policy.broker_commission_source if paper_policy is not None else ""
+            ),
+            "verified": bool(
+                paper_policy is not None
+                and paper_policy.broker_commission_rate > 0
+                and paper_policy.broker_commission_verified
+            ),
+        }
+        selected_fee_rows = [
+            row for row in readiness.get("contracts", [])
+            if isinstance(row, Mapping) and row.get("selected_for_paper") is True
+        ]
+        exchange_fee_schedules = {
+            "configured_symbols": sorted(
+                paper_policy.fees if paper_policy is not None else ()
+            ),
+            "required_symbols": sorted(
+                str(row.get("symbol") or "").strip().upper()
+                for row in selected_fee_rows if row.get("symbol")
+            ),
+            "missing_symbols": sorted(
+                str(row.get("symbol") or "").strip().upper()
+                for row in selected_fee_rows
+                if row.get("symbol") and row.get("verified_fees") is not True
+            ),
+        }
+        readiness["commission_diagnostics"] = {
+            "broker_commission": broker_commission,
+            "exchange_fee_schedules": exchange_fee_schedules,
+            "note": (
+                "Broker turnover commission and exchange per-contract fees are "
+                "separate charges; one does not satisfy the other."
+            ),
+        }
         return {
             "status": status,
             "armed": bool(operator.get("armed")),
@@ -2343,7 +2393,7 @@ class FuturesRuntime:
                 self._paper_exit_manager.status()
                 if self._paper_exit_manager is not None else None
             ),
-            "readiness": self._paper_readiness(),
+            "readiness": readiness,
             "ledger_audit": dict(self._paper_ledger_audit),
             "account_reconciliation": self._last_account_reconciliation,
             "reconciliation_history": (

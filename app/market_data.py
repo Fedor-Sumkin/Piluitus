@@ -7,6 +7,7 @@ import logging
 import ssl as ssl_module
 from math import isfinite
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 import certifi
 import websockets
@@ -133,6 +134,7 @@ class FuturesMarketDataManager:
         }
         self._last_processed_lag_sec: float | None = None
         self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
+        self._symbol_processed_counts: dict[str, dict[str, int]] = {}
         self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -220,6 +222,10 @@ class FuturesMarketDataManager:
         self._last_processed_lag_sec = None
         self._symbol_event_monotonic = {
             symbol: {"order_book": None, "trades": None}
+            for symbol in self.symbols
+        }
+        self._symbol_processed_counts = {
+            symbol: {"order_book": 0, "trades": 0}
             for symbol in self.symbols
         }
         self._status = "STARTING"
@@ -512,23 +518,36 @@ class FuturesMarketDataManager:
                                 raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
                             except asyncio.TimeoutError:
                                 continue
+                            # Timestamp the frame immediately after recv(), before
+                            # JSON decoding, parsing, or queueing. This is the only
+                            # trustworthy receive-time evidence for unit reconciliation.
+                            received_monotonic = time.monotonic()
+                            received_at_utc = datetime.now(timezone.utc).isoformat(
+                                timespec="milliseconds"
+                            ).replace("+00:00", "Z")
                             envelope = self._decode_envelope(raw)
-                            if envelope is None or str(envelope.get("type") or "").upper() != "DATA":                                continue
-                            envelope["_received_monotonic"] = time.monotonic()
+                            if envelope is None or str(envelope.get("type") or "").upper() != "DATA":
+                                continue
+                            envelope["_received_monotonic"] = received_monotonic
+                            envelope["_received_at_utc"] = received_at_utc
                             subscription = str(envelope.get("subscription_type") or "").upper()
                             if subscription in {"ORDER_BOOK", "ORDERBOOK"}:
                                 events = self._extract_events_safely(self.broker._extract_order_book_updates, envelope)
                                 received_monotonic = envelope["_received_monotonic"]
+                                received_at_utc = envelope["_received_at_utc"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_ORDER_BOOK"
                                     event["received_monotonic"] = received_monotonic
+                                    event["received_at_utc"] = received_at_utc
                                     await self._enqueue(event, replaceable=True)
                             elif subscription in {"INSTRUMENT_TRADES", "INSTRUMENT_TRADE"}:
                                 events = self._extract_events_safely(self.broker._extract_instrument_trades, envelope)
                                 received_monotonic = envelope["_received_monotonic"]
+                                received_at_utc = envelope["_received_at_utc"]
                                 for event in events:
                                     event["source"] = "FINAM_WS_INSTRUMENT_TRADES"
                                     event["received_monotonic"] = received_monotonic
+                                    event["received_at_utc"] = received_at_utc
                                     await self._enqueue(event, replaceable=False)
                             else:
                                 self._counts["unsupported_subscription"] += 1
@@ -719,6 +738,10 @@ class FuturesMarketDataManager:
                         symbol_health = self._symbol_event_monotonic.get(symbol)
                         if symbol_health is not None:
                             symbol_health[feed_key] = now
+                        symbol_counts = self._symbol_processed_counts.setdefault(
+                            symbol, {"order_book": 0, "trades": 0}
+                        )
+                        symbol_counts[feed_key] = int(symbol_counts.get(feed_key, 0)) + 1
                 except Exception as exc:
                     self._counts["rejected"] += 1
                     if feed_key:
@@ -836,7 +859,14 @@ class FuturesMarketDataManager:
                 reasons.append("TRADES_NOT_FRESH")
             if queue_depth > self.max_queue_depth_for_ready:
                 reasons.append("MARKET_DATA_QUEUE_BACKLOG")
+            processed_counts = self._symbol_processed_counts.get(
+                symbol, {"order_book": 0, "trades": 0}
+            )
             symbol_health[symbol] = {
+                "counts": {
+                    "processed_order_book": int(processed_counts.get("order_book", 0)),
+                    "processed_trades": int(processed_counts.get("trades", 0)),
+                },
                 "ready_for_paper": not reasons,
                 "readiness_reasons": reasons,
                 "subscriptions": {

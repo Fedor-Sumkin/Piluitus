@@ -229,6 +229,10 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertIsNone(report["trade_samples"][0]["received_at_utc"])
         self.assertIsNotNone(report["trade_samples"][0]["processing_at_utc"])
         self.assertEqual(report["trade_quantity_count"], 5)
+        self.assertEqual(report["book_quantity_samples_with_ingress_timestamp"], 5)
+        self.assertEqual(report["book_quantity_samples_without_ingress_timestamp"], 0)
+        self.assertEqual(report["trade_quantity_samples_with_ingress_timestamp"], 0)
+        self.assertEqual(report["trade_quantity_samples_without_ingress_timestamp"], 5)
 
 
     def test_sqlite_write_failures_are_reported_and_recover_after_successful_write(self):

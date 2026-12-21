@@ -359,7 +359,12 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <details class="activity-details acquisition-detail">
   <summary>Состояние каждого контракта в рыночном потоке</summary>
   <p>Показывается локальное состояние приёма данных. «Подписка отправлена» не является подтверждением подписки со стороны Finam: API не предоставляет отдельный ACK в текущем протоколе.</p>
-  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Лента</th><th>Подписки</th><th>Полный снимок</th><th>Готовность потока</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="7" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Принято стаканов</th><th>Лента</th><th>Принято сделок</th><th>Подписки</th><th>Полный снимок</th><th>Готовность потока</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="9" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
+</details>
+<details class="activity-details acquisition-detail">
+  <summary>Контроль единиц объёма · ручная сверка</summary>
+  <p>Показываются сырые диапазоны и пригодность выборки для контролируемой сверки. Числа не преобразуются в контракты автоматически. Для ручной сверки требуется не менее пяти образцов каждого канала, время получения на сокете для каждого образца, разрыв каналов не более 5 секунд и общее окно не более 60 секунд.</p>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Статус</th><th>Стакан: выборки / RAW</th><th>Сделки: выборки / RAW</th><th>Время получения · стакан</th><th>Время получения · сделки</th><th>Разрыв каналов</th><th>Блокировки</th></tr></thead><tbody id="volumeReconciliationTable"><tr><td colspan="8" class="empty-row">Ожидаем сырые объёмы для сверки…</td></tr></tbody></table></div>
 </details>
 <details class="activity-details acquisition-detail">
   <summary>Календарные ошибки, временная валидация и отклонения</summary>
@@ -426,6 +431,12 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     DISABLED:"Отключено", BLOCKED:"Заблокировано", DEGRADED:"Есть нарушения",
     CLEAN:"Нарушений не обнаружено", NO_DATA:"Нет данных", REQUESTED:"Запрошено",
     PARTIAL:"Частично", NOT_REQUESTED:"Не запрошено", WAITING_FOR_DATA:"Ожидание данных",
+    WAITING_FOR_BOTH_FEEDS:"Ожидаем оба канала",
+    INSUFFICIENT_OBSERVATIONS:"Недостаточно образцов",
+    MISSING_SOCKET_INGRESS_TIMESTAMP:"Нет времени получения с сокета",
+    CAPTURE_WINDOWS_NOT_ALIGNED:"Каналы не синхронизированы",
+    CAPTURE_WINDOW_TOO_WIDE:"Слишком широкое окно наблюдений",
+    MANUAL_REVIEW_AVAILABLE:"Можно выполнить ручную сверку",
     READY:"Готово", NOT_READY:"Не готово", READY_FOR_EXPLICIT_START:"Готово к запуску после допуска",
     OPEN:"Торговая сессия открыта", CLOSED:"Торговая сессия закрыта",
     INVALID_CONFIGURATION:"Некорректная конфигурация", REFRESH_FAILED:"Ошибка обновления",
@@ -848,7 +859,19 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       gateCheck(checks,"Стакан",gateFeedAge(book)+(book.full_snapshot_required?" · нужен полный снимок":""),book.fresh===true&&!book.full_snapshot_required?"good":"wait");
       gateCheck(checks,"Лента сделок",gateFeedAge(trades),trades.fresh===true?"good":"wait");
       gateCheck(checks,"Единицы объёма","Стакан: "+(contract.book_units_verified===true?"подтверждены":"не подтверждены")+" · сделки: "+(contract.trade_units_verified===true?"подтверждены":"не подтверждены"),contract.book_units_verified===true&&contract.trade_units_verified===true?"good":"bad");
-      gateCheck(checks,"Комиссии",contract.verified_fees===true?"тариф для контракта подтверждён":"тариф не подтверждён",contract.verified_fees===true?"good":"bad");
+      const commission=readiness.commission_diagnostics||{};
+      const brokerCommission=commission.broker_commission||{};
+      const brokerRate=Number(brokerCommission.rate||0)*100;
+      const brokerFeeText=brokerCommission.verified===true
+        ? "подтверждена: "+brokerRate.toLocaleString("ru-RU",{maximumFractionDigits:4})+
+          "% от оборота"+(brokerCommission.source?" · "+brokerCommission.source:"")
+        : "ставка оборотной комиссии не подтверждена";
+      gateCheck(checks,"Комиссия биржи",contract.verified_fees===true
+        ?"тариф биржи за исполнение подтверждён"
+        :"нет отдельного тарифа биржи за исполнение",
+        contract.verified_fees===true?"good":"bad");
+      gateCheck(checks,"Комиссия брокера",brokerFeeText,
+        brokerCommission.verified===true?"good":"bad");
       const sessionState=contract.session_status?localizeStatus(contract.session_status):"состояние неизвестно";
       const sessionDate=contract.exchange_date?" · дата биржи: "+contract.exchange_date:"";
       const nextOpen=contract.session_next_open_at
@@ -1313,19 +1336,51 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const symbols=market.symbol_health||{}, symbolBody=$("feedSymbolHealthTable");symbolBody.replaceChildren();
     const symbolNames=Object.keys(symbols).sort();
     if(!symbolNames.length){
-      const row=document.createElement("tr"),cell=textCell(row,"Данные по контрактам ещё не получены");cell.colSpan=7;symbolBody.appendChild(row);
+      const row=document.createElement("tr"),cell=textCell(row,"Данные по контрактам ещё не получены");cell.colSpan=9;symbolBody.appendChild(row);
     }else{
       for(const symbol of symbolNames){
         const health=symbols[symbol]||{}, book=health.order_book||{}, trades=health.trades||{}, subs=health.subscriptions||{};
         const row=document.createElement("tr");
+        const symbolCounts=health.counts||{};
         textCell(row,symbol);
         textCell(row,displayAge(book),book.fresh?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,symbolCounts.processed_order_book??0);
         textCell(row,displayAge(trades),trades.fresh?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,symbolCounts.processed_trades??0);
         textCell(row,(subs.order_book_requested?"стакан ✓":"стакан —")+" · "+(subs.trades_requested?"лента ✓":"лента —"));
         textCell(row,book.full_snapshot_required?"Требуется":"Получен",book.full_snapshot_required?"acquisition-state-warn":"acquisition-state-good");
         textCell(row,health.ready_for_paper?"Данные готовы":"Ожидание данных",health.ready_for_paper?"acquisition-state-good":"acquisition-state-warn");
         textCell(row,(health.readiness_reasons||[]).map(localizeReason).join("; ")||"—");
         symbolBody.appendChild(row);
+      }
+    }
+    const volumeReport=data.research?.raw_volume_observations||{};
+    const volumeRows=volumeReport.reconciliation||[];
+    const volumeBody=$("volumeReconciliationTable");volumeBody.replaceChildren();
+    if(!volumeRows.length){
+      const row=document.createElement("tr"),cell=textCell(row,"Нет выборок для контролируемой сверки");cell.colSpan=8;volumeBody.appendChild(row);
+    }else{
+      for(const item of volumeRows){
+        const row=document.createElement("tr");
+        const bookRange=item.book_raw_range||{},tradeRange=item.trade_raw_range||{};
+        const gap=item.capture_alignment?.nearest_observation_gap_seconds;
+        const maxGap=item.capture_alignment?.maximum_allowed_gap_seconds;
+        const status=String(item.status||"UNKNOWN");
+        const state=status==="MANUAL_REVIEW_AVAILABLE"?"acquisition-state-warn":
+          status==="WAITING_FOR_BOTH_FEEDS"?"": "acquisition-state-bad";
+        textCell(row,item.symbol);
+        textCell(row,localizeStatus(status),state);
+        textCell(row,Number(item.book_quantity_count||0)+" / "+
+          (bookRange.min??"—")+"–"+(bookRange.max??"—"));
+        textCell(row,Number(item.trade_quantity_count||0)+" / "+
+          (tradeRange.min??"—")+"–"+(tradeRange.max??"—"));
+        textCell(row,Number(item.book_quantity_samples_with_ingress_timestamp||0)+
+          " с · без: "+Number(item.book_quantity_samples_without_ingress_timestamp||0));
+        textCell(row,Number(item.trade_quantity_samples_with_ingress_timestamp||0)+
+          " с · без: "+Number(item.trade_quantity_samples_without_ingress_timestamp||0));
+        textCell(row,gap==null?"—":Number(gap).toFixed(3)+" / "+Number(maxGap||0).toFixed(1)+" с");
+        textCell(row,(item.blockers||[]).map(localizeReason).join("; ")||"Нужна ручная сверка");
+        volumeBody.appendChild(row);
       }
     }
     const automation=data.automation||{}, calendarFailures=automation.session_profiles_blocked_details||[];

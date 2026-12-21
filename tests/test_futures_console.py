@@ -137,3 +137,13 @@ def test_console_exposes_live_data_acquisition_telemetry_and_copyable_snapshot()
     assert "connection_diagnostics" in template
     assert "ACK брокера: недоступен" in template
     assert "execution_routed" in template
+
+def test_console_distinguishes_broker_commission_from_exchange_fee_and_shows_unit_reconciliation():
+    template = _template()
+    assert "Комиссия биржи" in template
+    assert "Комиссия брокера" in template
+    assert 'id="volumeReconciliationTable"' in template
+    assert "book_quantity_samples_with_ingress_timestamp" in template
+    assert "trade_quantity_samples_without_ingress_timestamp" in template
+    assert "processed_order_book" in template
+    assert "processed_trades" in template

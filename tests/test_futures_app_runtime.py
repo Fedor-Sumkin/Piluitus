@@ -2654,3 +2654,23 @@ def test_calendar_refresh_publishes_incremental_progress_during_finam_requests()
         assert final_progress["eta_seconds"] == 0.0
 
     asyncio.run(scenario())
+
+def test_paper_status_distinguishes_verified_broker_turnover_fee_from_missing_exchange_fee():
+    runtime = FuturesRuntime(
+        paper_config={
+            "enabled": False,
+            "fees": {},
+            "broker_commission": {
+                "mode": "TURNOVER_RATE",
+                "rate": "0.0001",
+                "currency": "RUB",
+                "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED",
+                "verified": True,
+            },
+        },
+    )
+    status = runtime._paper_status()
+    commission = status["readiness"]["commission_diagnostics"]
+    assert commission["broker_commission"]["verified"] is True
+    assert commission["broker_commission"]["rate"] == "0.0001"
+    assert commission["exchange_fee_schedules"]["configured_symbols"] == []

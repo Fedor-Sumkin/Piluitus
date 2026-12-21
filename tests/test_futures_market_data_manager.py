@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -262,9 +263,17 @@ def test_websocket_ingress_timestamp_reaches_events_before_freshness_validation(
         assert len(received) == 1
         assert received[0]["received_monotonic"] > 0
         assert received[0]["received_monotonic"] <= time.monotonic()
+        received_at = datetime.fromisoformat(
+            received[0]["received_at_utc"].replace("Z", "+00:00")
+        )
+        assert received_at.tzinfo is not None
+        assert received_at.utcoffset() == timezone.utc.utcoffset(received_at)
         assert received[0]["source"] == "FINAM_WS_ORDER_BOOK"
         assert manager.status()["counts"]["stale_dropped"] == 0
         assert manager.status()["feed_health"]["order_book"]["state"] == "FRESH"
+        per_symbol = manager.status()["symbol_health"]["RIH7@RTSX"]["counts"]
+        assert per_symbol["processed_order_book"] == 1
+        assert per_symbol["processed_trades"] == 0
         await manager.stop()
 
     asyncio.run(scenario())

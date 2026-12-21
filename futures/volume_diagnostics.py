@@ -438,6 +438,18 @@ class FuturesFeedVolumeDiagnostics:
                     "missing_feeds": missing,
                     "book_quantity_count": book["quantity_count"] if book else 0,
                     "trade_quantity_count": trade["quantity_count"] if trade else 0,
+                    "book_quantity_samples_with_ingress_timestamp": (
+                        int(book.get("quantity_samples_with_ingress_timestamp", 0)) if book else 0
+                    ),
+                    "book_quantity_samples_without_ingress_timestamp": (
+                        int(book.get("quantity_samples_without_ingress_timestamp", 0)) if book else 0
+                    ),
+                    "trade_quantity_samples_with_ingress_timestamp": (
+                        int(trade.get("quantity_samples_with_ingress_timestamp", 0)) if trade else 0
+                    ),
+                    "trade_quantity_samples_without_ingress_timestamp": (
+                        int(trade.get("quantity_samples_without_ingress_timestamp", 0)) if trade else 0
+                    ),
                     "book_raw_range": {
                         "min": book["min_raw_quantity"], "max": book["max_raw_quantity"]
                     } if book else None,
