@@ -2334,6 +2334,12 @@ def test_http_api_rejects_cross_site_state_changes():
         async def close(self):
             return None
 
+        def resume_paper_automation(self):
+            return {"status": "RESUME_REQUESTED"}
+
+        def pause_paper_entries(self):
+            return {"status": "ENTRIES_PAUSED"}
+
         def stop_paper(self):
             return {"status": "DISARMED"}
 
@@ -2348,21 +2354,36 @@ def test_http_api_rejects_cross_site_state_changes():
         )
         assert rejected.status_code == 403
 
-        manual_start = client.post(
-            "/api/v1/futures/paper/start",
+        rejected_pause = client.post(
+            "/api/v1/futures/paper/pause",
             headers={
-                "Origin": "http://testserver",
-                "Sec-Fetch-Site": "same-origin",
+                "Origin": "https://untrusted.example",
+                "Sec-Fetch-Site": "cross-site",
             },
         )
-        assert manual_start.status_code == 404
+        assert rejected_pause.status_code == 403
+
+        same_origin = {
+            "Origin": "http://testserver",
+            "Sec-Fetch-Site": "same-origin",
+        }
+        manual_start = client.post(
+            "/api/v1/futures/paper/start",
+            headers=same_origin,
+        )
+        assert manual_start.status_code == 200
+        assert manual_start.json()["status"] == "RESUME_REQUESTED"
+
+        paused = client.post(
+            "/api/v1/futures/paper/pause",
+            headers=same_origin,
+        )
+        assert paused.status_code == 200
+        assert paused.json()["status"] == "ENTRIES_PAUSED"
 
         accepted = client.post(
             "/api/v1/futures/paper/stop",
-            headers={
-                "Origin": "http://testserver",
-                "Sec-Fetch-Site": "same-origin",
-            },
+            headers=same_origin,
         )
         assert accepted.status_code == 200
         assert accepted.json()["status"] == "DISARMED"
