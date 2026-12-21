@@ -440,10 +440,16 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         assert pending_worker_status["counts"]["signals_processed"] == 0
         assert pending_worker_status["pending_entry_symbols"] == [symbol]
 
-        # A second market-data snapshot after the configured 5 ms deadline is
-        # required before the local simulator may fill the order.
-        time.sleep(0.01)
-        runtime._on_market_event(_valid_book_event(time.monotonic()))
+        # Wait against the worker's actual monotonic deadline instead of a
+        # fixed sleep. Windows CI timer resolution and scheduling can make a
+        # nominal 10 ms sleep insufficiently deterministic for a 5 ms gate.
+        pending_entries = runtime.paper_worker.status()["pending_entries"]
+        assert len(pending_entries) == 1, runtime.paper_worker.status()
+        execution_deadline = float(pending_entries[0]["deadline_monotonic"])
+        while time.monotonic() <= execution_deadline + 0.02:
+            time.sleep(0.005)
+        second_event_received = time.monotonic()
+        runtime._on_market_event(_valid_book_event(second_event_received))
         # PAPER worker runs on its own thread. Windows CI scheduling can
         # delay the queue consumer beyond the configured execution latency;
         # wait for the observable completion instead of assuming a 10 ms
