@@ -358,5 +358,73 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
                 reopened.close()
 
 
+
+    def test_reconciliation_uses_new_timestamped_samples_after_legacy_missing_ingress(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=5)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "bid_levels": [[100, size]],
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "size": size,
+            })
+        initial = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(initial["status"], "MISSING_SOCKET_INGRESS_TIMESTAMP")
+        self.assertEqual(initial["book_quantity_samples_without_ingress_timestamp"], 5)
+        self.assertEqual(initial["trade_quantity_samples_without_ingress_timestamp"], 5)
+
+        for index, size in enumerate((6, 7, 8, 9, 10)):
+            received_at = f"2026-12-17T10:00:00.{index:03d}Z"
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "received_at_utc": received_at,
+                "bid_levels": [[100, size]],
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "received_at_utc": received_at,
+                "size": size,
+            })
+
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "MANUAL_REVIEW_AVAILABLE")
+        self.assertEqual(report["book_quantity_count"], 5)
+        self.assertEqual(report["trade_quantity_count"], 5)
+        self.assertEqual(report["book_quantity_count_total"], 10)
+        self.assertEqual(report["trade_quantity_count_total"], 10)
+        self.assertEqual(report["book_quantity_samples_without_ingress_timestamp"], 0)
+        self.assertEqual(report["trade_quantity_samples_without_ingress_timestamp"], 0)
+        self.assertEqual(report["book_raw_range"], {"min": "6", "max": "10"})
+        self.assertEqual(report["trade_raw_range"], {"min": "6", "max": "10"})
+        self.assertEqual(report["unit_assignment"], "UNVERIFIED")
+        self.assertFalse(report["automatic_unit_inference"])
+
+    def test_reconciliation_still_rejects_capture_window_over_60_seconds(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        timestamps = (
+            "2026-12-17T10:00:00.000Z",
+            "2026-12-17T10:00:20.000Z",
+            "2026-12-17T10:00:40.000Z",
+            "2026-12-17T10:01:00.000Z",
+            "2026-12-17T10:01:20.000Z",
+        )
+        for size, received_at in zip((1, 2, 3, 4, 5), timestamps):
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "received_at_utc": received_at,
+                "bid_levels": [[100, size]],
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "received_at_utc": received_at,
+                "size": size,
+            })
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "CAPTURE_WINDOW_TOO_WIDE")
+        self.assertEqual(report["capture_alignment"]["combined_capture_window_seconds"], 80.0)
+
+
 if __name__ == "__main__":
     unittest.main()

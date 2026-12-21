@@ -105,7 +105,7 @@ def test_console_exposes_per_contract_paper_gate_diagnostics():
     assert "gateFeedAge(feed)" in template
     assert "max_age_sec" in template
     assert "Единицы объёма" in template
-    assert "Комиссии" in template
+    assert "Комиссия биржи" in template
     assert "Торговое расписание" in template
     assert "Временные ожидания" in template
     assert "Требуют настройки или подтверждения" in template

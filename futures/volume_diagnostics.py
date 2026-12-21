@@ -398,16 +398,87 @@ class FuturesFeedVolumeDiagnostics:
                 trade = self._combined_trade_row(feeds)
                 present = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if row]
                 missing = [name for name, row in (("ORDER_BOOK", book), ("INSTRUMENT_TRADES", trade)) if not row]
+                def current_ingress_samples(row: dict[str, Any] | None):
+                    """Return the newest contiguous sample suffix with socket-ingress times.
+
+                    Historical samples captured before ingress timestamps were recorded remain
+                    in lifetime statistics. They must not block a later, clean capture forever.
+                    A missing/invalid timestamp at the newest sample still blocks review.
+                    """
+                    if not row:
+                        return [], False
+                    details = list(row.get("sample_details", []))
+                    if not details:
+                        return [], False
+
+                    def has_valid_timestamp(item: Mapping[str, Any]) -> bool:
+                        raw_timestamp = item.get("received_at_utc")
+                        if not raw_timestamp:
+                            return False
+                        try:
+                            parsed = datetime.fromisoformat(
+                                str(raw_timestamp).replace("Z", "+00:00")
+                            )
+                        except (TypeError, ValueError):
+                            return False
+                        return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+                    if not has_valid_timestamp(details[-1]):
+                        return details, True
+                    suffix = []
+                    for item in reversed(details):
+                        if not has_valid_timestamp(item):
+                            break
+                        suffix.append(item)
+                    suffix.reverse()
+                    return suffix, False
+
+                book_samples, book_tail_missing_ingress = current_ingress_samples(book)
+                trade_samples, trade_tail_missing_ingress = current_ingress_samples(trade)
+                book_with_ingress = sum(
+                    bool(item.get("received_at_utc")) for item in book_samples
+                )
+                trade_with_ingress = sum(
+                    bool(item.get("received_at_utc")) for item in trade_samples
+                )
+                book_without_ingress = len(book_samples) - book_with_ingress
+                trade_without_ingress = len(trade_samples) - trade_with_ingress
+                book_values = [
+                    value for item in book_samples
+                    if (value := self._number(item.get("quantity"))) is not None
+                ]
+                trade_values = [
+                    value for item in trade_samples
+                    if (value := self._number(item.get("quantity"))) is not None
+                ]
+                book_raw_range = {
+                    "min": str(min(book_values)), "max": str(max(book_values))
+                } if book_values else None
+                trade_raw_range = {
+                    "min": str(min(trade_values)), "max": str(max(trade_values))
+                } if trade_values else None
                 alignment_gap = None
                 capture_span = None
                 if book and trade:
-                    book_times = [datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00")) for item in book["sample_details"] if item.get("received_at_utc")]
-                    trade_times = [datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00")) for item in trade["sample_details"] if item.get("received_at_utc")]
+                    book_times = [
+                        datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00"))
+                        for item in book_samples if item.get("received_at_utc")
+                    ]
+                    trade_times = [
+                        datetime.fromisoformat(item["received_at_utc"].replace("Z", "+00:00"))
+                        for item in trade_samples if item.get("received_at_utc")
+                    ]
                     if book_times and trade_times:
                         book_start, book_end = min(book_times), max(book_times)
                         trade_start, trade_end = min(trade_times), max(trade_times)
-                        alignment_gap = max(0.0, max(book_start, trade_start).timestamp() - min(book_end, trade_end).timestamp())
-                        capture_span = (max(book_end, trade_end) - min(book_start, trade_start)).total_seconds()
+                        alignment_gap = max(
+                            0.0,
+                            max(book_start, trade_start).timestamp()
+                            - min(book_end, trade_end).timestamp(),
+                        )
+                        capture_span = (
+                            max(book_end, trade_end) - min(book_start, trade_start)
+                        ).total_seconds()
                 aligned = (
                     alignment_gap is not None
                     and alignment_gap <= self.MAX_FEED_ALIGNMENT_GAP_SECONDS
@@ -416,13 +487,15 @@ class FuturesFeedVolumeDiagnostics:
                 )
                 if missing:
                     review_status = "WAITING_FOR_BOTH_FEEDS"
-                elif min(book["quantity_count"], trade["quantity_count"]) < 5:
+                elif book_tail_missing_ingress or trade_tail_missing_ingress:
+                    review_status = "MISSING_SOCKET_INGRESS_TIMESTAMP"
+                elif min(len(book_samples), len(trade_samples)) < 5:
                     review_status = "INSUFFICIENT_OBSERVATIONS"
                 elif (
-                    book.get("quantity_samples_without_ingress_timestamp", 0)
-                    or trade.get("quantity_samples_without_ingress_timestamp", 0)
-                    or book.get("quantity_samples_with_ingress_timestamp", 0) < 5
-                    or trade.get("quantity_samples_with_ingress_timestamp", 0) < 5
+                    book_without_ingress > 0
+                    or trade_without_ingress > 0
+                    or book_with_ingress < 5
+                    or trade_with_ingress < 5
                 ):
                     review_status = "MISSING_SOCKET_INGRESS_TIMESTAMP"
                 elif alignment_gap is None or alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS:
@@ -436,28 +509,18 @@ class FuturesFeedVolumeDiagnostics:
                     "status": review_status,
                     "observed_feeds": present,
                     "missing_feeds": missing,
-                    "book_quantity_count": book["quantity_count"] if book else 0,
-                    "trade_quantity_count": trade["quantity_count"] if trade else 0,
-                    "book_quantity_samples_with_ingress_timestamp": (
-                        int(book.get("quantity_samples_with_ingress_timestamp", 0)) if book else 0
-                    ),
-                    "book_quantity_samples_without_ingress_timestamp": (
-                        int(book.get("quantity_samples_without_ingress_timestamp", 0)) if book else 0
-                    ),
-                    "trade_quantity_samples_with_ingress_timestamp": (
-                        int(trade.get("quantity_samples_with_ingress_timestamp", 0)) if trade else 0
-                    ),
-                    "trade_quantity_samples_without_ingress_timestamp": (
-                        int(trade.get("quantity_samples_without_ingress_timestamp", 0)) if trade else 0
-                    ),
-                    "book_raw_range": {
-                        "min": book["min_raw_quantity"], "max": book["max_raw_quantity"]
-                    } if book else None,
-                    "trade_raw_range": {
-                        "min": trade["min_raw_quantity"], "max": trade["max_raw_quantity"]
-                    } if trade else None,
-                    "book_samples": list(book["sample_details"]) if book else [],
-                    "trade_samples": list(trade["sample_details"]) if trade else [],
+                    "book_quantity_count": len(book_samples),
+                    "trade_quantity_count": len(trade_samples),
+                    "book_quantity_count_total": int(book.get("quantity_count", 0)) if book else 0,
+                    "trade_quantity_count_total": int(trade.get("quantity_count", 0)) if trade else 0,
+                    "book_quantity_samples_with_ingress_timestamp": book_with_ingress,
+                    "book_quantity_samples_without_ingress_timestamp": book_without_ingress,
+                    "trade_quantity_samples_with_ingress_timestamp": trade_with_ingress,
+                    "trade_quantity_samples_without_ingress_timestamp": trade_without_ingress,
+                    "book_raw_range": book_raw_range,
+                    "trade_raw_range": trade_raw_range,
+                    "book_samples": book_samples,
+                    "trade_samples": trade_samples,
                     "capture_alignment": {
                         "status": "ALIGNED" if aligned else (
                             "NOT_ALIGNED" if alignment_gap is not None and alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS
@@ -490,7 +553,8 @@ class FuturesFeedVolumeDiagnostics:
                     "maximum_capture_window_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                     "maximum_combined_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
                     "timestamps_are_socket_ingress_receive_times_not_processing_times_or_exchange_event_times": True,
-                    "every_quantity_sample_requires_ingress_timestamp": True,
+                    "every_quantity_sample_in_current_contiguous_window_requires_ingress_timestamp": True,
+                    "legacy_untimestamped_samples_are_retained_in_lifetime_statistics_but_excluded_from_current_review": True,
                     "raw_ranges_are_not_proof_of_equivalent_units": True,
                     "automatic_unit_inference": False,
                 },
