@@ -467,9 +467,17 @@ class FuturesResearchJournal:
             "evidence": list(getattr(scenario, "evidence", ()) or ()),
             "blockers": list(getattr(scenario, "blockers", ()) or ()),
             "structure_reason": getattr(structure, "reason", None),
+            "structure_age_sec": getattr(
+                getattr(structure, "context", None), "structure_age_sec", None
+            ),
             "flow_valid": bool(getattr(flow, "valid", False)),
             "book_quantity_unit": getattr(flow, "quantity_unit", None),
             "trade_quantity_unit": getattr(flow, "trade_quantity_unit", None),
+            "book_age_sec": getattr(flow, "book_age_sec", None),
+            "trade_age_sec": getattr(flow, "trade_age_sec", None),
+            "stale_trade_count": getattr(flow, "stale_trade_count", None),
+            "trade_data_available": bool(getattr(flow, "trade_data_available", False)),
+            "trade_data_fresh": bool(getattr(flow, "trade_data_fresh", False)),
             "spread_ticks": getattr(flow, "spread_ticks", None),
             "queue_imbalance": getattr(flow, "queue_imbalance", None),
             "order_flow_imbalance": getattr(flow, "order_flow_imbalance", None),
@@ -496,9 +504,10 @@ class FuturesResearchJournal:
         observed_at = _utc_now()
         now = time.monotonic()
         metric_names = (
-            "spread_ticks", "queue_imbalance", "order_flow_imbalance",
-            "normalized_order_flow_imbalance", "trade_imbalance",
-            "classified_trade_ratio",
+            "structure_age_sec", "book_age_sec", "trade_age_sec",
+            "stale_trade_count", "spread_ticks", "queue_imbalance",
+            "order_flow_imbalance", "normalized_order_flow_imbalance",
+            "trade_imbalance", "classified_trade_ratio",
         )
         with self._lock:
             self._counts["strategy_decisions_seen"] += 1
