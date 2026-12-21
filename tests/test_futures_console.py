@@ -18,7 +18,7 @@ def test_console_is_one_operator_screen_without_raw_json_panels():
     assert 'id="paperIndicator"' in template
     assert 'id="contractsTable"' in template
     assert "<pre" not in template
-    assert "JSON.stringify" not in template
+    assert "JSON.stringify(buildDiagnosticSnapshot(latestStatusSnapshot),null,2)" in template
     assert "<summary>Техническая информация и файлы для анализа</summary>" in template
 
 

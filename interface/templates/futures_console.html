@@ -359,7 +359,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 <details class="activity-details acquisition-detail">
   <summary>Состояние каждого контракта в рыночном потоке</summary>
   <p>Показывается локальное состояние приёма данных. «Подписка отправлена» не является подтверждением подписки со стороны Finam: API не предоставляет отдельный ACK в текущем протоколе.</p>
-  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Лента</th><th>Подписки</th><th>Полный снимок</th><th>Допуск PAPER</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="7" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
+  <div class="table-wrap acquisition-table"><table><thead><tr><th>Контракт</th><th>Стакан</th><th>Лента</th><th>Подписки</th><th>Полный снимок</th><th>Готовность потока</th><th>Причины ожидания</th></tr></thead><tbody id="feedSymbolHealthTable"><tr><td colspan="7" class="empty-row">Ожидаем данные по контрактам…</td></tr></tbody></table></div>
 </details>
 <details class="activity-details acquisition-detail">
   <summary>Календарные ошибки, временная валидация и отклонения</summary>
@@ -1214,13 +1214,14 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const pagePct=pageLimit>0?Math.min(100,pages/pageLimit*100):null;
     const scanActive=pagination.status==="RUNNING";
     const scanHasData=pages>0||Boolean(pagination.started_at);
-    $("catalogTelemetryStatus").textContent=(scanActive?"Сканирование каталога":
+    $("catalogTelemetryStatus").textContent=scanActive?"Сканирование каталога":
       (pagination.status==="COMPLETE"?"Каталог просмотрен":(scanHasData?"Сканирование завершено":
-       (discovery.status==="STARTED"?"Запрос каталога аккаунта":"Каталог ещё не запрашивался"))))+
-      (pagePct==null?"":" · "+pagePct.toFixed(0)+"%");
+       (discovery.status==="STARTED"?"Запрос каталога аккаунта":"Каталог ещё не запрашивался")));
     setAcquisitionProgress("catalogTelemetryStatus","catalogTelemetryDetail","catalogTelemetryProgress","catalogTelemetryMeta",
-      scanHasData?pagePct:null,
-      "Страниц: "+pages+(pageLimit?"/"+pageLimit:"")+" · активов найдено: "+Number(pagination.asset_count||0)+
+      scanHasData?(pagination.complete===true?100:pagePct):null,
+      "Страниц: "+pages+(pageLimit?" / лимит "+pageLimit:"")+" · текущая: "+
+        (scanActive?String(pagination.current_page||"—"):"завершено")+
+        " · активов найдено: "+Number(pagination.asset_count||0)+
         " · в последней странице: "+Number(pagination.last_page_asset_count||0),
       "Статус: "+localizeStatus(pagination.stop_reason||"NOT_STARTED")+
         " · время: "+(pagination.elapsed_seconds==null?"—":Number(pagination.elapsed_seconds).toFixed(1)+" с")+
@@ -1264,9 +1265,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     $("streamTelemetryStatus").textContent=localizeStatus(market.status||"NOT_STARTED")+
       (market.connected?" · соединение активно":" · соединение не активно");
     $("streamTelemetryDetail").textContent="Символов: "+(market.symbols||[]).length+
-      " · попыток подключения: "+Number(connection.attempts||0)+
-      " · переподключений: "+Number(connection.reconnects||0)+
-      " · время соединения: "+(connection.current_uptime_sec==null?"—":formatDuration(connection.current_uptime_sec));
+      " · попыток соединения: "+Number(connection.attempts||0)+
+      " · повторных попыток: "+Number(connection.reconnects||0)+
+      " · суммарно онлайн: "+(connection.current_uptime_sec==null?"—":formatDuration(connection.current_uptime_sec))+
+      " · текущая сессия: "+(connection.connected_since_elapsed_sec==null?"—":formatDuration(connection.connected_since_elapsed_sec));
     $("streamTelemetryMeta").textContent="Стакан: "+Number(bookSub.requested||0)+"/"+Number(bookSub.expected||0)+
       " · лента: "+Number(tradeSub.requested||0)+"/"+Number(tradeSub.expected||0)+
       " · поколение потока: "+String(market.stream_generation??"—")+
@@ -1286,7 +1288,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       textCell(row,report.enqueued??enqueued??0);
       textCell(row,report.processed??processed??0);
       textCell(row,report.pending??0);
-      textCell(row,Number(report.stale_dropped||stale||0)+Number(report.session_dropped||0)+Number(report.application_filtered||rejected||0));
+      textCell(row,report.application_filtered??(
+        Number(report.stale_dropped??stale??0)+Number(report.session_dropped||0)+
+        Number(report.application_rejected??rejected??0)));
       textCell(row,report.loss_events??0,Number(report.loss_events||0)>0?"acquisition-state-bad":"acquisition-state-good");
       textCell(row,report.processing_errors??errors??0,Number(report.processing_errors||errors||0)>0?"acquisition-state-bad":"");
       textCell(row,report.queue_saturated??saturated??0,Number(report.queue_saturated||saturated||0)>0?"acquisition-state-warn":"");
@@ -1319,7 +1323,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
         textCell(row,displayAge(trades),trades.fresh?"acquisition-state-good":"acquisition-state-warn");
         textCell(row,(subs.order_book_requested?"стакан ✓":"стакан —")+" · "+(subs.trades_requested?"лента ✓":"лента —"));
         textCell(row,book.full_snapshot_required?"Требуется":"Получен",book.full_snapshot_required?"acquisition-state-warn":"acquisition-state-good");
-        textCell(row,health.ready_for_paper?"Готов":"Ожидание",health.ready_for_paper?"acquisition-state-good":"acquisition-state-warn");
+        textCell(row,health.ready_for_paper?"Данные готовы":"Ожидание данных",health.ready_for_paper?"acquisition-state-good":"acquisition-state-warn");
         textCell(row,(health.readiness_reasons||[]).map(localizeReason).join("; ")||"—");
         symbolBody.appendChild(row);
       }
