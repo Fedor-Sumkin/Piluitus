@@ -2123,3 +2123,68 @@ def test_export_state_keeps_account_positions_and_orders_in_one_snapshot(tmp_pat
         "export-open-order", "export-close-order",
     }
 
+
+
+def test_session_risk_state_survives_restart_and_rolls_over_by_exchange_window(
+    tmp_path, monkeypatch,
+):
+    import futures.portfolio_state as portfolio_state_module
+
+    path = tmp_path / "paper.sqlite"
+    day_one = datetime(2026, 12, 21, 10, tzinfo=timezone.utc)
+    day_two = datetime(2026, 12, 22, 10, tzinfo=timezone.utc)
+    day_three = datetime(2026, 12, 23, 10, tzinfo=timezone.utc)
+    store = FuturesPaperStateStore(path)
+
+    monkeypatch.setattr(
+        portfolio_state_module, "_now_iso", lambda: day_one.isoformat(),
+    )
+    apply(store, fill_id="day-one-open", side="BUY", quantity=1,
+          price="100", fee="0")
+    apply(store, fill_id="day-one-loss", side="SELL", quantity=1,
+          price="99", fee="0")
+
+    day_one_stats = store.session_risk_stats(
+        session_start=day_one.replace(hour=0),
+        session_end=day_two.replace(hour=0),
+    )
+    assert day_one_stats.realized_pnl == Decimal("-1")
+    assert day_one_stats.completed_trades == 1
+    assert day_one_stats.consecutive_losses == 1
+
+    # Restart must reconstruct risk state from the durable ledger, not process memory.
+    restarted = FuturesPaperStateStore(path)
+    assert restarted.session_risk_stats(
+        session_start=day_one.replace(hour=0),
+        session_end=day_two.replace(hour=0),
+    ) == day_one_stats
+
+    monkeypatch.setattr(
+        portfolio_state_module, "_now_iso", lambda: day_two.isoformat(),
+    )
+    apply(restarted, fill_id="day-two-open", side="BUY", quantity=1,
+          price="100", fee="0")
+    apply(restarted, fill_id="day-two-loss", side="SELL", quantity=1,
+          price="98", fee="0")
+
+    # A new exchange session starts a fresh daily loss/streak window, while the
+    # previous session remains immutable and queryable after another restart.
+    assert restarted.session_risk_stats(
+        session_start=day_one.replace(hour=0),
+        session_end=day_two.replace(hour=0),
+    ) == day_one_stats
+    day_two_stats = restarted.session_risk_stats(
+        session_start=day_two.replace(hour=0),
+        session_end=day_three.replace(hour=0),
+    )
+    assert day_two_stats.realized_pnl == Decimal("-2")
+    assert day_two_stats.completed_trades == 1
+    assert day_two_stats.consecutive_losses == 1
+
+    final_store = FuturesPaperStateStore(path)
+    assert final_store.session_risk_stats(
+        session_start=day_two.replace(hour=0),
+        session_end=day_three.replace(hour=0),
+    ) == day_two_stats
+    assert final_store.portfolio_totals()["realized_pnl"] == Decimal("-3")
+    assert final_store.audit_ledger().consistent
