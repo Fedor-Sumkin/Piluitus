@@ -407,7 +407,9 @@ def test_reversal_report_recovers_across_zero_with_fee_attribution(tmp_path, mon
     assert position.quantity == 1
     assert position.average_entry_price == Decimal("111")
     assert position.entry_fees_remaining == Decimal("1")
-    assert position.realized_pnl == Decimal("206")
+    # The reversal closes the old LONG trade and opens a fresh SHORT position.
+    # Its position-local realized PnL starts at zero; closed PnL belongs to account/trade ledger.
+    assert position.realized_pnl == Decimal("0")
     assert restarted.store.portfolio_totals() == {
         "realized_pnl": Decimal("206"),
         "fees_total": Decimal("5"),
