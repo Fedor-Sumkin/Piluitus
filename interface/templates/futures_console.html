@@ -65,6 +65,13 @@ button.warn{border-color:#805a29;background:#49351e;color:#ffe0a0}
 button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 button:disabled{opacity:.42;cursor:not-allowed}
 .activity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.discovery-progress{margin:0 0 11px;padding:10px 12px;border:1px solid #344b69;border-radius:8px;background:rgba(22,39,61,.72)}
+.discovery-progress[hidden]{display:none}
+.discovery-progress-head{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:11px}
+.discovery-progress-head span{color:var(--blue);font-weight:750;font-variant-numeric:tabular-nums}
+.discovery-progress-track{height:7px;margin-top:8px;border-radius:99px;background:#26364b;overflow:hidden}
+.discovery-progress-track span{display:block;width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#548bd0,#73b8fa);transition:width .25s ease}
+.discovery-progress-detail{margin-top:6px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
 .activity-timeline{padding:1px 3px 4px}
 .timeline-row{display:grid;grid-template-columns:20px minmax(185px,1fr) minmax(120px,auto) minmax(260px,2fr);align-items:center;gap:9px;min-height:31px;padding:4px 3px;border-bottom:1px solid var(--line-soft)}
 .timeline-row:last-child{border-bottom:0}
@@ -237,6 +244,11 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
 </section>
 <section class="content" id="activityPanel">
 <div class="section-title"><div><h2>Что происходит сейчас</h2><div class="muted">Текущий этап фоновой автоматизации, состояние PAPER и обнаруженные ошибки.</div></div><span class="pill wait" id="automationTaskState">Проверяем фоновые задачи</span></div>
+<div class="discovery-progress" id="discoveryProgress" hidden aria-live="polite">
+  <div class="discovery-progress-head"><strong id="discoveryProgressTitle">Подготовка каталога Finam</strong><span id="discoveryProgressPercent">—</span></div>
+  <div class="discovery-progress-track"><span id="discoveryProgressBar"></span></div>
+  <div class="discovery-progress-detail" id="discoveryProgressDetail">Ожидаем данные о ходе обработки.</div>
+</div>
 <div class="activity-timeline" id="activityTimeline" aria-live="polite">
   <div class="timeline-row"><span class="timeline-mark">◷</span><strong>Подключение к Finam и проверка подсистем</strong><span class="timeline-status wait">Ожидание</span><span class="timeline-detail">Получаем текущие статусы…</span></div>
 </div>
@@ -779,6 +791,42 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       target.appendChild(card);
     }
   }
+  function renderDiscoveryProgress(data) {
+    const panel=$("discoveryProgress");
+    const discovery=data.contract_discovery_progress||{};
+    const enrichment=discovery.metadata_enrichment||{};
+    const pagination=discovery.catalog_pagination||{};
+    const total=Number(enrichment.total_candidates||0);
+    const processed=Number(enrichment.processed_candidates||0);
+    const pct=Number.isFinite(Number(enrichment.progress_pct))
+      ?Math.max(0,Math.min(100,Number(enrichment.progress_pct))):0;
+    const pages=Number(pagination.pages_scanned||0);
+    const pageLimit=Number(pagination.page_limit||0);
+    const assets=Number(pagination.asset_count||0);
+    const status=String(discovery.status||"");
+    const hasProgress=total>0||pages>0||status==="REFRESH_IN_PROGRESS";
+    if(!hasProgress){panel.hidden=true;return;}
+    panel.hidden=false;
+    const title=$("discoveryProgressTitle"), percent=$("discoveryProgressPercent");
+    const bar=$("discoveryProgressBar"), detail=$("discoveryProgressDetail");
+    if(total>0){
+      title.textContent=processed>=total?"Обработка спецификаций завершена":"Проверка спецификаций контрактов Finam";
+      percent.textContent=pct.toFixed(0)+"%"; bar.style.width=pct+"%";
+      detail.textContent="Обработано контрактов: "+processed+" / "+total+
+        " · осталось: "+Math.max(0,total-processed)+
+        (pages>0?" · страниц каталога: "+pages+(pageLimit>0?"/"+pageLimit:""):"");
+    }else if(pages>0){
+      title.textContent="Загрузка каталога контрактов Finam";
+      percent.textContent=pageLimit>0?Math.min(100,pages/pageLimit*100).toFixed(0)+"%":"Выполняется";
+      bar.style.width=(pageLimit>0?Math.min(100,pages/pageLimit*100):0)+"%";
+      detail.textContent="Просмотрено страниц: "+pages+(pageLimit>0?" / "+pageLimit:"")+" · найдено активов: "+assets;
+    }else{
+      title.textContent="Подготовка каталога контрактов Finam";
+      percent.textContent="Выполняется"; bar.style.width="0%";
+      detail.textContent="Finam выполняет запросы каталога и подготавливает список контрактов.";
+    }
+  }
+
   function renderCurrentActivity(data) {
     const automation=data.automation||{}, paper=data.paper||{}, auto=paper.auto_start||{};
     const finam=data.finam||{}, market=data.market_data||{}, journal=data.diagnostic_journal||{};
@@ -1052,6 +1100,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   }
 
   function render(data) {
+    renderDiscoveryProgress(data);
     const finam = data.finam || {};
     const market = data.market_data || {};
     const contracts = data.contracts || {};
