@@ -93,7 +93,7 @@
       "SIH7@RTSX",
       "CRH7@RTSX"
     ],
-    "diagnostics_storage_path": "",
+    "diagnostics_storage_path": "logs/futures/volume_diagnostics.sqlite3",
     "research_journal_path": "logs/futures/research.sqlite3",
     "research_journal_queue_capacity": 20000,
     "research_journal_batch_size": 250,
