@@ -120,18 +120,37 @@ def test_research_journal_aggregates_rejected_events_without_raw_payload(tmp_pat
             "bid_levels": [[100, number + 1]],
             "access_token": "must-not-be-stored",
             "_processing_latency_ms": 2.5, "_exchange_event_age_sec": 1.7,
+            "_diagnostic_rejection_reason": "STALE_EXCHANGE_TIMESTAMP",
         }, "REJECTED_STALE_EXCHANGE_TIMESTAMP")
+    for number in range(2):
+        journal.record_market_event({
+            "event_type": "ORDER_BOOK", "symbol": "RIH7@RTSX",
+            "timestamp": "2026-12-16T07:00:00Z",
+            "bid_levels": [[100, number + 1]],
+            "_diagnostic_rejection_reason": "MALFORMED_EVENT:access_token=must-not-be-stored",
+        }, "REJECTED_RESEARCH_VALIDATION")
     status = journal.close(timeout_sec=5)
-    assert status["counts"]["market_events_nonaccepted"] == 10
+    assert status["counts"]["market_events_nonaccepted"] == 12
     assert status["event_processing_ms"]["p50"] == 2.5
     with sqlite3.connect(journal._shard_path(1)) as connection:
         rows = connection.execute(
             "SELECT symbol,event_type,outcome,payload_json FROM market_events"
         ).fetchall()
-    assert sum(json.loads(row[3])["sample_count"] for row in rows) == 10
-    assert all(row[:3] == (
-        "RIH7@RTSX", "ORDER_BOOK", "REJECTED_STALE_EXCHANGE_TIMESTAMP"
-    ) for row in rows)
+    assert sum(json.loads(row[3])["sample_count"] for row in rows) == 12
+    payloads = [json.loads(row[3]) for row in rows]
+    assert len(rows) == 2
+    stale_payload = next(
+        payload for row, payload in zip(rows, payloads)
+        if row[2] == "REJECTED_STALE_EXCHANGE_TIMESTAMP"
+    )
+    malformed_payload = next(
+        payload for row, payload in zip(rows, payloads)
+        if row[2] == "REJECTED_RESEARCH_VALIDATION"
+    )
+    assert stale_payload["sample_count"] == 10
+    assert stale_payload["rejection_reason_counts"] == {"STALE_EXCHANGE_TIMESTAMP": 10}
+    assert malformed_payload["sample_count"] == 2
+    assert malformed_payload["rejection_reason_counts"] == {"MALFORMED_EVENT": 2}
     assert all("bid_levels" not in row[3] for row in rows)
     assert all("access_token" not in row[3] and "must-not-be-stored" not in row[3] for row in rows)
     assert all(json.loads(row[3])["raw_event_payload_stored"] is False for row in rows)
