@@ -519,7 +519,7 @@ def test_symbol_feed_health_is_independent_and_requires_both_streams():
 def test_symbol_feed_health_advances_only_for_successfully_processed_symbol():
     received = []
     manager = FuturesMarketDataManager(FakeBroker(), received.append)
-    manager.symbols = ("RIH7@RTSX", "SiH7@RTSX")
+    manager.symbols = ("RIH7@RTSX", "SIH7@RTSX")
     manager._symbol_event_monotonic = {
         "RIH7@RTSX": {"order_book": None, "trades": None},
         "SIH7@RTSX": {"order_book": None, "trades": None},

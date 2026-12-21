@@ -457,6 +457,15 @@ class FuturesFeedVolumeDiagnostics:
                     if (timestamp := ingress_time(item)) is not None
                 ]
                 candidate_times = [timestamp for _, timestamp in (*book_timed, *trade_timed)]
+                candidate_alignment_gap = None
+                if book_timed and trade_timed:
+                    book_candidate_times = [timestamp for _, timestamp in book_timed]
+                    trade_candidate_times = [timestamp for _, timestamp in trade_timed]
+                    candidate_alignment_gap = max(
+                        0.0,
+                        max(min(book_candidate_times), min(trade_candidate_times)).timestamp()
+                        - min(max(book_candidate_times), max(trade_candidate_times)).timestamp(),
+                    )
                 selection_end = max(candidate_times) if candidate_times else None
                 selection_start = (
                     selection_end - timedelta(seconds=self.MAX_CAPTURE_WINDOW_SECONDS)
@@ -534,6 +543,10 @@ class FuturesFeedVolumeDiagnostics:
                     review_status = "MISSING_SOCKET_INGRESS_TIMESTAMP"
                 elif min(len(book_candidate_samples), len(trade_candidate_samples)) < 5:
                     review_status = "INSUFFICIENT_OBSERVATIONS"
+                elif candidate_alignment_gap is None:
+                    review_status = "CAPTURE_WINDOWS_NOT_ALIGNED"
+                elif candidate_alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS:
+                    review_status = "CAPTURE_WINDOWS_NOT_ALIGNED"
                 elif min(len(book_samples), len(trade_samples)) < 5:
                     review_status = (
                         "CAPTURE_WINDOW_TOO_WIDE"
@@ -575,19 +588,29 @@ class FuturesFeedVolumeDiagnostics:
                     "trade_samples": trade_samples,
                     "capture_alignment": {
                         "status": "ALIGNED" if aligned and review_status != "CAPTURE_WINDOW_TOO_WIDE" else (
-                            "NOT_ALIGNED" if alignment_gap is not None and alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS
+                            "NOT_ALIGNED" if (
+                                review_status == "CAPTURE_WINDOWS_NOT_ALIGNED"
+                                or (candidate_alignment_gap is not None and candidate_alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS)
+                            )
                             else "WINDOW_TOO_WIDE" if (
                                 review_status == "CAPTURE_WINDOW_TOO_WIDE"
                                 or (capture_span is not None and capture_span > self.MAX_CAPTURE_WINDOW_SECONDS)
                             )
                             else "UNKNOWN"
                         ),
-                        "capture_window_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
-                        "nearest_observation_gap_seconds": round(alignment_gap, 3) if alignment_gap is not None else None,
+                        "capture_window_gap_seconds": round(
+                            alignment_gap if alignment_gap is not None else candidate_alignment_gap, 3
+                        ) if alignment_gap is not None or candidate_alignment_gap is not None else None,
+                        "nearest_observation_gap_seconds": round(
+                            alignment_gap if alignment_gap is not None else candidate_alignment_gap, 3
+                        ) if alignment_gap is not None or candidate_alignment_gap is not None else None,
                         "maximum_allowed_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                         "combined_capture_window_seconds": round(capture_span, 3) if capture_span is not None else None,
                         "candidate_combined_capture_window_seconds": (
                             round(candidate_capture_span, 3) if candidate_capture_span is not None else None
+                        ),
+                        "candidate_feed_interval_gap_seconds": (
+                            round(candidate_alignment_gap, 3) if candidate_alignment_gap is not None else None
                         ),
                         "selected_window_start_utc": (
                             selection_start.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
