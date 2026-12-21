@@ -2032,3 +2032,94 @@ def test_account_aggregates_interleaved_fills_across_contracts_after_restart(tmp
     assert restarted.get_position(si.symbol) is None
     assert restarted.get_position(ri.symbol) is None
     assert restarted.audit_ledger().consistent
+
+def test_portfolio_snapshot_keeps_account_and_positions_before_concurrent_close(tmp_path, monkeypatch):
+    path = tmp_path / "portfolio-snapshot.sqlite"
+    reader = FuturesPaperStateStore(path)
+    writer = FuturesPaperStateStore(path)
+    apply(reader, fill_id="snapshot-concurrent-open", side="BUY", quantity=1,
+          price="100", fee="1")
+    start = datetime.now(timezone.utc) - timedelta(minutes=1)
+    end = datetime.now(timezone.utc) + timedelta(minutes=1)
+    interleaving = {"triggered": False}
+
+    def commit_close():
+        apply(writer, fill_id="snapshot-concurrent-close", side="SELL",
+              quantity=1, price="105", fee="1")
+        interleaving["triggered"] = True
+
+    original_connect = reader._connect
+    monkeypatch.setattr(
+        reader,
+        "_connect",
+        lambda: _InterleavingConnection(
+            original_connect(), "FROM account", commit_close,
+        ),
+    )
+
+    snapshot = reader.read_portfolio_snapshot(
+        session_start=start,
+        session_end=end,
+    )
+    assert interleaving["triggered"] is True
+    # Account and positions must describe the same pre-close SQLite snapshot.
+    assert snapshot.realized_pnl == Decimal("0")
+    assert snapshot.fees_total == Decimal("1")
+    assert len(snapshot.positions) == 1
+    assert snapshot.positions[0].quantity == 1
+    assert snapshot.session_risk_stats.realized_pnl == Decimal("0")
+    assert snapshot.session_risk_stats.completed_trades == 0
+
+    current = writer.read_portfolio_snapshot()
+    assert current.realized_pnl == Decimal("3")
+    assert current.fees_total == Decimal("2")
+    assert current.positions == ()
+
+
+def test_export_state_keeps_account_positions_and_orders_in_one_snapshot(tmp_path, monkeypatch):
+    path = tmp_path / "export-snapshot.sqlite"
+    reader = FuturesPaperStateStore(path)
+    writer = FuturesPaperStateStore(path)
+    apply(reader, fill_id="export-concurrent-open", side="BUY", quantity=1,
+          price="100", fee="1", order_id="export-open-order")
+    interleaving = {"triggered": False}
+
+    def commit_close():
+        apply(writer, fill_id="export-concurrent-close", side="SELL",
+              quantity=1, price="105", fee="1", order_id="export-close-order")
+        interleaving["triggered"] = True
+
+    original_connect = reader._connect
+    monkeypatch.setattr(
+        reader,
+        "_connect",
+        lambda: _InterleavingConnection(
+            original_connect(), "FROM account", commit_close,
+        ),
+    )
+
+    exported = reader.export_state()
+    assert interleaving["triggered"] is True
+    # The export must not mix the pre-close account with post-close positions/orders.
+    assert exported["totals"] == {
+        "realized_pnl": "0",
+        "fees_total": "1",
+        "margin_reserved": "12000",
+    }
+    assert len(exported["positions"]) == 1
+    assert exported["positions"][0]["quantity"] == 1
+    assert [order["order_id"] for order in exported["orders"]] == [
+        "export-open-order",
+    ]
+
+    current = writer.export_state()
+    assert current["totals"] == {
+        "realized_pnl": "3",
+        "fees_total": "2",
+        "margin_reserved": "0",
+    }
+    assert current["positions"] == []
+    assert {order["order_id"] for order in current["orders"]} == {
+        "export-open-order", "export-close-order",
+    }
+
