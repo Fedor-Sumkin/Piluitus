@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   audit-diagnostic-snapshot:
+    if: hashFiles('test-logs/futures*.log', 'test-logs/diagnostics*.jsonl', 'test-logs/research*.sqlite3', 'test-logs/volume_diagnostics.sqlite3') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
