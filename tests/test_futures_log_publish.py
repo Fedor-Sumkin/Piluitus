@@ -183,3 +183,60 @@ def test_log_snapshot_holds_operational_handler_lock_during_read(tmp_path, monke
     assert handler.lock_held is False
     assert len(snapshots) == 1
     assert snapshots[0][1] == b"latest complete line\n"
+
+
+
+def test_unrelated_unstaged_changes_do_not_block_log_publish(tmp_path, monkeypatch):
+    import monitoring.futures_log_publish as module
+
+    calls = []
+
+    def fake_git(root, *arguments, timeout=30):
+        calls.append(arguments)
+        if arguments == ("diff", "--cached", "--name-only"):
+            return ""
+        if arguments == (
+            "status", "--porcelain", "--untracked-files=normal", "--", "test-logs"
+        ):
+            return ""
+        raise AssertionError(f"unexpected git command: {arguments}")
+
+    monkeypatch.setattr(module, "_git", fake_git)
+
+    # Deletions or edits elsewhere in the working tree are intentionally ignored.
+    module._validate_publish_worktree(tmp_path)
+
+    assert ("diff", "--cached", "--name-only") in calls
+    assert (
+        "status", "--porcelain", "--untracked-files=normal", "--", "test-logs"
+    ) in calls
+
+
+def test_log_publish_refuses_pre_staged_user_changes(tmp_path, monkeypatch):
+    import monitoring.futures_log_publish as module
+
+    def fake_git(root, *arguments, timeout=30):
+        if arguments == ("diff", "--cached", "--name-only"):
+            return "README.md"
+        raise AssertionError(f"unexpected git command: {arguments}")
+
+    monkeypatch.setattr(module, "_git", fake_git)
+    with pytest.raises(FuturesLogPublishError, match="GIT_INDEX_DIRTY"):
+        module._validate_publish_worktree(tmp_path)
+
+
+def test_log_publish_refuses_local_changes_inside_test_logs(tmp_path, monkeypatch):
+    import monitoring.futures_log_publish as module
+
+    def fake_git(root, *arguments, timeout=30):
+        if arguments == ("diff", "--cached", "--name-only"):
+            return ""
+        if arguments == (
+            "status", "--porcelain", "--untracked-files=normal", "--", "test-logs"
+        ):
+            return " D test-logs/operator-file.log"
+        raise AssertionError(f"unexpected git command: {arguments}")
+
+    monkeypatch.setattr(module, "_git", fake_git)
+    with pytest.raises(FuturesLogPublishError, match="GIT_DIAGNOSTIC_DIRECTORY_DIRTY"):
+        module._validate_publish_worktree(tmp_path)
