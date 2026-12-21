@@ -143,8 +143,14 @@ def test_integrated_daily_loss_limit_uses_configured_starting_equity(tmp_path):
 def test_integrated_daily_loss_guard_includes_open_position_losses(tmp_path):
     from dataclasses import replace
 
+    snapshot = make_snapshot(tmp_path)
+    marked_position = replace(
+        snapshot.positions[0],
+        net_unrealized_pnl=Decimal("-3100"),
+    )
     marked = replace(
-        make_snapshot(tmp_path),
+        snapshot,
+        positions=(marked_position,),
         net_unrealized_pnl=Decimal("-3100"),
     )
     result = evaluate(
