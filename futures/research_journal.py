@@ -284,7 +284,18 @@ class FuturesResearchJournal:
         if raw_reason not in (None, ""):
             # Persist a stable, bounded reason code only. Never copy exception
             # text, IDs, provider payloads, paths, or credentials into Research.
-            reason = str(raw_reason).strip().split(":", 1)[0].upper()[:96]
+            parts = [
+                part.strip().upper()
+                for part in str(raw_reason).strip().split(":")
+                if part.strip()
+            ]
+            reason = parts[0][:64] if parts else ""
+            # Preserve compact, stable provider/validator sub-reasons; discard
+            # exception descriptions and arbitrary details after MALFORMED_EVENT.
+            if reason == "INVALID_PROVIDER_BOOK" and len(parts) > 1:
+                subreason = re.sub(r"[^A-Z0-9_]", "_", parts[1])[:48].strip("_")
+                if subreason:
+                    reason = f"{reason}:{subreason}"
             if reason:
                 features["rejection_reason"] = reason
         return features
