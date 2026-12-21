@@ -535,3 +535,22 @@ def test_readiness_diagnostics_separate_recoverable_feed_blocks_from_verificatio
     assert categories["VERIFIED_FEE_SCHEDULE_MISSING"] == "CONFIRMATION_REQUIRED"
     assert categories["BOOK_QUANTITY_UNITS_UNVERIFIED"] == "CONFIRMATION_REQUIRED"
     assert categories["SESSION_CALENDAR_UNVERIFIED"] == "CONFIRMATION_REQUIRED"
+
+
+
+def test_readiness_diagnostics_preserve_next_verified_session_open():
+    rows = [{
+        "symbol": "SI-3.27@RTSX",
+        "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
+        "readiness_reasons": [],
+        "session_status": "CLOSED",
+        "session_reason": "OUTSIDE_VERIFIED_SESSION",
+        "session_next_open_at": "2026-12-22T10:00:00+03:00",
+    }]
+
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
+
+    assert result["contracts"][0]["session_status"] == "CLOSED"
+    assert result["contracts"][0]["session_next_open_at"] == "2026-12-22T10:00:00+03:00"

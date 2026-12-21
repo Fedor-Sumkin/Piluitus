@@ -347,6 +347,7 @@ def build_futures_paper_readiness(
             "exchange_date": raw.get("exchange_date"),
             "session_status": raw.get("session_status"),
             "session_reason": raw.get("session_reason"),
+            "session_next_open_at": raw.get("session_next_open_at"),
             "reasons": list(dict.fromkeys(row_reasons)),
         })
 
