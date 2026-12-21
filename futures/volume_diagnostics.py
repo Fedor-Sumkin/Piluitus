@@ -87,7 +87,7 @@ class FuturesFeedVolumeDiagnostics:
             self._db.execute(
                 "INSERT INTO volume_diagnostics(symbol,event_type,payload,updated_at) VALUES(?,?,?,?) "
                 "ON CONFLICT(symbol,event_type) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
-                (row["symbol"], row["event_type"], json.dumps(payload, separators=(",", ":")), row["last_received_at_utc"]),
+                (row["symbol"], row["event_type"], json.dumps(payload, separators=(",", ":")), row.get("last_processing_at_utc") or datetime.now(timezone.utc).isoformat()),
             )
             self._db.execute(
                 "DELETE FROM volume_diagnostics WHERE (symbol,event_type) NOT IN "
@@ -98,6 +98,19 @@ class FuturesFeedVolumeDiagnostics:
             self._storage_error = None
         except sqlite3.Error as exc:
             self._storage_error = type(exc).__name__
+
+    @staticmethod
+    def _normalize_ingress_timestamp(value: Any) -> str | None:
+        """Normalize a timezone-aware socket-ingress timestamp; never substitute processing time."""
+        if value in (None, ""):
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
     @staticmethod
     def _number(value: Any) -> Decimal | None:
@@ -215,11 +228,29 @@ class FuturesFeedVolumeDiagnostics:
                 "events_with_trade_id": 0,
                 "first_received_at_utc": None,
                 "last_received_at_utc": None,
+                "events_with_ingress_timestamp": 0,
+                "events_without_ingress_timestamp": 0,
+                "quantity_samples_with_ingress_timestamp": 0,
+                "quantity_samples_without_ingress_timestamp": 0,
+                "last_processing_at_utc": None,
             })
             row.setdefault("events_with_provider_timestamp", 0)
             row.setdefault("events_with_provider_sequence", 0)
             row.setdefault("events_with_trade_id", 0)
-            received_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            row.setdefault("events_with_ingress_timestamp", 0)
+            row.setdefault("events_without_ingress_timestamp", 0)
+            row.setdefault("quantity_samples_with_ingress_timestamp", 0)
+            row.setdefault("quantity_samples_without_ingress_timestamp", 0)
+            processing_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            ingress_at = self._normalize_ingress_timestamp(event.get("received_at_utc") or event.get("_received_at_utc"))
+            row["last_processing_at_utc"] = processing_at
+            if ingress_at is None:
+                row["events_without_ingress_timestamp"] += 1
+            else:
+                row["events_with_ingress_timestamp"] += 1
+                if row["first_received_at_utc"] is None:
+                    row["first_received_at_utc"] = ingress_at
+                row["last_received_at_utc"] = ingress_at
             row["events_with_provider_timestamp"] += int(provider_context["provider_timestamp"] is not None)
             row["events_with_provider_sequence"] += int(provider_context["provider_sequence"] is not None)
             row["events_with_trade_id"] += int(provider_context["trade_id"] is not None)
@@ -239,10 +270,16 @@ class FuturesFeedVolumeDiagnostics:
                 if current_max is None or number > current_max:
                     row["max_raw_quantity"] = number
                 row["samples"].append(str(number))
+                if ingress_at is None:
+                    row["quantity_samples_without_ingress_timestamp"] += 1
+                else:
+                    row["quantity_samples_with_ingress_timestamp"] += 1
                 row["sample_details"].append({
                     **observation,
                     **provider_context,
-                    "received_at_utc": received_at,
+                    "received_at_utc": ingress_at,
+                    "processing_at_utc": processing_at,
+                    "ingress_timestamp_available": ingress_at is not None,
                     "source": str(event.get("source") or "UNKNOWN"),
                 })
             self._persist_row(row)
@@ -285,6 +322,10 @@ class FuturesFeedVolumeDiagnostics:
             "events_without_quantity": sum(row["events_without_quantity"] for row in candidates),
             "first_received_at_utc": min(first_times) if first_times else None,
             "last_received_at_utc": max(last_times) if last_times else None,
+            "events_with_ingress_timestamp": sum(row.get("events_with_ingress_timestamp", 0) for row in candidates),
+            "events_without_ingress_timestamp": sum(row.get("events_without_ingress_timestamp", 0) for row in candidates),
+            "quantity_samples_with_ingress_timestamp": sum(row.get("quantity_samples_with_ingress_timestamp", 0) for row in candidates),
+            "quantity_samples_without_ingress_timestamp": sum(row.get("quantity_samples_without_ingress_timestamp", 0) for row in candidates),
         }
 
     def diagnostics(self) -> dict[str, Any]:
@@ -310,6 +351,11 @@ class FuturesFeedVolumeDiagnostics:
                     "events_with_provider_timestamp": row.get("events_with_provider_timestamp", 0),
                     "events_with_provider_sequence": row.get("events_with_provider_sequence", 0),
                     "events_with_trade_id": row.get("events_with_trade_id", 0),
+                    "events_with_ingress_timestamp": row.get("events_with_ingress_timestamp", 0),
+                    "events_without_ingress_timestamp": row.get("events_without_ingress_timestamp", 0),
+                    "quantity_samples_with_ingress_timestamp": row.get("quantity_samples_with_ingress_timestamp", 0),
+                    "quantity_samples_without_ingress_timestamp": row.get("quantity_samples_without_ingress_timestamp", 0),
+                    "last_processing_at_utc": row.get("last_processing_at_utc"),
                     "first_received_at_utc": row["first_received_at_utc"],
                     "last_received_at_utc": row["last_received_at_utc"],
                 })
@@ -342,6 +388,13 @@ class FuturesFeedVolumeDiagnostics:
                     review_status = "WAITING_FOR_BOTH_FEEDS"
                 elif min(book["quantity_count"], trade["quantity_count"]) < 5:
                     review_status = "INSUFFICIENT_OBSERVATIONS"
+                elif (
+                    book.get("quantity_samples_without_ingress_timestamp", 0)
+                    or trade.get("quantity_samples_without_ingress_timestamp", 0)
+                    or book.get("quantity_samples_with_ingress_timestamp", 0) < 5
+                    or trade.get("quantity_samples_with_ingress_timestamp", 0) < 5
+                ):
+                    review_status = "MISSING_SOCKET_INGRESS_TIMESTAMP"
                 elif alignment_gap is None or alignment_gap > self.MAX_FEED_ALIGNMENT_GAP_SECONDS:
                     review_status = "CAPTURE_WINDOWS_NOT_ALIGNED"
                 elif capture_span is None or capture_span > self.MAX_CAPTURE_WINDOW_SECONDS:
@@ -374,13 +427,15 @@ class FuturesFeedVolumeDiagnostics:
                         "maximum_allowed_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                         "combined_capture_window_seconds": round(capture_span, 3) if capture_span is not None else None,
                         "maximum_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
-                        "uses_local_receive_timestamps": True,
+                        "uses_socket_ingress_timestamps": True,
+                        "processing_timestamps_are_not_used_for_alignment": True,
                     },
                     "unit_assignment": "UNVERIFIED",
                     "automatic_unit_inference": False,
                     "blockers": (
                         ["BOTH_FEED_TYPES_REQUIRED"] if missing else
                         ["AT_LEAST_5_VALID_SAMPLES_PER_FEED_REQUIRED"] if review_status == "INSUFFICIENT_OBSERVATIONS" else
+                        ["SOCKET_INGRESS_TIMESTAMP_REQUIRED_FOR_EVERY_QUANTITY_SAMPLE"] if review_status == "MISSING_SOCKET_INGRESS_TIMESTAMP" else
                         ["FEED_OBSERVATIONS_MUST_BE_WITHIN_5_SECONDS"] if review_status == "CAPTURE_WINDOWS_NOT_ALIGNED" else
                         ["CAPTURE_WINDOW_MUST_NOT_EXCEED_60_SECONDS"] if review_status == "CAPTURE_WINDOW_TOO_WIDE" else
                         ["MANUAL_CONTROLLED_RECONCILIATION_REQUIRED"]
@@ -392,12 +447,13 @@ class FuturesFeedVolumeDiagnostics:
                     "minimum_samples_per_feed_for_manual_review": 5,
                     "maximum_capture_window_gap_seconds": self.MAX_FEED_ALIGNMENT_GAP_SECONDS,
                     "maximum_combined_capture_window_seconds": self.MAX_CAPTURE_WINDOW_SECONDS,
-                    "timestamps_are_receive_times_not_exchange_event_times": True,
+                    "timestamps_are_socket_ingress_receive_times_not_processing_times_or_exchange_event_times": True,
+                    "every_quantity_sample_requires_ingress_timestamp": True,
                     "raw_ranges_are_not_proof_of_equivalent_units": True,
                     "automatic_unit_inference": False,
                 },
                 "reconciliation": reconciliation,
-                "timestamp_semantics": "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
+                "timestamp_semantics": "SOCKET_INGRESS_RECEIVE_TIME_UTC_NOT_PROCESSING_TIME_OR_EXCHANGE_EVENT_TIME",
                 "feeds_into_research_or_paper": False,
                 "history_limit_per_contract_event_type": self._history_limit,
                 "storage": {

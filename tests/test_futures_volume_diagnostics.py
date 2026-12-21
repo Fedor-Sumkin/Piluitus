@@ -51,7 +51,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertFalse(result["feeds_into_research_or_paper"])
         self.assertEqual(
             result["timestamp_semantics"],
-            "LOCAL_RECEIVE_TIME_UTC_NOT_EXCHANGE_EVENT_TIME",
+            "SOCKET_INGRESS_RECEIVE_TIME_UTC_NOT_PROCESSING_TIME_OR_EXCHANGE_EVENT_TIME",
         )
         self.assertTrue(book["first_received_at_utc"].endswith("Z"))
         self.assertTrue(book["last_received_at_utc"].endswith("Z"))
@@ -62,7 +62,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         for size in (1, 2, 3, "NaN", -1, None):
             diagnostics.record({
                 "event_type": "INSTRUMENT_TRADE",
-                "ticker": "RIH7@RTSX",
+                "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
                 "size": size,
             })
         row = diagnostics.diagnostics()["contracts_event_types"][0]
@@ -76,7 +76,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             path = str(Path(tmp) / "nested" / "volume.sqlite3")
             first = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
             self.addCleanup(first.close)
-            first.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "7"})
+            first.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "size": "7"})
             first.close()
             second = FuturesFeedVolumeDiagnostics(storage_path=path, history_limit=2)
             self.addCleanup(second.close)
@@ -86,7 +86,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
             self.assertEqual(row["sample_details"][0]["quantity"], "7")
             self.assertEqual(row["event_count"], 1)
             self.assertEqual(second.diagnostics()["storage"]["status"], "OK")
-            second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": "8"})
+            second.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "size": "8"})
             restored = second.diagnostics()["contracts_event_types"][0]
             self.assertEqual(restored["min_raw_quantity"], "7")
             self.assertEqual(restored["max_raw_quantity"], "8")
@@ -101,7 +101,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
     def test_reconciliation_requires_both_feeds_and_never_assigns_units(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         diagnostics.record({
-            "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+            "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
             "bid_levels": [[100, 2]], "ask_levels": [[101, 3]],
         })
         result = diagnostics.diagnostics()
@@ -115,7 +115,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         for size in (1, 2, 3, 4, 5):
             diagnostics.record({
-                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
                 "bid_levels": [[100, size]],
             })
         for event_type, sizes in (
@@ -124,7 +124,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         ):
             for size in sizes:
                 diagnostics.record({
-                    "event_type": event_type, "ticker": "RIH7@RTSX",
+                    "event_type": event_type, "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
                     "size": size,
                 })
 
@@ -143,11 +143,11 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         for size in (1, 2, 3, 4, 5):
             diagnostics.record({
-                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
                 "bid_levels": [[100, size]],
             })
             diagnostics.record({
-                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z",
                 "size": size,
             })
         report = diagnostics.diagnostics()["reconciliation"][0]
@@ -162,9 +162,9 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
     def test_reconciliation_blocks_non_aligned_feed_observations(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         for size in (1, 2, 3, 4, 5):
-            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "bid_levels": [[100, size]]})
+            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "bid_levels": [[100, size]]})
         for size in (1, 2, 3, 4, 5):
-            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": size})
+            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "size": size})
         with diagnostics._lock:
             row = diagnostics._rows[("RIH7@RTSX", "INSTRUMENT_TRADE")]
             for item in row["sample_details"]:
@@ -178,7 +178,7 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
 
     def test_unknown_event_or_symbol_is_ignored(self):
         diagnostics = FuturesFeedVolumeDiagnostics()
-        diagnostics.record({"event_type": "QUOTE", "ticker": "RIH7@RTSX", "size": 2})
+        diagnostics.record({"event_type": "QUOTE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "size": 2})
         diagnostics.record({"event_type": "INSTRUMENT_TRADE", "size": 2})
         self.assertEqual(diagnostics.diagnostics()["contracts_event_types"], [])
 
@@ -186,8 +186,8 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
     def test_reconciliation_blocks_overly_wide_capture_windows_even_when_samples_overlap(self):
         diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
         for size in (1, 2, 3, 4, 5):
-            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "bid_levels": [[100, size]]})
-            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "size": size})
+            diagnostics.record({"event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "bid_levels": [[100, size]]})
+            diagnostics.record({"event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX", "received_at_utc": "2026-12-17T10:00:00.000Z", "size": size})
         with diagnostics._lock:
             book = diagnostics._rows[("RIH7@RTSX", "ORDER_BOOK")]
             trade = diagnostics._rows[("RIH7@RTSX", "INSTRUMENT_TRADE")]
@@ -204,6 +204,27 @@ class FuturesFeedVolumeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["blockers"], ["CAPTURE_WINDOW_MUST_NOT_EXCEED_60_SECONDS"])
         self.assertEqual(report["unit_assignment"], "UNVERIFIED")
         self.assertFalse(report["automatic_unit_inference"])
+
+    def test_reconciliation_blocks_samples_without_socket_ingress_timestamps(self):
+        diagnostics = FuturesFeedVolumeDiagnostics(history_limit=10)
+        for size in (1, 2, 3, 4, 5):
+            diagnostics.record({
+                "event_type": "ORDER_BOOK", "ticker": "RIH7@RTSX",
+                "bid_levels": [[100, size]], "received_at_utc": "2026-12-17T10:00:00.000Z",
+            })
+            diagnostics.record({
+                "event_type": "INSTRUMENT_TRADE", "ticker": "RIH7@RTSX",
+                "size": size,
+            })
+        report = diagnostics.diagnostics()["reconciliation"][0]
+        self.assertEqual(report["status"], "MISSING_SOCKET_INGRESS_TIMESTAMP")
+        self.assertEqual(
+            report["blockers"],
+            ["SOCKET_INGRESS_TIMESTAMP_REQUIRED_FOR_EVERY_QUANTITY_SAMPLE"],
+        )
+        self.assertIsNone(report["trade_samples"][0]["received_at_utc"])
+        self.assertIsNotNone(report["trade_samples"][0]["processing_at_utc"])
+        self.assertEqual(report["trade_quantity_count"], 5)
 
 
 if __name__ == "__main__":
