@@ -186,6 +186,58 @@ def mark_to_market_portfolio(
     )
 
 
+def _validate_risk_snapshot(snapshot: FuturesPortfolioSnapshot) -> None:
+    """Reject malformed or internally inconsistent snapshots before risk decisions."""
+    if not isinstance(snapshot, FuturesPortfolioSnapshot):
+        raise FuturesPortfolioRiskError("a valid portfolio risk snapshot is required")
+    if not isinstance(snapshot.positions, tuple):
+        raise FuturesPortfolioRiskError("portfolio positions must be an immutable tuple")
+    signed_fields = ("realized_pnl", "gross_unrealized_pnl", "net_unrealized_pnl", "equity", "available_equity")
+    values: dict[str, Decimal] = {}
+    for field in signed_fields:
+        values[field] = _signed_decimal(getattr(snapshot, field), field)
+    for field in ("fees_paid", "margin_reserved"):
+        values[field] = _decimal(getattr(snapshot, field), field)
+    gross_total = Decimal(0)
+    net_total = Decimal(0)
+    margin_total = Decimal(0)
+    for index, position in enumerate(snapshot.positions):
+        if not isinstance(position, FuturesPositionMark):
+            raise FuturesPortfolioRiskError(f"positions[{index}] is not a valid position mark")
+        if not isinstance(position.symbol, str) or not position.symbol.strip():
+            raise FuturesPortfolioRiskError(f"positions[{index}].symbol is required")
+        if position.side not in {"BUY", "SELL"}:
+            raise FuturesPortfolioRiskError(f"positions[{index}].side is invalid")
+        if isinstance(position.quantity, bool) or not isinstance(position.quantity, int) or position.quantity <= 0:
+            raise FuturesPortfolioRiskError(f"positions[{index}].quantity must be a positive integer")
+        _decimal(position.mark_price, f"positions[{index}].mark_price", positive=True)
+        gross = _signed_decimal(position.gross_unrealized_pnl, f"positions[{index}].gross_unrealized_pnl")
+        net = _signed_decimal(position.net_unrealized_pnl, f"positions[{index}].net_unrealized_pnl")
+        margin = _decimal(position.margin_reserved, f"positions[{index}].margin_reserved")
+        _decimal(position.estimated_exit_fee, f"positions[{index}].estimated_exit_fee")
+        gross_total += gross
+        net_total += net
+        margin_total += margin
+    if gross_total != values["gross_unrealized_pnl"]:
+        raise FuturesPortfolioRiskError("portfolio gross unrealized PnL does not match position marks")
+    if net_total != values["net_unrealized_pnl"]:
+        raise FuturesPortfolioRiskError("portfolio net unrealized PnL does not match position marks")
+    if margin_total != values["margin_reserved"]:
+        raise FuturesPortfolioRiskError("portfolio margin does not match position marks")
+    if values["available_equity"] != values["equity"] - values["margin_reserved"]:
+        raise FuturesPortfolioRiskError("portfolio available equity is inconsistent")
+    try:
+        utilization = Decimal(str(snapshot.margin_utilization))
+    except (InvalidOperation, TypeError, ValueError):
+        raise FuturesPortfolioRiskError("margin_utilization must be numeric") from None
+    if utilization.is_nan() or utilization < 0:
+        raise FuturesPortfolioRiskError("margin_utilization must be non-negative")
+    if values["equity"] > 0:
+        if not utilization.is_finite() or utilization != values["margin_reserved"] / values["equity"]:
+            raise FuturesPortfolioRiskError("portfolio margin utilization is inconsistent")
+    elif utilization != Decimal("Infinity"):
+        raise FuturesPortfolioRiskError("depleted portfolio must have infinite margin utilization")
+
 def evaluate_portfolio_risk(
     *,
     snapshot: FuturesPortfolioSnapshot,
@@ -194,6 +246,7 @@ def evaluate_portfolio_risk(
     policy: FuturesPortfolioRiskPolicy = FuturesPortfolioRiskPolicy(),
 ) -> FuturesPortfolioRiskDecision:
     """Evaluate portfolio-wide limits before any additional PAPER entry."""
+    _validate_risk_snapshot(snapshot)
     daily_pnl = _signed_decimal(daily_realized_pnl, "daily_realized_pnl")
     margin_pct = _decimal(policy.max_margin_utilization_pct, "max_margin_utilization_pct", positive=True)
     daily_pct = _decimal(policy.max_daily_loss_pct, "max_daily_loss_pct", positive=True)

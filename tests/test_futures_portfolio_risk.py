@@ -321,3 +321,30 @@ def test_mark_to_market_keeps_account_and_positions_from_one_snapshot(tmp_path, 
     assert marked.net_unrealized_pnl == Decimal("47")
     assert marked.equity == Decimal("100047")
     assert writer.get_position("SI-3.27@RTSX") is None
+
+def test_portfolio_risk_rejects_non_finite_or_inconsistent_snapshot_fields(tmp_path):
+    from dataclasses import replace
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    open_long(store)
+    marked = snapshot(store)
+    invalid_snapshots = (
+        replace(marked, fees_paid=Decimal("NaN")),
+        replace(marked, margin_reserved=Decimal("-1")),
+        replace(marked, available_equity=marked.available_equity + Decimal("1")),
+        replace(marked, gross_unrealized_pnl=marked.gross_unrealized_pnl + Decimal("1")),
+        replace(marked, margin_utilization=Decimal("NaN")),
+    )
+    for invalid in invalid_snapshots:
+        with pytest.raises(FuturesPortfolioRiskError):
+            evaluate_portfolio_risk(snapshot=invalid, daily_realized_pnl="0", consecutive_losses=0)
+
+
+def test_portfolio_risk_rejects_position_mark_that_disagrees_with_aggregate(tmp_path):
+    from dataclasses import replace
+    store = FuturesPaperStateStore(tmp_path / "paper.sqlite")
+    open_long(store)
+    marked = snapshot(store)
+    invalid_position = replace(marked.positions[0], margin_reserved=Decimal("1"))
+    invalid = replace(marked, positions=(invalid_position,))
+    with pytest.raises(FuturesPortfolioRiskError, match="margin does not match"):
+        evaluate_portfolio_risk(snapshot=invalid, daily_realized_pnl="0", consecutive_losses=0)
