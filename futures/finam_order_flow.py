@@ -422,12 +422,19 @@ class FinamOrderFlowShadow:
             receive_sequence > 0 and previous_receive_sequence > 0
             and receive_sequence <= previous_receive_sequence
         )
+        # A repeated provider trade ID is a duplicate delivery, not proof that
+        # the accepted tape is out of order. Reject only that print and preserve
+        # the valid rolling window used by Order Flow.
+        if trade.trade_id is not None and trade.trade_id in seen_ids:
+            self._rejected["duplicate_trade_id"] += 1
+            self._rejected["out_of_order_or_duplicate_trade"] += 1
+            return None
         if (
             receive_clock_regressed or duplicate_receive_clock or sequence_regressed
             or (last_event_time is not None and trade.event_time < last_event_time)
-            or (trade.trade_id is not None and trade.trade_id in seen_ids)
         ):
             recent_trades.clear()
+            self._rejected["out_of_order_trade"] += 1
             self._rejected["out_of_order_or_duplicate_trade"] += 1
             return None
         recent_trades.append(trade)

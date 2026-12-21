@@ -331,14 +331,23 @@ class FinamOrderFlowShadowTests(unittest.TestCase):
         self.assertIsNotNone(accepted)
         duplicate = {**first, "received_monotonic": 100.2}
         self.assertIsNone(self.shadow.ingest_trade(duplicate))
+        self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 1)
+        duplicate_snapshot = self.shadow.snapshot(
+            "SI-3.27@RTSX", now_monotonic=100.2
+        )
+        self.assertIsNotNone(duplicate_snapshot)
+        self.assertTrue(duplicate_snapshot.trade_data_fresh)
         delayed = {
             **first, "trade_id": "trade-2", "received_monotonic": 100.3,
             "timestamp": "2020-01-01T00:00:00Z",
         }
         self.assertIsNone(self.shadow.ingest_trade(delayed))
-        self.assertEqual(
-            self.shadow.diagnostics()["rejected"]["out_of_order_or_duplicate_trade"], 2
-        )
+        diagnostics = self.shadow.diagnostics()["rejected"]
+        self.assertEqual(diagnostics["duplicate_trade_id"], 1)
+        self.assertEqual(diagnostics["out_of_order_trade"], 1)
+        self.assertEqual(diagnostics["out_of_order_or_duplicate_trade"], 2)
+        # Duplicate delivery must not discard the accepted trade context;
+        # the subsequent genuinely delayed print still invalidates the tape.
         self.assertEqual(len(self.shadow._trades["SI-3.27@RTSX"]), 0)
         recovered = self.shadow.ingest_trade({
             **first, "trade_id": "trade-3", "received_monotonic": 100.4,
