@@ -3047,7 +3047,7 @@ def test_system_metrics_include_compact_paper_readiness_and_automation_state():
         "status": "BLOCKED",
         "enabled": True,
         "ready_contract_count": 0,
-        "total_contract_count": 2,
+        "contract_count": 2,
         "reasons": ["VERIFIED_FEE_SCHEDULE_MISSING"],
         "market_data_ready": False,
         "market_data_reasons": ["TRADES_NOT_FRESH"],
@@ -3092,6 +3092,7 @@ def test_system_metrics_include_compact_paper_readiness_and_automation_state():
     assert component == "FUTURES_RUNTIME"
     assert payload["paper_readiness"]["status"] == "BLOCKED"
     assert payload["paper_readiness"]["ready_contract_count"] == 0
+    assert payload["paper_readiness"]["total_contract_count"] == 2
     assert payload["paper_readiness"]["market_data_reasons"] == ["TRADES_NOT_FRESH"]
     assert {
         item["symbol"] for item in payload["paper_readiness"]["selected_contracts"]
