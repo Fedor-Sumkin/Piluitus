@@ -45,7 +45,7 @@ def test_provider_requests_only_fee_metadata_for_exact_rtsx_symbols():
     assert set(result["schedules"]) == {"SIH7@RTSX", "CRH7@RTSX"}
     assert calls and MOEX_FORTS_SECURITIES_URL in calls[0][0]
     assert "BUYSELLFEE" in calls[0][0]
-    assert "securities=SiH7%2CCRH7" in calls[0][0]
+    assert "securities=CRH7%2CSiH7" in calls[0][0]
     assert "MARKETDATA" not in calls[0][0].upper()
     si = result["schedules"]["SIH7@RTSX"]
     assert si.security_id == "SiH7"
