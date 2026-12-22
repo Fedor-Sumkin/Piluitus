@@ -56,6 +56,15 @@ The contract metadata catalog is refreshed automatically every six hours
 connected between refreshes; the exact contract session calendars are refreshed
 separately every five minutes.
 
+During initial discovery, exact configured strategy contracts are enriched
+before the remaining RTSX futures. Once their metadata and selected unit
+profiles are validated, the runtime can start read-only Finam market streams
+for those contracts while the rest of the catalog continues loading. This is
+only an early data-warm-up optimization: the temporary registry is explicitly
+marked incomplete, and `CONTRACT_CATALOG_INCOMPLETE` keeps PAPER blocked until
+the full catalog refresh finishes successfully. All per-contract fee, unit,
+session, book/trade freshness, ledger and strategy gates remain in force.
+
 ## Futures PAPER risk policy
 
 `FUTURES_PAPER.enabled` в текущем `config/settings.json` установлен в
@@ -198,7 +207,9 @@ numbers or another authoritative gap-detection field.
 read-only потоки `ORDER_BOOK` и `INSTRUMENT_TRADES` для выбранных
 подтверждённых торгуемых RTSX-контрактов (не более 15). Каталог/спецификации
 обновляются раз в 6 часов, расписания — раз в 5 минут; WebSocket и JWT
-переподключаются автоматически. Запросов к MOEX ISS или MOEX reference нет.
+переподключаются автоматически. MOEX ISS используется только для чтения
+биржевых тарифных полей выбранных контрактов; котировки, стакан и сделки
+по-прежнему поступают исключительно из Finam.
 
 `auto_start_paper` включён, но означает автоматическую проверку готовности,
 а не безусловный запуск. PAPER worker запускается только после проверки
