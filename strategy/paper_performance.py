@@ -873,6 +873,17 @@ class PaperPerformanceTracker:
             "by_session": self._group(rows, "session_id"),
             "by_moscow_exit_date": self._group_rows(rows, _moscow_exit_date),
             "session_stability": _session_stability(rows),
+            "by_signal_engine": self._group(rows, "signal_engine_version"),
+            "by_signal_decision": self._group(rows, "signal_decision"),
+            "by_signal_status": self._group(rows, "signal_status"),
+            "by_signal_block_reasons": self._group_rows(
+                rows,
+                lambda row: "|".join(sorted(
+                    str(reason)[:120]
+                    for reason in (row.get("signal_block_reasons") or [])
+                    if str(reason).strip()
+                )) or "NONE",
+            ),
             "by_llm_model_decision": self._group(rows, "llm_model_decision"),
             "by_llm_final_decision": self._group(rows, "llm_final_decision"),
             "by_confidence": self._group(rows, "llm_confidence_pct", _confidence_bucket),
@@ -948,6 +959,9 @@ class PaperPerformanceTracker:
         matched_details: list[dict[str, Any]] = []
         horizon_segments: dict[str, dict[str, list[Mapping[str, Any]]]] = {
             "by_side": defaultdict(list),
+            "by_signal_engine": defaultdict(list),
+            "by_signal_decision": defaultdict(list),
+            "by_signal_status": defaultdict(list),
             "by_model_decision": defaultdict(list),
             "by_final_decision": defaultdict(list),
             "by_confidence": defaultdict(list),
@@ -1001,8 +1015,14 @@ class PaperPerformanceTracker:
                         final_decision = _text(label.get("llm_final_decision"))
                         confidence = _confidence_bucket(label.get("llm_confidence"))
                         execution_status = _text(label.get("llm_execution_status"))
+                        signal_engine = _text(label.get("signal_engine_version"))
+                        signal_decision = _text(label.get("signal_decision"))
+                        signal_status = _text(label.get("signal_status"))
                         segment_prefix = f"{horizon}s|"
                         horizon_segments["by_side"][segment_prefix + side].append(label)
+                        horizon_segments["by_signal_engine"][segment_prefix + signal_engine].append(label)
+                        horizon_segments["by_signal_decision"][segment_prefix + signal_decision].append(label)
+                        horizon_segments["by_signal_status"][segment_prefix + signal_status].append(label)
                         horizon_segments["by_model_decision"][segment_prefix + model_decision].append(label)
                         horizon_segments["by_final_decision"][segment_prefix + final_decision].append(label)
                         horizon_segments["by_confidence"][segment_prefix + confidence].append(label)

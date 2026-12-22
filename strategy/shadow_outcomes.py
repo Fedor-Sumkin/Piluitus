@@ -527,6 +527,18 @@ class ShadowForwardTracker:
             "bbo_observation_span_sec": 0.0,
             "no_fresh_bbo_observations": 0,
             "last_bbo_unavailable_reason": None,
+            "signal_engine_version": str(shadow_result.get("signal_engine") or "UNAVAILABLE"),
+            "signal_decision": str(shadow_result.get("signal") or "UNAVAILABLE").strip().upper(),
+            "signal_status": str(shadow_result.get("signal_status") or "UNAVAILABLE").strip().upper(),
+            "signal_score": _number(shadow_result, "signal_score", math.nan),
+            "signal_block_reasons": [
+                str(reason)[:120]
+                for reason in (
+                    shadow_result.get("signal_block_reasons")
+                    if isinstance(shadow_result.get("signal_block_reasons"), (list, tuple))
+                    else []
+                )
+            ][:30],
             "llm_linked": False,
             "llm_attribution_state": "PENDING",
             "llm_not_called_reason": None,
@@ -664,6 +676,17 @@ class ShadowForwardTracker:
         return False
 
     @staticmethod
+    def _signal_label_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+        """Expose deterministic signal attribution without probability semantics."""
+        return {
+            "signal_engine_version": str(row.get("signal_engine_version") or "UNAVAILABLE"),
+            "signal_decision": str(row.get("signal_decision") or "UNAVAILABLE"),
+            "signal_status": str(row.get("signal_status") or "UNAVAILABLE"),
+            "signal_score": row.get("signal_score"),
+            "signal_block_reasons": list(row.get("signal_block_reasons") or []),
+        }
+
+    @staticmethod
     def _llm_label_fields(row: Mapping[str, Any]) -> dict[str, Any]:
         return {
             "llm_linked": bool(row.get("llm_linked", False)),
@@ -777,6 +800,7 @@ class ShadowForwardTracker:
                     )
                     label = {
                         "candidate_id": row["candidate_id"],
+                        **self._signal_label_fields(row),
                         **self._llm_label_fields(row),
                         **self._excursion_label_fields(row),
                         "ticker": symbol,
@@ -881,6 +905,7 @@ class ShadowForwardTracker:
                 elif elapsed > horizon + self.max_label_lag_sec:
                     label = {
                         "candidate_id": row["candidate_id"],
+                        **self._signal_label_fields(row),
                         **self._llm_label_fields(row),
                         **self._excursion_label_fields(row),
                         "ticker": symbol,
@@ -1209,6 +1234,11 @@ class ShadowForwardTracker:
             f"side_m1_gap_bucket={side}|{m1_gap_bucket}",
             f"side_eligibility={side}|{eligibility}",
             f"ticker_eligibility={ticker}|{eligibility}",
+            f"signal_engine={str(label.get('signal_engine_version') or 'UNAVAILABLE')}",
+            f"signal_decision={str(label.get('signal_decision') or 'UNAVAILABLE')}",
+            f"signal_status={str(label.get('signal_status') or 'UNAVAILABLE')}",
+            f"signal_score_band={self._score_band(_number(label, 'signal_score', math.nan)) if math.isfinite(_number(label, 'signal_score', math.nan)) else 'unavailable'}",
+            *(f"signal_block={str(reason)[:120]}" for reason in label.get("signal_block_reasons", [])),
             f"llm_linked={bool(label.get('llm_linked', False))}",
             f"llm_attribution_state={str(label.get('llm_attribution_state') or 'UNKNOWN_LEGACY')}",
             f"llm_not_called_reason={str(label.get('llm_not_called_reason') or 'NONE')}",
