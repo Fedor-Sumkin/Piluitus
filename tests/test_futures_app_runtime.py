@@ -1395,7 +1395,7 @@ def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published
         feed_started.append(symbol)
         return {"status": "RUNNING", "connected": True}
 
-    runtime.start_market_data = start_priority_feed
+    runtime._start_market_data_unlocked = start_priority_feed
 
     result = asyncio.run(runtime.refresh_contracts())
 

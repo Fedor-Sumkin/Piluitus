@@ -1174,7 +1174,9 @@ class FuturesRuntime:
                             "STARTING_MARKET_DATA",
                             f"Запуск потока стаканов и сделок по {len(symbols)} контрактам.",
                         )
-                        feed = await self.start_market_data()
+                        # refresh_contracts already owns _finam_control_lock; call the
+                # lock-free implementation to avoid re-entering the same lock.
+                feed = await self._start_market_data_unlocked()
                         market_state = str(feed.get("status") or "STARTING").upper()
                         logger.info(
                             "[FUTURES AUTO] market feed started status=%s symbols=%d "
@@ -2716,6 +2718,10 @@ class FuturesRuntime:
 
     @_serialize_finam_control_plane
     async def start_market_data(self) -> dict[str, Any]:
+        return await self._start_market_data_unlocked()
+
+    async def _start_market_data_unlocked(self) -> dict[str, Any]:
+        """Start the feed when the caller already owns the Finam control-plane lock."""
         if self._closed:
             raise RuntimeError("FUTURES_RUNTIME_CLOSED")
         if not self._connected or self.broker is None:
