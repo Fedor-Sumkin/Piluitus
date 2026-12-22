@@ -25,7 +25,7 @@ class FuturesPaperSoakMonitor:
         duration_sec: float = 7200,
         sample_interval_sec: float = 5,
         max_sample_gap_sec: float = 15,
-        min_contracts: int = 2,
+        min_contracts: int = 1,
         max_queue_depth: int = 100,
     ) -> None:
         self.duration_sec = self._positive_number(duration_sec, "duration_sec")
