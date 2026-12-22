@@ -24,9 +24,9 @@ MOEX_FORTS_FEE_COLUMNS = (
     "SCALPERFEE",
     "NEGOTIATEDFEE",
     "EXERCISEFEE",
-    "TRADE_SESSION_DATE",
-    "SYSTIME",
+    "IMTIME",
 )
+MOEX_FORTS_DATAVERSION_COLUMNS = ("trade_session_date", "seqnum")
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="Europe/Moscow")
 
 
@@ -56,21 +56,31 @@ def _parse_date(value: object, field: str) -> date:
     return parsed
 
 
-def _parse_system_time(value: object) -> datetime:
+def _parse_moscow_datetime(value: object, field: str) -> datetime:
     raw = str(value or "").strip()
     if not raw:
-        raise MoexFeeSourceError("MOEX_FEE_SYSTEM_TIME_MISSING")
+        raise MoexFeeSourceError(f"MOEX_FEE_DATETIME_MISSING:{field}")
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        raise MoexFeeSourceError("MOEX_FEE_SYSTEM_TIME_INVALID") from None
+        raise MoexFeeSourceError(f"MOEX_FEE_DATETIME_INVALID:{field}") from None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         parsed = parsed.replace(tzinfo=_MOSCOW_TZ)
     return parsed
 
 
-def _iss_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
-    block = payload.get("securities")
+def _parse_positive_int(value: object, field: str) -> int:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        raise MoexFeeSourceError(f"MOEX_FEE_INTEGER_INVALID:{field}") from None
+    if parsed <= 0:
+        raise MoexFeeSourceError(f"MOEX_FEE_INTEGER_INVALID:{field}")
+    return parsed
+
+
+def _iss_rows(payload: Mapping[str, Any], block_name: str) -> list[dict[str, Any]]:
+    block = payload.get(block_name)
     if isinstance(block, Mapping):
         columns = block.get("columns")
         data = block.get("data")
@@ -93,7 +103,7 @@ def _iss_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 {str(key).strip().upper(): value for key, value in row.items()}
                 for row in block
             ]
-    raise MoexFeeSourceError("MOEX_ISS_SECURITIES_BLOCK_INVALID")
+    raise MoexFeeSourceError(f"MOEX_ISS_{block_name.upper()}_BLOCK_INVALID")
 
 
 def _fetch_json(url: str, timeout: float) -> Mapping[str, Any]:
@@ -122,7 +132,8 @@ class MoexFuturesFeeSchedule:
     negotiated_fee: Decimal | None
     exercise_fee: Decimal | None
     trade_session_date: date
-    system_time: datetime
+    im_time: datetime
+    data_version_seqnum: int
     fetched_at: datetime
 
     def to_paper_fee_mapping(self) -> dict[str, object]:
@@ -151,7 +162,8 @@ class MoexFuturesFeeSchedule:
                 str(self.exercise_fee) if self.exercise_fee is not None else None
             ),
             "moex_trade_session_date": self.trade_session_date.isoformat(),
-            "moex_system_time": self.system_time.isoformat(),
+            "moex_im_time": self.im_time.isoformat(),
+            "moex_dataversion_seqnum": self.data_version_seqnum,
             "moex_fetched_at": self.fetched_at.isoformat(),
             "fee_model": (
                 "CONSERVATIVE_STANDARD_TAKER_FEE; MAKER_UNADDRESSED_FEE_ZERO; "
@@ -227,15 +239,26 @@ class MoexFuturesFeeScheduleProvider:
         secids = sorted(set(requested.values()))
         query = urlencode({
             "iss.meta": "off",
-            "iss.only": "securities",
+            "iss.only": "securities,dataversion",
             "securities": ",".join(secids),
             "securities.columns": ",".join(MOEX_FORTS_FEE_COLUMNS),
+            "dataversion.columns": ",".join(MOEX_FORTS_DATAVERSION_COLUMNS),
         })
         url = f"{MOEX_FORTS_SECURITIES_URL}?{query}"
         fetched_at = observed_now.astimezone(timezone.utc)
         try:
             payload = self._fetch_json(url, self.timeout_sec)
-            rows = _iss_rows(payload)
+            rows = _iss_rows(payload, "securities")
+            version_rows = _iss_rows(payload, "dataversion")
+            if len(version_rows) != 1:
+                raise MoexFeeSourceError("MOEX_ISS_DATAVERSION_ROW_COUNT_INVALID")
+            version_row = version_rows[0]
+            trade_session_date = _parse_date(
+                version_row.get("TRADE_SESSION_DATE"), "TRADE_SESSION_DATE"
+            )
+            data_version_seqnum = _parse_positive_int(
+                version_row.get("SEQNUM"), "SEQNUM"
+            )
             rows_by_secid: dict[str, dict[str, Any]] = {}
             for row in rows:
                 secid = str(row.get("SECID") or "").strip()
@@ -266,12 +289,9 @@ class MoexFuturesFeeScheduleProvider:
                 continue
             actual_secid = str(row.get("SECID") or "").strip()
             try:
-                trade_session_date = _parse_date(
-                    row.get("TRADE_SESSION_DATE"), "TRADE_SESSION_DATE"
-                )
-                system_time = _parse_system_time(row.get("SYSTIME"))
+                im_time = _parse_moscow_datetime(row.get("IMTIME"), "IMTIME")
                 age_sec = (
-                    fetched_at - system_time.astimezone(timezone.utc)
+                    fetched_at - im_time.astimezone(timezone.utc)
                 ).total_seconds()
                 if age_sec < -300 or age_sec > effective_max_age:
                     raise MoexFeeSourceError("MOEX_FEE_METADATA_STALE")
@@ -294,7 +314,8 @@ class MoexFuturesFeeScheduleProvider:
                         row.get("EXERCISEFEE"), "EXERCISEFEE", optional=True
                     ),
                     trade_session_date=trade_session_date,
-                    system_time=system_time,
+                    im_time=im_time,
+                    data_version_seqnum=data_version_seqnum,
                     fetched_at=fetched_at,
                 )
             except MoexFeeSourceError as exc:

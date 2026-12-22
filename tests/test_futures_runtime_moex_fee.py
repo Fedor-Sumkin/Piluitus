@@ -52,7 +52,8 @@ def _moex_fee_mapping(as_of):
         "moex_negotiated_fee": "1.31",
         "moex_exercise_fee": "1.31",
         "moex_trade_session_date": as_of.date().isoformat(),
-        "moex_system_time": as_of.isoformat(),
+        "moex_im_time": as_of.isoformat(),
+        "moex_dataversion_seqnum": 20261222173000,
         "moex_fetched_at": as_of.isoformat(),
         "fee_model": "BUYSELLFEE_STANDARD_TAKER; SCALPER_DISCOUNT_NOT_APPLIED",
     }

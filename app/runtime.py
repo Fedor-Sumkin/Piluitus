@@ -1699,7 +1699,8 @@ class FuturesRuntime:
             ),
             "metadata_fields": [
                 "BUYSELLFEE", "SCALPERFEE", "NEGOTIATEDFEE",
-                "EXERCISEFEE", "TRADE_SESSION_DATE", "SYSTIME",
+                "EXERCISEFEE", "IMTIME", "dataversion.trade_session_date",
+                "dataversion.seqnum",
             ],
         }
         logger.info(

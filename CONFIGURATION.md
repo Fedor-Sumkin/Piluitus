@@ -220,7 +220,7 @@ Redis не требуется для запуска Futures-приложения
 
 ## Futures PAPER exchange-fee source
 
-`FUTURES_PAPER.exchange_fee_source` enables the read-only MOEX ISS FORTS fee metadata provider for the exact selected `SIH7@RTSX` and `CRH7@RTSX` contracts. It reads only `BUYSELLFEE`, `SCALPERFEE`, `NEGOTIATEDFEE`, `EXERCISEFEE`, `TRADE_SESSION_DATE`, and `SYSTIME`. It does not retrieve quotes, order books, or trades; Finam remains the only market-data provider.
+`FUTURES_PAPER.exchange_fee_source` enables the read-only MOEX ISS FORTS fee metadata provider for the exact selected `SIH7@RTSX` and `CRH7@RTSX` contracts. It reads only `BUYSELLFEE`, `SCALPERFEE`, `NEGOTIATEDFEE`, `EXERCISEFEE`, and `IMTIME` from `securities`, plus `trade_session_date` and `seqnum` from `dataversion`. It does not retrieve quotes, order books, or trades; Finam remains the only market-data provider.
 
 `BUYSELLFEE` is used as the conservative exchange fee for simulated taker fills. Non-addressed maker fills use zero MOEX transaction fee, while the Finam turnover commission still applies. `SCALPERFEE` is recorded for diagnostics but not automatically applied until its position-reduction rules are validated against the active tariff. Addressed-trade and contract-exercise fees are recorded but are not charged to ordinary non-addressed open/close fills.
 

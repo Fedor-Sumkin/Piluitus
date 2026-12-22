@@ -93,6 +93,18 @@ def _optional_decimal(value: object, name: str) -> Decimal | None:
     return _decimal(value, name)
 
 
+def _optional_positive_int(value: object, name: str) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        raise FuturesPaperPolicyError(f"{name} must be a positive integer") from None
+    if parsed <= 0:
+        raise FuturesPaperPolicyError(f"{name} must be a positive integer")
+    return parsed
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesPaperFeeSchedule:
     symbol: str
@@ -111,7 +123,8 @@ class FuturesPaperFeeSchedule:
     moex_negotiated_fee: Decimal | None = None
     moex_exercise_fee: Decimal | None = None
     moex_trade_session_date: date | None = None
-    moex_system_time: str | None = None
+    moex_im_time: str | None = None
+    moex_dataversion_seqnum: int | None = None
     moex_fetched_at: str | None = None
     fee_model: str | None = None
 
@@ -195,7 +208,11 @@ class FuturesPaperFeeSchedule:
                 raw.get("moex_exercise_fee"), f"{symbol}.moex_exercise_fee"
             ),
             moex_trade_session_date=moex_trade_session_date,
-            moex_system_time=str(raw.get("moex_system_time") or "").strip() or None,
+            moex_im_time=str(raw.get("moex_im_time") or "").strip() or None,
+            moex_dataversion_seqnum=_optional_positive_int(
+                raw.get("moex_dataversion_seqnum"),
+                f"{symbol}.moex_dataversion_seqnum",
+            ),
             moex_fetched_at=str(raw.get("moex_fetched_at") or "").strip() or None,
             fee_model=str(raw.get("fee_model") or "").strip() or None,
         )
@@ -352,7 +369,8 @@ class FuturesPaperRiskConfig:
                 fee.moex_trade_session_date.isoformat()
                 if fee.moex_trade_session_date else None
             ),
-            "moex_system_time": fee.moex_system_time,
+            "moex_im_time": fee.moex_im_time,
+            "moex_dataversion_seqnum": fee.moex_dataversion_seqnum,
             "moex_fetched_at": fee.moex_fetched_at,
             "fee_model": fee.fee_model,
         }
