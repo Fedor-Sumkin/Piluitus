@@ -179,7 +179,7 @@ def test_soak_requires_selected_contracts_to_remain_selected():
     result = target.observe(**payload, now=100, observed_at=START)
 
     assert result["status"] == "FAILED"
-    assert result["reasons"] == ["SOAK_CONTRACT_NOT_READY:RIH7@RTSX"]
+    assert result["reasons"] == ["SOAK_CONTRACT_NOT_READY:SIH7@RTSX"]
 
 
 def test_soak_pass_can_be_revoked_when_final_diagnostic_audit_fails():
