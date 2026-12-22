@@ -930,6 +930,21 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const pageLimit=Number(pagination.page_limit||0);
     const assets=Number(pagination.asset_count||0);
     const status=String(discovery.status||"");
+    const priority=discovery.priority_metadata||{};
+    const prioritySymbols=Array.isArray(priority.priority_symbols)?priority.priority_symbols:[];
+    const priorityMatched=Array.isArray(priority.matched_symbols)?priority.matched_symbols:[];
+    const priorityMissing=Array.isArray(priority.missing_symbols)?priority.missing_symbols:[];
+    const priorityCompleted=Array.isArray(priority.completed_symbols)?priority.completed_symbols:[];
+    const priorityNormalized=Array.isArray(priority.normalized_symbols)?priority.normalized_symbols:[];
+    const priorityCount=Number(priority.completed_count||priorityCompleted.length||0);
+    const prioritySummary=()=>{
+      if(!prioritySymbols.length) return "";
+      if(!priorityMatched.length) return " · Целевые контракты не найдены: "+prioritySymbols.join(", ");
+      let summary=" · Целевые контракты: "+priorityCount+"/"+priorityMatched.length;
+      if(priorityNormalized.length) summary+=" · метаданные получены: "+priorityNormalized.join(", ");
+      if(priorityMissing.length) summary+=" · не найдены: "+priorityMissing.join(", ");
+      return summary;
+    };
     const hasProgress=total>0||pages>0||status==="REFRESH_IN_PROGRESS";
     if(!hasProgress){panel.hidden=true;return;}
     panel.hidden=false;
@@ -940,7 +955,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       percent.textContent=pct.toFixed(0)+"%"; bar.style.width=pct+"%";
       detail.textContent="Обработано контрактов: "+processed+" / "+total+
         " · осталось: "+Math.max(0,total-processed)+
-        (pages>0?" · страниц каталога: "+pages+(pageLimit>0?"/"+pageLimit:""):"");
+        (pages>0?" · страниц каталога: "+pages+(pageLimit>0?"/"+pageLimit:""):"")+
+        prioritySummary();
     }else if(pages>0){
       title.textContent="Загрузка каталога контрактов Finam";
       percent.textContent=pageLimit>0?Math.min(100,pages/pageLimit*100).toFixed(0)+"%":"Выполняется";
