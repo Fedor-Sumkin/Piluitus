@@ -1174,9 +1174,7 @@ class FuturesRuntime:
                             "STARTING_MARKET_DATA",
                             f"Запуск потока стаканов и сделок по {len(symbols)} контрактам.",
                         )
-                        # refresh_contracts already owns _finam_control_lock; call the
-                # lock-free implementation to avoid re-entering the same lock.
-                feed = await self._start_market_data_unlocked()
+                        feed = await self.start_market_data()
                         market_state = str(feed.get("status") or "STARTING").upper()
                         logger.info(
                             "[FUTURES AUTO] market feed started status=%s symbols=%d "
@@ -1886,7 +1884,9 @@ class FuturesRuntime:
                 ),
             )
             try:
-                feed = await self.start_market_data()
+                # refresh_contracts already owns _finam_control_lock; calling the
+                # decorated public method here would deadlock on the same lock.
+                feed = await self._start_market_data_unlocked()
                 feed_status = str(feed.get("status") or "UNKNOWN").upper()
                 market_data_status = {
                     "status": (
