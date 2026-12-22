@@ -32,7 +32,7 @@ def _config(enabled=True):
             "SI-3.27@RTSX": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "5",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
                 "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5",
                 "source": "FINAM_OFFICIAL_TARIFF",
@@ -554,3 +554,43 @@ def test_readiness_diagnostics_preserve_next_verified_session_open():
 
     assert result["contracts"][0]["session_status"] == "CLOSED"
     assert result["contracts"][0]["session_next_open_at"] == "2026-12-22T10:00:00+03:00"
+
+
+def test_expired_client_fee_schedule_blocks_contract_on_exchange_date():
+    config = _config()
+    config["fees"]["SI-3.27@RTSX"]["effective_until"] = "2026-12-21"
+    rows = [{
+        "symbol": "SI-3.27@RTSX",
+        "paper_readiness": True,
+        "book_units_verified": True,
+        "trade_units_verified": True,
+        "readiness_reasons": [],
+        "exchange_date": "2026-12-22",
+    }]
+
+    result = build_futures_paper_readiness(config, rows, _sessions())
+
+    assert result["status"] == "BLOCKED"
+    assert result["ready_contract_count"] == 0
+    contract = result["contracts"][0]
+    assert contract["verified_fees"] is False
+    assert contract["fee_schedule"]["reason"] == "EXCHANGE_FEE_SCHEDULE_EXPIRED"
+    assert "EXCHANGE_FEE_SCHEDULE_EXPIRED" in contract["reasons"]
+
+
+def test_readiness_summary_counts_blocker_codes_and_categories():
+    rows = [{
+        "symbol": "SI-3.27@RTSX",
+        "paper_readiness": False,
+        "book_units_verified": False,
+        "trade_units_verified": False,
+        "readiness_reasons": ["TRADES_NOT_FRESH", "FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED"],
+        "exchange_date": "2026-12-22",
+    }]
+
+    result = build_futures_paper_readiness(_config(), rows, _sessions())
+
+    assert result["reason_counts"]["TRADES_NOT_FRESH"] == 1
+    assert result["reason_counts"]["FINAM_BOOK_QUANTITY_UNVERIFIED"] == 1
+    assert result["reason_category_counts"]["TEMPORARY"] >= 1
+    assert result["reason_category_counts"]["CONFIRMATION_REQUIRED"] >= 1

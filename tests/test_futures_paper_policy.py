@@ -37,7 +37,7 @@ def _config(**changes):
             "SI-3.27@RTSX": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "5",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
                 "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5",
                 "source": "FINAM_OFFICIAL_TARIFF",
@@ -62,12 +62,12 @@ def test_enabled_config_requires_all_values_and_verified_fees():
         _config(fees={"SI-3.27@RTSX": {
             "currency": "RUB",
 
-            "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5", "execution_per_contract": "2.5",
             "exit_per_contract": "2.5", "source": "FINAM", "verified": False,
         }})
     with pytest.raises(FuturesPaperPolicyError, match="must equal"):
         _config(fees={"SI-3.27@RTSX": {"currency": "RUB",
-"round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
+"fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "6", "execution_per_contract": "2.5", "exit_per_contract": "2.5", "source": "FINAM", "verified": True}})
 
 
 def test_empty_fee_map_is_valid_before_metadata_refresh_but_blocks_contract_use():
@@ -177,7 +177,7 @@ def test_fee_schedule_rejects_unverified_source_markers(source):
         _config(fees={"SI-3.27@RTSX": {
             "currency": "RUB",
 
-            "round_trip_per_contract": "5",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5",
             "exit_per_contract": "2.5",
             "source": source,
@@ -190,7 +190,7 @@ def test_fee_schedule_requires_explicit_mic():
         _config(fees={"SI-3.27": {
             "currency": "RUB",
 
-            "round_trip_per_contract": "5",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5",
             "exit_per_contract": "2.5",
             "source": "FINAM_OFFICIAL_TARIFF",
@@ -204,13 +204,13 @@ def test_fee_schedule_rejects_duplicate_symbols_after_normalization():
             "SI-3.27@RTSX": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5", "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
             },
             "si-3.27@rtsx": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5", "execution_per_contract": "2.5",
                 "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
             },
         })
@@ -218,7 +218,7 @@ def test_fee_schedule_rejects_duplicate_symbols_after_normalization():
 
 def test_fee_schedule_requires_explicit_rub_currency():
     fees = {"SI-3.27@RTSX": {
-        "round_trip_per_contract": "5", "execution_per_contract": "2.5",
+        "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5", "execution_per_contract": "2.5",
         "exit_per_contract": "2.5", "source": "FINAM", "verified": True,
     }}
     with pytest.raises(FuturesPaperPolicyError, match="fee currency must be explicitly RUB"):
@@ -277,7 +277,7 @@ def test_strateg_broker_commission_is_percentage_of_verified_turnover():
             "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
         },
         "fees": {"SI-3.27@RTSX": {
-            "currency": "RUB", "round_trip_per_contract": "5",
+            "currency": "RUB", "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5", "exit_per_contract": "2.5",
             "source": "FINAM_EXCHANGE_FEE_TEST", "verified": True,
         }},
@@ -303,7 +303,7 @@ def test_broker_turnover_commission_requires_price_cost_for_sizing():
         "max_margin_utilization_pct": "0.25", "max_consecutive_losses": 5,
         "max_open_positions": 2, "broker_commission": tariff,
         "fees": {"SI-3.27@RTSX": {
-            "currency": "RUB", "round_trip_per_contract": "5",
+            "currency": "RUB", "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "5",
             "execution_per_contract": "2.5", "exit_per_contract": "2.5",
             "source": "FINAM_TEST", "verified": True,
         }},
@@ -322,3 +322,59 @@ def test_broker_turnover_commission_rejects_unverified_tariff():
             "mode": "TURNOVER_RATE", "rate": "0.0001", "currency": "RUB",
             "source": "", "verified": False,
         })
+
+
+def _valid_fee_row(**overrides):
+    row = {
+        "currency": "RUB",
+        "round_trip_per_contract": "5",
+        "execution_per_contract": "2.5",
+        "exit_per_contract": "2.5",
+        "source": "FINAM_CLIENT_TARIFF_STATEMENT",
+        "source_url": "https://example.test/finam-client-tariff.pdf",
+        "fee_scope": "FINAM_CLIENT_ACTUAL",
+        "effective_from": "2026-01-01",
+        "verified": True,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_fee_schedule_requires_financial_source_url_client_scope_and_effective_date():
+    with pytest.raises(FuturesPaperPolicyError, match="HTTPS URL"):
+        _config(fees={"SI-3.27@RTSX": _valid_fee_row(source_url="http://example.test/tariff")})
+    with pytest.raises(FuturesPaperPolicyError, match="FINAM_CLIENT_ACTUAL"):
+        _config(fees={"SI-3.27@RTSX": _valid_fee_row(fee_scope="EXCHANGE_PARTICIPANT_REFERENCE_ONLY")})
+    with pytest.raises(FuturesPaperPolicyError, match="effective_from is required"):
+        _config(fees={"SI-3.27@RTSX": _valid_fee_row(effective_from=None)})
+    with pytest.raises(FuturesPaperPolicyError, match="effective_until precedes"):
+        _config(fees={"SI-3.27@RTSX": _valid_fee_row(
+            effective_from="2026-01-02", effective_until="2026-01-01"
+        )})
+
+
+def test_fee_schedule_is_checked_against_contract_exchange_date():
+    future = _config(fees={"SI-3.27@RTSX": _valid_fee_row(effective_from="2026-12-23")})
+    with pytest.raises(FuturesPaperPolicyError, match="EXCHANGE_FEE_SCHEDULE_NOT_YET_EFFECTIVE"):
+        future.fee_for("SI-3.27@RTSX", as_of_date="2026-12-22")
+
+    expired = _config(fees={"SI-3.27@RTSX": _valid_fee_row(effective_until="2026-12-21")})
+    with pytest.raises(FuturesPaperPolicyError, match="EXCHANGE_FEE_SCHEDULE_EXPIRED"):
+        expired.fee_for("SI-3.27@RTSX", as_of_date="2026-12-22")
+
+    active = _config(fees={"SI-3.27@RTSX": _valid_fee_row(
+        effective_from="2026-12-01", effective_until="2026-12-22"
+    )})
+    assert active.fee_for("SI-3.27@RTSX", as_of_date="2026-12-22").verified is True
+
+
+def test_fee_schedule_diagnostics_explain_missing_and_expired_schedules():
+    missing = _config(fees={}).fee_schedule_diagnostics("SI-3.27@RTSX")
+    assert missing["status"] == "MISSING"
+    assert missing["reason"] == "VERIFIED_FEE_SCHEDULE_MISSING"
+
+    expired = _config(fees={"SI-3.27@RTSX": _valid_fee_row(
+        effective_until="2026-12-21"
+    )}).fee_schedule_diagnostics("SI-3.27@RTSX", as_of_date="2026-12-22")
+    assert expired["status"] == "INACTIVE"
+    assert expired["reason"] == "EXCHANGE_FEE_SCHEDULE_EXPIRED"

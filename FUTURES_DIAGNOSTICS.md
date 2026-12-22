@@ -153,3 +153,19 @@ fee = exchange_fee + broker_commission
 The strict production ledger audit additionally requires a report for every persisted PAPER order and checks the report's fills, order identity, cumulative quantity, status, average price and total fees against the immutable fill ledger. The sum of persisted fill fees must still equal the account's fees_total.
 
 Older report payloads without fee attribution are left untouched. They are readable in non-strict diagnostics but block strict runtime readiness/recovery; no historic fee split is invented. Back up and explicitly archive/reconcile a legacy PAPER database before replacing it with a clean test ledger.
+
+
+## Дополнительные проверки допуска PAPER
+
+- Единицы Finam RTSX проверяются независимо от значения `GetAsset.lot_size`:
+  поле сохраняется как underlying-лот и не используется как множитель стакана
+  или ленты. Для нормализации нужен отдельный RTSX market-data evidence.
+- Клиентский тариф требует точную область применения `FINAM_CLIENT_ACTUAL`,
+  HTTPS-источник и дату начала действия; опциональная дата окончания
+  ограничивает период применимости.
+- Публичные тарифы MOEX/НКЦ являются справочными тарифами биржи/участника и
+  автоматически не принимаются в качестве комиссии конкретного клиента Finam.
+- Автоматический PAPER сохраняет все временные причины в текущем статусе,
+  но не создаёт новую запись журнала при каждом кратковременном изменении
+  только recoverable-причин свежести/сессии. Постоянные блокировки и смена
+  статуса продолжают регистрироваться.

@@ -2136,19 +2136,36 @@ class FuturesRuntime:
             str(item) for item in reasons if str(item)
         ))
         previous = getattr(self, "_paper_auto_start_state", {})
-        changed = (
-            previous.get("status") != normalized_status
-            or previous.get("reasons") != normalized_reasons
-            or previous.get("enabled") is not self._automatic_paper_start_enabled
+        reason_details = build_readiness_reason_details(normalized_reasons)
+        confirmation_reasons = tuple(sorted(
+            detail["code"] for detail in reason_details
+            if detail.get("category") == "CONFIRMATION_REQUIRED"
+        ))
+        # Keep the live UI state current, but persist only material transitions.
+        # Freshness/session reasons can toggle repeatedly during reconnects; they
+        # remain visible in status while the diagnostic journal records the
+        # first transition and any change to a permanent confirmation blocker.
+        fingerprint = (
+            normalized_status,
+            confirmation_reasons,
+            self._automatic_paper_start_enabled,
         )
+        previous_fingerprint = getattr(self, "_paper_auto_start_event_fingerprint", None)
+        event_changed = previous_fingerprint != fingerprint
+        reasons_changed = previous.get("reasons") != normalized_reasons
+        suppressed_updates = int(previous.get("transient_reason_changes_suppressed", 0) or 0)
+        if reasons_changed and not event_changed:
+            suppressed_updates += 1
+        self._paper_auto_start_event_fingerprint = fingerprint
         self._paper_auto_start_state = {
             "enabled": self._automatic_paper_start_enabled,
             "status": normalized_status, "message": str(message),
             "reasons": normalized_reasons,
+            "reason_details": reason_details,
+            "transient_reason_changes_suppressed": suppressed_updates,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
-        # Record state transitions, not every five-second automation poll.
-        if changed:
+        if event_changed:
             level = (
                 "WARNING"
                 if normalized_status in {
@@ -2162,6 +2179,8 @@ class FuturesRuntime:
                     "enabled": self._automatic_paper_start_enabled,
                     "status": normalized_status,
                     "reasons": normalized_reasons[:30],
+                    "reason_details": reason_details[:30],
+                    "transient_reason_changes_suppressed": suppressed_updates,
                 },
             )
 
@@ -2773,6 +2792,15 @@ class FuturesRuntime:
                 for row in selected_fee_rows
                 if row.get("symbol") and row.get("verified_fees") is not True
             ),
+            "schedule_details": [
+                {
+                    "symbol": str(row.get("symbol") or "").strip().upper(),
+                    **dict(row.get("fee_schedule") or {}),
+                }
+                for row in selected_fee_rows
+            ],
+            "required_fee_scope": "FINAM_CLIENT_ACTUAL",
+            "public_moex_ncc_participant_tariffs_accepted_as_client_fees": False,
         }
         readiness["commission_diagnostics"] = {
             "broker_commission": broker_commission,
@@ -3118,10 +3146,13 @@ class FuturesRuntime:
                     unit_spec.get("trade_size_multiplier_evidence")
                 )
             )
+            if not exact_mapping:
+                row_reasons.append("FINAM_ORDER_FLOW_UNIT_PROFILE_MISSING_OR_MISMATCHED")
             if not book_units_verified:
                 row_reasons.append("FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED")
             if not trade_units_verified:
                 row_reasons.append("FINAM_TRADE_QUANTITY_UNVERIFIED")
+            unit_profile = unit_spec if exact_mapping and isinstance(unit_spec, Mapping) else {}
             rows.append({
                 "symbol": spec.symbol,
                 "paper_selected": exact_mapping,
@@ -3129,6 +3160,29 @@ class FuturesRuntime:
                 "price_cost_verified": bool(
                     spec.has_verified_price_cost and spec.price_cost is not None and spec.price_cost > 0
                 ),
+                "market_data_units": {
+                    "profile_present": exact_mapping,
+                    "mapping_status": unit_profile.get("unit_mapping_status", "MISSING"),
+                    "book_status": unit_profile.get("book_unit_status", "UNKNOWN"),
+                    "trade_status": unit_profile.get("trade_unit_status", "UNKNOWN"),
+                    "quantity_unit": unit_profile.get("quantity_unit"),
+                    "trade_quantity_unit": unit_profile.get("trade_quantity_unit"),
+                    "market_data_source_unit": unit_profile.get("market_data_source_unit"),
+                    "book_multiplier": unit_profile.get("book_lot_size"),
+                    "trade_multiplier": unit_profile.get("trade_size_multiplier"),
+                    "book_evidence": unit_profile.get("book_lot_size_evidence"),
+                    "trade_evidence": unit_profile.get("trade_size_multiplier_evidence"),
+                    "evidence_source": unit_profile.get("unit_evidence_source") or unit_profile.get("source"),
+                    "exchange_lot_size": (
+                        str(spec.exchange_lot_size) if spec.exchange_lot_size is not None else None
+                    ),
+                    "exchange_lot_size_source": spec.exchange_lot_size_source,
+                    "account_trade_lot_size": spec.quantity_step,
+                    "account_trade_lot_size_source": spec.quantity_step_source,
+                    "contract_size": str(spec.contract_size) if spec.contract_size is not None else None,
+                    "contract_size_source": spec.contract_size_source,
+                    "exchange_lot_size_used_as_market_data_multiplier": False,
+                },
                 "book_units_verified": book_units_verified,
                 "trade_units_verified": trade_units_verified,
                 "provisional_market_data_units": not (book_units_verified and trade_units_verified),

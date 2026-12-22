@@ -105,7 +105,7 @@ def _runtime(tmp_path, spec=None, book=None, store=None, session_calendars=None)
             "SI-3.27@RTSX": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "4",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "4",
                 "execution_per_contract": "2",
                 "exit_per_contract": "2",
                 "source": "TEST_VERIFIED_TARIFF",
@@ -349,7 +349,7 @@ def test_runtime_blocks_when_symbol_fee_schedule_is_not_verified(tmp_path):
             "OTHER@RTSX": {
                 "currency": "RUB",
 
-                "round_trip_per_contract": "4",
+                "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "4",
                 "execution_per_contract": "2",
                 "exit_per_contract": "2",
                 "source": "TEST",
@@ -429,7 +429,7 @@ def test_paper_runtime_applies_broker_turnover_rate_to_entry_fill(tmp_path):
             "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED", "verified": True,
         },
         "fees": {symbol: {
-            "currency": "RUB", "round_trip_per_contract": "4",
+            "currency": "RUB", "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "4",
             "execution_per_contract": "2", "exit_per_contract": "2",
             "source": "MOEX_EXCHANGE_FEE_TEST", "verified": True,
         }},

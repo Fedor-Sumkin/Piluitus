@@ -79,6 +79,11 @@ def build_finam_rtsx_futures_unit_profile(spec: Any) -> dict[str, Any] | None:
         "trade_size_multiplier_evidence": FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
         "market_data_source_unit": "LOTS",
         "lot_to_contract_multiplier": 1,
+        "book_quantity_multiplier": 1,
+        "trade_quantity_multiplier": 1,
+        "exchange_lot_size_metadata": str(exchange_lot_size),
+        "exchange_lot_size_metadata_source": exchange_lot_size_source,
+        "exchange_lot_size_used_as_market_data_multiplier": False,
         "price_tick": str(price_tick),
         "price_tick_bands": [
             {
