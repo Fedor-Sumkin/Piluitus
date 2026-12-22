@@ -874,7 +874,7 @@ class ShadowForwardTracker:
                     label = {
                         "candidate_id": row["candidate_id"],
                         **self._signal_label_fields(row),
-                        **self._llm_label_fields(row),
+                        **(self._llm_label_fields(row) if "llm_attribution_state" in row else {}),
                         **self._excursion_label_fields(row),
                         "ticker": symbol,
                         "side": side,
@@ -979,7 +979,7 @@ class ShadowForwardTracker:
                     label = {
                         "candidate_id": row["candidate_id"],
                         **self._signal_label_fields(row),
-                        **self._llm_label_fields(row),
+                        **(self._llm_label_fields(row) if "llm_attribution_state" in row else {}),
                         **self._excursion_label_fields(row),
                         "ticker": symbol,
                         "side": side,
