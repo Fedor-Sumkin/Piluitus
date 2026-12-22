@@ -5,9 +5,30 @@ import unittest
 from unittest.mock import patch
 
 from finam_client import FinamBrokerClient
+from exchange.finam_asset_metadata import _prioritize_futures_candidates
 
 
 class FinamAssetMetadataTests(unittest.TestCase):
+    def test_priority_futures_candidates_are_queued_before_the_remaining_catalog(self):
+        candidates = [
+            ("ABH7@RTSX", {"ticker": "ABH7"}),
+            ("SIH7@RTSX", {"ticker": "SIH7"}),
+            ("CRH7@RTSX", {"ticker": "CRH7"}),
+            ("EDH7@RTSX", {"ticker": "EDH7"}),
+        ]
+
+        ordered, matched, missing = _prioritize_futures_candidates(
+            candidates,
+            ("SIH7@RTSX", "CRH7@RTSX", "MISSING@RTSX"),
+        )
+
+        self.assertEqual(
+            [symbol for symbol, _ in ordered],
+            ["SIH7@RTSX", "CRH7@RTSX", "ABH7@RTSX", "EDH7@RTSX"],
+        )
+        self.assertEqual(matched, ["CRH7@RTSX", "SIH7@RTSX"])
+        self.assertEqual(missing, ["MISSING@RTSX"])
+
     def test_metadata_account_discovery_uses_session_id_without_setting_execution_account(self):
         client = FinamBrokerClient(token="test-token")
         client.jwt_token = "test-jwt"

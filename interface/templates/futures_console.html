@@ -689,10 +689,14 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const process = usage.process || {};
     const system = usage.system || {};
     const available = usage.available === true;
-    $("resourceStatus").textContent = available
-      ? "Мониторинг активен"
-      : (localizeDiagnostic(usage.error || "Метрики недоступны"));
-    $("resourceStatus").className = "pill " + (available ? "good" : "wait");
+    const resourceState = String(usage.status || (available ? "AVAILABLE" : "UNAVAILABLE"));
+    const resourceErrors = Array.isArray(usage.errors) ? usage.errors : [];
+    $("resourceStatus").textContent = !available
+      ? localizeDiagnostic(usage.error || "Метрики недоступны")
+      : resourceState === "PARTIAL" ? "Мониторинг частично активен" : "Мониторинг активен";
+    $("resourceStatus").className = "pill " +
+      (resourceState === "AVAILABLE" ? "good" : "wait");
+    $("resourceStatus").title = resourceErrors.join(" · ") || "";
     if (!available) {
       for (const id of ["agentCpuUsage","agentMemoryUsage","hostCpuUsage",
         "hostMemoryAvailable","hostDiskFree","agentThreadCount"]) $(id).textContent = "—";

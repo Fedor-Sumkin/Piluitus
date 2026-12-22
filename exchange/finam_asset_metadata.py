@@ -25,6 +25,39 @@ _TRANSIENT_RETRY_DELAY_SEC = 0.5
 _METADATA_REQUEST_INTERVAL_SEC = 0.35
 
 
+def _prioritize_futures_candidates(
+    candidates: list[tuple[str, dict[str, Any]]],
+    priority_symbols: Any,
+) -> tuple[list[tuple[str, dict[str, Any]]], list[str], list[str]]:
+    """Move explicitly selected exact symbols to the front without reordering peers."""
+    if isinstance(priority_symbols, str):
+        raw_symbols = [priority_symbols]
+    elif isinstance(priority_symbols, (list, tuple, set, frozenset)):
+        raw_symbols = list(priority_symbols)
+    else:
+        raw_symbols = []
+
+    priority = {
+        str(value or "").strip().upper()
+        for value in raw_symbols
+        if str(value or "").strip().count("@") == 1
+        and not any(character.isspace() for character in str(value or ""))
+    }
+    present = {symbol.strip().upper() for symbol, _ in candidates}
+    ordered = [
+        item for _, item in sorted(
+            enumerate(candidates),
+            key=lambda row: (
+                0 if row[1][0].strip().upper() in priority else 1,
+                row[0],
+            ),
+        )
+    ]
+    matched = sorted(priority & present)
+    missing = sorted(priority - present)
+    return ordered, matched, missing
+
+
 def _retry_after_seconds(response: httpx.Response, fallback: float = 1.0) -> float:
     """Honor Finam Retry-After while bounding the wait to a safe interval."""
     try:
@@ -638,6 +671,7 @@ class FinamAssetMetadataMixin:
             "type_counts": {},
             "candidate_symbols": [],
             "target_mics": [],
+            "priority_metadata": {"status": "NOT_CONFIGURED", "priority_symbols": [], "matched_symbols": [], "missing_symbols": [], "completed_symbols": [], "results": {}},
             "excluded_future_count": 0,
             "excluded_future_mics": {},
             "catalog_pagination": {},
@@ -772,6 +806,42 @@ class FinamAssetMetadataMixin:
         diagnostics["future_candidate_count"] = len(futures)
         diagnostics["excluded_future_count"] = sum(excluded_mics.values())
         diagnostics["excluded_future_mics"] = dict(sorted(excluded_mics.items()))
+
+        priority_raw = getattr(self, "_futures_priority_symbols", ())
+        futures, priority_matches, priority_missing = _prioritize_futures_candidates(
+            futures, priority_raw
+        )
+        configured_priority = (
+            [str(value).strip().upper() for value in priority_raw]
+            if isinstance(priority_raw, (list, tuple, set, frozenset))
+            else [str(priority_raw).strip().upper()] if isinstance(priority_raw, str) else []
+        )
+        priority_set = set(priority_matches)
+        diagnostics["priority_metadata"] = {
+            "status": (
+                "PENDING" if priority_matches
+                else "MISSING_FROM_CATALOG" if configured_priority
+                else "NOT_CONFIGURED"
+            ),
+            "priority_symbols": sorted({
+                value for value in configured_priority
+                if value.count("@") == 1 and not any(ch.isspace() for ch in value)
+            }),
+            "matched_symbols": priority_matches,
+            "missing_symbols": priority_missing,
+            "priority_candidate_count": len(priority_matches),
+            "completed_count": 0,
+            "completed_symbols": [],
+            "normalized_symbols": [],
+            "results": {},
+            "completed_at": None,
+        }
+        if priority_matches:
+            logger.info(
+                "[FUTURES DISCOVERY] priority metadata candidates=%d symbols=%s; "
+                "these contracts are queued ahead of the remaining catalog.",
+                len(priority_matches), ",".join(priority_matches),
+            )
         diagnostics["candidate_symbols"] = [
             {
                 "symbol": symbol,
@@ -827,6 +897,8 @@ class FinamAssetMetadataMixin:
         enrichment_started_monotonic = time.monotonic()
         enrichment_started_at = datetime.now(timezone.utc).isoformat()
         active_symbols: set[str] = set()
+        priority_completed_symbols: set[str] = set()
+        priority_results: dict[str, str] = {}
         recent_completions: list[dict[str, str]] = []
         enrichment_exceptions = 0
         progress_lock = asyncio.Lock()
@@ -882,6 +954,29 @@ class FinamAssetMetadataMixin:
                     processed_candidates += 1
                     elapsed = max(0.001, time.monotonic() - enrichment_started_monotonic)
                     progress_pct = int(processed_candidates * 100 / max(1, total_candidates))
+                    if symbol in priority_set:
+                        priority_completed_symbols.add(symbol)
+                        priority_results[symbol] = completion_result
+                        priority_state = diagnostics["priority_metadata"]
+                        priority_state.update(
+                            status=(
+                                "COMPLETE"
+                                if len(priority_completed_symbols) == len(priority_matches)
+                                else "ENRICHING"
+                            ),
+                            completed_count=len(priority_completed_symbols),
+                            completed_symbols=sorted(priority_completed_symbols),
+                            normalized_symbols=sorted(
+                                key for key, value in priority_results.items()
+                                if value == "NORMALIZED"
+                            ),
+                            results=dict(priority_results),
+                            completed_at=(
+                                datetime.now(timezone.utc).isoformat()
+                                if len(priority_completed_symbols) == len(priority_matches)
+                                else None
+                            ),
+                        )
                     recent_completions.append({
                         "symbol": symbol, "result": completion_result,
                     })
@@ -912,9 +1007,10 @@ class FinamAssetMetadataMixin:
                     ):
                         logger.info(
                             "[FUTURES DISCOVERY] metadata enrichment progress=%d/%d (%d%%), "
-                            "in_flight=%d, rate=%.2f contracts/sec.",
+                            "in_flight=%d, rate=%.2f contracts/sec, priority=%d/%d.",
                             processed_candidates, total_candidates, progress_pct,
                             len(active_symbols), state["rate_per_sec"],
+                            len(priority_completed_symbols), len(priority_matches),
                         )
 
         results = await asyncio.gather(
@@ -933,6 +1029,27 @@ class FinamAssetMetadataMixin:
             in_flight_symbols=[],
             remaining_candidates=max(0, total_candidates - processed_candidates),
         )
+        if priority_matches:
+            priority_state = diagnostics["priority_metadata"]
+            priority_state.update(
+                status=(
+                    "COMPLETE"
+                    if len(priority_completed_symbols) == len(priority_matches)
+                    else "INCOMPLETE"
+                ),
+                completed_count=len(priority_completed_symbols),
+                completed_symbols=sorted(priority_completed_symbols),
+                normalized_symbols=sorted(
+                    key for key, value in priority_results.items()
+                    if value == "NORMALIZED"
+                ),
+                results=dict(priority_results),
+                completed_at=(
+                    datetime.now(timezone.utc).isoformat()
+                    if len(priority_completed_symbols) == len(priority_matches)
+                    else None
+                ),
+            )
         specs: list[Any] = []
         skipped: dict[str, int] = {}
         for (symbol, _), result in zip(futures, results):

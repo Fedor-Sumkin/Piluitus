@@ -169,3 +169,29 @@ Older report payloads without fee attribution are left untouched. They are reada
   но не создаёт новую запись журнала при каждом кратковременном изменении
   только recoverable-причин свежести/сессии. Постоянные блокировки и смена
   статуса продолжают регистрироваться.
+
+
+## Local resource monitoring and priority metadata
+
+The local status API and web console expose process/host CPU and RAM, free disk
+space and process thread count. Metrics are collected independently: a disk
+counter failure no longer hides available CPU and memory values. The `PARTIAL`
+state means some counters are unavailable; exact error codes are available in
+`resource_usage.errors`.
+
+Once per minute, `diagnostics.jsonl` and `futures.log` receive a
+`[FUTURES RESOURCES]` line with collector status and key metrics. If
+`PSUTIL_NOT_INSTALLED` is reported, install project requirements in the exact
+Python environment used to launch `futures_main.py` with
+`python -m pip install -r requirements.txt`.
+
+For Finam metadata enrichment, exact symbols in
+`FUTURES_MARKET_DATA.research_symbols`, `diagnostic_symbols` and execution/exit
+profile keys are queued ahead of other candidates. The separate
+`priority_metadata` object in `contract_discovery_progress` shows which target
+symbols were found and whether their enrichment completed. This changes only
+request order: full catalog discovery and strict contract, fee, calendar,
+market-data-unit and PAPER-readiness gates remain in place. The current
+catalog-discovery call still waits for the remaining candidates before returning;
+priority ordering alone does not mean market subscriptions start before the
+full enrichment completes.

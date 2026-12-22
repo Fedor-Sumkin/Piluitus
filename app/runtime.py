@@ -1498,6 +1498,36 @@ class FuturesRuntime:
             "[FUTURES AUTO] contract discovery started; allowed_mics=%s.",
             ",".join(sorted(self._allowed_mics)),
         )
+        priority_symbols: set[str] = set()
+        configured_research_symbols = self._market_data_config.get(
+            "research_symbols", self._market_data_config.get("diagnostic_symbols", ())
+        )
+        if isinstance(configured_research_symbols, (list, tuple, set)):
+            priority_symbols.update(
+                str(value or "").strip().upper()
+                for value in configured_research_symbols
+                if str(value or "").strip()
+            )
+        for profile_key in ("execution_profiles", "exit_profiles"):
+            profiles = self._paper_config.get(profile_key, {})
+            if isinstance(profiles, Mapping):
+                priority_symbols.update(
+                    str(value or "").strip().upper() for value in profiles
+                    if str(value or "").strip()
+                )
+        priority_symbols = {
+            symbol for symbol in priority_symbols
+            if symbol.count("@") == 1
+            and not any(character.isspace() for character in symbol)
+            and symbol.split("@", 1)[1] in self._allowed_mics
+        }
+        # Finam discovery still validates the full catalog, but the selected
+        # strategy contracts enter the metadata request queue first.
+        setattr(self.broker, "_futures_priority_symbols", tuple(sorted(priority_symbols)))
+        logger.info(
+            "[FUTURES DISCOVERY] priority symbols configured=%d symbols=%s.",
+            len(priority_symbols), ",".join(sorted(priority_symbols)) or "<none>",
+        )
         try:
             specs = await self.broker.get_futures_contract_specs()
         except Exception as exc:
@@ -3322,6 +3352,23 @@ class FuturesRuntime:
             }
         auto_start_state = self._paper_auto_start_state
         automatic_data_state = self._automatic_data_state
+        resources = self.resource_monitor.snapshot()
+        resource_process = resources.get("process", {}) if isinstance(resources, Mapping) else {}
+        resource_system = resources.get("system", {}) if isinstance(resources, Mapping) else {}
+        resource_logger = logger.info if resources.get("available") else logger.warning
+        resource_logger(
+            "[FUTURES RESOURCES] status=%s available=%s errors=%s "
+            "process_cpu_pct=%s process_rss_bytes=%s host_cpu_pct=%s "
+            "host_memory_available_bytes=%s disk_free_bytes=%s.",
+            resources.get("status", "UNKNOWN"),
+            bool(resources.get("available")),
+            resources.get("errors", []),
+            resource_process.get("cpu_percent"),
+            resource_process.get("memory_rss_bytes"),
+            resource_system.get("cpu_percent"),
+            resource_system.get("memory_available_bytes"),
+            resource_system.get("disk_free_bytes"),
+        )
         self.research_journal.record_system_metrics("FUTURES_RUNTIME", {
             "process_id": __import__("os").getpid(),
             "thread_count": threading.active_count(),
@@ -3374,7 +3421,7 @@ class FuturesRuntime:
                 "write_errors": journal_counts.get("write_errors", 0),
                 "last_error": journal.get("last_error"),
             },
-            "resources": self.resource_monitor.snapshot(),
+            "resources": resources,
         })
 
     def status(self) -> dict[str, Any]:
