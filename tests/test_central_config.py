@@ -79,7 +79,8 @@ def test_futures_paper_auto_starts_after_data_warmup_and_legacy_ai_settings_are_
     market = values["FUTURES_MARKET_DATA"]
     assert paper["enabled"] is True
     assert market["auto_start_paper"] is True
-    assert market["auto_start_min_strategy_contracts"] == 2
+    assert market["auto_start_min_strategy_contracts"] == 1
+    assert market["paper_soak_min_contracts"] == 1
     assert paper["broker_commission"]["rate"] == "0.0001"
     assert paper["broker_commission"]["source"] == "FINAM_TARIFF_STRATEG_USER_PROVIDED"
     for profiles in (paper["execution_profiles"], paper["exit_profiles"]):
