@@ -45,6 +45,7 @@ from signal_guard import (
     is_entry_candidate_trigger,
 )
 from strategy.candidate_dedup import CandidateDeduplicator, candidate_is_expired
+from strategy.candidate_pipeline import validate_candidate_entry
 from rag_prompt_utils import select_prompt_rules
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
@@ -2757,24 +2758,16 @@ class MarketWorker:
                     if isinstance(metrics, dict):
                         metrics.update(evidence)
 
-                valid_evidence = True
-                block_reason = ""
-                if decision in {"BUY", "SELL"} and candidate_direction in {"BUY", "SELL"} and decision != candidate_direction:
-                    valid_evidence = False
-                    block_reason = (
-                        f"Противоположное направление запрещено: локально подтверждён {candidate_direction}, "
-                        f"модель предложила {decision}."
-                    )
-                elif decision in {"BUY", "SELL"}:
-                    queue_flow_reason = _paper_queue_flow_conflict_reason(decision, evidence)
-                    if queue_flow_reason:
-                        valid_evidence, block_reason = False, queue_flow_reason
-                    else:
-                        valid_evidence, block_reason = validate_entry_evidence(
-                            decision, evidence,
-                            paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
-                            require_strategy_quality=_paper_strategy_quality_gate_enabled(),
-                        )
+                entry_validation = validate_candidate_entry(
+                    decision,
+                    candidate_direction,
+                    evidence,
+                    paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
+                    require_strategy_quality=_paper_strategy_quality_gate_enabled(),
+                    queue_flow_conflict_reason=_paper_queue_flow_conflict_reason,
+                )
+                valid_evidence = entry_validation["valid"]
+                block_reason = entry_validation["reason"]
                 if (
                     valid_evidence
                     and decision in {"BUY", "SELL"}
