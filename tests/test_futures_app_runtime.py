@@ -1366,6 +1366,13 @@ def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published
             }
             self._futures_contract_discovery_diagnostics = diagnostics
             await self._futures_priority_specs_callback([priority_spec], diagnostics)
+            diagnostics.update({
+                "status": "COMPLETE",
+                "catalog_complete": True,
+                "full_catalog_enrichment_pending": False,
+            })
+            if isinstance(diagnostics.get("priority_market_data"), dict):
+                diagnostics["priority_market_data"]["catalog_enrichment_pending"] = False
             return [priority_spec]
 
     broker = PriorityBroker(token="test-token", is_demo=True)
@@ -1396,6 +1403,7 @@ def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published
     assert result["registered"] == 1
     assert result["catalog_complete"] is True
     assert result["discovery"]["priority_market_data"]["status"] == "STARTED"
+    assert result["discovery"]["full_catalog_enrichment_pending"] is False
     assert runtime.registry.diagnostics()["catalog_complete"] is True
     assert runtime.registry.readiness(symbol).ready is True
     assert not hasattr(broker, "_futures_priority_specs_callback")
