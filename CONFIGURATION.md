@@ -181,11 +181,11 @@ the Finam readiness gates and strategy warm-up pass. The default parameters are 
 - `paper_soak_duration_sec`: continuous run duration, default `7200`.
 - `paper_soak_sample_interval_sec`: background sampling period, default `5`.
 - `paper_soak_max_sample_gap_sec`: maximum permitted gap between health samples, default `15`.
-- `paper_soak_min_contracts`: minimum number of exact selected contracts, default `2`.
+- `paper_soak_min_contracts`: minimum number of exact selected contracts, default `1`.
 
 The soak monitor does not start PAPER and does not submit orders. It requires a
-running PAPER worker, connected Finam market-data feed, at least two ready
-selected contracts, and a consistent local ledger. It fails on stale contract
+running PAPER worker, connected Finam market-data feed, at least one ready
+selected contract, and a consistent local ledger. It fails on stale contract
 feeds, local event-delivery loss/rejection/backlog, queue saturation, counter
 reset, sampling gap, worker errors, or ledger inconsistency. Manual early stop is
 reported as `STOPPED`, never `PASSED`. The report includes observed market
