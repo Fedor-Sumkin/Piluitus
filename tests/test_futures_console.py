@@ -190,7 +190,7 @@ def test_console_exposes_paper_execution_counts_and_moex_fee_refresh_state():
     template = _template()
     assert "paperWorkerCounts.signals_processed" in template
     assert "paperWorkerCounts.paper_filled" in template
-    assert "paperWorkerCounts.position_exit_fills" in template
+    assert "positionCounts.exit_fills??0" in template
     assert "paperWorkerCounts.blocked" in template
     assert "paperWorkerCounts.errors" in template
     assert "paperLastReasons" in template
