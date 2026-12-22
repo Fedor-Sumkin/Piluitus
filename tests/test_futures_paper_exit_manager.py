@@ -44,7 +44,7 @@ def _policy():
         "max_consecutive_losses": 5, "max_open_positions": 2,
         "fees": {"SI-3.27@RTSX": {
             "currency": "RUB",
-            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "2", "execution_per_contract": "1",
             "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
         }},
     })

@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 from app.runtime import validate_order_flow_units
 from futures.contracts import FuturesContractSpec
 from futures.finam_market_data_units import (
+    FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
     PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE,
+    build_finam_rtsx_futures_unit_profile,
     build_provisional_finam_rtsx_futures_research_unit_profile,
 )
 from futures.finam_order_flow import FinamOrderFlowShadow
@@ -208,3 +210,32 @@ def test_provisional_profile_factory_rejects_non_rtsx_untradable_and_conflicted_
             metadata_conflicts=(), price_tick=Decimal("0"),
         )
     ) is None
+
+
+def test_verified_rtsx_unit_profile_ignores_underlying_exchange_lot_size_as_multiplier():
+    from decimal import Decimal
+
+    spec = FuturesContractSpec(
+        symbol="SIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=None, is_tradable=True,
+        exchange_lot_size=Decimal("1000"),
+        exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
+        quantity_step=1000,
+        quantity_step_source="FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
+        minimum_quantity=1000,
+        contract_size=Decimal("1000"),
+    )
+    profile = build_finam_rtsx_futures_unit_profile(spec)
+
+    assert profile is not None
+    assert profile["market_data_source_unit"] == "LOTS"
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+    assert profile["exchange_lot_size_metadata"] == "1000"
+    accepted, rejected = validate_order_flow_units(
+        {"SIH7": profile}, allow_provisional_research=False,
+    )
+    assert not rejected
+    assert accepted["SIH7"]["unit_mapping_status"] == "VERIFIED"
+    assert accepted["SIH7"]["book_lot_size"] == 1
+    assert accepted["SIH7"]["trade_size_multiplier"] == 1

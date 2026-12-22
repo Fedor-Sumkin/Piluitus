@@ -283,7 +283,7 @@ def test_manual_paper_start_and_feed_disconnect_stop(tmp_path) -> None:
         "max_open_positions": 1,
         "fees": {symbol: {
             "currency": "RUB",
-            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "2", "execution_per_contract": "1",
             "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
         }},
         "execution_profiles": {symbol: {
@@ -1393,7 +1393,7 @@ def test_application_recovers_interrupted_paper_execution_before_worker_start(tm
         "max_open_positions": 1,
         "fees": {symbol: {
             "currency": "RUB",
-            "round_trip_per_contract": "2", "execution_per_contract": "1",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "2", "execution_per_contract": "1",
             "exit_per_contract": "1", "source": "TEST_VERIFIED", "verified": True,
         }},
         "execution_profiles": {symbol: {
@@ -1619,7 +1619,7 @@ def test_application_manages_partial_and_final_exit_through_worker(tmp_path):
         "max_open_positions": 1,
         "fees": {symbol: {
             "currency": "RUB",
-            "round_trip_per_contract": "2",
+            "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "2",
             "execution_per_contract": "1",
             "exit_per_contract": "1",
             "source": "TEST_VERIFIED", "verified": True,
@@ -2776,7 +2776,7 @@ def _verified_rtsx_future_spec(**overrides):
         "price_cost_source": "FINAM_GET_ASSET_PRICE_COST",
         "contract_size": Decimal("1000"),
         "contract_size_source": "FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
-        "exchange_lot_size": Decimal("1"),
+        "exchange_lot_size": Decimal("1000"),
         "exchange_lot_size_source": "FINAM_GET_ASSET_LOT_SIZE",
         "quantity_step": 1,
         "quantity_step_source": "FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
@@ -2806,13 +2806,19 @@ def test_finam_rtsx_futures_profile_uses_one_to_one_lot_mapping():
     assert profile["trade_size_multiplier_evidence"] == FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE
 
 
-def test_finam_rtsx_futures_profile_requires_exact_rtsx_and_lot_size_one():
+def test_finam_rtsx_futures_profile_requires_exact_rtsx_and_positive_sourced_lot_metadata():
+    from types import SimpleNamespace
+
     assert build_finam_rtsx_futures_unit_profile(
         _verified_rtsx_future_spec(symbol="SIH7@MISX", exchange="MISX")
     ) is None
-    assert build_finam_rtsx_futures_unit_profile(
-        _verified_rtsx_future_spec(exchange_lot_size=Decimal("10"))
-    ) is None
+    for invalid_lot in (None, Decimal("0")):
+        assert build_finam_rtsx_futures_unit_profile(SimpleNamespace(
+            symbol="SIH7@RTSX", exchange="RTSX", is_tradable=True,
+            metadata_conflicts=(), price_tick=Decimal("1"),
+            exchange_lot_size=invalid_lot,
+            exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
+        )) is None
     assert build_finam_rtsx_futures_unit_profile(
         _verified_rtsx_future_spec(exchange_lot_size_source="unknown")
     ) is None
@@ -2822,6 +2828,18 @@ def test_finam_rtsx_futures_profile_requires_exact_rtsx_and_lot_size_one():
     assert build_finam_rtsx_futures_unit_profile(
         _verified_rtsx_future_spec(metadata_conflicts=("PRICE_TICK_CONFLICT",))
     ) is None
+
+    # GetAsset.lot_size describes the underlying quantity of an exchange lot.
+    # It is not the Finam order-book/trade size multiplier.
+    profile = build_finam_rtsx_futures_unit_profile(
+        _verified_rtsx_future_spec(exchange_lot_size=Decimal("1000"))
+    )
+    assert profile is not None
+    assert profile["exchange_lot_size_metadata"] == "1000"
+    assert profile["exchange_lot_size_metadata_source"] == "FINAM_GET_ASSET_LOT_SIZE"
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+    assert profile["exchange_lot_size_used_as_market_data_multiplier"] is False
 
 
 def test_refresh_applies_official_rtsx_unit_profile_without_provisional_research_flag():
@@ -2835,7 +2853,7 @@ def test_refresh_applies_official_rtsx_unit_profile_without_provisional_research
         tick_value_source="FINAM_GET_ASSET_PRICE_COST",
         price_cost=Decimal("1"),
         price_cost_source="FINAM_GET_ASSET_PRICE_COST",
-        exchange_lot_size=Decimal("1"),
+        exchange_lot_size=Decimal("1000"),
         exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
         quantity_step=1,
         quantity_step_source="FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
@@ -3027,6 +3045,16 @@ def test_automatic_paper_state_journals_only_meaningful_transitions():
         "updated user-facing wording",
         ["MARKET_DATA_NOT_READY"],
     )
+    # A transient freshness reason can change while the state remains
+    # waiting; the live state changes but the journal is not spammed.
+    runtime._set_automatic_paper_state(
+        "WAITING_FOR_MARKET_READINESS",
+        "transient book freshness change",
+        ["ORDER_BOOK_NOT_FRESH"],
+    )
+    assert runtime._paper_auto_start_state["reasons"] == ["ORDER_BOOK_NOT_FRESH"]
+    assert runtime._paper_auto_start_state["transient_reason_changes_suppressed"] == 1
+
     runtime._set_automatic_paper_state(
         "BLOCKED_CONFIGURATION",
         "blocked by verified fee schedule",

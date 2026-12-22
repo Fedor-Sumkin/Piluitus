@@ -1,45 +1,35 @@
 # Finam Futures market-data volume units and price-value rules
 
-## Confirmed rule for MOEX FUT / RTSX futures
+## RTSX futures: market-data quantities versus contract metadata
 
-For Finam Trade API market-data subscriptions, the order-book fields
-`buy_size` and `sell_size`, and the individual trade field `Trade.size`,
-are expressed in instrument lots. For MOEX derivatives on the FUT section /
-RTSX board, one lot is one futures contract. Therefore, for an RTSX futures
-instrument:
+For the supported Finam Trade API market-data mapping on the MOEX FUT / RTSX
+board, one market-data lot represents one futures contract. Accordingly,
+Finam order-book depth quantities and individual trade sizes are normalized
+1:1 to futures contracts for exact, tradable RTSX futures only.
 
-- order-book size: LOTS;
-- `Trade.size`: LOTS;
-- both streams use the same unit;
-- conversion to futures contracts: multiplier `1`.
+This rule is deliberately separate from three similarly named Finam metadata
+fields:
 
-This documented market-segment rule is applied only to exact Finam futures
-symbols ending in `@RTSX`. It must not be generalized to equities, other
-sections, other MICs, or unrelated instruments. Equity lot conversion must
-use the equity instrument's own lot metadata and its own market-data
-semantics.
-
-The generated Piluitus mapping uses separate book and trade evidence fields.
-Each must declare the documented Finam evidence identifier and an explicit
-multiplier of 1. The runtime only generates that mapping for selected,
-tradable RTSX futures whose `GetAsset.lot_size` is exactly 1. The book and
-trade conversion factors are both 1; `contract_size` and account
-`trade_lot_size` are never used as market-data multipliers.
-
-## Keep Finam metadata fields separate
-
-| Finam field | Meaning | Piluitus field |
+| Finam field | Meaning | Piluitus treatment |
 | --- | --- | --- |
-| `GetAsset.lot_size` | Number of instrument units in one exchange lot | `exchange_lot_size` |
-| `GetAssetParams.trade_lot_size` | Account-specific trading-lot / order quantity parameter | `quantity_step` |
-| `GetAsset.future_details.contract_size` | Underlying amount represented by one futures contract | `contract_size` |
-| `OrderBook.Row.buy_size/sell_size` | Market depth in instrument lots for the supported RTSX futures rule | Raw diagnostic samples + normalized contract quantities |
-| `Trade.size` | Executed trade size in instrument lots for the supported RTSX futures rule | Raw diagnostic samples + normalized contract quantities |
+| `GetAsset.lot_size` | Number of underlying instrument units in one exchange lot | Preserved as `exchange_lot_size`; it is not a market-data multiplier |
+| `GetAssetParams.trade_lot_size` | Account-specific trading-lot / order quantity parameter | Preserved as `quantity_step`; used for order quantity validation only |
+| `GetAsset.future_details.contract_size` | Underlying amount represented by one futures contract | Preserved as `contract_size`; never used to scale market-data quantities |
+| `OrderBook.Row.buy_size/sell_size` | Market depth size for the supported RTSX futures market-data convention | Multiplier 1 to contracts |
+| `Trade.size` | Executed trade size for the supported RTSX futures market-data convention | Multiplier 1 to contracts |
 
-The market-data unit comes from the Finam Trade API field semantics for this
-market segment, not from inference using `contract_size`. The protobuf field
-comments for `buy_size`, `sell_size`, and `Trade.size` themselves do not
-spell out the unit; that fact is retained explicitly in the diagnostics.
+In particular, `GetAsset.lot_size` must **not** be required to equal 1.
+For currency futures, the exchange lot can represent 1,000 underlying
+currency units, while each market-data lot is still one futures contract.
+The exchange-lot field is required to be positive and sourced from
+`FINAM_GET_ASSET_LOT_SIZE` as an independent metadata check, but its value
+is never applied to the order-book or trade-size multiplier.
+
+The protobuf field comments for `buy_size`, `sell_size`, and `Trade.size`
+do not themselves spell out the unit. The RTSX mapping is restricted to the
+supported market segment and retains the explicit evidence identifier
+`FINAM_OFFICIAL_RTSX_FUTURES_MARKET_DATA_LOTS`. No inference is made from raw
+quantity magnitudes or from `contract_size`.
 
 ## Monetary tick value and PnL
 
@@ -66,28 +56,29 @@ No claim is made here that historical `Bar.volume` uses the same unit as
 
 - Finam quick start, instrument and trading parameters:
   https://api.finam.ru/getting-started/bystryy-start/nayti-instrument-i-proverit-torgovye-parametry/
-- Finam gRPC schema, MarketDataService (field comments):
+- Finam gRPC schema, MarketDataService:
   https://github.com/FinamWeb/finam-trade-api/blob/main/proto/grpc/tradeapi/v1/marketdata/marketdata_service.proto
 - Finam REST API documentation:
   https://api.finam.ru/docs/rest/
+- MOEX FX futures parameters and contract lots:
+  https://www.moex.com/a7235
 
-The reference implementations using Finam Trade API are part of the evidence
-basis for the market-segment interpretation. Keep the official evidence
-identifier in each mapping so the dashboard and runtime can explain why the
-conversion is 1:1.
+The field semantics and the RTSX market-segment limitation are kept explicit
+because the protobuf field comments alone do not describe the quantity unit.
 
 ## PAPER protections that remain unchanged
 
-The unit change only clears the market-data quantity-unit gate for eligible
-RTSX futures. All of the following remain independent and mandatory:
+The unit mapping is not a PAPER bypass. All of the following remain mandatory:
 
-- verified exchange fee schedule for the exact contract;
+- exact RTSX symbol and positive sourced Finam exchange-lot metadata;
+- verified 1:1 Finam RTSX market-data lot-to-contract evidence;
+- separate verified client fee schedule for the exact Finam account and contract;
 - verified contract tick / price-cost / margin / expiration metadata;
 - fresh and valid per-symbol order book and trade tape;
 - complete trading calendar and open session;
 - verified execution and exit profiles according to the existing policy;
 - all portfolio, risk, soak, ledger and delivery-integrity checks.
 
-Do not set `allow_provisional_market_data_units_for_paper` to true. A verified
-unit map is not equivalent to PAPER readiness, and it does not start PAPER by
-itself.
+Do not set `allow_provisional_market_data_units_for_paper` to true.
+A verified unit map is not equivalent to PAPER readiness, and it does not
+start PAPER by itself.

@@ -203,15 +203,19 @@ def build_futures_paper_readiness(
             # There is deliberately no override: a configuration switch must
             # never turn a raw feed scale into contract-denominated execution.
             row_reasons.append("PROVISIONAL_PAPER_UNIT_OVERRIDE_UNSUPPORTED")
-        fee_verified = False
-        if policy.enabled:
-            try:
-                policy.fee_for(symbol)
-                fee_verified = True
-            except FuturesPaperPolicyError:
-                row_reasons.append("VERIFIED_FEE_SCHEDULE_MISSING")
-        else:
+        fee_schedule = policy.fee_schedule_diagnostics(
+            symbol, as_of_date=raw.get("exchange_date")
+        ) if policy.enabled else {
+            "status": "DISABLED", "verified": False,
+            "reason": "PAPER_POLICY_DISABLED",
+        }
+        fee_verified = fee_schedule.get("status") == "ACTIVE"
+        if not policy.enabled:
             row_reasons.append("PAPER_POLICY_DISABLED")
+        elif not fee_verified:
+            row_reasons.append(
+                str(fee_schedule.get("reason") or "VERIFIED_FEE_SCHEDULE_MISSING")
+            )
         if (
             policy.enabled and policy.broker_commission_rate > 0
             and raw.get("price_cost_verified") is not True
@@ -329,6 +333,7 @@ def build_futures_paper_readiness(
             "book_units_verified": book_units_verified,
             "trade_units_verified": trade_units_verified,
             "verified_fees": fee_verified,
+            "fee_schedule": fee_schedule,
             "verified_session_calendar": session_status.get("ready") is True,
             "verified_execution_profile": execution_verified,
             "provisional_execution_profile": execution_provisional,
@@ -351,10 +356,18 @@ def build_futures_paper_readiness(
             "reasons": list(dict.fromkeys(row_reasons)),
         })
 
+    reason_counts: dict[str, int] = {}
+    reason_category_counts: dict[str, int] = {
+        "TEMPORARY": 0, "CONFIRMATION_REQUIRED": 0,
+    }
     for contract_row in contract_rows:
-        contract_row["reason_details"] = build_readiness_reason_details(
-            contract_row.get("reasons", ())
-        )
+        details = build_readiness_reason_details(contract_row.get("reasons", ()))
+        contract_row["reason_details"] = details
+        for detail in details:
+            code = detail["code"]
+            reason_counts[code] = reason_counts.get(code, 0) + 1
+            category = detail["category"]
+            reason_category_counts[category] = reason_category_counts.get(category, 0) + 1
 
     if not contract_rows:
         reasons.append("CONTRACT_METADATA_NOT_REFRESHED")
@@ -406,5 +419,7 @@ def build_futures_paper_readiness(
             "max_open_positions": policy.max_open_positions,
         },
         "contracts": contract_rows, "reasons": reasons,
+        "reason_counts": reason_counts,
+        "reason_category_counts": reason_category_counts,
         "operator_start_required": True,
     }

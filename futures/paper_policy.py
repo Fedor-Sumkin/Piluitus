@@ -6,9 +6,11 @@ commission data blocks sizing; it never invents fee or capital defaults.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING
 from types import MappingProxyType
 from typing import Mapping
+from urllib.parse import urlparse
 
 from futures.contracts import FuturesContractSpec
 
@@ -33,7 +35,10 @@ def exchange_fee_schedule_for_contract(
         "execution_per_contract": str(per_execution),
         "exit_per_contract": str(per_execution),
         "source": "EXTERNAL_EXCHANGE_FEE_REFERENCE_UPPER_BOUND",
-        "verified": True,
+        "source_url": "https://www.moex.com/s93",
+        "fee_scope": "EXCHANGE_PARTICIPANT_REFERENCE_ONLY",
+        "effective_from": None,
+        "verified": False,
     }
 
 
@@ -65,6 +70,23 @@ def _positive_int(value: object, name: str) -> int:
     return value
 
 
+def _fee_date(value: object, name: str, *, optional: bool = False) -> date | None:
+    if value is None or value == "":
+        if optional:
+            return None
+        raise FuturesPaperPolicyError(f"{name} is required")
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        raise FuturesPaperPolicyError(f"{name} must be an ISO date")
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        raise FuturesPaperPolicyError(f"{name} must be an ISO date") from None
+
+
 @dataclass(frozen=True, slots=True)
 class FuturesPaperFeeSchedule:
     symbol: str
@@ -74,6 +96,10 @@ class FuturesPaperFeeSchedule:
     currency: str
     source: str
     verified: bool
+    source_url: str
+    fee_scope: str
+    effective_from: date
+    effective_until: date | None
 
     @classmethod
     def from_mapping(cls, symbol: str, raw: Mapping[str, object]) -> "FuturesPaperFeeSchedule":
@@ -85,6 +111,8 @@ class FuturesPaperFeeSchedule:
         source = str(raw.get("source", "")).strip()
         currency = str(raw.get("currency", "")).strip().upper()
         verified = raw.get("verified")
+        source_url = str(raw.get("source_url", "") or "").strip()
+        fee_scope = str(raw.get("fee_scope", "") or "").strip().upper()
         if source.lower() in {"", "unknown", "unconfirmed", "none", "null", "n/a"}:
             raise FuturesPaperPolicyError(f"{symbol}: fee source is not confirmed")
         if verified is not True:
@@ -93,14 +121,35 @@ class FuturesPaperFeeSchedule:
             raise FuturesPaperPolicyError(
                 f"{symbol}: fee currency must be explicitly {PAPER_FEE_CURRENCY} for the PAPER account"
             )
+        url = urlparse(source_url)
+        if url.scheme != "https" or not url.netloc:
+            raise FuturesPaperPolicyError(f"{symbol}: verified fee source_url must be an HTTPS URL")
+        # Public MOEX/NCC participant tariffs are useful references but do not
+        # by themselves establish the charge passed through to a Finam client.
+        if fee_scope != "FINAM_CLIENT_ACTUAL":
+            raise FuturesPaperPolicyError(
+                f"{symbol}: fee_scope must confirm the actual FINAM_CLIENT_ACTUAL charge"
+            )
+        effective_from = _fee_date(raw.get("effective_from"), f"{symbol}.effective_from")
+        effective_until = _fee_date(
+            raw.get("effective_until"), f"{symbol}.effective_until", optional=True
+        )
+        if effective_from is None:
+            raise FuturesPaperPolicyError(f"{symbol}: effective_from is required")
+        if effective_until is not None and effective_until < effective_from:
+            raise FuturesPaperPolicyError(f"{symbol}: effective_until precedes effective_from")
         round_trip = _decimal(raw.get("round_trip_per_contract"), f"{symbol}.round_trip_per_contract")
         execution = _decimal(raw.get("execution_per_contract"), f"{symbol}.execution_per_contract")
         exit_fee = _decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract")
         if round_trip != execution + exit_fee:
             raise FuturesPaperPolicyError(f"{symbol}: round_trip_per_contract must equal execution_per_contract + exit_per_contract")
-        return cls(symbol=normalized_symbol, round_trip_per_contract=round_trip,
-                   execution_per_contract=execution, exit_per_contract=exit_fee,
-                   currency=currency, source=source, verified=True)
+        return cls(
+            symbol=normalized_symbol, round_trip_per_contract=round_trip,
+            execution_per_contract=execution, exit_per_contract=exit_fee,
+            currency=currency, source=source, verified=True,
+            source_url=source_url, fee_scope=fee_scope,
+            effective_from=effective_from, effective_until=effective_until,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,13 +249,55 @@ class FuturesPaperRiskConfig:
             allow_provisional_profiles=allow_provisional_profiles,
         )
 
-    def fee_for(self, symbol: str) -> FuturesPaperFeeSchedule:
+    def fee_for(
+        self, symbol: str, *, as_of_date: date | str | None = None,
+    ) -> FuturesPaperFeeSchedule:
         if not self.enabled:
             raise FuturesPaperPolicyError("futures PAPER is disabled")
         fee = self.fees.get(str(symbol).strip().upper())
         if fee is None or not fee.verified or fee.currency != PAPER_FEE_CURRENCY:
-            raise FuturesPaperPolicyError(f"{symbol}: verified RUB exchange-fee schedule is missing")
+            raise FuturesPaperPolicyError(
+                "VERIFIED_FEE_SCHEDULE_MISSING: verified RUB exchange-fee schedule is missing"
+            )
+        try:
+            as_of = _fee_date(as_of_date, "fee schedule as_of_date") if as_of_date is not None else date.today()
+        except FuturesPaperPolicyError:
+            raise FuturesPaperPolicyError("EXCHANGE_FEE_SCHEDULE_AS_OF_DATE_INVALID") from None
+        if fee.effective_from > as_of:
+            raise FuturesPaperPolicyError("EXCHANGE_FEE_SCHEDULE_NOT_YET_EFFECTIVE")
+        if fee.effective_until is not None and fee.effective_until < as_of:
+            raise FuturesPaperPolicyError("EXCHANGE_FEE_SCHEDULE_EXPIRED")
         return fee
+
+    def fee_schedule_diagnostics(
+        self, symbol: str, *, as_of_date: date | str | None = None,
+    ) -> dict[str, object]:
+        normalized_symbol = str(symbol or "").strip().upper()
+        fee = self.fees.get(normalized_symbol)
+        if fee is None:
+            return {
+                "status": "MISSING", "verified": False,
+                "fee_scope_required": "FINAM_CLIENT_ACTUAL",
+                "reason": "VERIFIED_FEE_SCHEDULE_MISSING",
+            }
+        result: dict[str, object] = {
+            "status": "INACTIVE", "verified": bool(fee.verified),
+            "currency": fee.currency, "source": fee.source,
+            "source_url": fee.source_url, "fee_scope": fee.fee_scope,
+            "effective_from": fee.effective_from.isoformat(),
+            "effective_until": fee.effective_until.isoformat() if fee.effective_until else None,
+            "round_trip_per_contract": str(fee.round_trip_per_contract),
+            "execution_per_contract": str(fee.execution_per_contract),
+            "exit_per_contract": str(fee.exit_per_contract),
+        }
+        try:
+            self.fee_for(normalized_symbol, as_of_date=as_of_date)
+        except FuturesPaperPolicyError as exc:
+            result["reason"] = str(exc)
+        else:
+            result["status"] = "ACTIVE"
+            result["reason"] = None
+        return result
 
     def broker_commission_for(
         self, contract: FuturesContractSpec, price: Decimal | str | int | float,
