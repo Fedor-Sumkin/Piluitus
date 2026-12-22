@@ -162,4 +162,22 @@ def build_llm_feature_snapshot(metrics: object) -> dict[str, Any]:
 
 
 def classify_hold_reason_bucket(reason_code: object) -> str:
-    return classify_signal_block_reason(reason_code)
+    """Preserve the historical bucket contract while callers migrate to signal buckets."""
+    reason = str(reason_code or "").strip().upper()
+    if not reason or reason == "NOT_PROVIDED":
+        return "other"
+    if "M1" in reason or "PATTERN" in reason or "ATR" in reason:
+        return "m1"
+    if "SUPPORT" in reason:
+        return "support"
+    if "RISK_REWARD" in reason or "REWARD_TO_RISK" in reason:
+        return "risk_reward"
+    if "DIRECTION" in reason or "MOMENTUM" in reason or "REGIME" in reason or "TREND" in reason:
+        return "direction"
+    if "VOLUME" in reason:
+        return "volume"
+    if "SPREAD" in reason or "COST" in reason:
+        return "spread"
+    if any(token in reason for token in ("STALE", "BBO", "QUOTE", "FRESH")):
+        return "stale"
+    return "other"
