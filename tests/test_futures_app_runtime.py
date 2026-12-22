@@ -1328,6 +1328,80 @@ def test_paper_readiness_requires_explicit_market_health_contract() -> None:
 
 
 
+
+def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published():
+    symbol = "RIH7@RTSX"
+    priority_spec = FuturesContractSpec(
+        symbol=symbol,
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("10"),
+        tick_value=Decimal("10"),
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
+        quantity_step=1,
+        minimum_quantity=1,
+        initial_margin_long=Decimal("1000"),
+        initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18),
+        last_trade_date=date(2027, 3, 18),
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+
+    class PriorityBroker(FakeBroker):
+        async def get_futures_contract_specs(self):
+            diagnostics = {
+                "status": "ENRICHING_METADATA",
+                "catalog_complete": True,
+                "metadata_enrichment": {
+                    "processed_candidates": 1,
+                    "remaining_candidates": 1,
+                },
+                "priority_metadata": {
+                    "status": "COMPLETE",
+                    "completed_symbols": [symbol],
+                },
+            }
+            self._futures_contract_discovery_diagnostics = diagnostics
+            await self._futures_priority_specs_callback([priority_spec], diagnostics)
+            return [priority_spec]
+
+    broker = PriorityBroker(token="test-token", is_demo=True)
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=_selected_runtime_units(),
+        market_data_config={"diagnostic_symbols": [symbol]},
+        broker_factory=lambda **_: broker,
+    )
+    runtime._connected = True
+    runtime.broker = broker
+    feed_started = []
+
+    async def start_priority_feed():
+        assert runtime.registry.diagnostics()["catalog_complete"] is False
+        assert runtime.subscription_symbols() == (symbol,)
+        assert "CONTRACT_CATALOG_INCOMPLETE" in runtime.registry.readiness(
+            symbol
+        ).reasons
+        feed_started.append(symbol)
+        return {"status": "RUNNING", "connected": True}
+
+    runtime.start_market_data = start_priority_feed
+
+    result = asyncio.run(runtime.refresh_contracts())
+
+    assert feed_started == [symbol]
+    assert result["registered"] == 1
+    assert result["catalog_complete"] is True
+    assert result["discovery"]["priority_market_data"]["status"] == "STARTED"
+    assert runtime.registry.diagnostics()["catalog_complete"] is True
+    assert runtime.registry.readiness(symbol).ready is True
+    assert not hasattr(broker, "_futures_priority_specs_callback")
+
+
+
 def test_failed_contract_refresh_invalidates_previous_metadata():
     from futures.contract_registry import FuturesContractRegistry
 
@@ -2233,6 +2307,43 @@ def test_exchange_time_guard_rejects_late_trade_and_future_timestamp() -> None:
     validation = runtime.status()["research"]["exchange_time_validation"]
     assert validation["rejected_stale_trades"] == 1
     assert validation["rejected_future"] == 1
+    assert validation["event_age_buckets"]["trades"]["FUTURE_BEYOND_TOLERANCE"] == 1
+
+
+
+def test_small_future_exchange_clock_skew_is_labeled_tolerated_not_rejected() -> None:
+    from datetime import datetime, timedelta, timezone
+    import time
+
+    runtime = FuturesRuntime(market_data_config={
+        "validate_exchange_timestamps": True,
+        "max_exchange_future_skew_sec": 2,
+    })
+    symbol = "RIH7@RTSX"
+    runtime._active_market_symbols = frozenset({symbol})
+    received_at = datetime.now(timezone.utc)
+    event = {
+        "event_type": "INSTRUMENT_TRADE",
+        "symbol": symbol,
+        "ticker": "RIH7",
+        "price": "100",
+        "size": "1",
+        "trade_id": "future-skew-within-tolerance",
+        "timestamp": (received_at + timedelta(milliseconds=250)).isoformat(),
+        "received_at_utc": received_at.isoformat(),
+        "received_monotonic": time.monotonic(),
+    }
+
+    assert runtime._on_market_event(event) is True
+    validation = runtime.status()["research"]["exchange_time_validation"]
+    assert validation["rejected_future"] == 0
+    assert validation["event_age_buckets"]["trades"]["FUTURE_WITHIN_TOLERANCE"] == 1
+    assert (
+        validation["socket_ingress_age_buckets"]["trades"][
+            "PROVIDER_TIMESTAMP_AHEAD_OF_INGRESS"
+        ] == 1
+    )
+
 
 
 def test_exchange_time_guard_fails_closed_on_missing_or_invalid_timestamp() -> None:

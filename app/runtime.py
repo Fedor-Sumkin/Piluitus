@@ -465,6 +465,11 @@ class FuturesRuntime:
             "configured_max_exchange_trade_age_sec": self._configured_max_exchange_trade_age_sec,
             "max_book_receive_age_sec": self._max_book_age_sec,
             "max_trade_receive_age_sec": self._max_trade_age_sec,
+            "max_exchange_future_skew_sec": self._max_exchange_future_skew_sec,
+            "future_timestamp_bucket_semantics": (
+                "FUTURE_WITHIN_TOLERANCE is accepted clock skew; "
+                "FUTURE_BEYOND_TOLERANCE is rejected"
+            ),
             "order_book_delta_chain_invalidations": 0,
             "last_invalidated_symbol": None,
             "last_invalidation_reason": None,
@@ -478,16 +483,16 @@ class FuturesRuntime:
             "max_socket_ingress_age_sec": {"order_book": None, "trades": None},
             "socket_ingress_age_samples": {"order_book": 0, "trades": 0},
             "socket_ingress_age_buckets": {
-                "order_book": {"FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
-                "trades": {"FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+                "order_book": {"PROVIDER_TIMESTAMP_AHEAD_OF_INGRESS": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
+                "trades": {"PROVIDER_TIMESTAMP_AHEAD_OF_INGRESS": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0, "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0, "INVALID": 0},
             },
             "event_age_buckets": {
                 "order_book": {
-                    "FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
+                    "FUTURE_WITHIN_TOLERANCE": 0, "FUTURE_BEYOND_TOLERANCE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
                     "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0,
                 },
                 "trades": {
-                    "FUTURE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
+                    "FUTURE_WITHIN_TOLERANCE": 0, "FUTURE_BEYOND_TOLERANCE": 0, "0_TO_1_SEC": 0, "1_TO_3_SEC": 0,
                     "3_TO_10_SEC": 0, "10_TO_30_SEC": 0, "OVER_30_SEC": 0,
                 },
             },
@@ -1405,6 +1410,66 @@ class FuturesRuntime:
             "invalid_mappings": invalid,
         }
 
+    def _apply_discovered_finam_unit_profiles(self, specs: list[Any]) -> dict[str, Any]:
+        """Build unit profiles only for exact selected RTSX futures in a metadata batch."""
+        raw_units = dict(self._configured_order_flow_units)
+        execution_profiles = self._paper_config.get("execution_profiles", {})
+        exit_profiles = self._paper_config.get("exit_profiles", {})
+        configured_research_symbols = self._market_data_config.get(
+            "research_symbols", self._market_data_config.get("diagnostic_symbols", ())
+        )
+        research_symbols = set()
+        if isinstance(configured_research_symbols, (list, tuple, set)):
+            for raw_symbol in configured_research_symbols:
+                exact_symbol = str(raw_symbol or "").strip().upper()
+                if (
+                    exact_symbol.count("@") == 1
+                    and not any(ch.isspace() for ch in exact_symbol)
+                    and exact_symbol.split("@", 1)[1] in self._allowed_mics
+                ):
+                    research_symbols.add(exact_symbol)
+
+        for spec in specs:
+            if str(getattr(spec, "exchange", "") or "").strip().upper() not in self._allowed_mics:
+                continue
+            symbol = str(getattr(spec, "symbol", "") or "").strip().upper()
+            if symbol.count("@") != 1:
+                continue
+            root = symbol.split("@", 1)[0]
+            if root in raw_units:
+                continue
+            execution_selected = (
+                isinstance(execution_profiles, Mapping)
+                and isinstance(exit_profiles, Mapping)
+                and symbol in execution_profiles
+                and symbol in exit_profiles
+            )
+            research_selected = symbol in research_symbols
+            if not execution_selected and not research_selected:
+                continue
+
+            documented_profile = (
+                build_finam_rtsx_futures_unit_profile(spec)
+                if execution_selected else None
+            )
+            if (
+                documented_profile is None
+                and research_selected
+                and self._allow_provisional_research_units
+            ):
+                documented_profile = (
+                    build_provisional_finam_rtsx_futures_research_unit_profile(spec)
+                )
+            if documented_profile is not None:
+                raw_units[root] = documented_profile
+
+        self._base_order_flow_units = {
+            str(root): dict(profile)
+            for root, profile in raw_units.items()
+            if isinstance(profile, Mapping)
+        }
+        return self._apply_finam_unit_profiles()
+
     def _increment_research_pipeline_bucket(self, name: str, raw_value: Any) -> None:
         """Increment a bounded low-cardinality Research status/reason counter."""
         counters = self._research_pipeline_metrics.setdefault(name, {})
@@ -1764,6 +1829,151 @@ class FuturesRuntime:
             "[FUTURES DISCOVERY] priority symbols configured=%d symbols=%s.",
             len(priority_symbols), ",".join(sorted(priority_symbols)) or "<none>",
         )
+        async def on_priority_specs_ready(
+            priority_specs: list[Any], priority_discovery: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Start selected-symbol collection while the rest of the catalog is enriched."""
+            partial_specs = [
+                spec for spec in priority_specs
+                if str(getattr(spec, "exchange", "") or "").strip().upper() in self._allowed_mics
+            ]
+            partial_discovery = (
+                dict(priority_discovery)
+                if isinstance(priority_discovery, Mapping) else {}
+            )
+            partial_discovery.update({
+                "status": "PRIORITY_METADATA_READY",
+                "catalog_complete": False,
+                "full_catalog_enrichment_pending": True,
+            })
+            self.registry.replace(
+                partial_specs,
+                catalog_complete=False,
+                discovery_diagnostics=partial_discovery,
+            )
+            unit_profile_status = self._apply_discovered_finam_unit_profiles(partial_specs)
+            symbols = tuple(sorted(
+                set(self.subscription_symbols())
+                | set(self.diagnostic_subscription_symbols())
+            ))
+            if not symbols:
+                market_data_status = {
+                    "status": "SKIPPED",
+                    "reason": "NO_SELECTED_CONTRACT_WITH_VALIDATED_UNIT_PROFILE",
+                    "symbols": [],
+                }
+                partial_discovery["priority_market_data"] = market_data_status
+                if isinstance(priority_discovery, dict):
+                    priority_discovery.update(partial_discovery)
+                self.registry.replace(
+                    partial_specs,
+                    catalog_complete=False,
+                    discovery_diagnostics=partial_discovery,
+                )
+                logger.info(
+                    "[FUTURES DISCOVERY] priority metadata ready but no selected contracts "
+                    "have validated feed-unit profiles; full catalog enrichment continues."
+                )
+                return
+
+            self._set_automatic_data_state(
+                "STARTING_PRIORITY_MARKET_DATA",
+                (
+                    f"Спецификации выбранных контрактов готовы ({len(symbols)}); "
+                    "запускаем их поток, пока продолжается обогащение полного каталога Finam."
+                ),
+            )
+            try:
+                feed = await self.start_market_data()
+                feed_status = str(feed.get("status") or "UNKNOWN").upper()
+                market_data_status = {
+                    "status": (
+                        "STARTED" if feed_status in {"RUNNING", "STARTING", "RECONNECTING"}
+                        else "START_FAILED"
+                    ),
+                    "feed_status": feed_status,
+                    "symbols": list(symbols),
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                    "catalog_enrichment_pending": True,
+                    "unit_profiles": {
+                        "valid_profile_count": unit_profile_status.get("valid_profile_count", 0),
+                        "verified_profile_count": unit_profile_status.get("verified_profile_count", 0),
+                        "provisional_research_only_profile_count": (
+                            unit_profile_status.get("provisional_research_only_profile_count", 0)
+                        ),
+                    },
+                }
+                partial_discovery["priority_market_data"] = market_data_status
+                if isinstance(priority_discovery, dict):
+                    priority_discovery.update(partial_discovery)
+                    partial_discovery = dict(priority_discovery)
+                self.registry.replace(
+                    partial_specs,
+                    catalog_complete=False,
+                    discovery_diagnostics=partial_discovery,
+                )
+                if market_data_status["status"] == "STARTED":
+                    self.research_journal.record_runtime_event(
+                        "INFO", "FINAM_PRIORITY_MARKET_DATA_STARTED",
+                        {
+                            "symbols": list(symbols),
+                            "feed_status": feed_status,
+                            "full_catalog_enrichment_pending": True,
+                        },
+                    )
+                    self._set_automatic_data_state(
+                        "COLLECTING_PRIORITY_MARKET_DATA",
+                        (
+                            f"Поток стакана и сделок по {len(symbols)} приоритетным контрактам "
+                            "работает; полный каталог Finam ещё загружается. PAPER остаётся "
+                            "заблокирован до завершения полного каталога и всех проверок."
+                        ),
+                    )
+                else:
+                    logger.warning(
+                        "[FUTURES DISCOVERY] priority market feed did not start (status=%s); "
+                        "full catalog enrichment continues.",
+                        feed_status,
+                    )
+            except Exception as exc:
+                market_data_status = {
+                    "status": "START_FAILED",
+                    "error_kind": type(exc).__name__,
+                    "symbols": list(symbols),
+                    "catalog_enrichment_pending": True,
+                }
+                partial_discovery["priority_market_data"] = market_data_status
+                if isinstance(priority_discovery, dict):
+                    priority_discovery.update(partial_discovery)
+                    partial_discovery = dict(priority_discovery)
+                self.registry.replace(
+                    partial_specs,
+                    catalog_complete=False,
+                    discovery_diagnostics=partial_discovery,
+                )
+                self.research_journal.record_runtime_event(
+                    "WARNING", "FINAM_PRIORITY_MARKET_DATA_START_FAILED",
+                    {"symbols": list(symbols), "error_type": type(exc).__name__},
+                )
+                logger.warning(
+                    "[FUTURES DISCOVERY] priority market feed start failed (%s); "
+                    "full catalog enrichment continues.",
+                    type(exc).__name__,
+                )
+
+        callback_attribute = "_futures_priority_specs_callback"
+        had_previous_callback = hasattr(self.broker, callback_attribute)
+        previous_callback = getattr(self.broker, callback_attribute, None)
+        callback_installed = False
+        try:
+            setattr(self.broker, callback_attribute, on_priority_specs_ready)
+            callback_installed = True
+        except (AttributeError, TypeError):
+            logger.info(
+                "[FUTURES DISCOVERY] broker does not support priority-feed callback; "
+                "market collection will start after full metadata discovery."
+            )
+
         try:
             specs = await self.broker.get_futures_contract_specs()
         except Exception as exc:
@@ -1783,6 +1993,16 @@ class FuturesRuntime:
                 type(exc).__name__,
             )
             raise
+        finally:
+            if callback_installed:
+                if had_previous_callback:
+                    setattr(self.broker, callback_attribute, previous_callback)
+                else:
+                    try:
+                        delattr(self.broker, callback_attribute)
+                    except AttributeError:
+                        pass
+
         discovery = getattr(self.broker, "_futures_contract_discovery_diagnostics", None)
         discovery = dict(discovery) if isinstance(discovery, Mapping) else {}
         # A real Finam adapter always publishes diagnostics. Missing diagnostics
@@ -1810,64 +2030,9 @@ class FuturesRuntime:
             discovery_diagnostics=discovery,
         )
 
-        # Official Finam Trade API semantics: market-data sizes are instrument
-        # lots; on the MOEX FUT/RTSX board one lot is one futures contract.
-        # Auto-apply only to exact, selected RTSX futures whose GetAsset.lot_size
-        # independently confirms 1. Never use contract_size or account
-        # trade_lot_size as a market-data conversion multiplier.
-        raw_units = dict(self._configured_order_flow_units)
-        execution_profiles = self._paper_config.get("execution_profiles", {})
-        exit_profiles = self._paper_config.get("exit_profiles", {})
-        configured_research_symbols = self._market_data_config.get(
-            "research_symbols", self._market_data_config.get("diagnostic_symbols", ())
-        )
-        research_symbols = set()
-        if isinstance(configured_research_symbols, (list, tuple, set)):
-            for raw_symbol in configured_research_symbols:
-                exact_symbol = str(raw_symbol or "").strip().upper()
-                if (
-                    exact_symbol.count("@") == 1
-                    and not any(ch.isspace() for ch in exact_symbol)
-                    and exact_symbol.split("@", 1)[1] in self._allowed_mics
-                ):
-                    research_symbols.add(exact_symbol)
-
-        for spec in filtered:
-            symbol = spec.symbol.strip().upper()
-            root = symbol.split("@", 1)[0]
-            if root in raw_units:
-                continue
-            execution_selected = (
-                isinstance(execution_profiles, Mapping)
-                and isinstance(exit_profiles, Mapping)
-                and symbol in execution_profiles
-                and symbol in exit_profiles
-            )
-            research_selected = symbol in research_symbols
-            if not execution_selected and not research_selected:
-                continue
-
-            documented_profile = (
-                build_finam_rtsx_futures_unit_profile(spec)
-                if execution_selected else None
-            )
-            if (
-                documented_profile is None
-                and research_selected
-                and self._allow_provisional_research_units
-            ):
-                documented_profile = (
-                    build_provisional_finam_rtsx_futures_research_unit_profile(spec)
-                )
-            if documented_profile is not None:
-                raw_units[root] = documented_profile
-
-        self._base_order_flow_units = {
-            str(root): dict(profile)
-            for root, profile in raw_units.items()
-            if isinstance(profile, Mapping)
-        }
-        finam_unit_profiles = self._apply_finam_unit_profiles()
+        # Market-data unit conversion is shared by the early priority phase
+        # and the final full catalog. Only exact selected RTSX contracts qualify.
+        finam_unit_profiles = self._apply_discovered_finam_unit_profiles(filtered)
 
         # Read only MOEX exchange-fee metadata for the exact selected contracts.
         # Finam remains the sole market-data source and broker fee stays separate.
@@ -2160,7 +2325,7 @@ class FuturesRuntime:
                     max(float(prior_ingress_max or 0.0), ingress_age), 3
                 )
                 ingress_bucket = (
-                    "FUTURE" if ingress_age < 0 else
+                    "PROVIDER_TIMESTAMP_AHEAD_OF_INGRESS" if ingress_age < 0 else
                     "0_TO_1_SEC" if ingress_age <= 1 else
                     "1_TO_3_SEC" if ingress_age <= 3 else
                     "3_TO_10_SEC" if ingress_age <= 10 else
@@ -2171,8 +2336,10 @@ class FuturesRuntime:
             self._exchange_time_validation["last_event_type"] = kind
             self._exchange_time_validation["last_symbol"] = symbol
             self._exchange_time_validation["last_rejection"] = None
-            if event_age_sec < 0:
-                age_bucket = "FUTURE"
+            if event_age_sec < -self._max_exchange_future_skew_sec:
+                age_bucket = "FUTURE_BEYOND_TOLERANCE"
+            elif event_age_sec < 0:
+                age_bucket = "FUTURE_WITHIN_TOLERANCE"
             elif event_age_sec <= 1:
                 age_bucket = "0_TO_1_SEC"
             elif event_age_sec <= 3:

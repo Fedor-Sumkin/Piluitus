@@ -263,6 +263,75 @@ def test_futures_discovery_excludes_non_rtsx_mics_before_metadata_calls(monkeypa
     assert diagnostics["excluded_future_count"] == 2
     assert diagnostics["excluded_future_mics"] == {"XNYM": 2}
 
+
+def test_futures_discovery_calls_priority_callback_before_remaining_metadata(monkeypatch):
+    import asyncio
+    from finam_client import FinamBrokerClient
+
+    client = FinamBrokerClient(token="test-token")
+    client.jwt_token = "test-jwt"
+    client.metadata_account_id = "READONLY-ACCOUNT"
+    client._futures_priority_symbols = ("PRIORITY@RTSX",)
+    events = []
+
+    async def get_assets():
+        return [
+            {
+                "type": "FUTURE", "ticker": "OTHER", "mic": "RTSX",
+                "symbol": "OTHER@RTSX",
+            },
+            {
+                "type": "FUTURE", "ticker": "PRIORITY", "mic": "RTSX",
+                "symbol": "PRIORITY@RTSX",
+            },
+        ]
+
+    async def get_asset(symbol, account_id=None):
+        events.append(f"asset:{symbol}")
+        return valid_asset(
+            ticker=symbol.split("@", 1)[0],
+            symbol=symbol,
+        )
+
+    async def get_asset_params(symbol, account_id=None):
+        events.append(f"params:{symbol}")
+        return valid_params()
+
+    async def priority_callback(specs, diagnostics):
+        events.append("priority_callback")
+        assert [spec.symbol for spec in specs] == ["PRIORITY@RTSX"]
+        assert diagnostics["priority_metadata"]["completed_symbols"] == [
+            "PRIORITY@RTSX"
+        ]
+        assert diagnostics["metadata_enrichment"]["processed_candidates"] == 1
+        assert diagnostics["metadata_enrichment"]["remaining_candidates"] == 1
+
+    client.get_assets = get_assets
+    client.get_asset = get_asset
+    client.get_asset_params = get_asset_params
+    client._futures_priority_specs_callback = priority_callback
+
+    specs = asyncio.run(client.get_futures_contract_specs())
+
+    callback_index = events.index("priority_callback")
+    other_request_indices = [
+        index for index, event in enumerate(events)
+        if event.endswith(":OTHER@RTSX")
+    ]
+    assert other_request_indices
+    assert callback_index < min(other_request_indices)
+    assert [spec.symbol for spec in specs] == [
+        "PRIORITY@RTSX", "OTHER@RTSX"
+    ]
+    diagnostics = client._futures_contract_discovery_diagnostics
+    assert diagnostics["metadata_enrichment"]["processed_candidates"] == 2
+    assert diagnostics["metadata_enrichment"]["remaining_candidates"] == 0
+    assert diagnostics["priority_metadata"]["status"] == "COMPLETE"
+    assert diagnostics["full_catalog_enrichment_pending"] is False
+    assert diagnostics["priority_market_data"]["catalog_enrichment_pending"] is False
+
+
+
 def test_futures_discovery_falls_back_to_full_active_catalog(monkeypatch):
     import asyncio
     from datetime import date

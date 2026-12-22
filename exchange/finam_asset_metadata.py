@@ -1013,10 +1013,71 @@ class FinamAssetMetadataMixin:
                             len(priority_completed_symbols), len(priority_matches),
                         )
 
-        results = await asyncio.gather(
-            *(enrich_with_progress(symbol, item) for symbol, item in futures),
-            return_exceptions=True,
-        )
+        priority_candidates = [
+            (symbol, item) for symbol, item in futures
+            if symbol.strip().upper() in priority_set
+        ]
+        remaining_candidates = [
+            (symbol, item) for symbol, item in futures
+            if symbol.strip().upper() not in priority_set
+        ]
+
+        async def enrich_group(
+            candidates: list[tuple[str, dict[str, Any]]],
+        ) -> list[Any]:
+            if not candidates:
+                return []
+            return await asyncio.gather(
+                *(enrich_with_progress(symbol, item) for symbol, item in candidates),
+                return_exceptions=True,
+            )
+
+        # Complete only the exact priority contracts first. The callback can
+        # register these specs and start their live feed while the remaining
+        # catalog continues to be enriched below. Catalog completeness remains
+        # false until every candidate has been processed.
+        enriched_by_symbol: dict[str, Any] = {}
+        priority_enriched = await enrich_group(priority_candidates)
+        for (symbol, _), result in zip(priority_candidates, priority_enriched):
+            enriched_by_symbol[symbol] = result
+
+        priority_callback = getattr(self, "_futures_priority_specs_callback", None)
+        if priority_candidates and callable(priority_callback):
+            priority_specs = []
+            for result in priority_enriched:
+                if isinstance(result, Exception):
+                    continue
+                spec, _reason = result
+                if spec is not None:
+                    priority_specs.append(spec)
+            diagnostics["priority_market_data"] = {
+                "status": "CALLBACK_PENDING",
+                "symbols": [spec.symbol for spec in priority_specs],
+                "catalog_enrichment_pending": True,
+            }
+            try:
+                callback_result = priority_callback(priority_specs, diagnostics)
+                if asyncio.iscoroutine(callback_result):
+                    await callback_result
+                diagnostics["priority_market_data"].setdefault(
+                    "status", "CALLBACK_COMPLETED"
+                )
+            except Exception as exc:
+                diagnostics["priority_market_data"].update({
+                    "status": "CALLBACK_FAILED",
+                    "error_kind": type(exc).__name__,
+                })
+                logger.warning(
+                    "[FUTURES DISCOVERY] priority metadata callback failed (%s); "
+                    "continuing full catalog enrichment.",
+                    type(exc).__name__,
+                )
+
+        remaining_enriched = await enrich_group(remaining_candidates)
+        for (symbol, _), result in zip(remaining_candidates, remaining_enriched):
+            enriched_by_symbol[symbol] = result
+        results = [enriched_by_symbol[symbol] for symbol, _ in futures]
+
         enrichment_elapsed = round(
             max(0.0, time.monotonic() - enrichment_started_monotonic), 3
         )
@@ -1029,6 +1090,13 @@ class FinamAssetMetadataMixin:
             in_flight_symbols=[],
             remaining_candidates=max(0, total_candidates - processed_candidates),
         )
+        diagnostics["full_catalog_enrichment_pending"] = False
+        priority_market_data = diagnostics.get("priority_market_data")
+        if isinstance(priority_market_data, dict):
+            priority_market_data["catalog_enrichment_pending"] = False
+            priority_market_data["catalog_enrichment_finished_at"] = (
+                datetime.now(timezone.utc).isoformat()
+            )
         if priority_matches:
             priority_state = diagnostics["priority_metadata"]
             priority_state.update(
