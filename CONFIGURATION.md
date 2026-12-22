@@ -236,3 +236,21 @@ Redis не требуется для запуска Futures-приложения
 `BUYSELLFEE` is used as the conservative exchange fee for simulated taker fills. Non-addressed maker fills use zero MOEX transaction fee, while the Finam turnover commission still applies. `SCALPERFEE` is recorded for diagnostics but not automatically applied until its position-reduction rules are validated against the active tariff. Addressed-trade and contract-exercise fees are recorded but are not charged to ordinary non-addressed open/close fills.
 
 The MOEX fee schedule is valid only for its published trading-session date. Freshness is based on a live ISS response, a valid `dataversion.seqnum`, and exact `trade_session_date`; it is not inferred from `IMTIME`. Missing, invalid, future-dated, or session-mismatched rows remain a PAPER blocker; refresh never invents a rate and never changes the configured Finam broker rate.
+
+## Доступ к веб-интерфейсу из локальной сети
+
+Параметр `APP_HOST` в `config/settings.json` по умолчанию установлен в
+`0.0.0.0`: веб-сервер принимает подключения на сетевых интерфейсах компьютера.
+Порт задаётся параметром `APP_PORT` (сейчас `5813`). Для открытия интерфейса
+с телефона или другого устройства подключитесь к той же локальной сети и
+перейдите по адресу `http://<локальный-IP-компьютера>:5813`.
+
+Локальный IP можно посмотреть в настройках сети компьютера (IPv4) или командой
+`ipconfig` в Windows. Если страница не открывается, разрешите входящие TCP-
+подключения к порту 5813 в брандмауэре Windows только для частной сети.
+Не создавайте проброс порта на роутере и не публикуйте интерфейс в интернете.
+
+**Важно:** привязка к `0.0.0.0` делает веб-интерфейс доступным другим
+устройствам локальной сети. Используйте доверенную сеть; не подключайтесь к
+небезопасным публичным Wi-Fi. Этот режим сам по себе не добавляет
+аутентификацию к веб-интерфейсу.
