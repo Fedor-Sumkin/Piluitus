@@ -175,3 +175,12 @@ def test_console_labels_per_symbol_event_counts_as_current_connection_counts():
     assert "Принято стаканов · текущее соединение" in template
     assert "Принято сделок · текущее соединение" in template
     assert "сбрасываются при переподключении" in template
+
+def test_subsystem_cards_use_full_status_colored_borders():
+    template = _template()
+    assert ".health-card[data-state=good]{border-color:rgba(87,213,138,.78)" in template
+    assert ".health-card[data-state=warn]{border-color:rgba(240,189,79,.82)" in template
+    assert ".health-card[data-state=bad]{border-color:rgba(239,119,119,.82)" in template
+    assert ".health-card{display:grid;" in template
+    assert "border-left:2px solid #536985" not in template
+
