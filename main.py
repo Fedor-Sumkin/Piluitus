@@ -52,6 +52,7 @@ from candidate_recovery import (
     refresh_post_llm_evidence,
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
+from strategy.signal_engine import evaluate_stock_signal
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
     BBOReplayRecorder,
@@ -83,7 +84,7 @@ from dashboard_verdicts import (
     normalise_execution_status,
 )
 from strategy.decision_diagnostics import (
-    build_llm_feature_snapshot,
+    build_signal_snapshot,
     classify_hold_reason_bucket,
 )
 from strategy.signal_diagnostics import classify_guard_reason
@@ -856,7 +857,7 @@ def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -
             ticker, direction, type(exc).__name__,
         )
     prepared_at = scalping_shadow_tracker.prepare_candidate_metrics(ticker, metrics)
-    result = evaluate_scalping_candidate(direction, metrics)
+    result = evaluate_stock_signal(direction, metrics)
     observation_id = scalping_shadow_tracker.record_candidate(
         ticker, direction, metrics, result,
         market_context_prepared=prepared_at is not None,
@@ -2422,7 +2423,7 @@ class MarketWorker:
                 llm_input_metrics["m1_evidence_state"] = AIEngine._m1_evidence_state(
                     metrics, candidate_direction_for_diag
                 )
-                llm_input_features = build_llm_feature_snapshot(llm_input_metrics)
+                llm_input_features = build_signal_snapshot(llm_input_metrics)
                 volume_spike = _parse_finite_float(metrics.get("volume_spike"))
                 volume_5s = _parse_finite_float(metrics.get("trade_volume_5s"))
                 volume_baseline_5s = _parse_finite_float(metrics.get("trade_volume_baseline_5s"))
@@ -2820,7 +2821,7 @@ class MarketWorker:
                             "результаты продолжают собираться в research report.",
                             ticker, decision,
                         )
-                post_llm_features = build_llm_feature_snapshot(evidence)
+                post_llm_features = build_signal_snapshot(evidence)
                 post_llm_evidence_validation = (
                     "NOT_APPLICABLE"
                     if decision not in {"BUY", "SELL"}

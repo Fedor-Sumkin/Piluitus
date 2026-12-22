@@ -1,4 +1,4 @@
-"""Deterministic diagnostics helpers for the LLM decision funnel."""
+"""Deterministic diagnostics helpers for stock signal evaluation."""
 from __future__ import annotations
 
 import math
@@ -117,8 +117,8 @@ def _finite_number(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def build_llm_feature_snapshot(metrics: object) -> dict[str, Any]:
-    """Return a stable, JSON-safe snapshot of the metric mapping used at a stage."""
+def build_signal_snapshot(metrics: object) -> dict[str, Any]:
+    """Return a stable, JSON-safe snapshot of metrics used by the signal engine."""
     if not isinstance(metrics, Mapping):
         return {}
     snapshot = {
@@ -136,8 +136,8 @@ def build_llm_feature_snapshot(metrics: object) -> dict[str, Any]:
     return snapshot
 
 
-def classify_hold_reason_bucket(reason_code: object) -> str:
-    """Map model reason codes to bounded buckets for side-by-side diagnostics."""
+def classify_signal_block_reason(reason_code: object) -> str:
+    """Map signal block reasons to bounded buckets for diagnostics."""
     reason = str(reason_code or "").strip().upper()
     if reason.startswith("HOLD_M1_CONTRADICTION"):
         return "m1"
@@ -154,3 +154,12 @@ def classify_hold_reason_bucket(reason_code: object) -> str:
     if reason.startswith("HOLD_STALE_BBO"):
         return "stale"
     return "other"
+
+
+# Backward-compatible aliases for persisted diagnostics and callers during migration.
+def build_llm_feature_snapshot(metrics: object) -> dict[str, Any]:
+    return build_signal_snapshot(metrics)
+
+
+def classify_hold_reason_bucket(reason_code: object) -> str:
+    return classify_signal_block_reason(reason_code)
