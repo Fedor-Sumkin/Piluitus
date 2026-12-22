@@ -46,6 +46,7 @@ from signal_guard import (
 )
 from strategy.candidate_dedup import CandidateDeduplicator, candidate_is_expired
 from strategy.candidate_pipeline import validate_candidate_entry
+from strategy.market_evidence import classify_m1_evidence_state
 from rag_prompt_utils import select_prompt_rules
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
@@ -2421,7 +2422,7 @@ class MarketWorker:
                     metrics = {}
                 candidate_direction_for_diag = str(event_payload.get("candidate_direction") or "").upper()
                 llm_input_metrics = dict(metrics)
-                llm_input_metrics["m1_evidence_state"] = AIEngine._m1_evidence_state(
+                llm_input_metrics["m1_evidence_state"] = classify_m1_evidence_state(
                     metrics, candidate_direction_for_diag
                 )
                 llm_input_features = build_signal_snapshot(llm_input_metrics)
@@ -2742,7 +2743,7 @@ class MarketWorker:
                     )
                     # Recompute the post-LLM M1 label from the preserved closed-bar snapshot.
                     # The execution guard still rechecks the original signal age and entry gap.
-                    evidence["m1_evidence_state"] = AIEngine._m1_evidence_state(
+                    evidence["m1_evidence_state"] = classify_m1_evidence_state(
                         evidence, candidate_direction
                     )
                     evidence["direction_evidence_state"] = classify_direction_evidence(
