@@ -293,15 +293,18 @@ def _research_database(path: Path) -> dict[str, Any]:
                         # If any aggregate row comes from an older schema without
                         # sum/count, do not report a misleading partial mean.
                         target["_mean_complete"] = False
-                for target in metric_ranges.values():
-                    if target.get("_mean_complete") and target.get("_mean_count", 0):
-                        target["mean"] = (
-                            float(target["_mean_sum"]) / int(target["_mean_count"])
-                        )
-                        target["mean_sample_count"] = int(target["_mean_count"])
-                    target.pop("_mean_sum", None)
-                    target.pop("_mean_count", None)
-                    target.pop("_mean_complete", None)
+            # Finalize means only after all decision rows have been aggregated.
+            # Removing the private accumulator fields inside the row loop would
+            # make the next row for the same metric fail with KeyError.
+            for target in metric_ranges.values():
+                if target.get("_mean_complete") and target.get("_mean_count", 0):
+                    target["mean"] = (
+                        float(target["_mean_sum"]) / int(target["_mean_count"])
+                    )
+                    target["mean_sample_count"] = int(target["_mean_count"])
+                target.pop("_mean_sum", None)
+                target.pop("_mean_count", None)
+                target.pop("_mean_complete", None)
 
             def top(counter: Counter[str]) -> list[dict[str, Any]]:
                 return [
