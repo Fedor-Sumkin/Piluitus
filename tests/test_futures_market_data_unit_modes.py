@@ -200,6 +200,11 @@ def test_provisional_profile_factory_rejects_non_rtsx_untradable_and_conflicted_
     assert build_provisional_finam_rtsx_futures_research_unit_profile(
         spec(metadata_conflicts=("PRICE_TICK_SOURCE_CONFLICT",))
     ) is None
+    from types import SimpleNamespace
+
     assert build_provisional_finam_rtsx_futures_research_unit_profile(
-        spec(price_tick=Decimal("0"))
+        SimpleNamespace(
+            symbol="SIH7@RTSX", exchange="RTSX", is_tradable=True,
+            metadata_conflicts=(), price_tick=Decimal("0"),
+        )
     ) is None

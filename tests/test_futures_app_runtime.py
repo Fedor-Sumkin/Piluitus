@@ -3140,6 +3140,19 @@ def test_refresh_builds_provisional_research_profile_for_explicit_symbol_only():
         broker_factory=ProvisionalBroker,
         paper_config={
             "enabled": True,
+            "starting_equity": "50000",
+            "risk_per_trade_pct": "0.0025",
+            "max_daily_loss_pct": "0.01",
+            "max_margin_utilization_pct": "0.2",
+            "max_consecutive_losses": 3,
+            "max_open_positions": 1,
+            "broker_commission": {
+                "mode": "TURNOVER_RATE",
+                "rate": "0.0001",
+                "currency": "RUB",
+                "source": "FINAM_TARIFF_STRATEG_USER_PROVIDED",
+                "verified": True,
+            },
             "execution_profiles": {},
             "exit_profiles": {},
             "fees": {},
@@ -3178,8 +3191,8 @@ def test_refresh_builds_provisional_research_profile_for_explicit_symbol_only():
     contract = next(item for item in readiness["contracts"] if item["symbol"] == symbol)
     assert contract["book_units_verified"] is False
     assert contract["trade_units_verified"] is False
-    assert "FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED" in contract["readiness_reasons"]
-    assert "FINAM_TRADE_QUANTITY_UNVERIFIED" in contract["readiness_reasons"]
+    assert "FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED" in contract["reasons"]
+    assert "FINAM_TRADE_QUANTITY_UNVERIFIED" in contract["reasons"]
     with pytest.raises(RuntimeError, match="FUTURES_PAPER_READINESS_BLOCKED"):
         runtime.start_paper()
 
