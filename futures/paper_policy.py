@@ -123,7 +123,7 @@ class FuturesPaperFeeSchedule:
     moex_negotiated_fee: Decimal | None = None
     moex_exercise_fee: Decimal | None = None
     moex_trade_session_date: date | None = None
-    moex_im_time: str | None = None
+    moex_initial_margin_time: str | None = None
     moex_dataversion_seqnum: int | None = None
     moex_fetched_at: str | None = None
     fee_model: str | None = None
@@ -208,7 +208,7 @@ class FuturesPaperFeeSchedule:
                 raw.get("moex_exercise_fee"), f"{symbol}.moex_exercise_fee"
             ),
             moex_trade_session_date=moex_trade_session_date,
-            moex_im_time=str(raw.get("moex_im_time") or "").strip() or None,
+            moex_initial_margin_time=str(raw.get("moex_initial_margin_time") or "").strip() or None,
             moex_dataversion_seqnum=_optional_positive_int(
                 raw.get("moex_dataversion_seqnum"),
                 f"{symbol}.moex_dataversion_seqnum",
@@ -369,7 +369,7 @@ class FuturesPaperRiskConfig:
                 fee.moex_trade_session_date.isoformat()
                 if fee.moex_trade_session_date else None
             ),
-            "moex_im_time": fee.moex_im_time,
+            "moex_initial_margin_time": fee.moex_initial_margin_time,
             "moex_dataversion_seqnum": fee.moex_dataversion_seqnum,
             "moex_fetched_at": fee.moex_fetched_at,
             "fee_model": fee.fee_model,

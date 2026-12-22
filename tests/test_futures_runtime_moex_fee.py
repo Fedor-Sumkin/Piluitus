@@ -52,7 +52,7 @@ def _moex_fee_mapping(as_of):
         "moex_negotiated_fee": "1.31",
         "moex_exercise_fee": "1.31",
         "moex_trade_session_date": as_of.date().isoformat(),
-        "moex_im_time": as_of.isoformat(),
+        "moex_initial_margin_time": as_of.isoformat(),
         "moex_dataversion_seqnum": 20261222173000,
         "moex_fetched_at": as_of.isoformat(),
         "fee_model": "BUYSELLFEE_STANDARD_TAKER; SCALPER_DISCOUNT_NOT_APPLIED",
@@ -64,11 +64,10 @@ class _FakeFeeProvider:
         self.available = available
         self.calls = []
 
-    def refresh(self, symbols, *, now, max_age_sec, security_id_aliases):
+    def refresh(self, symbols, *, now, security_id_aliases):
         self.calls.append({
             "symbols": tuple(symbols),
             "security_id_aliases": dict(security_id_aliases),
-            "max_age_sec": max_age_sec,
         })
         if not self.available:
             return {
@@ -98,7 +97,6 @@ def _runtime(provider):
     runtime._configured_paper_fees = {}
     runtime._moex_fee_source_config = runtime._paper_config["exchange_fee_source"]
     runtime._moex_fee_refresh_interval_sec = 1800.0
-    runtime._moex_fee_max_age_sec = 129600.0
     runtime._moex_fee_timeout_sec = 5.0
     runtime._moex_fee_provider = provider
     runtime._moex_fee_last_refresh_monotonic = None

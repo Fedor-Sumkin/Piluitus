@@ -56,10 +56,10 @@ def _parse_date(value: object, field: str) -> date:
     return parsed
 
 
-def _parse_moscow_datetime(value: object, field: str) -> datetime:
+def _parse_optional_moscow_datetime(value: object, field: str) -> datetime | None:
     raw = str(value or "").strip()
     if not raw:
-        raise MoexFeeSourceError(f"MOEX_FEE_DATETIME_MISSING:{field}")
+        return None
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
@@ -132,7 +132,7 @@ class MoexFuturesFeeSchedule:
     negotiated_fee: Decimal | None
     exercise_fee: Decimal | None
     trade_session_date: date
-    im_time: datetime
+    initial_margin_time: datetime | None
     data_version_seqnum: int
     fetched_at: datetime
 
@@ -162,7 +162,10 @@ class MoexFuturesFeeSchedule:
                 str(self.exercise_fee) if self.exercise_fee is not None else None
             ),
             "moex_trade_session_date": self.trade_session_date.isoformat(),
-            "moex_im_time": self.im_time.isoformat(),
+            "moex_initial_margin_time": (
+                self.initial_margin_time.isoformat()
+                if self.initial_margin_time is not None else None
+            ),
             "moex_dataversion_seqnum": self.data_version_seqnum,
             "moex_fetched_at": self.fetched_at.isoformat(),
             "fee_model": (
@@ -180,15 +183,11 @@ class MoexFuturesFeeScheduleProvider:
         *,
         fetch_json: Callable[[str, float], Mapping[str, Any]] | None = None,
         timeout_sec: float = 5.0,
-        max_age_sec: float = 129600.0,
     ) -> None:
         if isinstance(timeout_sec, bool) or float(timeout_sec) <= 0:
             raise ValueError("timeout_sec must be positive")
-        if isinstance(max_age_sec, bool) or float(max_age_sec) <= 0:
-            raise ValueError("max_age_sec must be positive")
         self._fetch_json = fetch_json or _fetch_json
         self.timeout_sec = float(timeout_sec)
-        self.max_age_sec = float(max_age_sec)
 
     @staticmethod
     def _normalize_symbols(
@@ -218,7 +217,6 @@ class MoexFuturesFeeScheduleProvider:
         symbols: Sequence[str],
         *,
         now: datetime | None = None,
-        max_age_sec: float | None = None,
         security_id_aliases: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         requested = self._normalize_symbols(symbols, security_id_aliases)
@@ -233,9 +231,6 @@ class MoexFuturesFeeScheduleProvider:
         observed_now = now or datetime.now(timezone.utc)
         if observed_now.tzinfo is None or observed_now.utcoffset() is None:
             raise ValueError("now must be timezone-aware")
-        effective_max_age = self.max_age_sec if max_age_sec is None else float(max_age_sec)
-        if effective_max_age <= 0:
-            raise ValueError("max_age_sec must be positive")
         secids = sorted(set(requested.values()))
         query = urlencode({
             "iss.meta": "off",
@@ -289,12 +284,11 @@ class MoexFuturesFeeScheduleProvider:
                 continue
             actual_secid = str(row.get("SECID") or "").strip()
             try:
-                im_time = _parse_moscow_datetime(row.get("IMTIME"), "IMTIME")
-                age_sec = (
-                    fetched_at - im_time.astimezone(timezone.utc)
-                ).total_seconds()
-                if age_sec < -300 or age_sec > effective_max_age:
-                    raise MoexFeeSourceError("MOEX_FEE_METADATA_STALE")
+                # IMTIME is the guarantee-margin calculation timestamp, not
+                # a fee-publication timestamp. Preserve it for diagnostics only.
+                initial_margin_time = _parse_optional_moscow_datetime(
+                    row.get("IMTIME"), "IMTIME"
+                )
                 if trade_session_date > now_moscow.date():
                     raise MoexFeeSourceError("MOEX_FEE_TRADE_DATE_IN_FUTURE")
                 buy_sell_fee = _parse_decimal(
@@ -314,7 +308,7 @@ class MoexFuturesFeeScheduleProvider:
                         row.get("EXERCISEFEE"), "EXERCISEFEE", optional=True
                     ),
                     trade_session_date=trade_session_date,
-                    im_time=im_time,
+                    initial_margin_time=initial_margin_time,
                     data_version_seqnum=data_version_seqnum,
                     fetched_at=fetched_at,
                 )
@@ -331,5 +325,4 @@ class MoexFuturesFeeScheduleProvider:
             "errors": errors,
             "error": None if not missing else "MOEX_FEE_SCHEDULES_INCOMPLETE",
             "fetched_at": fetched_at.isoformat(),
-            "max_age_sec": effective_max_age,
         }

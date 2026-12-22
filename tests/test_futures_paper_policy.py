@@ -398,7 +398,7 @@ def test_moex_iss_exchange_fee_schedule_is_accepted_as_exchange_component_only()
         "moex_negotiated_fee": "1.31",
         "moex_exercise_fee": "1.31",
         "moex_trade_session_date": "2026-12-22",
-        "moex_im_time": "2026-12-22T16:00:00+03:00",
+        "moex_initial_margin_time": "2026-12-22T16:00:00+03:00",
         "moex_dataversion_seqnum": 20261222173000,
         "moex_fetched_at": "2026-12-22T13:10:00+00:00",
         "fee_model": "BUYSELLFEE_STANDARD_TAKER; SCALPER_DISCOUNT_NOT_APPLIED",
@@ -413,7 +413,7 @@ def test_moex_iss_exchange_fee_schedule_is_accepted_as_exchange_component_only()
     assert diagnostics["status"] == "ACTIVE"
     assert diagnostics["moex_security_id"] == "Si-3.27"
     assert diagnostics["moex_exercise_fee"] == "1.31"
-    assert diagnostics["moex_im_time"] == "2026-12-22T16:00:00+03:00"
+    assert diagnostics["moex_initial_margin_time"] == "2026-12-22T16:00:00+03:00"
     assert diagnostics["moex_dataversion_seqnum"] == 20261222173000
     with pytest.raises(FuturesPaperPolicyError, match="EXPIRED"):
         config.fee_for(symbol, as_of_date="2026-12-23")

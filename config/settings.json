@@ -82,7 +82,6 @@
       "provider": "MOEX_ISS_FORTS_SECURITIES",
       "enabled": true,
       "refresh_interval_sec": 1800,
-      "max_age_sec": 129600,
       "timeout_sec": 5,
       "security_id_aliases": {
         "SIH7": "SiH7",

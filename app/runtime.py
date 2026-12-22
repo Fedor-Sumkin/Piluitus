@@ -369,9 +369,6 @@ class FuturesRuntime:
         self._moex_fee_refresh_interval_sec = float(
             self._moex_fee_source_config.get("refresh_interval_sec", 1800)
         )
-        self._moex_fee_max_age_sec = float(
-            self._moex_fee_source_config.get("max_age_sec", 129600)
-        )
         self._moex_fee_timeout_sec = float(
             self._moex_fee_source_config.get("timeout_sec", 5)
         )
@@ -379,7 +376,6 @@ class FuturesRuntime:
             not isfinite(value) or value <= 0
             for value in (
                 self._moex_fee_refresh_interval_sec,
-                self._moex_fee_max_age_sec,
                 self._moex_fee_timeout_sec,
             )
         ):
@@ -388,7 +384,6 @@ class FuturesRuntime:
         if self._moex_fee_provider is None and self._moex_fee_source_config.get("enabled") is True:
             self._moex_fee_provider = MoexFuturesFeeScheduleProvider(
                 timeout_sec=self._moex_fee_timeout_sec,
-                max_age_sec=self._moex_fee_max_age_sec,
             )
         self._moex_fee_last_refresh_monotonic: float | None = None
         self._moex_dynamic_fee_schedules: dict[str, dict[str, Any]] = {}
@@ -1611,7 +1606,6 @@ class FuturesRuntime:
                 provider.refresh,
                 targets,
                 now=now,
-                max_age_sec=self._moex_fee_max_age_sec,
                 security_id_aliases=security_id_aliases,
             )
             if not isinstance(result, Mapping):
@@ -1690,8 +1684,10 @@ class FuturesRuntime:
             "errors": errors,
             "fetched_at": result.get("fetched_at"),
             "last_refresh_at": now.isoformat(),
-            "max_age_sec": self._moex_fee_max_age_sec,
             "refresh_interval_sec": self._moex_fee_refresh_interval_sec,
+            "freshness_basis": (
+                "LIVE_ISS_RESPONSE + DATAVERSION.SEQNUM + EXACT_TRADE_SESSION_DATE"
+            ),
             "scalper_discount_applied": False,
             "fee_model": (
                 "BUYSELLFEE_STANDARD_TAKER; MAKER_NON_ADDRESSED_ZERO; "
@@ -1699,7 +1695,7 @@ class FuturesRuntime:
             ),
             "metadata_fields": [
                 "BUYSELLFEE", "SCALPERFEE", "NEGOTIATEDFEE",
-                "EXERCISEFEE", "IMTIME", "dataversion.trade_session_date",
+                "EXERCISEFEE", "IMTIME (margin timestamp only)", "dataversion.trade_session_date",
                 "dataversion.seqnum",
             ],
         }

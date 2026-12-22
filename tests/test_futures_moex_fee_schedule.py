@@ -63,22 +63,24 @@ def test_provider_requests_only_fee_metadata_for_exact_rtsx_symbols():
     assert mapping["execution_per_contract"] == "3.93"
     assert mapping["moex_scalper_fee"] == "1.96"
     assert mapping["moex_exercise_fee"] == "1.31"
-    assert mapping["moex_im_time"] == "2026-12-22T16:00:00+03:00"
+    assert mapping["moex_initial_margin_time"] == "2026-12-22T16:00:00+03:00"
     assert mapping["moex_dataversion_seqnum"] == 20261222173000
     assert mapping["effective_from"] == mapping["effective_until"] == "2026-12-22"
 
 
-def test_provider_fails_closed_for_stale_or_missing_security_fees():
+def test_provider_uses_live_iss_response_and_preserves_exact_published_session_date():
     provider = MoexFuturesFeeScheduleProvider(
         fetch_json=lambda url, timeout: _iss_payload(_row("SIH7"))
     )
-    stale = provider.refresh(
+    result = provider.refresh(
         ["SIH7@RTSX"],
-        now=datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc),
-        max_age_sec=3600,
+        now=datetime(2027, 1, 10, 18, 0, tzinfo=timezone.utc),
     )
-    assert stale["status"] == "UNAVAILABLE"
-    assert stale["missing_symbols"] == ["SIH7@RTSX"]
+    assert result["status"] == "AVAILABLE"
+    schedule = result["schedules"]["SIH7@RTSX"]
+    assert schedule.trade_session_date.isoformat() == "2026-12-22"
+    # IMTIME can be old because it is a margin timestamp, not a fee publication time.
+    assert schedule.initial_margin_time is not None
     missing = provider.refresh(
         ["CRH7@RTSX"],
         now=datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc),
