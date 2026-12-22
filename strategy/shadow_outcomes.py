@@ -752,11 +752,16 @@ class ShadowForwardTracker:
     def _signal_label_fields(row: Mapping[str, Any]) -> dict[str, Any]:
         """Expose deterministic signal attribution without probability semantics."""
         return {
+            "signal_linked": bool(row.get("signal_linked", False)),
+            "signal_attribution_state": str(row.get("signal_attribution_state") or "PENDING"),
+            "signal_verdict_id": row.get("signal_verdict_id"),
             "signal_engine_version": str(row.get("signal_engine_version") or "UNAVAILABLE"),
             "signal_decision": str(row.get("signal_decision") or "UNAVAILABLE"),
             "signal_status": str(row.get("signal_status") or "UNAVAILABLE"),
             "signal_score": row.get("signal_score"),
             "signal_block_reasons": list(row.get("signal_block_reasons") or []),
+            "signal_reason_code": str(row.get("signal_reason_code") or "PENDING"),
+            "signal_execution_status": str(row.get("signal_execution_status") or "NOT_REQUESTED"),
         }
 
     @staticmethod
