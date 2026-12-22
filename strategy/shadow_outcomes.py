@@ -539,17 +539,11 @@ class ShadowForwardTracker:
                     else []
                 )
             ][:30],
-            "llm_linked": False,
-            "llm_attribution_state": "PENDING",
-            "llm_not_called_reason": None,
-            "llm_verdict_id": None,
-            "llm_model_decision": "NOT_LINKED",
-            "llm_final_decision": "NOT_LINKED",
-            "llm_signal_status": "NOT_LINKED",
-            "llm_confidence": None,
-            "llm_reason_code": "NOT_LINKED",
-            "llm_local_guard": None,
-            "llm_execution_status": "NOT_LINKED",
+            "signal_linked": False,
+            "signal_attribution_state": "PENDING",
+            "signal_verdict_id": None,
+            "signal_reason_code": "PENDING",
+            "signal_execution_status": "NOT_REQUESTED",
         }
         pending = self._pending.setdefault(symbol, [])
         pending.append(row)
@@ -580,6 +574,79 @@ class ShadowForwardTracker:
             f'{row["cost_to_atr_ratio"]:.3f}' if row.get("cost_to_atr_ratio") is not None else "NA",
         )
         return candidate_id
+
+    def attach_signal_verdict(
+        self,
+        candidate_id: str,
+        *,
+        verdict_id: str | None,
+        engine_version: str,
+        decision: str,
+        signal_status: str,
+        signal_score: float | None,
+        block_reasons: list[str] | tuple[str, ...] = (),
+        reason_code: str = "",
+        execution_status: str = "PENDING",
+    ) -> bool:
+        """Attach a deterministic signal decision without probability semantics."""
+        identifier = str(candidate_id or "").strip()
+        if not identifier:
+            return False
+        score_value: float | None
+        try:
+            parsed_score = float(signal_score) if signal_score is not None else math.nan
+        except (TypeError, ValueError, OverflowError):
+            parsed_score = math.nan
+        score_value = parsed_score if math.isfinite(parsed_score) else None
+        reasons = [
+            str(reason).strip()[:120]
+            for reason in block_reasons
+            if str(reason).strip()
+        ][:30]
+        for rows in self._pending.values():
+            for row in rows:
+                if row.get("candidate_id") != identifier:
+                    continue
+                if row.get("signal_attribution_state") == "NOT_EVALUATED":
+                    return False
+                row.update({
+                    "signal_linked": True,
+                    "signal_attribution_state": "LINKED",
+                    "signal_verdict_id": str(verdict_id or "") or None,
+                    "signal_engine_version": str(engine_version or "UNAVAILABLE")[:80],
+                    "signal_decision": str(decision or "HOLD").strip().upper(),
+                    "signal_status": str(signal_status or "UNKNOWN").strip().upper(),
+                    "signal_score": score_value,
+                    "signal_block_reasons": reasons,
+                    "signal_reason_code": str(reason_code or "NOT_PROVIDED")[:80],
+                    "signal_execution_status": str(execution_status or "UNKNOWN").upper(),
+                })
+                return True
+        return False
+
+    def mark_signal_not_evaluated(
+        self, candidate_id: str, *, reason_code: str,
+    ) -> bool:
+        """Record a candidate rejected before deterministic signal evaluation."""
+        identifier = str(candidate_id or "").strip()
+        reason = str(reason_code or "PREFILTER_BLOCKED").strip().upper()[:80]
+        if not identifier:
+            return False
+        for rows in self._pending.values():
+            for row in rows:
+                if row.get("candidate_id") != identifier:
+                    continue
+                if row.get("signal_attribution_state") == "LINKED":
+                    return False
+                row.update({
+                    "signal_linked": False,
+                    "signal_attribution_state": "NOT_EVALUATED",
+                    "signal_reason_code": reason,
+                    "signal_status": "NOT_EVALUATED",
+                    "signal_execution_status": "NOT_REQUESTED",
+                })
+                return True
+        return False
 
     def attach_llm_verdict(
         self,
@@ -670,7 +737,13 @@ class ShadowForwardTracker:
         status = str(execution_status or "UNKNOWN").strip().upper()
         for rows in self._pending.values():
             for row in rows:
-                if row.get("candidate_id") == identifier and row.get("llm_linked"):
+                if row.get("candidate_id") != identifier:
+                    continue
+                if row.get("signal_linked"):
+                    row["signal_execution_status"] = status
+                    return True
+                # Historical records retain their original LLM attribution contract.
+                if row.get("llm_linked"):
                     row["llm_execution_status"] = status
                     return True
         return False

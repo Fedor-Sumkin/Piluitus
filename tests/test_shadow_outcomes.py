@@ -434,6 +434,65 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(segments["side_flow_alignment=BUY|strong_aligned"]["labels"], 1)
 
 
+    def test_signal_verdict_and_execution_use_deterministic_attribution(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True, "regime": "TREND_ALIGNED"},
+            )
+        self.assertIsNotNone(candidate_id)
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id,
+            verdict_id="signal-123",
+            engine_version="stock-signal-v1",
+            decision="BUY",
+            signal_status="SHADOW_PASS",
+            signal_score=73.5,
+            block_reasons=[],
+            reason_code="LOCAL_CANDIDATE_ACCEPTED",
+            execution_status="PENDING",
+        ))
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+        ))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=160.0):
+            labels = tracker.observe_market_tick("SBER", quote_metrics(100.3, 100.4))
+        self.assertEqual(len(labels), 1)
+        label = labels[0]
+        self.assertTrue(label["signal_linked"])
+        self.assertEqual(label["signal_attribution_state"], "LINKED")
+        self.assertEqual(label["signal_verdict_id"], "signal-123")
+        self.assertEqual(label["signal_engine_version"], "stock-signal-v1")
+        self.assertEqual(label["signal_decision"], "BUY")
+        self.assertEqual(label["signal_score"], 73.5)
+        self.assertEqual(label["signal_execution_status"], "OPENED")
+        self.assertNotIn("llm_linked", label)
+        self.assertNotIn("llm_confidence", label)
+
+    def test_signal_prefilter_rejection_cannot_be_overwritten(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 60.0, "eligible": False, "regime": "TRANSITION_OR_RANGE"},
+            )
+            self.assertTrue(tracker.mark_signal_not_evaluated(
+                candidate_id, reason_code="ATR_NOT_READY",
+            ))
+            self.assertFalse(tracker.attach_signal_verdict(
+                candidate_id,
+                verdict_id="late-signal",
+                engine_version="stock-signal-v1",
+                decision="BUY",
+                signal_status="SHADOW_PASS",
+                signal_score=80.0,
+            ))
+            labels = tracker.observe_market_tick("SBER", quote_metrics(100.2, 100.3))
+        self.assertEqual(len(labels), 1)
+        self.assertEqual(labels[0]["signal_attribution_state"], "NOT_EVALUATED")
+        self.assertEqual(labels[0]["signal_reason_code"], "ATR_NOT_READY")
+
     def test_llm_verdict_and_final_execution_are_linked_to_forward_labels(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
