@@ -33,8 +33,8 @@ class FuturesPaperSoakMonitor:
         self.max_sample_gap_sec = self._positive_number(max_sample_gap_sec, "max_sample_gap_sec")
         if self.max_sample_gap_sec < self.sample_interval_sec:
             raise FuturesPaperSoakError("max_sample_gap_sec cannot be below sample_interval_sec")
-        if isinstance(min_contracts, bool) or not isinstance(min_contracts, int) or min_contracts < 2:
-            raise FuturesPaperSoakError("min_contracts must be an integer >= 2")
+        if isinstance(min_contracts, bool) or not isinstance(min_contracts, int) or min_contracts < 1:
+            raise FuturesPaperSoakError("min_contracts must be an integer >= 1")
         if isinstance(max_queue_depth, bool) or not isinstance(max_queue_depth, int) or max_queue_depth < 1:
             raise FuturesPaperSoakError("max_queue_depth must be a positive integer")
         self.min_contracts = min_contracts
