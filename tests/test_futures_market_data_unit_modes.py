@@ -3,6 +3,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.runtime import validate_order_flow_units
+from futures.contracts import FuturesContractSpec
+from futures.finam_market_data_units import (
+    PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE,
+    build_provisional_finam_rtsx_futures_research_unit_profile,
+)
 from futures.finam_order_flow import FinamOrderFlowShadow
 from futures.scenarios import MarketStructureContext, assess_futures_scenario
 import pytest
@@ -135,3 +140,66 @@ def test_relative_order_flow_and_scenario_are_invariant_to_unknown_constant_volu
     assert scenario.status == "SHADOW_READY"
     assert scaled_scenario.status == "SHADOW_READY"
     assert scenario.direction == scaled_scenario.direction == "BUY"
+
+
+def test_provisional_profile_factory_preserves_raw_units_and_requires_explicit_validation():
+    from decimal import Decimal
+
+    spec = FuturesContractSpec(
+        symbol="SIH7@RTSX", exchange="RTSX", currency="RUB",
+        price_tick=Decimal("1"), tick_value=None, is_tradable=True,
+        exchange_lot_size=None, contract_size=None,
+    )
+    profile = build_provisional_finam_rtsx_futures_research_unit_profile(spec)
+
+    assert profile is not None
+    assert profile["finam_symbol"] == "SIH7@RTSX"
+    assert profile["research_only"] is True
+    assert profile["source"] == "CONFIGURED_PROVISIONAL_RESEARCH_ONLY"
+    assert profile["book_lot_size"] == 1
+    assert profile["trade_size_multiplier"] == 1
+    assert profile["book_lot_size_evidence"] == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
+    assert profile["trade_size_multiplier_evidence"] == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
+
+    accepted, rejected = validate_order_flow_units(
+        {"SIH7": profile}, allow_provisional_research=True
+    )
+    assert rejected == []
+    normalized = accepted["SIH7"]
+    assert normalized["quantity_unit"] == "RAW_FEED_UNITS"
+    assert normalized["trade_quantity_unit"] == "RAW_FEED_UNITS"
+    assert normalized["unit_mapping_status"] == "PROVISIONAL"
+    assert normalized["book_unit_status"] == "PROVISIONAL"
+    assert normalized["trade_unit_status"] == "PROVISIONAL"
+
+    refused, reasons = validate_order_flow_units(
+        {"SIH7": profile}, allow_provisional_research=False
+    )
+    assert refused == {}
+    assert reasons
+
+
+def test_provisional_profile_factory_rejects_non_rtsx_untradable_and_conflicted_specs():
+    from decimal import Decimal
+
+    def spec(**kwargs):
+        values = {
+            "symbol": "SIH7@RTSX", "exchange": "RTSX", "currency": "RUB",
+            "price_tick": Decimal("1"), "tick_value": None,
+            "is_tradable": True,
+        }
+        values.update(kwargs)
+        return FuturesContractSpec(**values)
+
+    assert build_provisional_finam_rtsx_futures_research_unit_profile(
+        spec(symbol="SIH7@MISX", exchange="MISX")
+    ) is None
+    assert build_provisional_finam_rtsx_futures_research_unit_profile(
+        spec(is_tradable=False)
+    ) is None
+    assert build_provisional_finam_rtsx_futures_research_unit_profile(
+        spec(metadata_conflicts=("PRICE_TICK_SOURCE_CONFLICT",))
+    ) is None
+    assert build_provisional_finam_rtsx_futures_research_unit_profile(
+        spec(price_tick=Decimal("0"))
+    ) is None

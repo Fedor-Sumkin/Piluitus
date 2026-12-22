@@ -91,6 +91,22 @@ tolerance are rejected before Research state or PAPER can be mutated. Rejections
 as compact market-event outcomes. A zero local-drop count only describes events received by this
 client; it cannot prove that the provider omitted no upstream events.
 
+Research unit profiles can be enabled provisionally only for exact symbols listed in
+`FUTURES_MARKET_DATA.research_symbols` (or, for older configuration files, in
+`diagnostic_symbols`) and only when
+`allow_provisional_market_data_units_for_research` is true. These profiles preserve quantities
+as `RAW_FEED_UNITS`; they are not a lot-to-contract conversion and are available only for
+scale-invariant Research features. They never satisfy PAPER unit readiness. PAPER still requires
+independently verified book and trade unit evidence, verified contract economics, exchange fees,
+calendar, fresh data, risk checks and ledger consistency.
+
+The `research.pipeline` dashboard status and each `FUTURES_RUNTIME` system-metrics row report
+Research initialization state, exact profile symbols, verified/provisional profile counts, feed
+events without an engine, ingest attempts/rejections, observations emitted, and whether the
+decision journal accepted each observation. The diagnostic audit artifact carries the latest
+pipeline snapshot, so a healthy socket with an inactive Research engine is no longer mistaken for
+a working strategy-analysis path.
+
 ## Collection
 
 1. Run the agent normally; the journal and market-data acquisition start automatically.

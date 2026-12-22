@@ -3100,3 +3100,122 @@ def test_system_metrics_include_compact_paper_readiness_and_automation_state():
     assert payload["paper_auto_start"]["status"] == "WAITING_FOR_MARKET_READINESS"
     assert payload["automatic_data"]["status"] == "COLLECTING_MARKET_DATA"
     assert payload["paper"]["execution_routed"] is False
+
+
+def test_feed_without_research_engine_is_reported_as_disabled_research():
+    import time
+
+    runtime = FuturesRuntime()
+    assert runtime.research is None
+    assert runtime._on_market_event(_valid_book_event(time.monotonic())) is True
+
+    research_status = runtime.status()["research"]
+    pipeline = research_status["pipeline"]
+    assert research_status["enabled"] is False
+    assert pipeline["state"] == "DISABLED"
+    assert pipeline["initialized"] is False
+    assert pipeline["initialization_reason"] == "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+    assert pipeline["counters"]["events_without_engine"] == 1
+    assert pipeline["counters"]["ingest_attempted"] == 0
+
+
+def test_refresh_builds_provisional_research_profile_for_explicit_symbol_only():
+    import asyncio
+    import time
+
+    symbol = "RIH7@RTSX"
+
+    class ProvisionalBroker(FakeBroker):
+        async def get_futures_contract_specs(self):
+            return [
+                FuturesContractSpec(
+                    symbol=symbol, exchange="RTSX", currency="RUB",
+                    price_tick=Decimal("10"), tick_value=None,
+                    is_tradable=True, exchange_lot_size=None,
+                ),
+            ]
+
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=ProvisionalBroker,
+        paper_config={
+            "enabled": True,
+            "execution_profiles": {},
+            "exit_profiles": {},
+            "fees": {},
+        },
+        market_data_config={
+            "allow_provisional_market_data_units_for_research": True,
+            "research_symbols": [symbol],
+        },
+    )
+
+    async def refresh():
+        await runtime.connect_finam()
+        return await runtime.refresh_contracts()
+
+    result = asyncio.run(refresh())
+
+    assert result["finam_unit_profiles"]["research_initialized"] is True
+    assert result["finam_unit_profiles"]["provisional_research_only_profile_count"] == 1
+    assert runtime.research is not None
+    assert runtime.subscription_symbols() == (symbol,)
+    profile = runtime.units["RIH7"]
+    assert profile["quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["trade_quantity_unit"] == "RAW_FEED_UNITS"
+    assert profile["unit_mapping_status"] == "PROVISIONAL"
+    assert runtime.status()["research"]["pipeline"]["provisional_research_only_symbols"] == [symbol]
+
+    runtime.research_journal.record_strategy_decision = lambda _observation: True
+    assert runtime._on_market_event(_valid_book_event(time.monotonic())) is True
+    counters = runtime.status()["research"]["pipeline"]["counters"]
+    assert counters["ingest_attempted"] == 1
+    assert counters["observations_emitted"] == 1
+    assert counters["decision_records_accepted"] == 1
+    assert counters["observation_reason_counts"]["WAITING_FOR_CLOSED_BARS"] == 1
+
+    readiness = runtime._paper_readiness()
+    contract = next(item for item in readiness["contracts"] if item["symbol"] == symbol)
+    assert contract["book_units_verified"] is False
+    assert contract["trade_units_verified"] is False
+    assert "FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED" in contract["readiness_reasons"]
+    assert "FINAM_TRADE_QUANTITY_UNVERIFIED" in contract["readiness_reasons"]
+    with pytest.raises(RuntimeError, match="FUTURES_PAPER_READINESS_BLOCKED"):
+        runtime.start_paper()
+
+
+def test_provisional_research_profile_is_not_created_when_explicit_flag_is_off():
+    import asyncio
+
+    symbol = "RIH7@RTSX"
+
+    class ProvisionalBroker(FakeBroker):
+        async def get_futures_contract_specs(self):
+            return [
+                FuturesContractSpec(
+                    symbol=symbol, exchange="RTSX", currency="RUB",
+                    price_tick=Decimal("10"), tick_value=None,
+                    is_tradable=True, exchange_lot_size=None,
+                ),
+            ]
+
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        broker_factory=ProvisionalBroker,
+        paper_config={"enabled": False, "execution_profiles": {}, "exit_profiles": {}},
+        market_data_config={
+            "allow_provisional_market_data_units_for_research": False,
+            "research_symbols": [symbol],
+        },
+    )
+
+    async def refresh():
+        await runtime.connect_finam()
+        return await runtime.refresh_contracts()
+
+    asyncio.run(refresh())
+    assert runtime.research is None
+    assert runtime.units == {}
+    assert runtime.status()["research"]["pipeline"]["initialization_reason"] == (
+        "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+    )

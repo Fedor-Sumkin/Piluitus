@@ -20,7 +20,9 @@ from futures.research_journal import FuturesResearchJournal
 from futures.volume_diagnostics import FuturesFeedVolumeDiagnostics
 from futures.finam_market_data_units import (
     FINAM_RTSX_FUTURES_MARKET_DATA_UNIT_EVIDENCE,
+    PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE,
     build_finam_rtsx_futures_unit_profile,
+    build_provisional_finam_rtsx_futures_research_unit_profile,
     is_verified_order_flow_unit_evidence,
 )
 from futures.paper_readiness import (
@@ -141,7 +143,7 @@ def validate_order_flow_units(
             )
         ) or (
             allow_provisional_research
-            and book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+            and book_evidence == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
         )
         if provider_book_evidence and not provider_book_evidence_valid:
             reasons.append("FINAM_RTSX_DOCUMENTED_UNITS_REQUIRE_RTSX_CONTRACTS_1_TO_1")
@@ -226,7 +228,7 @@ def validate_order_flow_units(
                 )
             ) or (
                 allow_provisional_research
-                and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+                and trade_evidence == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
             )
             if provider_trade_evidence and not provider_trade_evidence_valid:
                 reasons.append("FINAM_RTSX_DOCUMENTED_UNITS_REQUIRE_RTSX_CONTRACTS_1_TO_1")
@@ -241,14 +243,14 @@ def validate_order_flow_units(
             rejected.append({"symbol": root, "reasons": list(dict.fromkeys(reasons))})
             continue
         book_verified = is_verified_order_flow_unit_evidence(book_evidence)
-        book_provisional = book_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+        book_provisional = book_evidence == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
         trade_verified = (
             trade_multiplier is not None
             and is_verified_order_flow_unit_evidence(trade_evidence)
         )
         trade_provisional = (
             trade_multiplier is not None
-            and trade_evidence == "PROVISIONAL_FINAM_RTSX_CONTRACT_UNIT_ASSUMPTION"
+            and trade_evidence == PROVISIONAL_FINAM_RTSX_RESEARCH_UNIT_EVIDENCE
         )
         book_unit = "CONTRACTS" if book_verified else "RAW_FEED_UNITS"
         trade_unit = (
@@ -599,6 +601,25 @@ class FuturesRuntime:
             "duplicate_trade_id": 0, "research_rejected": 0,
             "last_research_rejection_reason": None,
             "research_rejection_reasons": {},
+        }
+        self._research_pipeline_metrics: dict[str, Any] = {
+            "ingest_attempted": 0,
+            "ingest_rejected": 0,
+            "events_without_engine": 0,
+            "accepted_without_observation": 0,
+            "observations_emitted": 0,
+            "decision_records_accepted": 0,
+            "decision_records_rejected": 0,
+            "ingest_rejection_reasons": {},
+            "observation_status_counts": {},
+            "observation_reason_counts": {},
+            "last_event_outcome": None,
+            "last_unavailable_reason": None,
+            "last_no_observation_reason": None,
+            "last_observation_at": None,
+            "last_observation_symbol": None,
+            "last_observation_status": None,
+            "last_observation_reason": None,
         }
         self.paper_control = FuturesPaperOperatorControl()
         self.paper_worker = FuturesPaperWorker()
@@ -1267,19 +1288,156 @@ class FuturesRuntime:
         }
 
     def _apply_finam_unit_profiles(self) -> dict[str, Any]:
-        """Apply validated Finam-native quantity profiles without external feeds."""
-        raw_units = {str(root): dict(profile) for root, profile in self._base_order_flow_units.items() if isinstance(profile, Mapping)}
-        new_units, invalid = validate_order_flow_units(raw_units, allow_provisional_research=self._allow_provisional_research_units)
+        """Apply validated unit profiles and keep the Research engine synchronized."""
+        raw_units = {
+            str(root): dict(profile)
+            for root, profile in self._base_order_flow_units.items()
+            if isinstance(profile, Mapping)
+        }
+        new_units, invalid = validate_order_flow_units(
+            raw_units,
+            allow_provisional_research=self._allow_provisional_research_units,
+        )
         changed = self.units != new_units
+        profile_symbols = {
+            str(profile.get("finam_symbol") or "").strip().upper()
+            for profile in new_units.values()
+            if isinstance(profile, Mapping)
+            and str(profile.get("finam_symbol") or "").strip()
+        }
+        current_engine_symbols = set(
+            getattr(self.research, "_configured_symbols", set())
+            if self.research is not None else ()
+        )
+        research_engine_mismatch = current_engine_symbols != profile_symbols
+
+        if (changed or research_engine_mismatch) and self.paper_worker.status().get("running"):
+            raise RuntimeError("FINAM_UNIT_PROFILE_CHANGE_WHILE_PAPER_RUNNING")
+
         self.units = new_units
         self._invalid_unit_mappings = invalid
-        self._provisional_unit_symbols = {str(v.get("finam_symbol") or "").upper() for v in new_units.values() if isinstance(v, Mapping) and v.get("unit_mapping_status") != "VERIFIED"}
-        if changed:
-            if self.paper_worker.status().get("running"):
-                raise RuntimeError("FINAM_UNIT_PROFILE_CHANGE_WHILE_PAPER_RUNNING")
+        self._provisional_unit_symbols = {
+            str(value.get("finam_symbol") or "").upper()
+            for value in new_units.values()
+            if isinstance(value, Mapping)
+            and value.get("unit_mapping_status") != "VERIFIED"
+        }
+        if changed or research_engine_mismatch:
             self.research = FuturesResearchShadow(self.units) if self.units else None
-            self.research_journal.record_runtime_event("INFO", "FINAM_NATIVE_UNIT_PROFILES_APPLIED", {"valid_profiles": len(self.units), "invalid_mappings": invalid})
-        return {"changed": changed, "valid_profile_count": len(new_units), "invalid_mappings": invalid}
+
+        verified_count = sum(
+            1 for value in new_units.values()
+            if isinstance(value, Mapping)
+            and value.get("unit_mapping_status") == "VERIFIED"
+        )
+        provisional_count = sum(
+            1 for value in new_units.values()
+            if isinstance(value, Mapping)
+            and value.get("unit_mapping_status") == "PROVISIONAL"
+        )
+        self.research_journal.record_runtime_event(
+            "INFO" if self.research is not None else "WARNING",
+            "FINAM_NATIVE_UNIT_PROFILES_APPLIED",
+            {
+                "changed": changed,
+                "research_engine_rebuilt": bool(changed or research_engine_mismatch),
+                "research_initialized": self.research is not None,
+                "research_initialization_reason": (
+                    None if self.research is not None
+                    else "RESEARCH_UNIT_PROFILES_REJECTED"
+                    if invalid else "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+                ),
+                "valid_profiles": len(new_units),
+                "verified_profiles": verified_count,
+                "provisional_research_only_profiles": provisional_count,
+                "profile_symbols": sorted(profile_symbols),
+                "invalid_mappings": invalid,
+            },
+        )
+        return {
+            "changed": changed,
+            "research_engine_rebuilt": bool(changed or research_engine_mismatch),
+            "research_initialized": self.research is not None,
+            "valid_profile_count": len(new_units),
+            "verified_profile_count": verified_count,
+            "provisional_research_only_profile_count": provisional_count,
+            "invalid_mappings": invalid,
+        }
+
+    def _increment_research_pipeline_bucket(self, name: str, raw_value: Any) -> None:
+        """Increment a bounded low-cardinality Research status/reason counter."""
+        counters = self._research_pipeline_metrics.setdefault(name, {})
+        if not isinstance(counters, dict):
+            counters = {}
+            self._research_pipeline_metrics[name] = counters
+        value = str(raw_value or "UNSPECIFIED")[:128]
+        if value not in counters and len(counters) >= 64:
+            value = "OTHER"
+        counters[value] = int(counters.get(value, 0) or 0) + 1
+
+    def _research_pipeline_status(self) -> dict[str, Any]:
+        """Describe whether the feed can actually enter Research, not just the socket."""
+        profiles = [
+            value for value in self.units.values()
+            if isinstance(value, Mapping)
+        ]
+        profile_symbols = sorted({
+            str(value.get("finam_symbol") or "").strip().upper()
+            for value in profiles
+            if str(value.get("finam_symbol") or "").strip()
+        })
+        verified_symbols = sorted({
+            str(value.get("finam_symbol") or "").strip().upper()
+            for value in profiles
+            if value.get("unit_mapping_status") == "VERIFIED"
+        })
+        provisional_symbols = sorted({
+            str(value.get("finam_symbol") or "").strip().upper()
+            for value in profiles
+            if value.get("unit_mapping_status") == "PROVISIONAL"
+        })
+        if self.research is not None:
+            initialization_reason = None
+            pipeline_state = "ACTIVE"
+            engine_symbols = sorted(
+                str(symbol).strip().upper()
+                for symbol in getattr(self.research, "_configured_symbols", ())
+            )
+        else:
+            pipeline_state = "DISABLED"
+            engine_symbols = []
+            initialization_reason = (
+                "RESEARCH_UNIT_PROFILES_REJECTED"
+                if self._invalid_unit_mappings
+                else "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+                if not self.units
+                else "RESEARCH_ENGINE_NOT_INITIALIZED"
+            )
+
+        counters = {
+            key: dict(value) if isinstance(value, Mapping) else value
+            for key, value in self._research_pipeline_metrics.items()
+        }
+        journal = self.research_journal.status()
+        journal_counts = journal.get("counts", {}) if isinstance(journal, Mapping) else {}
+        return {
+            "state": pipeline_state,
+            "initialized": self.research is not None,
+            "initialization_reason": initialization_reason,
+            "provisional_research_enabled": self._allow_provisional_research_units,
+            "profile_count": len(profiles),
+            "verified_profile_count": len(verified_symbols),
+            "provisional_research_only_profile_count": len(provisional_symbols),
+            "profile_symbols": profile_symbols,
+            "verified_symbols": verified_symbols,
+            "provisional_research_only_symbols": provisional_symbols,
+            "engine_symbols": engine_symbols,
+            "paper_requires_verified_units": True,
+            "decision_journal_running": bool(journal.get("running")) if isinstance(journal, Mapping) else False,
+            "decision_journal_written": int(journal_counts.get("written_strategy_decisions", 0) or 0),
+            "decision_journal_write_errors": int(journal_counts.get("write_errors", 0) or 0),
+            "counters": counters,
+        }
 
     @staticmethod
     def _build_feed_rejection_diagnostics(
@@ -1394,19 +1552,49 @@ class FuturesRuntime:
         raw_units = dict(self._configured_order_flow_units)
         execution_profiles = self._paper_config.get("execution_profiles", {})
         exit_profiles = self._paper_config.get("exit_profiles", {})
-        if isinstance(execution_profiles, Mapping) and isinstance(exit_profiles, Mapping):
-            for spec in filtered:
-                symbol = spec.symbol.strip().upper()
-                root = symbol.split("@", 1)[0]
+        configured_research_symbols = self._market_data_config.get(
+            "research_symbols", self._market_data_config.get("diagnostic_symbols", ())
+        )
+        research_symbols = set()
+        if isinstance(configured_research_symbols, (list, tuple, set)):
+            for raw_symbol in configured_research_symbols:
+                exact_symbol = str(raw_symbol or "").strip().upper()
                 if (
-                    symbol not in execution_profiles
-                    or symbol not in exit_profiles
-                    or root in raw_units
+                    exact_symbol.count("@") == 1
+                    and not any(ch.isspace() for ch in exact_symbol)
+                    and exact_symbol.split("@", 1)[1] in self._allowed_mics
                 ):
-                    continue
-                documented_profile = build_finam_rtsx_futures_unit_profile(spec)
-                if documented_profile is not None:
-                    raw_units[root] = documented_profile
+                    research_symbols.add(exact_symbol)
+
+        for spec in filtered:
+            symbol = spec.symbol.strip().upper()
+            root = symbol.split("@", 1)[0]
+            if root in raw_units:
+                continue
+            execution_selected = (
+                isinstance(execution_profiles, Mapping)
+                and isinstance(exit_profiles, Mapping)
+                and symbol in execution_profiles
+                and symbol in exit_profiles
+            )
+            research_selected = symbol in research_symbols
+            if not execution_selected and not research_selected:
+                continue
+
+            documented_profile = (
+                build_finam_rtsx_futures_unit_profile(spec)
+                if execution_selected else None
+            )
+            if (
+                documented_profile is None
+                and research_selected
+                and self._allow_provisional_research_units
+            ):
+                documented_profile = (
+                    build_provisional_finam_rtsx_futures_research_unit_profile(spec)
+                )
+            if documented_profile is not None:
+                raw_units[root] = documented_profile
 
         self._base_order_flow_units = {
             str(root): dict(profile)
@@ -1763,13 +1951,29 @@ class FuturesRuntime:
         if kind == "INSTRUMENT_TRADES":
             research_event = {**event, "event_type": "INSTRUMENT_TRADE"}
         observation = None
-        if self.research is not None:
+        if self.research is None:
+            self._research_pipeline_metrics["events_without_engine"] += 1
+            self._research_pipeline_metrics["last_event_outcome"] = "RESEARCH_ENGINE_UNAVAILABLE"
+            self._research_pipeline_metrics["last_unavailable_reason"] = (
+                "RESEARCH_UNIT_PROFILES_REJECTED"
+                if self._invalid_unit_mappings
+                else "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+                if not self.units
+                else "RESEARCH_ENGINE_NOT_INITIALIZED"
+            )
+        else:
+            self._research_pipeline_metrics["ingest_attempted"] += 1
             observation = self.research.ingest(research_event)
             if not self.research.last_ingest_accepted:
                 rejection_reason = getattr(
                     self.research, "last_ingest_rejection_reason", None
                 )
                 rejection_reason = str(rejection_reason or "UNSPECIFIED_RESEARCH_REJECTION")[:160]
+                self._research_pipeline_metrics["ingest_rejected"] += 1
+                self._research_pipeline_metrics["last_event_outcome"] = "RESEARCH_INGEST_REJECTED"
+                self._increment_research_pipeline_bucket(
+                    "ingest_rejection_reasons", rejection_reason
+                )
                 if rejection_reason != "DUPLICATE_TRADE_ID":
                     self.volume_diagnostics.record(event)
                 event["_research_rejection_reason"] = rejection_reason
@@ -1789,11 +1993,48 @@ class FuturesRuntime:
                 # invalidates shadow state; resetting the upstream chain here
                 # creates needless unsubscribe/resubscribe loops and stalls books.
                 return finish("REJECTED_RESEARCH_VALIDATION")
+            if observation is None:
+                self._research_pipeline_metrics["accepted_without_observation"] += 1
+                self._research_pipeline_metrics["last_event_outcome"] = (
+                    "RESEARCH_ACCEPTED_WITHOUT_OBSERVATION"
+                )
+                no_observation_reason = (
+                    getattr(self.research, "last_ingest_rejection_reason", None)
+                    or "NO_ORDER_FLOW_SNAPSHOT"
+                )
+                self._research_pipeline_metrics["last_no_observation_reason"] = str(
+                    no_observation_reason
+                )[:128]
+            else:
+                self._research_pipeline_metrics["observations_emitted"] += 1
+                self._research_pipeline_metrics["last_event_outcome"] = "OBSERVATION_EMITTED"
+                self._research_pipeline_metrics["last_observation_at"] = (
+                    datetime.now(timezone.utc).isoformat()
+                )
+                self._research_pipeline_metrics["last_observation_symbol"] = str(
+                    observation.symbol
+                ).upper()[:128]
+                self._research_pipeline_metrics["last_observation_status"] = str(
+                    observation.status
+                )[:64]
+                self._research_pipeline_metrics["last_observation_reason"] = str(
+                    observation.reason
+                )[:128]
+                self._increment_research_pipeline_bucket(
+                    "observation_status_counts", observation.status
+                )
+                self._increment_research_pipeline_bucket(
+                    "observation_reason_counts", observation.reason
+                )
         self.volume_diagnostics.record(event)
         self._feed_validation["accepted"] += 1
         if observation is not None:
             self.diagnostics.record(observation)
-            self.research_journal.record_strategy_decision(observation)
+            decision_recorded = self.research_journal.record_strategy_decision(observation)
+            if decision_recorded:
+                self._research_pipeline_metrics["decision_records_accepted"] += 1
+            else:
+                self._research_pipeline_metrics["decision_records_rejected"] += 1
             if self.paper_worker.status()["running"]:
                 result = self.paper_worker.process_observation(observation)
                 # The strategy_decisions stream already records/aggregates every
@@ -3040,6 +3281,7 @@ class FuturesRuntime:
                 "feed_health": dict(market.get("feed_health", {}) or {}),
             },
             "feed_validation": dict(self._feed_validation),
+            "research_pipeline": self._research_pipeline_status(),
             "automatic_data": {
                 "status": automatic_data_state.get("status"),
                 "last_error": automatic_data_state.get("last_error"),
@@ -3267,6 +3509,7 @@ class FuturesRuntime:
             ),
             "research": {
                 "enabled": self.research is not None,
+                "pipeline": self._research_pipeline_status(),
                 "configured_symbols": sorted(self.units),
                 "unit_mapping": {
                     "valid_symbols": sorted(self.units),

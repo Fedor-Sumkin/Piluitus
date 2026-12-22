@@ -70,6 +70,10 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         INSERT INTO system_metrics VALUES(
           1,'2026-12-21T19:00:03Z','market_data','{}'
         );
+        INSERT INTO system_metrics VALUES(
+          2,'2026-12-21T19:00:05Z','FUTURES_RUNTIME',
+          '{"research_pipeline":{"state":"DISABLED","initialized":false,"initialization_reason":"RESEARCH_UNIT_PROFILES_UNAVAILABLE","counters":{"events_without_engine":10}},"feed_validation":{"received":10,"accepted":10},"paper_auto_start":{"status":"WAITING_FOR_RESEARCH_CONFIGURATION"},"journal":{"running":true}}'
+        );
         INSERT INTO runtime_events VALUES(
           1,'2026-12-21T19:00:04Z','INFO','STARTED','{}'
         );
@@ -136,6 +140,15 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
     assert report["logs"]["last_feed_samples"][0]["book_processed"] == 100
     research_report = report["research_databases"][0]
     assert research_report["integrity"] == "ok"
+    latest_runtime = research_report["latest_runtime_diagnostics"]
+    assert latest_runtime["research_pipeline"]["initialized"] is False
+    assert latest_runtime["research_pipeline"]["initialization_reason"] == (
+        "RESEARCH_UNIT_PROFILES_UNAVAILABLE"
+    )
+    assert latest_runtime["research_pipeline"]["counters"]["events_without_engine"] == 10
+    assert latest_runtime["paper_auto_start"]["status"] == (
+        "WAITING_FOR_RESEARCH_CONFIGURATION"
+    )
     assert research_report["tables"]["market_events"]["rows"] == 2
     assert research_report["market_event_sample_summary"]["raw_samples_total"] == 7
     assert research_report["market_event_sample_summary"]["rejection_reason_counts"] == [

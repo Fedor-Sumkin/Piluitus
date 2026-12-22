@@ -119,7 +119,11 @@
     "research_journal_market_event_aggregation_sec": 15,
     "queue_put_timeout_sec": 1,
     "allow_provisional_market_data_units_for_research": true,
-    "allow_provisional_market_data_units_for_paper": false
+    "allow_provisional_market_data_units_for_paper": false,
+    "research_symbols": [
+      "SIH7@RTSX",
+      "CRH7@RTSX"
+    ]
   },
   "FUTURES_ORDER_FLOW_UNITS": {},
   "FUTURES_FINAM_DEMO": false,

@@ -90,6 +90,25 @@ def _research_database(path: Path) -> dict[str, Any]:
                 "groups": _group_rows(connection, table, groups),
             }
 
+        if "system_metrics" in tables:
+            latest_metrics = connection.execute(
+                "SELECT recorded_at,payload_json FROM system_metrics "
+                "WHERE component='FUTURES_RUNTIME' "
+                "ORDER BY recorded_at DESC,id DESC LIMIT 1"
+            ).fetchone()
+            if latest_metrics is not None:
+                payload = _json(latest_metrics["payload_json"])
+                payload = payload if isinstance(payload, dict) else {}
+                result["latest_runtime_diagnostics"] = {
+                    "recorded_at": latest_metrics["recorded_at"],
+                    "research_pipeline": payload.get("research_pipeline", {}),
+                    "feed_validation": payload.get("feed_validation", {}),
+                    "automatic_data": payload.get("automatic_data", {}),
+                    "paper_auto_start": payload.get("paper_auto_start", {}),
+                    "paper_readiness": payload.get("paper_readiness", {}),
+                    "journal": payload.get("journal", {}),
+                }
+
         if "market_events" in tables:
             raw_samples_total = 0
             samples_by_group: dict[tuple[str, str, str], int] = defaultdict(int)
