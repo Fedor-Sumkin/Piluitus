@@ -1214,6 +1214,8 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       (["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(autoStatus)?"bad":
         (autoStatus==="PAUSED_BY_OPERATOR"?"warn":"wait"));
     const paperWorker=paper.worker||{}, paperWorkerCounts=paperWorker.counts||{};
+    const positionManagement=paper.position_management||{};
+    const positionCounts=positionManagement.counts||{};
     const paperLast=paperWorker.last_result||{};
     const paperLastReasons=Array.isArray(paperLast.reasons)
       ?paperLast.reasons.map(localizeReason).slice(0,2).join("; "):"";
@@ -1228,7 +1230,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       " · реальные заявки Finam: "+(paper.execution_routed===false?"отключены":"проверить")+
       " · сигналов: "+String(paperWorkerCounts.signals_processed??0)+
       " · входов исполнено: "+String(paperWorkerCounts.paper_filled??0)+
-      " · выходов исполнено: "+String(paperWorkerCounts.position_exit_fills??0)+
+      " · выходов исполнено: "+String(positionCounts.exit_fills??0)+
       " · блокировок: "+String(paperWorkerCounts.blocked??0)+
       " · ошибок: "+String(paperWorkerCounts.errors??0)+
       (paperLast.status?" · последнее: "+localizeStatus(paperLast.status):"")+

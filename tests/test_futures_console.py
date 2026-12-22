@@ -206,3 +206,10 @@ def test_console_displays_recent_paper_orders_with_actual_filled_quantity():
     assert "Частично исполнена" in template
     assert "Локальные заявки симулятора" in template
     assert "recent_orders:paper.recent_orders||[]" in template
+
+
+def test_console_reads_exit_fill_count_from_position_management_status():
+    template = _template()
+    assert "const positionCounts=positionManagement.counts||{};" in template
+    assert "positionCounts.exit_fills??0" in template
+    assert "paperWorkerCounts.position_exit_fills" not in template
