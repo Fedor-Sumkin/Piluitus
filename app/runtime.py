@@ -1990,6 +1990,39 @@ class FuturesRuntime:
                 catalog_complete=False,
                 discovery_diagnostics=failure,
             )
+            # A priority-only feed may have been started before the remaining
+            # catalog failed. Stop it before leaving the incomplete registry
+            # published; otherwise the next discovery attempt would collide
+            # with a still-running market manager.
+            priority_feed = self.market_manager
+            if priority_feed is not None:
+                try:
+                    stopped_feed = await priority_feed.stop()
+                except Exception as stop_exc:
+                    failure["priority_feed_cleanup_error_kind"] = type(stop_exc).__name__
+                    self.research_journal.record_runtime_event(
+                        "ERROR", "FINAM_PRIORITY_FEED_CLEANUP_FAILED",
+                        {"error_type": type(stop_exc).__name__},
+                    )
+                    logger.exception(
+                        "[FUTURES DISCOVERY] unable to stop priority feed after "
+                        "catalog failure (%s).",
+                        type(stop_exc).__name__,
+                    )
+                else:
+                    stop_status = str(stopped_feed.get("status") or "").upper()
+                    failure["priority_feed_cleanup_status"] = stop_status
+                    if stop_status == "STOPPED":
+                        self.market_manager = None
+                        self._active_market_symbols = frozenset()
+                        if self.research is not None:
+                            self.research.reset_market_state()
+                    else:
+                        logger.error(
+                            "[FUTURES DISCOVERY] priority feed cleanup returned "
+                            "unexpected status=%s; feed manager remains tracked.",
+                            stop_status or "UNKNOWN",
+                        )
             logger.warning(
                 "Finam futures contract discovery failed; previous metadata invalidated (%s).",
                 type(exc).__name__,

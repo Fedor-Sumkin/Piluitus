@@ -1431,6 +1431,104 @@ def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published
 
 
 
+
+def test_priority_feed_is_stopped_if_full_catalog_discovery_fails(monkeypatch):
+    symbol = "RIH7@RTSX"
+    priority_spec = FuturesContractSpec(
+        symbol=symbol,
+        exchange="RTSX",
+        currency="RUB",
+        price_tick=Decimal("10"),
+        tick_value=Decimal("10"),
+        tick_value_source="FINAM_GET_ASSET_PRICE_COST",
+        quantity_step=1,
+        minimum_quantity=1,
+        initial_margin_long=Decimal("1000"),
+        initial_margin_short=Decimal("1000"),
+        expiration_date=date(2027, 3, 18),
+        last_trade_date=date(2027, 3, 18),
+        is_tradable=True,
+        contract_size=Decimal("1000"),
+        contract_size_source="FINAM_GET_ASSET_FUTURE_DETAILS_CONTRACT_SIZE",
+        metadata_source="FINAM_GET_ASSET+GET_ASSET_PARAMS",
+    )
+
+    class FailingPriorityBroker(FakeBroker):
+        async def get_futures_contract_specs(self):
+            diagnostics = {
+                "status": "ENRICHING_METADATA",
+                "catalog_complete": False,
+                "metadata_enrichment": {
+                    "processed_candidates": 1,
+                    "remaining_candidates": 1,
+                },
+                "priority_metadata": {
+                    "status": "COMPLETE",
+                    "completed_symbols": [symbol],
+                },
+            }
+            self._futures_contract_discovery_diagnostics = diagnostics
+            await self._futures_priority_specs_callback([priority_spec], diagnostics)
+            raise RuntimeError("remaining catalog unavailable")
+
+    class ReadyMarketManager:
+        instances = []
+
+        def __init__(self, broker, on_event, **kwargs):
+            self.state = {
+                "status": "STARTING", "connected": False,
+                "symbols": [], "counts": {}, "queue_depth": 0,
+            }
+            self.stop_calls = 0
+            self.instances.append(self)
+
+        async def start(self, symbols):
+            self.state.update(
+                status="RUNNING", connected=True, symbols=list(symbols),
+            )
+            return dict(self.state)
+
+        def status(self):
+            return dict(self.state)
+
+        async def stop(self):
+            self.stop_calls += 1
+            self.state.update(status="STOPPED", connected=False)
+            return dict(self.state)
+
+    monkeypatch.setattr(
+        "app.runtime.FuturesMarketDataManager", ReadyMarketManager
+    )
+    broker = FailingPriorityBroker(token="test-token", is_demo=True)
+    runtime = FuturesRuntime(
+        finam_token="test-token",
+        order_flow_units=_selected_runtime_units(),
+        market_data_config={"diagnostic_symbols": [symbol]},
+        broker_factory=lambda **_: broker,
+    )
+    runtime._connected = True
+    runtime.broker = broker
+
+    async def run():
+        with pytest.raises(RuntimeError, match="remaining catalog unavailable"):
+            await asyncio.wait_for(runtime.refresh_contracts(), timeout=2)
+
+    asyncio.run(run())
+
+    assert ReadyMarketManager.instances[-1].stop_calls == 1
+    assert ReadyMarketManager.instances[-1].status()["status"] == "STOPPED"
+    assert runtime.market_manager is None
+    assert runtime._active_market_symbols == frozenset()
+    diagnostics = runtime.registry.diagnostics()
+    assert diagnostics["count"] == 0
+    assert diagnostics["catalog_complete"] is False
+    assert diagnostics["discovery"]["status"] == "REFRESH_FAILED"
+    assert diagnostics["discovery"]["priority_feed_cleanup_status"] == "STOPPED"
+    assert runtime.paper_worker.status()["running"] is False
+    assert runtime.paper_control.status()["armed"] is False
+
+
+
 def test_failed_contract_refresh_invalidates_previous_metadata():
     from futures.contract_registry import FuturesContractRegistry
 
