@@ -101,8 +101,8 @@ class MarketNewsParser:
             raw = re.sub(r"\s+", " ", str(raw_item or "")).strip()
             if not raw:
                 continue
-            title_match = re.search(r"Заголовок:\\s*(.*?)(?:\\s+Описание:|$)", raw, re.IGNORECASE)
-            desc_match = re.search(r"Описание:\\s*(.*)$", raw, re.IGNORECASE)
+            title_match = re.search(r"Заголовок:\s*(.*?)(?:\s+Описание:|$)", raw, re.IGNORECASE)
+            desc_match = re.search(r"Описание:\s*(.*)$", raw, re.IGNORECASE)
             title = (title_match.group(1).strip() if title_match else raw)[:500]
             description = (desc_match.group(1).strip() if desc_match else "")[:1200]
             text = (title + " " + description).casefold()
