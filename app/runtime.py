@@ -2023,6 +2023,13 @@ class FuturesRuntime:
                             "unexpected status=%s; feed manager remains tracked.",
                             stop_status or "UNKNOWN",
                         )
+            # Registry snapshots are detached; republish diagnostics after
+            # cleanup so the final stop outcome is visible to the operator.
+            self.registry.replace(
+                [],
+                catalog_complete=False,
+                discovery_diagnostics=failure,
+            )
             logger.warning(
                 "Finam futures contract discovery failed; previous metadata invalidated (%s).",
                 type(exc).__name__,
