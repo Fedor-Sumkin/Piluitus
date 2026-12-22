@@ -591,6 +591,6 @@ def test_readiness_summary_counts_blocker_codes_and_categories():
     result = build_futures_paper_readiness(_config(), rows, _sessions())
 
     assert result["reason_counts"]["TRADES_NOT_FRESH"] == 1
-    assert result["reason_counts"]["FINAM_BOOK_QUANTITY_UNVERIFIED"] == 1
+    assert result["reason_counts"]["FINAM_BOOK_QUANTITY_UNITS_UNVERIFIED"] == 1
     assert result["reason_category_counts"]["TEMPORARY"] >= 1
     assert result["reason_category_counts"]["CONFIRMATION_REQUIRED"] >= 1

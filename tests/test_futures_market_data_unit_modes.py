@@ -222,6 +222,7 @@ def test_verified_rtsx_unit_profile_ignores_underlying_exchange_lot_size_as_mult
         exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
         quantity_step=1000,
         quantity_step_source="FINAM_GET_ASSET_PARAMS_TRADE_LOT_SIZE",
+        minimum_quantity=1000,
         contract_size=Decimal("1000"),
     )
     profile = build_finam_rtsx_futures_unit_profile(spec)

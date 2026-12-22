@@ -40,9 +40,10 @@ minimum price tick is therefore:
 `tick_value = active_price_tick * price_cost`
 
 For fixed ticks, `active_price_tick` is derived from `min_step` and
-`decimals`. For a variable tick ladder, the value must be calculated using
-the band that contains the relevant price; a single low-band tick value must
-not be reused across bands.
+`decimals`. When `min_step` is zero, the adapter uses the applicable
+`price_step.step` / `price_step.step_from_threshold` band. For a variable
+tick ladder, the value must be calculated using the band that contains the
+relevant price; a single low-band tick value must not be reused across bands.
 
 The existing contract model, risk sizing, broker turnover commission, PAPER
 fills and exit accounting use the verified `price_cost` and active tick
