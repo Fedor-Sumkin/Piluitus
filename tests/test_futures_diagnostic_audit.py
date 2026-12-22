@@ -168,13 +168,13 @@ def test_audit_reads_research_volume_and_text_logs_without_mutation(tmp_path):
         "sample_count": 2,
     }
     strategy_summary = research_report["strategy_payload_summary"]
-    assert strategy_summary["raw_observation_samples_total"] == 10
+    assert strategy_summary["raw_observation_samples_total"] == 15
     assert strategy_summary["closed_bar_count_min"] == 30
     assert strategy_summary["setup_sample_counts"] == [
-        {"value": "SWING_BREAKOUT", "sample_count": 10}
+        {"value": "SWING_BREAKOUT", "sample_count": 15}
     ]
     assert strategy_summary["blocker_sample_counts"] == [
-        {"value": "NONE", "sample_count": 10}
+        {"value": "NONE", "sample_count": 15}
     ]
     assert strategy_summary["metric_ranges"]["spread_ticks"]["min"] == 0.0
     assert strategy_summary["metric_ranges"]["spread_ticks"]["max"] == 3.0
