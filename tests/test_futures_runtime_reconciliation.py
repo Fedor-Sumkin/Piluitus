@@ -261,7 +261,7 @@ def test_runtime_audits_paper_ledger_on_startup_and_blocks_bad_state(tmp_path):
             "fees": {
                 "SI-3.27@RTSX": {
                     "currency": "RUB",
-                    "round_trip_per_contract": "0.90",
+                    "fee_scope": "FINAM_CLIENT_ACTUAL", "source_url": "https://example.test/finam-client-tariff.pdf", "effective_from": "2026-01-01", "round_trip_per_contract": "0.90",
                     "execution_per_contract": "0.45",
                     "exit_per_contract": "0.45",
                     "source": "TEST_VERIFIED_TARIFF",

@@ -2807,15 +2807,18 @@ def test_finam_rtsx_futures_profile_uses_one_to_one_lot_mapping():
 
 
 def test_finam_rtsx_futures_profile_requires_exact_rtsx_and_positive_sourced_lot_metadata():
+    from types import SimpleNamespace
+
     assert build_finam_rtsx_futures_unit_profile(
         _verified_rtsx_future_spec(symbol="SIH7@MISX", exchange="MISX")
     ) is None
-    assert build_finam_rtsx_futures_unit_profile(
-        _verified_rtsx_future_spec(exchange_lot_size=None)
-    ) is None
-    assert build_finam_rtsx_futures_unit_profile(
-        _verified_rtsx_future_spec(exchange_lot_size=Decimal("0"))
-    ) is None
+    for invalid_lot in (None, Decimal("0")):
+        assert build_finam_rtsx_futures_unit_profile(SimpleNamespace(
+            symbol="SIH7@RTSX", exchange="RTSX", is_tradable=True,
+            metadata_conflicts=(), price_tick=Decimal("1"),
+            exchange_lot_size=invalid_lot,
+            exchange_lot_size_source="FINAM_GET_ASSET_LOT_SIZE",
+        )) is None
     assert build_finam_rtsx_futures_unit_profile(
         _verified_rtsx_future_spec(exchange_lot_size_source="unknown")
     ) is None

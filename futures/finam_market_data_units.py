@@ -1,8 +1,10 @@
-"""Documented Finam market-data lot semantics for RTSX futures only.
+"""Finam RTSX futures market-data lot semantics.
 
-Finam Trade API market-data sizes are expressed in instrument lots. For MOEX
-FUT/RTSX futures, one lot is one futures contract. This mapping is deliberately
-not generalized to equities or other MICs.
+The supported Finam market-data mapping is 1 market-data lot to 1 MOEX FUT
+futures contract. GetAsset.lot_size describes underlying instrument units per
+exchange lot (for example 1,000 underlying currency units for an FX future);
+it is metadata, not a market-data quantity multiplier. This mapping is limited
+to exact, tradable RTSX futures and never applies to equities or other MICs.
 """
 from __future__ import annotations
 
@@ -57,10 +59,17 @@ def build_finam_rtsx_futures_unit_profile(spec: Any) -> dict[str, Any] | None:
         return None
 
     exchange_lot_size = _decimal(getattr(spec, "exchange_lot_size", None))
+    exchange_lot_size_source = str(
+        getattr(spec, "exchange_lot_size_source", "") or ""
+    ).strip()
+    # GetAsset.lot_size is the underlying-asset quantity represented by one
+    # exchange lot. It is not the multiplier for Finam futures market-data
+    # quantities; requiring it to equal one incorrectly excludes currency
+    # futures whose underlying lot is 1,000 units. Require only positive,
+    # sourced metadata and keep the market-data conversion independently 1:1.
     if (
-        exchange_lot_size != Decimal("1")
-        or str(getattr(spec, "exchange_lot_size_source", "") or "").strip()
-        != "FINAM_GET_ASSET_LOT_SIZE"
+        exchange_lot_size is None or exchange_lot_size <= 0
+        or exchange_lot_size_source != "FINAM_GET_ASSET_LOT_SIZE"
     ):
         return None
 
