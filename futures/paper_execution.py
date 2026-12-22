@@ -262,9 +262,10 @@ def simulate_futures_passive_limit_fill(
     max_book_age_sec: float = 1.5,
     broker_commission_rate: Decimal | str | int | float = Decimal("0"),
 ) -> FuturesPaperExecutionReport:
-    """Fill a resting limit only from observed prints beyond explicit queue ahead.
+    """Fill a resting unaddressed maker limit only from prints beyond queue ahead.
 
-    This conservative model does not assume cancellations ahead of the order.
+    MOEX maker fees are zero; Finam turnover commission still applies.
+    The model does not assume queue cancellations.
     """
     latency, _, _ = _validate_request(spec, book, side, quantity, latency_ms, 0, 0, now_monotonic, max_book_age_sec)
     configured_latency = (
@@ -298,14 +299,16 @@ def simulate_futures_passive_limit_fill(
         raise FuturesPaperExecutionError("queue and traded volume must be whole contract quantities")
     fillable = max(Decimal(0), traded - queue)
     filled = min(quantity, int(fillable))
-    exchange_fee = fee * filled
+    # Resting unaddressed maker fills have zero MOEX transaction fee.
+    # Finam turnover commission still applies to every actual fill.
+    exchange_fee = Decimal("0")
     broker_commission = (
         limit * spec.price_cost * Decimal(filled) * broker_rate
         if filled and broker_rate else Decimal(0)
     )
     total_fill_fee = exchange_fee + broker_commission
     fills = [FuturesPaperFill(
-        filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE",
+        filled, limit, total_fill_fee, "TRADE_VOLUME_AFTER_QUEUE_MAKER",
         exchange_fee=exchange_fee, broker_commission=broker_commission,
     )] if filled else []
     reason = "QUEUE_CLEARED_AND_FILLED" if filled == quantity else "QUEUE_NOT_CLEARED_OR_PARTIAL"

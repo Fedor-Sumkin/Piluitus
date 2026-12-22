@@ -82,9 +82,15 @@ def _fee_date(value: object, name: str, *, optional: bool = False) -> date | Non
     if not isinstance(value, str):
         raise FuturesPaperPolicyError(f"{name} must be an ISO date")
     try:
-        return date.fromisoformat(value.strip())
+        return date.fromisoformat(value.strip()[:10])
     except ValueError:
         raise FuturesPaperPolicyError(f"{name} must be an ISO date") from None
+
+
+def _optional_decimal(value: object, name: str) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    return _decimal(value, name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +106,14 @@ class FuturesPaperFeeSchedule:
     fee_scope: str
     effective_from: date
     effective_until: date | None
+    moex_security_id: str | None = None
+    moex_scalper_fee: Decimal | None = None
+    moex_negotiated_fee: Decimal | None = None
+    moex_exercise_fee: Decimal | None = None
+    moex_trade_session_date: date | None = None
+    moex_system_time: str | None = None
+    moex_fetched_at: str | None = None
+    fee_model: str | None = None
 
     @classmethod
     def from_mapping(cls, symbol: str, raw: Mapping[str, object]) -> "FuturesPaperFeeSchedule":
@@ -124,12 +138,21 @@ class FuturesPaperFeeSchedule:
         url = urlparse(source_url)
         if url.scheme != "https" or not url.netloc:
             raise FuturesPaperPolicyError(f"{symbol}: verified fee source_url must be an HTTPS URL")
-        # Public MOEX/NCC participant tariffs are useful references but do not
-        # by themselves establish the charge passed through to a Finam client.
-        if fee_scope != "FINAM_CLIENT_ACTUAL":
+        moex_security_id = str(raw.get("moex_security_id") or "").strip()
+        if fee_scope not in {"FINAM_CLIENT_ACTUAL", "MOEX_EXCHANGE_PASSTHROUGH"}:
             raise FuturesPaperPolicyError(
-                f"{symbol}: fee_scope must confirm the actual FINAM_CLIENT_ACTUAL charge"
+                f"{symbol}: fee_scope must be FINAM_CLIENT_ACTUAL or MOEX_EXCHANGE_PASSTHROUGH"
             )
+        if fee_scope == "MOEX_EXCHANGE_PASSTHROUGH":
+            if source != "MOEX_ISS_FORTS_SECURITIES" or url.hostname != "iss.moex.com":
+                raise FuturesPaperPolicyError(
+                    f"{symbol}: MOEX pass-through fees require the official MOEX ISS source"
+                )
+            expected_security_id = normalized_symbol.split("@", 1)[0].upper()
+            if moex_security_id.upper() != expected_security_id:
+                raise FuturesPaperPolicyError(
+                    f"{symbol}: MOEX security id does not match the exact contract symbol"
+                )
         effective_from = _fee_date(raw.get("effective_from"), f"{symbol}.effective_from")
         effective_until = _fee_date(
             raw.get("effective_until"), f"{symbol}.effective_until", optional=True
@@ -143,12 +166,38 @@ class FuturesPaperFeeSchedule:
         exit_fee = _decimal(raw.get("exit_per_contract"), f"{symbol}.exit_per_contract")
         if round_trip != execution + exit_fee:
             raise FuturesPaperPolicyError(f"{symbol}: round_trip_per_contract must equal execution_per_contract + exit_per_contract")
+        moex_trade_session_date = _fee_date(
+            raw.get("moex_trade_session_date"),
+            f"{symbol}.moex_trade_session_date",
+            optional=True,
+        )
+        if (
+            fee_scope == "MOEX_EXCHANGE_PASSTHROUGH"
+            and moex_trade_session_date != effective_from
+        ):
+            raise FuturesPaperPolicyError(
+                f"{symbol}: MOEX fee effective date must match its trade session date"
+            )
         return cls(
             symbol=normalized_symbol, round_trip_per_contract=round_trip,
             execution_per_contract=execution, exit_per_contract=exit_fee,
             currency=currency, source=source, verified=True,
             source_url=source_url, fee_scope=fee_scope,
             effective_from=effective_from, effective_until=effective_until,
+            moex_security_id=moex_security_id or None,
+            moex_scalper_fee=_optional_decimal(
+                raw.get("moex_scalper_fee"), f"{symbol}.moex_scalper_fee"
+            ),
+            moex_negotiated_fee=_optional_decimal(
+                raw.get("moex_negotiated_fee"), f"{symbol}.moex_negotiated_fee"
+            ),
+            moex_exercise_fee=_optional_decimal(
+                raw.get("moex_exercise_fee"), f"{symbol}.moex_exercise_fee"
+            ),
+            moex_trade_session_date=moex_trade_session_date,
+            moex_system_time=str(raw.get("moex_system_time") or "").strip() or None,
+            moex_fetched_at=str(raw.get("moex_fetched_at") or "").strip() or None,
+            fee_model=str(raw.get("fee_model") or "").strip() or None,
         )
 
 
@@ -277,7 +326,7 @@ class FuturesPaperRiskConfig:
         if fee is None:
             return {
                 "status": "MISSING", "verified": False,
-                "fee_scope_required": "FINAM_CLIENT_ACTUAL",
+                "fee_scope_required": "FINAM_CLIENT_ACTUAL or MOEX_EXCHANGE_PASSTHROUGH",
                 "reason": "VERIFIED_FEE_SCHEDULE_MISSING",
             }
         result: dict[str, object] = {
@@ -289,6 +338,23 @@ class FuturesPaperRiskConfig:
             "round_trip_per_contract": str(fee.round_trip_per_contract),
             "execution_per_contract": str(fee.execution_per_contract),
             "exit_per_contract": str(fee.exit_per_contract),
+            "moex_security_id": fee.moex_security_id,
+            "moex_scalper_fee": (
+                str(fee.moex_scalper_fee) if fee.moex_scalper_fee is not None else None
+            ),
+            "moex_negotiated_fee": (
+                str(fee.moex_negotiated_fee) if fee.moex_negotiated_fee is not None else None
+            ),
+            "moex_exercise_fee": (
+                str(fee.moex_exercise_fee) if fee.moex_exercise_fee is not None else None
+            ),
+            "moex_trade_session_date": (
+                fee.moex_trade_session_date.isoformat()
+                if fee.moex_trade_session_date else None
+            ),
+            "moex_system_time": fee.moex_system_time,
+            "moex_fetched_at": fee.moex_fetched_at,
+            "fee_model": fee.fee_model,
         }
         try:
             self.fee_for(normalized_symbol, as_of_date=as_of_date)
@@ -323,9 +389,10 @@ class FuturesPaperRiskConfig:
         self, *, contract: FuturesContractSpec, entry_price: Decimal | str | int | float,
         direction: str, stop_distance_ticks: int,
         slippage_ticks_per_side: Decimal | str | int | float,
+        as_of_date: date | str | None = None,
     ) -> Decimal:
         """Combine fixed exchange fees with a conservative entry/stop broker estimate."""
-        schedule = self.fee_for(contract.symbol)
+        schedule = self.fee_for(contract.symbol, as_of_date=as_of_date)
         estimate = schedule.round_trip_per_contract
         if self.broker_commission_rate == 0:
             return estimate
@@ -372,6 +439,7 @@ def calculate_futures_paper_position_size(
     available_margin: Decimal | str | int | float,
     entry_price: Decimal | str | int | float | None = None,
     account_equity: Decimal | str | int | float | None = None,
+    as_of_date: date | str | None = None,
 ) -> FuturesPaperSizingResult:
     """Size down using whole-tick conservative slippage and margin constraints."""
     if not config.enabled:
@@ -384,7 +452,7 @@ def calculate_futures_paper_position_size(
         raise FuturesPaperPolicyError("direction must be BUY or SELL")
     if not isinstance(contract, FuturesContractSpec):
         raise FuturesPaperPolicyError("contract must be a validated FuturesContractSpec")
-    fees = config.fee_for(contract.symbol)
+    fees = config.fee_for(contract.symbol, as_of_date=as_of_date)
     if config.broker_commission_rate and entry_price is None:
         raise FuturesPaperPolicyError("entry_price is required for percentage turnover commission")
     if entry_price is None and contract.price_tick_bands:
@@ -413,6 +481,7 @@ def calculate_futures_paper_position_size(
         direction=direction,
         stop_distance_ticks=stop_distance_ticks,
         slippage_ticks_per_side=slippage,
+        as_of_date=as_of_date,
     )
     per_contract_risk = (
         Decimal(stop_distance_ticks) * entry_tick_value

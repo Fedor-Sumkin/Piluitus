@@ -679,7 +679,9 @@ class FuturesPaperExitManager:
         favorable_ticks = favorable_price / entry_tick
         adverse_ticks = adverse_price / entry_tick
         entry_fee_per_contract = position.entry_fees_remaining / Decimal(position.quantity)
-        fee_schedule = self.paper_policy.fee_for(spec.symbol)
+        fee_schedule = self.paper_policy.fee_for(
+            spec.symbol, as_of_date=session.get("exchange_date")
+        )
         exit_fee_per_contract = fee_schedule.exit_per_contract
         broker_rate = self.paper_policy.broker_commission_rate
         if broker_rate:
@@ -1080,7 +1082,9 @@ class FuturesPaperExitManager:
         }
         self.states.save(spec.symbol, state)
         try:
-            fee = self.paper_policy.fee_for(spec.symbol).exit_per_contract
+            fee = self.paper_policy.fee_for(
+                spec.symbol, as_of_date=session.get("exchange_date")
+            ).exit_per_contract
             report = simulate_futures_market_order(
                 spec=spec, book=book, side=close_side, quantity=quantity,
                 fee_per_contract=fee, now_monotonic=now_monotonic,

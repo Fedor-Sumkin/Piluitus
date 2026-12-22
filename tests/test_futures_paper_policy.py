@@ -378,3 +378,87 @@ def test_fee_schedule_diagnostics_explain_missing_and_expired_schedules():
     )}).fee_schedule_diagnostics("SI-3.27@RTSX", as_of_date="2026-12-22")
     assert expired["status"] == "INACTIVE"
     assert expired["reason"] == "EXCHANGE_FEE_SCHEDULE_EXPIRED"
+
+
+def test_moex_iss_exchange_fee_schedule_is_accepted_as_exchange_component_only():
+    symbol = "SI-3.27@RTSX"
+    mapping = {
+        "currency": "RUB",
+        "round_trip_per_contract": "7.86",
+        "execution_per_contract": "3.93",
+        "exit_per_contract": "3.93",
+        "source": "MOEX_ISS_FORTS_SECURITIES",
+        "source_url": "https://iss.moex.com/iss/engines/futures/markets/forts/securities.json",
+        "fee_scope": "MOEX_EXCHANGE_PASSTHROUGH",
+        "effective_from": "2026-12-22",
+        "effective_until": "2026-12-22",
+        "verified": True,
+        "moex_security_id": "Si-3.27",
+        "moex_scalper_fee": "1.96",
+        "moex_negotiated_fee": "1.31",
+        "moex_exercise_fee": "1.31",
+        "moex_trade_session_date": "2026-12-22",
+        "moex_system_time": "2026-12-22T16:00:00+03:00",
+        "moex_fetched_at": "2026-12-22T13:10:00+00:00",
+        "fee_model": "BUYSELLFEE_STANDARD_TAKER; SCALPER_DISCOUNT_NOT_APPLIED",
+    }
+    config = _config(fees={symbol: mapping})
+    schedule = config.fee_for(symbol, as_of_date="2026-12-22")
+    assert schedule.fee_scope == "MOEX_EXCHANGE_PASSTHROUGH"
+    assert schedule.execution_per_contract == Decimal("3.93")
+    assert schedule.round_trip_per_contract == Decimal("7.86")
+    assert schedule.moex_scalper_fee == Decimal("1.96")
+    diagnostics = config.fee_schedule_diagnostics(symbol, as_of_date="2026-12-22")
+    assert diagnostics["status"] == "ACTIVE"
+    assert diagnostics["moex_security_id"] == "Si-3.27"
+    assert diagnostics["moex_exercise_fee"] == "1.31"
+    with pytest.raises(FuturesPaperPolicyError, match="EXPIRED"):
+        config.fee_for(symbol, as_of_date="2026-12-23")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("moex_security_id", "CR-3.27", "does not match"),
+        ("source_url", "https://example.test/moex.json", "official MOEX ISS"),
+        ("source", "MOEX_PUBLIC_TARIFF_PDF", "official MOEX ISS"),
+        ("fee_scope", "EXCHANGE_PARTICIPANT_REFERENCE_ONLY", "fee_scope"),
+    ],
+)
+def test_moex_exchange_fee_schedule_requires_exact_official_provenance(field, value, message):
+    symbol = "SI-3.27@RTSX"
+    mapping = {
+        "currency": "RUB",
+        "round_trip_per_contract": "7.86",
+        "execution_per_contract": "3.93",
+        "exit_per_contract": "3.93",
+        "source": "MOEX_ISS_FORTS_SECURITIES",
+        "source_url": "https://iss.moex.com/iss/engines/futures/markets/forts/securities.json",
+        "fee_scope": "MOEX_EXCHANGE_PASSTHROUGH",
+        "effective_from": "2026-12-22",
+        "effective_until": "2026-12-22",
+        "verified": True,
+        "moex_security_id": "Si-3.27",
+        "moex_trade_session_date": "2026-12-22",
+    }
+    mapping[field] = value
+    with pytest.raises(FuturesPaperPolicyError, match=message):
+        _config(fees={symbol: mapping})
+
+
+def test_moex_fee_date_must_match_effective_exchange_session():
+    with pytest.raises(FuturesPaperPolicyError, match="match its trade session date"):
+        _config(fees={"SI-3.27@RTSX": {
+            "currency": "RUB",
+            "round_trip_per_contract": "7.86",
+            "execution_per_contract": "3.93",
+            "exit_per_contract": "3.93",
+            "source": "MOEX_ISS_FORTS_SECURITIES",
+            "source_url": "https://iss.moex.com/iss/engines/futures/markets/forts/securities.json",
+            "fee_scope": "MOEX_EXCHANGE_PASSTHROUGH",
+            "effective_from": "2026-12-22",
+            "effective_until": "2026-12-22",
+            "verified": True,
+            "moex_security_id": "Si-3.27",
+            "moex_trade_session_date": "2026-12-23",
+        }})

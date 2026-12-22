@@ -77,7 +77,18 @@
       "RTSX"
     ],
     "allow_provisional_profiles": true,
-    "allow_provisional_market_data_units_for_paper": false
+    "allow_provisional_market_data_units_for_paper": false,
+    "exchange_fee_source": {
+      "provider": "MOEX_ISS_FORTS_SECURITIES",
+      "enabled": true,
+      "refresh_interval_sec": 1800,
+      "max_age_sec": 129600,
+      "timeout_sec": 5,
+      "security_id_aliases": {
+        "SIH7": "SiH7",
+        "CRH7": "CRH7"
+      }
+    }
   },
   "FUTURES_SESSIONS": {},
   "FUTURES_MARKET_DATA": {

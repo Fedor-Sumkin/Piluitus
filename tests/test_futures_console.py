@@ -184,3 +184,25 @@ def test_subsystem_cards_use_full_status_colored_borders():
     assert ".health-card{display:grid;" in template
     assert "border-left:2px solid #536985" not in template
 
+
+
+def test_console_exposes_paper_execution_counts_and_moex_fee_refresh_state():
+    template = _template()
+    assert "paperWorkerCounts.signals_processed" in template
+    assert "paperWorkerCounts.paper_filled" in template
+    assert "paperWorkerCounts.position_exit_fills" in template
+    assert "paperWorkerCounts.blocked" in template
+    assert "paperWorkerCounts.errors" in template
+    assert "paperLastReasons" in template
+    assert "moexFees.status" in template
+    assert "commission_diagnostics:paper.readiness?.commission_diagnostics" in template
+
+
+def test_console_displays_recent_paper_orders_with_actual_filled_quantity():
+    template = _template()
+    assert 'id="recentPaperOrders"' in template
+    assert "renderRecentOrders(paper.recent_orders)" in template
+    assert "order.filled_quantity" in template
+    assert "Частично исполнена" in template
+    assert "Локальные заявки симулятора" in template
+    assert "recent_orders:paper.recent_orders||[]" in template

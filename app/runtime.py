@@ -45,8 +45,9 @@ from futures.paper_runtime import FuturesPaperRuntime
 from futures.paper_exit_manager import FuturesPaperExitManager
 from futures.paper_service import FuturesPaperExecutionService
 from futures.paper_policy import (
-    FuturesPaperRiskConfig, FuturesPaperPolicyError,
+    FuturesPaperRiskConfig, FuturesPaperFeeSchedule, FuturesPaperPolicyError,
 )
+from futures.moex_fee_schedule import MoexFuturesFeeScheduleProvider
 from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 from monitoring.futures_logging import futures_log_status
 from monitoring.resource_usage import ProcessResourceMonitor
@@ -343,6 +344,7 @@ class FuturesRuntime:
         session_calendars: Mapping[str, Any] | None = None,
         market_data_config: Mapping[str, Any] | None = None,
         broker_factory: Callable[..., Any] = FinamBrokerClient,
+        moex_fee_provider: Any | None = None,
     ) -> None:
         self._runtime_started_at = datetime.now(timezone.utc)
         self._runtime_started_monotonic = time.monotonic()
@@ -359,6 +361,49 @@ class FuturesRuntime:
         self._configured_paper_fees = (
             dict(configured_fees) if isinstance(configured_fees, Mapping) else {}
         )
+        raw_moex_fee_config = self._paper_config.get("exchange_fee_source", {})
+        self._moex_fee_source_config = (
+            dict(raw_moex_fee_config)
+            if isinstance(raw_moex_fee_config, Mapping) else {}
+        )
+        self._moex_fee_refresh_interval_sec = float(
+            self._moex_fee_source_config.get("refresh_interval_sec", 1800)
+        )
+        self._moex_fee_max_age_sec = float(
+            self._moex_fee_source_config.get("max_age_sec", 129600)
+        )
+        self._moex_fee_timeout_sec = float(
+            self._moex_fee_source_config.get("timeout_sec", 5)
+        )
+        if any(
+            not isfinite(value) or value <= 0
+            for value in (
+                self._moex_fee_refresh_interval_sec,
+                self._moex_fee_max_age_sec,
+                self._moex_fee_timeout_sec,
+            )
+        ):
+            raise ValueError("MOEX fee source intervals and timeout must be positive finite numbers")
+        self._moex_fee_provider = moex_fee_provider
+        if self._moex_fee_provider is None and self._moex_fee_source_config.get("enabled") is True:
+            self._moex_fee_provider = MoexFuturesFeeScheduleProvider(
+                timeout_sec=self._moex_fee_timeout_sec,
+                max_age_sec=self._moex_fee_max_age_sec,
+            )
+        self._moex_fee_last_refresh_monotonic: float | None = None
+        self._moex_dynamic_fee_schedules: dict[str, dict[str, Any]] = {}
+        self._moex_fee_status: dict[str, Any] = {
+            "status": "NOT_REFRESHED" if self._moex_fee_provider is not None else "DISABLED",
+            "source": "MOEX_ISS_FORTS_SECURITIES",
+            "source_url": "https://iss.moex.com/iss/engines/futures/markets/forts/securities.json",
+            "requested_symbols": [],
+            "available_symbols": [],
+            "fresh_symbols": [],
+            "missing_symbols": [],
+            "errors": {},
+            "scalper_discount_applied": False,
+            "fee_model": "BUYSELLFEE_STANDARD_TAKER; MAKER_NON_ADDRESSED_ZERO",
+        }
         self._session_calendars = dict(session_calendars or {})
         self._session_calendar = FuturesSessionCalendar(self._session_calendars)
         self._market_data_config = dict(market_data_config or {})
@@ -1160,6 +1205,7 @@ class FuturesRuntime:
                             "Ожидается запуск рыночного потока.",
                         )
 
+                await self._refresh_moex_fee_schedules()
                 self._maybe_auto_start_paper()
 
                 now = time.monotonic()
@@ -1471,6 +1517,199 @@ class FuturesRuntime:
             ),
         }
 
+    def _apply_moex_fee_schedules_to_paper(self) -> None:
+        """Merge official exchange schedules without replacing Finam's broker tariff."""
+        fees = dict(self._configured_paper_fees)
+        for symbol, schedule in self._moex_dynamic_fee_schedules.items():
+            fees.setdefault(symbol, dict(schedule))
+        self._paper_config["fees"] = fees
+
+        active_runtime = getattr(self, "_paper_runtime", None)
+        active_policy = getattr(active_runtime, "paper_policy", None)
+        if active_policy is None:
+            return
+        try:
+            configured_policy = FuturesPaperRiskConfig.from_mapping(self._paper_config)
+            from dataclasses import replace as dataclass_replace
+            refreshed_policy = dataclass_replace(
+                active_policy,
+                fees=configured_policy.fees,
+            )
+            active_runtime.paper_policy = refreshed_policy
+            active_exit_manager = getattr(self, "_paper_exit_manager", None)
+            if active_exit_manager is not None:
+                active_exit_manager.paper_policy = refreshed_policy
+        except (FuturesPaperPolicyError, TypeError, ValueError) as exc:
+            logger.warning(
+                "[FUTURES FEES] active PAPER fee policy refresh rejected (%s).",
+                type(exc).__name__,
+            )
+
+    async def _refresh_moex_fee_schedules(self, *, force: bool = False) -> dict[str, Any]:
+        """Refresh exact per-contract MOEX exchange fees; Finam remains market-data-only."""
+        provider = self._moex_fee_provider
+        if provider is None:
+            self._apply_moex_fee_schedules_to_paper()
+            self._moex_fee_status = {
+                **self._moex_fee_status,
+                "status": "DISABLED",
+                "requested_symbols": [],
+                "available_symbols": [],
+                "fresh_symbols": [],
+                "missing_symbols": [],
+                "errors": {},
+            }
+            return dict(self._moex_fee_status)
+
+        monotonic_now = time.monotonic()
+        if (
+            not force
+            and self._moex_fee_last_refresh_monotonic is not None
+            and monotonic_now - self._moex_fee_last_refresh_monotonic
+            < self._moex_fee_refresh_interval_sec
+        ):
+            return dict(self._moex_fee_status)
+        self._moex_fee_last_refresh_monotonic = monotonic_now
+
+        execution_profiles = self._paper_config.get("execution_profiles", {})
+        configured_symbols = (
+            set(str(value or "").strip().upper() for value in execution_profiles)
+            if isinstance(execution_profiles, Mapping) else set()
+        )
+        registered_symbols = {
+            spec.symbol.strip().upper()
+            for spec in self.registry.all_specs()
+            if spec.exchange.strip().upper() in self._allowed_mics
+        }
+        targets = sorted(
+            symbol for symbol in configured_symbols & registered_symbols
+            if symbol.count("@") == 1
+            and symbol.split("@", 1)[1] == "RTSX"
+            and symbol.split("@", 1)[1] in self._allowed_mics
+        )
+        if not targets:
+            self._apply_moex_fee_schedules_to_paper()
+            self._moex_fee_status = {
+                **self._moex_fee_status,
+                "status": "NO_SELECTED_CONTRACTS",
+                "requested_symbols": [],
+                "fresh_symbols": [],
+                "missing_symbols": [],
+                "errors": {},
+                "last_refresh_at": datetime.now(timezone.utc).isoformat(),
+            }
+            return dict(self._moex_fee_status)
+
+        security_id_aliases = self._moex_fee_source_config.get(
+            "security_id_aliases", {}
+        )
+        if not isinstance(security_id_aliases, Mapping):
+            security_id_aliases = {}
+        now = datetime.now(timezone.utc)
+        try:
+            result = await asyncio.to_thread(
+                provider.refresh,
+                targets,
+                now=now,
+                max_age_sec=self._moex_fee_max_age_sec,
+                security_id_aliases=security_id_aliases,
+            )
+            if not isinstance(result, Mapping):
+                raise TypeError("MOEX_FEE_PROVIDER_RESULT_INVALID")
+        except Exception as exc:
+            self._apply_moex_fee_schedules_to_paper()
+            cached_symbols = set(self._moex_dynamic_fee_schedules)
+            available = cached_symbols | set(self._configured_paper_fees)
+            self._moex_fee_status = {
+                **self._moex_fee_status,
+                "status": "CACHED" if set(targets).issubset(available) else "UNAVAILABLE",
+                "provider_status": "UNAVAILABLE",
+                "requested_symbols": targets,
+                "available_symbols": sorted(available),
+                "fresh_symbols": [],
+                "missing_symbols": sorted(set(targets) - available),
+                "errors": {"provider": f"MOEX_FEE_REFRESH_FAILED:{type(exc).__name__}"},
+                "last_refresh_at": now.isoformat(),
+                "fetched_at": None,
+            }
+            logger.warning(
+                "[FUTURES FEES] MOEX ISS refresh failed targets=%s error=%s.",
+                ",".join(targets), type(exc).__name__,
+            )
+            return dict(self._moex_fee_status)
+
+        raw_schedules = result.get("schedules", {})
+        raw_errors = result.get("errors", {})
+        errors = dict(raw_errors) if isinstance(raw_errors, Mapping) else {}
+        fresh_fees: dict[str, dict[str, Any]] = {}
+        if isinstance(raw_schedules, Mapping):
+            for raw_symbol, schedule in raw_schedules.items():
+                symbol = str(raw_symbol or "").strip().upper()
+                if symbol not in targets:
+                    errors[symbol or "UNKNOWN"] = "MOEX_FEE_UNREQUESTED_SYMBOL"
+                    continue
+                try:
+                    to_mapping = getattr(schedule, "to_paper_fee_mapping", None)
+                    mapping = (
+                        to_mapping() if callable(to_mapping)
+                        else dict(schedule) if isinstance(schedule, Mapping)
+                        else None
+                    )
+                    if not isinstance(mapping, Mapping):
+                        raise FuturesPaperPolicyError("MOEX_FEE_SCHEDULE_SHAPE_INVALID")
+                    normalized = dict(mapping)
+                    FuturesPaperFeeSchedule.from_mapping(symbol, normalized)
+                    fresh_fees[symbol] = normalized
+                except Exception as exc:
+                    errors[symbol] = f"MOEX_FEE_SCHEDULE_REJECTED:{type(exc).__name__}"
+
+        self._moex_dynamic_fee_schedules.update(fresh_fees)
+        self._apply_moex_fee_schedules_to_paper()
+        available = set(self._moex_dynamic_fee_schedules) | set(self._configured_paper_fees)
+        missing = sorted(set(targets) - available)
+        provider_status = str(result.get("status") or "UNAVAILABLE").upper()
+        if not missing:
+            state = "AVAILABLE" if provider_status == "AVAILABLE" else "CACHED"
+        elif available:
+            state = "PARTIAL"
+        else:
+            state = "UNAVAILABLE"
+        self._moex_fee_status = {
+            "status": state,
+            "provider_status": provider_status,
+            "source": str(result.get("source") or "MOEX_ISS_FORTS_SECURITIES"),
+            "source_url": str(result.get("source_url") or self._moex_fee_status.get("source_url")),
+            "requested_symbols": targets,
+            "available_symbols": sorted(available),
+            "fresh_symbols": sorted(fresh_fees),
+            "missing_symbols": missing,
+            "cached_only_symbols": sorted(
+                (set(self._moex_dynamic_fee_schedules) - set(fresh_fees))
+                & set(targets)
+            ),
+            "errors": errors,
+            "fetched_at": result.get("fetched_at"),
+            "last_refresh_at": now.isoformat(),
+            "max_age_sec": self._moex_fee_max_age_sec,
+            "refresh_interval_sec": self._moex_fee_refresh_interval_sec,
+            "scalper_discount_applied": False,
+            "fee_model": (
+                "BUYSELLFEE_STANDARD_TAKER; MAKER_NON_ADDRESSED_ZERO; "
+                "SCALPER_DISCOUNT_NOT_APPLIED"
+            ),
+            "metadata_fields": [
+                "BUYSELLFEE", "SCALPERFEE", "NEGOTIATEDFEE",
+                "EXERCISEFEE", "TRADE_SESSION_DATE", "SYSTIME",
+            ],
+        }
+        logger.info(
+            "[FUTURES FEES] MOEX ISS status=%s provider_status=%s requested=%d "
+            "available=%d fresh=%d missing=%d scalper_discount_applied=false.",
+            state, provider_status, len(targets), len(available),
+            len(fresh_fees), len(missing),
+        )
+        return dict(self._moex_fee_status)
+
     @_serialize_finam_control_plane
     async def refresh_contracts(self) -> dict[str, Any]:
         if self._closed:
@@ -1633,15 +1872,16 @@ class FuturesRuntime:
         }
         finam_unit_profiles = self._apply_finam_unit_profiles()
 
-        # Keep only explicitly configured Finam fee schedules. Missing
-        # exchange-fee information remains a PAPER blocker rather than a guess.
-        self._paper_config["fees"] = dict(self._configured_paper_fees)
+        # Read only MOEX exchange-fee metadata for the exact selected contracts.
+        # Finam remains the sole market-data source and broker fee stays separate.
+        moex_fee_status = await self._refresh_moex_fee_schedules(force=True)
         return {
             "discovered": len(specs), "registered": count,
             "catalog_complete": catalog_complete,
             "discovery": discovery,
             "allowed_mics": sorted(self._allowed_mics),
             "configured_fee_symbols": sorted(self._paper_config.get("fees", {})),
+            "moex_fee_schedules": moex_fee_status,
             "provisional_market_data_unit_symbols": sorted(self._provisional_unit_symbols),
             "finam_unit_profiles": finam_unit_profiles,
             "invalid_unit_mappings": list(self._invalid_unit_mappings),
@@ -2490,7 +2730,13 @@ class FuturesRuntime:
             if position.symbol.strip().upper() not in exit_manager.profiles:
                 raise RuntimeError("PAPER_OPEN_POSITION_EXIT_PROFILE_MISSING")
             try:
-                policy.fee_for(position.symbol)
+                position_session = self._session_calendar.resolve(
+                    position.symbol, datetime.now(timezone.utc)
+                )
+                policy.fee_for(
+                    position.symbol,
+                    as_of_date=position_session.get("exchange_date"),
+                )
             except FuturesPaperPolicyError as exc:
                 raise RuntimeError("PAPER_OPEN_POSITION_FEE_SCHEDULE_MISSING") from exc
 
@@ -2500,8 +2746,10 @@ class FuturesRuntime:
             profile = execution_profiles.get(symbol)
             if spec is None or not isinstance(profile, Mapping):
                 return {"status": "BLOCKED", "reasons": ["PAPER_EXECUTION_PROFILE_MISSING"]}
-            fee = policy.fee_for(symbol)
             now = datetime.now(timezone.utc)
+            session = self._session_calendar.resolve(symbol, now)
+            exchange_date = session.get("exchange_date")
+            fee = policy.fee_for(symbol, as_of_date=exchange_date)
             now_monotonic = time.monotonic()
             books = {}
             for contract_symbol in contracts:
@@ -2510,7 +2758,11 @@ class FuturesRuntime:
                     books[contract_symbol] = book
             exit_fees = {}
             for position in self.paper_state.list_positions():
-                exit_fees[position.symbol] = policy.fee_for(position.symbol).exit_per_contract
+                position_session = self._session_calendar.resolve(position.symbol, now)
+                exit_fees[position.symbol] = policy.fee_for(
+                    position.symbol,
+                    as_of_date=position_session.get("exchange_date"),
+                ).exit_per_contract
             exit_fees[symbol] = fee.exit_per_contract
             return paper_runtime.process_observation(
                 observation,
@@ -2829,15 +3081,21 @@ class FuturesRuntime:
                 }
                 for row in selected_fee_rows
             ],
-            "required_fee_scope": "FINAM_CLIENT_ACTUAL",
+            "required_fee_scope": [
+                "FINAM_CLIENT_ACTUAL", "MOEX_EXCHANGE_PASSTHROUGH",
+            ],
+            "moex_fee_source": dict(self._moex_fee_status),
+            "moex_tariffs_used_only_as_exchange_component": True,
             "public_moex_ncc_participant_tariffs_accepted_as_client_fees": False,
         }
         readiness["commission_diagnostics"] = {
             "broker_commission": broker_commission,
             "exchange_fee_schedules": exchange_fee_schedules,
             "note": (
-                "Broker turnover commission and exchange per-contract fees are "
-                "separate charges; one does not satisfy the other."
+                "Finam turnover commission and MOEX exchange per-contract fees "
+                "are separate charges. MOEX ISS BUYSELLFEE is used for conservative "
+                "taker fills; maker non-addressed fills use zero exchange fee. "
+                "SCALPERFEE discount is not applied."
             ),
         }
         return {
@@ -2852,6 +3110,22 @@ class FuturesRuntime:
             "portfolio": self._paper_portfolio_status(),
             "operator_control": operator,
             "worker": worker,
+            "recent_orders": [
+                {
+                    "order_id": order.order_id,
+                    "symbol": order.symbol,
+                    "side": order.side,
+                    "quantity": order.quantity,
+                    "filled_quantity": order.filled_quantity,
+                    "status": order.status,
+                    "created_at": order.created_at,
+                    "updated_at": order.updated_at,
+                }
+                for order in (
+                    self.paper_state.list_recent_orders(limit=25)
+                    if self.paper_state is not None else ()
+                )
+            ],
             "position_management": (
                 self._paper_exit_manager.status()
                 if self._paper_exit_manager is not None else None

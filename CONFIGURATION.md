@@ -216,3 +216,12 @@ PAPER ledger находится отдельно в `data/futures/paper_state.sq
 
 
 Redis не требуется для запуска Futures-приложения. Параметры Redis не размещаются в `config/settings.json` и не должны добавляться в `.env` для Futures. Они оставлены только как необязательные значения по умолчанию для отложенного Telegram/legacy storage контура.
+
+
+## Futures PAPER exchange-fee source
+
+`FUTURES_PAPER.exchange_fee_source` enables the read-only MOEX ISS FORTS fee metadata provider for the exact selected `SIH7@RTSX` and `CRH7@RTSX` contracts. It reads only `BUYSELLFEE`, `SCALPERFEE`, `NEGOTIATEDFEE`, `EXERCISEFEE`, `TRADE_SESSION_DATE`, and `SYSTIME`. It does not retrieve quotes, order books, or trades; Finam remains the only market-data provider.
+
+`BUYSELLFEE` is used as the conservative exchange fee for simulated taker fills. Non-addressed maker fills use zero MOEX transaction fee, while the Finam turnover commission still applies. `SCALPERFEE` is recorded for diagnostics but not automatically applied until its position-reduction rules are validated against the active tariff. Addressed-trade and contract-exercise fees are recorded but are not charged to ordinary non-addressed open/close fills.
+
+The MOEX fee schedule is valid only for its published trading-session date. Missing, stale, invalid, or mismatched rows remain a PAPER blocker; refresh never invents a rate and never changes the configured Finam broker rate.

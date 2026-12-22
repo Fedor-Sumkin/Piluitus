@@ -204,14 +204,14 @@ class FuturesPaperRuntime:
 
         effective_exit_fees = dict(exit_fee_per_contract)
         try:
-            fee_schedule = self.paper_policy.fee_for(spec.symbol)
+            fee_schedule = self.paper_policy.fee_for(spec.symbol, as_of_date=today)
             effective_exit_fees[spec.symbol] = fee_schedule.exit_per_contract
             policy_equity = self.paper_policy.starting_equity
             # Revalue the existing local PAPER portfolio first. Position sizing
             # must use remaining equity/margin, not the full initial allocation.
             ledger_snapshot = self.bridge.pipeline.store.read_portfolio_snapshot()
             for position in ledger_snapshot.positions:
-                position_fees = self.paper_policy.fee_for(position.symbol)
+                position_fees = self.paper_policy.fee_for(position.symbol, as_of_date=today)
                 effective_exit_fees[position.symbol] = position_fees.exit_per_contract
             portfolio = mark_to_market_portfolio(
                 store=self.bridge.pipeline.store,
@@ -243,6 +243,7 @@ class FuturesPaperRuntime:
                 available_margin=max(Decimal("0"), portfolio.available_equity),
                 entry_price=entry_price,
                 account_equity=portfolio.equity,
+                as_of_date=today,
             )
         except (FuturesPaperPolicyError, AttributeError, TypeError) as exc:
             reason = "FUTURES_PAPER_SIZING_BLOCKED"

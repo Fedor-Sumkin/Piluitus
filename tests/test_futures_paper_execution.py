@@ -354,7 +354,7 @@ def test_turnover_commission_requires_verified_price_cost():
 
 
 
-def test_passive_execution_charges_fixed_and_strateg_commission_once_per_filled_contract():
+def test_passive_execution_charges_only_finam_turnover_commission_per_filled_contract():
     spec = make_spec(
         price_cost=Decimal("10"),
         price_cost_source="FINAM_GET_ASSET_PRICE_COST",
@@ -372,13 +372,15 @@ def test_passive_execution_charges_fixed_and_strateg_commission_once_per_filled_
         now_monotonic=10.1,
     )
 
-    # Two contracts fill: fixed exchange fee 2 RUB + 0.099 RUB
-    # turnover commission per contract. No fee is charged for the unfilled unit.
+    # Resting non-addressed maker fills have zero MOEX transaction fee;
+    # the Finam turnover commission applies only to actual filled quantity.
     assert result.status == "PARTIAL"
     assert result.filled_quantity == 2
     assert result.remaining_quantity == 1
-    assert result.fills[0].fee == Decimal("4.198")
-    assert result.total_fee == Decimal("4.1980")
+    assert result.fills[0].exchange_fee == Decimal("0")
+    assert result.fills[0].broker_commission == Decimal("0.198")
+    assert result.fills[0].fee == Decimal("0.198")
+    assert result.total_fee == Decimal("0.198")
 
 
 def test_fill_reports_separate_exchange_fee_and_broker_turnover_commission():
@@ -404,7 +406,7 @@ def test_passive_fill_reports_separate_exchange_and_broker_commissions():
         now_monotonic=10.1,
     )
     fill = result.fills[0]
-    assert fill.exchange_fee == Decimal("1")
+    assert fill.exchange_fee == Decimal("0")
     assert fill.broker_commission == Decimal("0.099")
-    assert fill.fee == Decimal("1.099")
-    assert result.total_fee == Decimal("1.099")
+    assert fill.fee == Decimal("0.099")
+    assert result.total_fee == Decimal("0.099")

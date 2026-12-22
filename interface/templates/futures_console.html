@@ -393,6 +393,10 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
   <div class="section-title"><div><h2>Завершённые сделки</h2><div class="muted">Финансовый результат фиксируется после полного закрытия позиции.</div></div></div>
   <div class="table-wrap"><table><thead><tr><th>Контракт</th><th>Чистый результат</th><th>Цена выхода</th><th>Время закрытия</th><th>Номер ордера</th></tr></thead><tbody id="completedTradesTable"><tr><td colspan="5" class="empty-row">Завершённых сделок пока нет.</td></tr></tbody></table></div>
 </div>
+<div class="trade-section">
+  <div class="section-title"><div><h2>Последние заявки PAPER</h2><div class="muted">Локальные заявки симулятора и фактическое исполненное количество; к Finam не отправляются.</div></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Номер</th><th>Контракт</th><th>Направление</th><th>Запрошено</th><th>Исполнено</th><th>Статус</th><th>Обновлено</th></tr></thead><tbody id="recentPaperOrders"><tr><td colspan="7" class="empty-row">Заявок PAPER пока нет.</td></tr></tbody></table></div>
+</div>
 </section>
 <section class="content">
 <div class="section-title"><div><h2>Контракты</h2><div class="muted" id="marketSummary">Потоки запускаются автоматически.</div></div><span class="pill" id="updatedAt">Ожидаем статус</span></div>
@@ -790,6 +794,42 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       closedBody.appendChild(row);
     }
   }
+  function renderRecentOrders(orders) {
+    const body=$("recentPaperOrders");
+    body.replaceChildren();
+    const rows=Array.isArray(orders)?orders:[];
+    if(!rows.length){
+      const row=document.createElement("tr"),cell=document.createElement("td");
+      cell.colSpan=7;cell.className="empty-row";
+      cell.textContent="Заявок PAPER пока нет.";
+      row.appendChild(cell);body.appendChild(row);return;
+    }
+    const statusLabels={
+      NEW:"Новая",WORKING:"В работе",PARTIAL:"Частично исполнена",
+      FILLED:"Исполнена",CANCEL_PENDING:"Ожидает отмены",
+      CANCELLED:"Отменена",REJECTED:"Отклонена",EXPIRED:"Истекла"
+    };
+    for(const order of rows){
+      const row=document.createElement("tr");
+      addCell(row,String(order.order_id||"—"));
+      addCell(row,String(order.symbol||"—"));
+      const side=String(order.side||"");
+      addCell(row,side==="BUY"?"Покупка":side==="SELL"?"Продажа":side||"—");
+      addCell(row,String(order.quantity??"—"));
+      addCell(row,String(order.filled_quantity??0));
+      const status=String(order.status||"UNKNOWN").toUpperCase();
+      const statusCell=document.createElement("td"),pill=document.createElement("span");
+      pill.className="pill "+(status==="FILLED"?"good":
+        (status==="REJECTED"||status==="EXPIRED"?"bad":
+          (status==="PARTIAL"?"warn":"wait")));
+      pill.textContent=statusLabels[status]||localizeStatus(status);
+      statusCell.appendChild(pill);row.appendChild(statusCell);
+      const updated=order.updated_at?new Date(order.updated_at):null;
+      addCell(row,updated&&Number.isFinite(updated.getTime())
+        ?updated.toLocaleString("ru-RU"):String(order.updated_at||"—"));
+      body.appendChild(row);
+    }
+  }
   function renderContracts(market, automation) {
     const body = $("contractsTable");
     body.replaceChildren();
@@ -1173,10 +1213,27 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     const paperState=paper.worker_started===true?"good":
       (["START_BLOCKED","READINESS_ERROR","BLOCKED_CONFIGURATION"].includes(autoStatus)?"bad":
         (autoStatus==="PAUSED_BY_OPERATOR"?"warn":"wait"));
+    const paperWorker=paper.worker||{}, paperWorkerCounts=paperWorker.counts||{};
+    const paperLast=paperWorker.last_result||{};
+    const paperLastReasons=Array.isArray(paperLast.reasons)
+      ?paperLast.reasons.map(localizeReason).slice(0,2).join("; "):"";
+    const commission=readiness.commission_diagnostics||{};
+    const moexFees=commission.exchange_fee_schedules?.moex_fee_source||{};
+    const moexFeeText=moexFees.status
+      ?" · MOEX тарифы: "+localizeStatus(moexFees.status)+
+        " ("+String((moexFees.available_symbols||[]).length)+"/"+
+        String((moexFees.requested_symbols||[]).length)+")":"";
     add("PAPER-симулятор",paperState,paper.worker_started?"Работает":"Ожидание допуска",
       "Режим: локальные псевдосделки · автозапуск: "+autoStatus+
       " · реальные заявки Finam: "+(paper.execution_routed===false?"отключены":"проверить")+
-      " · "+localizeDiagnostic(auto.message||""));
+      " · сигналов: "+String(paperWorkerCounts.signals_processed??0)+
+      " · входов исполнено: "+String(paperWorkerCounts.paper_filled??0)+
+      " · выходов исполнено: "+String(paperWorkerCounts.position_exit_fills??0)+
+      " · блокировок: "+String(paperWorkerCounts.blocked??0)+
+      " · ошибок: "+String(paperWorkerCounts.errors??0)+
+      (paperLast.status?" · последнее: "+localizeStatus(paperLast.status):"")+
+      (paperLastReasons?" · причины: "+paperLastReasons:"")+
+      moexFeeText+" · "+localizeDiagnostic(auto.message||""));
     const ledgerState=ledger.consistent===true?"good":
       (ledger.available===false?"bad":"warn");
     add("Целостность виртуального счёта",ledgerState,
@@ -1537,6 +1594,9 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
       paper:{
         status:paper.status,
         worker_started:paper.worker_started,
+        worker:paper.worker||{},
+        recent_orders:paper.recent_orders||[],
+        commission_diagnostics:paper.readiness?.commission_diagnostics||{},
         execution_routed:paper.execution_routed,
         order_submission_enabled:paper.order_submission_enabled,
         auto_start:paper.auto_start||{},
@@ -1620,6 +1680,7 @@ footer{padding:10px 2px;color:var(--muted);font-size:10px}
     renderContracts(market, automation);
     renderPaperContractDiagnostics(readiness);
     renderPortfolio(portfolio);
+    renderRecentOrders(paper.recent_orders);
     renderCurrentActivity(data);
     renderSubsystems(data);
 
