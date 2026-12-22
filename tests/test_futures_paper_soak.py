@@ -6,13 +6,13 @@ from futures.paper_soak import FuturesPaperSoakError, FuturesPaperSoakMonitor
 
 
 START = datetime(2026, 12, 15, 10, tzinfo=timezone.utc)
-SYMBOLS = ("RIH7@RTSX", "SIH7@RTSX")
+SYMBOLS = ("SIH7@RTSX",)
 
 
 def monitor(**kwargs):
     return FuturesPaperSoakMonitor(
         duration_sec=10, sample_interval_sec=5, max_sample_gap_sec=10,
-        min_contracts=2, max_queue_depth=10, **kwargs,
+        min_contracts=1, max_queue_depth=10, **kwargs,
     )
 
 
@@ -65,14 +65,14 @@ def observe(target, clock, offset):
     )
 
 
-def test_soak_requires_multiple_exact_contracts_and_timezone_aware_start():
+def test_soak_accepts_one_exact_contract_and_requires_timezone_aware_start():
     target = monitor()
     with pytest.raises(FuturesPaperSoakError, match="MINIMUM_CONTRACTS"):
-        target.start(symbols=("RIH7@RTSX",), now=100, started_at=START)
+        target.start(symbols=(), now=100, started_at=START)
     with pytest.raises(FuturesPaperSoakError, match="timezone-aware"):
         target.start(symbols=SYMBOLS, now=100, started_at=datetime(2026, 12, 15, 10))
     with pytest.raises(FuturesPaperSoakError, match="exact SYMBOL"):
-        target.start(symbols=("RIH7", "SIH7@RTSX"), now=100, started_at=START)
+        target.start(symbols=("SIH7",), now=100, started_at=START)
 
 
 def test_soak_passes_only_after_full_duration_and_enough_clean_samples():
@@ -150,6 +150,8 @@ def test_soak_rejects_invalid_timing_and_queue_configuration():
         FuturesPaperSoakMonitor(sample_interval_sec=0)
     with pytest.raises(FuturesPaperSoakError):
         FuturesPaperSoakMonitor(max_sample_gap_sec=2, sample_interval_sec=5)
+    with pytest.raises(FuturesPaperSoakError, match="min_contracts"):
+        FuturesPaperSoakMonitor(min_contracts=0)
 
 
 
@@ -158,7 +160,7 @@ def test_soak_rechecks_contract_readiness_on_every_sample():
     target.start(symbols=SYMBOLS, now=100, started_at=START)
     observe(target, 100, 0)
     payload = healthy()
-    payload["contract_readiness"]["contracts"][1]["ready"] = False
+    payload["contract_readiness"]["contracts"][0]["ready"] = False
 
     result = target.observe(
         **payload, now=105, observed_at=START + timedelta(seconds=5)
