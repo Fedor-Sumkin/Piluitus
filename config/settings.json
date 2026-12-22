@@ -9,7 +9,7 @@
   "APP_PORT": "5813",
   "FUTURES_PAPER": {
     "enabled": true,
-    "starting_equity": 50000,
+    "starting_equity": 150000,
     "risk_per_trade_pct": 0.0025,
     "max_daily_loss_pct": 0.01,
     "max_margin_utilization_pct": 0.2,
