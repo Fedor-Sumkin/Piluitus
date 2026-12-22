@@ -1329,7 +1329,7 @@ def test_paper_readiness_requires_explicit_market_health_contract() -> None:
 
 
 
-def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published():
+def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published(monkeypatch):
     symbol = "RIH7@RTSX"
     priority_spec = FuturesContractSpec(
         symbol=symbol,
@@ -1386,18 +1386,39 @@ def test_priority_metadata_starts_selected_feed_before_full_catalog_is_published
     runtime.broker = broker
     feed_started = []
 
-    async def start_priority_feed():
-        assert runtime.registry.diagnostics()["catalog_complete"] is False
-        assert runtime.subscription_symbols() == (symbol,)
-        assert "CONTRACT_CATALOG_INCOMPLETE" in runtime.registry.readiness(
-            symbol
-        ).reasons
-        feed_started.append(symbol)
-        return {"status": "RUNNING", "connected": True}
+    class ReadyMarketManager:
+        def __init__(self, broker, on_event, **kwargs):
+            self.broker = broker
+            self.on_event = on_event
+            self.state = {
+                "status": "STARTING", "connected": False,
+                "symbols": [], "counts": {}, "queue_depth": 0,
+            }
 
-    runtime._start_market_data_unlocked = start_priority_feed
+        async def start(self, symbols):
+            assert runtime.registry.diagnostics()["catalog_complete"] is False
+            assert tuple(symbols) == (symbol,)
+            assert "CONTRACT_CATALOG_INCOMPLETE" in runtime.registry.readiness(
+                symbol
+            ).reasons
+            feed_started.extend(symbols)
+            self.state.update(
+                status="RUNNING", connected=True, symbols=list(symbols),
+            )
+            return dict(self.state)
 
-    result = asyncio.run(runtime.refresh_contracts())
+        def status(self):
+            return dict(self.state)
+
+    monkeypatch.setattr(
+        "app.runtime.FuturesMarketDataManager", ReadyMarketManager
+    )
+
+    # refresh_contracts owns the Finam control-plane lock. The callback must
+    # start the feed through the lock-free internal method, not re-enter the
+    # decorated public start_market_data method. A timeout makes deadlocks
+    # deterministic and visible in CI.
+    result = asyncio.run(asyncio.wait_for(runtime.refresh_contracts(), timeout=2))
 
     assert feed_started == [symbol]
     assert result["registered"] == 1
