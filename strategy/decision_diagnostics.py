@@ -37,8 +37,8 @@ _NUMERIC_FIELDS = {
     "bbo_max_age_sec": "bbo_max_age_sec",
     "order_book_age_sec": "order_book_age_sec",
     "order_book_valid": "order_book_valid",
-    "post_llm_bbo_refresh_valid": "post_llm_bbo_refresh_valid",
-    "post_llm_trade_refresh_valid": "post_llm_trade_refresh_valid",
+    "post_signal_bbo_refresh_valid": "post_llm_bbo_refresh_valid",
+    "post_signal_trade_refresh_valid": "post_llm_trade_refresh_valid",
     "trade_count_5s": "trade_count_5s",
     "trade_baseline_bucket_count": "trade_baseline_bucket_count",
     "trade_baseline_trade_count": "trade_baseline_trade_count",
@@ -137,22 +137,22 @@ def build_signal_snapshot(metrics: object) -> dict[str, Any]:
 
 
 def classify_signal_block_reason(reason_code: object) -> str:
-    """Map signal block reasons to bounded buckets for diagnostics."""
+    """Map deterministic signal blocks to bounded, model-independent buckets."""
     reason = str(reason_code or "").strip().upper()
-    if reason.startswith("HOLD_M1_CONTRADICTION"):
-        return "m1"
-    if reason.startswith("HOLD_INSUFFICIENT_SUPPORT"):
-        return "support"
-    if reason.startswith("HOLD_RISK_REWARD"):
-        return "risk_reward"
-    if reason.startswith("HOLD_WEAK_DIRECTION"):
-        return "direction"
-    if reason.startswith("HOLD_WEAK_VOLUME"):
+    if any(token in reason for token in ("M1", "PATTERN", "ATR")):
+        return "signal_quality"
+    if any(token in reason for token in ("QUEUE", "FLOW", "ORDER_BOOK", "MICROSTRUCTURE")):
+        return "microstructure"
+    if any(token in reason for token in ("COST", "SPREAD", "REWARD", "RISK_REWARD", "ECONOMIC")):
+        return "economics"
+    if any(token in reason for token in ("DIRECTION", "MOMENTUM", "REGIME", "TREND")):
+        return "direction_regime"
+    if "VOLUME" in reason:
         return "volume"
-    if reason.startswith("HOLD_WIDE_SPREAD"):
-        return "spread"
-    if reason.startswith("HOLD_STALE_BBO"):
-        return "stale"
+    if any(token in reason for token in ("STALE", "BBO", "QUOTE", "FRESH")):
+        return "freshness"
+    if "RISK" in reason or "POSITION" in reason:
+        return "risk"
     return "other"
 
 

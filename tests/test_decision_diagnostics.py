@@ -96,3 +96,23 @@ class DecisionDiagnosticsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from strategy.decision_diagnostics import classify_signal_block_reason
+
+
+class SignalBlockReasonTests(unittest.TestCase):
+    def test_deterministic_reasons_map_to_model_independent_buckets(self):
+        cases = {
+            "m1_pattern_not_confirmed": "signal_quality",
+            "queue_trade_flow_conflict": "microstructure",
+            "planned_move_does_not_cover_full_round_trip_cost": "economics",
+            "trend_direction_not_aligned": "direction_regime",
+            "volume_impulse_unconfirmed": "volume",
+            "bbo_stale": "freshness",
+            "risk_limit_exceeded": "risk",
+            "unknown_reason": "other",
+        }
+        for reason, expected in cases.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(classify_signal_block_reason(reason), expected)
