@@ -25,7 +25,7 @@ class MarketNewsParser:
             if response.status_code != 200:
                 return []
 
-            raw_items = MarketNewsParser._regex_fallback_parser(response.text)
+            raw_items = []  # RSS is parsed as XML; no model-generated parsing or fallback.
 
             if not raw_items:
                 root = ET.fromstring(response.content)
@@ -98,7 +98,7 @@ class MarketNewsParser:
         result: list[dict] = []
         seen: set[tuple[str, str]] = set()
         for raw_item in raw_news_list:
-            raw = re.sub(r"\\s+", " ", str(raw_item or "")).strip()
+            raw = re.sub(r"\s+", " ", str(raw_item or "")).strip()
             if not raw:
                 continue
             title_match = re.search(r"Заголовок:\\s*(.*?)(?:\\s+Описание:|$)", raw, re.IGNORECASE)
@@ -121,7 +121,7 @@ class MarketNewsParser:
             positive = sum(text.count(term) for term in positive_terms)
             negative = sum(text.count(term) for term in negative_terms)
             sentiment = "POSITIVE" if positive > negative else "NEGATIVE" if negative > positive else "NEUTRAL"
-            source_match = re.search(r"Фид:\\s*([^|]+)", raw, re.IGNORECASE)
+            source_match = re.search(r"Фид:\s*([^|]+)", raw, re.IGNORECASE)
             result.append({
                 "title": title,
                 "ticker": ticker,
