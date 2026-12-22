@@ -3746,17 +3746,6 @@ class FuturesRuntime:
         readiness = build_futures_paper_readiness(
             self._paper_config, rows, self._session_calendars
         )
-        if symbol_health_available:
-            market_ready = bool(selected_rows) and all(
-                bool(row.get("market_data", {}).get("ready_for_paper"))
-                and not market_reasons for row in selected_rows
-            )
-        else:
-            market_ready = (
-                bool(selected_rows)
-                and bool(market_status.get("ready_for_paper"))
-                and not market_reasons
-            )
         selected_symbols = {
             str(row.get("symbol") or "").strip().upper()
             for row in selected_rows
@@ -3765,10 +3754,44 @@ class FuturesRuntime:
             contract_row["selected_for_paper"] = (
                 str(contract_row.get("symbol") or "").strip().upper() in selected_symbols
             )
+
+        # A stale secondary contract must not veto an independently ready
+        # selected contract. Readiness is evaluated per exact symbol above;
+        # PAPER may proceed when at least one selected contract passes every
+        # contract, fee, unit, session, execution, exit and feed gate.
+        readiness_contracts = readiness.get("contracts", [])
+        ready_selected_symbols = {
+            str(row.get("symbol") or "").strip().upper()
+            for row in readiness_contracts
+            if isinstance(row, Mapping)
+            and row.get("selected_for_paper") is True
+            and row.get("ready") is True
+        }
+        if symbol_health_available:
+            market_ready = bool(ready_selected_symbols) and all(
+                bool(symbol_health.get(symbol, {}).get("ready_for_paper"))
+                and not market_reasons
+                for symbol in ready_selected_symbols
+            )
+        else:
+            market_ready = (
+                bool(ready_selected_symbols)
+                and bool(market_status.get("ready_for_paper"))
+                and not market_reasons
+            )
+
+        # If at least one contract is ready, expose only its feed blockers at
+        # the aggregate level. Other selected contracts retain their own
+        # per-symbol diagnostics without blocking the ready contract.
+        diagnostic_symbols = (
+            ready_selected_symbols if ready_selected_symbols else selected_symbols
+        )
         readiness["market_data_ready"] = market_ready
         readiness["market_data_reasons"] = list(dict.fromkeys(
             market_reasons + [
-                reason for row in rows for reason in row["readiness_reasons"]
+                reason for row in rows
+                if str(row.get("symbol") or "").strip().upper() in diagnostic_symbols
+                for reason in row["readiness_reasons"]
                 if reason in {
                     "ORDER_BOOK_NOT_FRESH", "TRADES_NOT_FRESH",
                     "CONTRACT_MARKET_DATA_NOT_SUBSCRIBED",
