@@ -96,7 +96,7 @@ def test_soak_passes_only_after_full_duration_and_enough_clean_samples():
         (lambda p: p["paper_status"].update(execution_routed=True), "SOAK_PAPER_WORKER_NOT_RUNNING_OR_ROUTED"),
         (lambda p: p["ledger_audit"].update(consistent=False), "SOAK_PAPER_LEDGER_INCONSISTENT"),
         (lambda p: (p["market_status"]["delivery_integrity"].update(status="DEGRADED"), p["market_status"]["delivery_integrity"]["trades"].update(loss_events=1)), "SOAK_DELIVERY_INTEGRITY_NOT_CLEAN"),
-        (lambda p: p["market_status"]["symbol_health"]["RIH7@RTSX"].update(ready_for_paper=False), "SOAK_SYMBOL_NOT_READY:RIH7@RTSX"),
+        (lambda p: p["market_status"]["symbol_health"]["SIH7@RTSX"].update(ready_for_paper=False), "SOAK_SYMBOL_NOT_READY:SIH7@RTSX"),
         (lambda p: p["paper_status"]["worker"]["counts"].update(errors=1), "SOAK_PAPER_WORKER_ERRORS:errors"),
     ],
 )
