@@ -1082,8 +1082,13 @@ class FuturesPaperExitManager:
         }
         self.states.save(spec.symbol, state)
         try:
+            exit_session = self.session_calendar.resolve(spec.symbol, now)
+            if exit_session.get("status") != "OPEN":
+                raise FuturesPaperExitError(
+                    str(exit_session.get("reason") or "EXIT_SESSION_NOT_OPEN")
+                )
             fee = self.paper_policy.fee_for(
-                spec.symbol, as_of_date=session.get("exchange_date")
+                spec.symbol, as_of_date=exit_session.get("exchange_date")
             ).exit_per_contract
             report = simulate_futures_market_order(
                 spec=spec, book=book, side=close_side, quantity=quantity,
