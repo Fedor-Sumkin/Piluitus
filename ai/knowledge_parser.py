@@ -138,7 +138,7 @@ class TechnicalKnowledgeParser:
                     rejected_static += 1
                     continue
                 # Enabled is explicit; disabled knowledge can be kept in the JSON
-                # as documentation, but it must never be passed to the LLM.
+                # as documentation, but it must never be treated as an executable rule.
                 prepared = dict(item)
                 prepared["enabled"] = bool(item.get("enabled", False))
                 fingerprint = (category.casefold(), rule_id.casefold())
@@ -175,61 +175,15 @@ class TechnicalKnowledgeParser:
 
     @staticmethod
     def _as_finite_float(value: object) -> float | None:
-        """Безопасно преобразует JSON-значение в конечное число.
-
-        Pylance корректно сужает тип до int/float/str перед вызовом float();
-        None, bool, пустые строки, контейнеры и бесконечности отвергаются.
-        """
-        if value is None or isinstance(value, bool):
-            return None
-        if not isinstance(value, (int, float, str)):
-            return None
-        if isinstance(value, str) and not value.strip():
-            return None
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        return number if math.isfinite(number) else None
+        """Compatibility facade for the shared deterministic rules engine."""
+        from strategy.rules_engine import as_finite_float
+        return as_finite_float(value)
 
     @staticmethod
     def _conditions_match(conditions: object, market_evidence: Mapping[str, object]) -> bool:
-        """Проверяет простые численные условия rule JSON без языковых догадок.
-
-        При отсутствующем/нечисловом значении условие считается неподтверждённым.
-        """
-        if not isinstance(conditions, list) or not conditions:
-            return False
-        for condition in conditions:
-            if not isinstance(condition, dict):
-                return False
-            metric_value: object = condition.get("metric")
-            op_value: object = condition.get("op")
-            metric = metric_value.strip() if isinstance(metric_value, str) else ""
-            op = op_value.strip().lower() if isinstance(op_value, str) else ""
-            if not metric or metric not in market_evidence:
-                return False
-
-            actual_raw: object = market_evidence.get(metric)
-            expected_raw: object = condition.get("value")
-            actual = TechnicalKnowledgeParser._as_finite_float(actual_raw)
-            expected = TechnicalKnowledgeParser._as_finite_float(expected_raw)
-            if actual is None or expected is None:
-                return False
-
-            if op == "gt" and not actual > expected:
-                return False
-            if op == "gte" and not actual >= expected:
-                return False
-            if op == "lt" and not actual < expected:
-                return False
-            if op == "lte" and not actual <= expected:
-                return False
-            if op == "eq" and not math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-9):
-                return False
-            if op not in {"gt", "gte", "lt", "lte", "eq"}:
-                return False
-        return True
+        """Compatibility facade; missing or invalid evidence fails closed."""
+        from strategy.rules_engine import conditions_match
+        return conditions_match(conditions, market_evidence)
 
     @staticmethod
     async def get_knowledge_context(

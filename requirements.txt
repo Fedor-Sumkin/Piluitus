@@ -13,5 +13,4 @@ openpyxl==3.1.5
 pypdf==4.3.1
 aiofiles==23.2.1
 jinja2==3.1.4
-ollama==0.6.3
 h2>=4.1.0,<5
