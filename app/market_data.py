@@ -986,12 +986,51 @@ class FuturesMarketDataManager:
                 if isinstance(crossed_since, dict) else None
             )
             resync_attempts = self._order_book_resync_attempts.get(state_key, 0)
+            resubscribe_pending = (
+                isinstance(pending_resync, set) and state_key in pending_resync
+            )
+            last_resubscribe = getattr(
+                self.broker, "_crossed_bbo_resubscribe_at", {}
+            )
+            last_resubscribe_at = (
+                last_resubscribe.get(state_key)
+                if isinstance(last_resubscribe, dict) else None
+            )
+            resubscribe_age = (
+                max(0.0, now - float(last_resubscribe_at))
+                if last_resubscribe_at is not None else None
+            )
+            next_attempt = int(resync_attempts) + 1
+            retry_cooldown = min(
+                self._order_book_resync_base_cooldown_sec
+                * (2 ** min(next_attempt - 1, 10)),
+                self._order_book_resync_max_cooldown_sec,
+            )
+            retry_cooldown_remaining = (
+                max(0.0, retry_cooldown - resubscribe_age)
+                if resubscribe_pending and resubscribe_age is not None else None
+            )
+            recovery_state = (
+                "WAITING_FOR_PROVIDER_SNAPSHOT"
+                if book_snapshot_pending and last_resubscribe_at is not None
+                else "RESUBSCRIBE_PENDING" if resubscribe_pending
+                else "CROSSED_BBO_ACTIVE" if crossed_started_at is not None
+                else "SNAPSHOT_REQUIRED" if book_snapshot_pending
+                else "HEALTHY"
+            )
             recovery_diagnostics = {
+                "state": recovery_state,
                 "snapshot_required": book_snapshot_pending,
-                "resubscribe_pending": (
-                    isinstance(pending_resync, set) and state_key in pending_resync
-                ),
+                "resubscribe_pending": resubscribe_pending,
                 "resubscribe_attempts": int(resync_attempts),
+                "last_resubscribe_age_sec": (
+                    round(resubscribe_age, 3) if resubscribe_age is not None else None
+                ),
+                "retry_cooldown_sec": retry_cooldown,
+                "retry_cooldown_remaining_sec": (
+                    round(retry_cooldown_remaining, 3)
+                    if retry_cooldown_remaining is not None else None
+                ),
                 "crossed_bbo_active": crossed_started_at is not None,
                 "crossed_bbo_duration_sec": (
                     round(max(0.0, now - float(crossed_started_at)), 3)
