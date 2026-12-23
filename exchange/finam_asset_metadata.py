@@ -166,7 +166,7 @@ class FinamAssetMetadataMixin:
                     await self._wait_for_metadata_request_slot()
                     response = await client.get(
                         url,
-                        headers={"Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json"},
+                        headers={"Authorization": f"Bearer {request_jwt}", "Accept": "application/json"},
                         params=params,
                     )
                     response.raise_for_status()
@@ -204,7 +204,7 @@ class FinamAssetMetadataMixin:
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     await self._wait_for_metadata_request_slot()
                     response = await client.get(url, headers={
-                        "Authorization": f"Bearer {self.jwt_token}", "Accept": "application/json",
+                        "Authorization": f"Bearer {request_jwt}", "Accept": "application/json",
                     })
                     response.raise_for_status()
                     payload = response.json()
@@ -223,6 +223,7 @@ class FinamAssetMetadataMixin:
                     continue
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
+                        request_jwt = self.jwt_token
                         continue
                 logger.warning(
                     "Finam account asset directory unavailable: HTTP %s; "
@@ -519,7 +520,7 @@ class FinamAssetMetadataMixin:
                     response = await client.get(
                         url,
                         headers={
-                            "Authorization": f"Bearer {self.jwt_token}",
+                            "Authorization": f"Bearer {request_jwt}",
                             "Accept": "application/json",
                         },
                         params=params,
@@ -604,7 +605,7 @@ class FinamAssetMetadataMixin:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
                     await self._wait_for_metadata_request_slot()
                     response = await client.get(url, headers={
-                        "Authorization": f"Bearer {self.jwt_token}",
+                        "Authorization": f"Bearer {request_jwt}",
                         "Accept": "application/json",
                     }, params=params)
                     response.raise_for_status()
