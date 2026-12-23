@@ -249,6 +249,31 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertGreater(result["planned_move_cost_coverage_ratio"], 1.0)
         self.assertIsInstance(result["eligible"], bool)
 
+    def test_strategy_score_floor_boundary_remains_shadow_only(self) -> None:
+        for target_move, expected_score, expected_eligible in (
+            (0.058, 79.0, False),
+            (0.060, 80.0, True),
+        ):
+            with self.subTest(target_move=target_move):
+                metrics = strong_buy_metrics()
+                metrics.update({
+                    "trade_history_coverage_sec": 120.0,
+                    "trade_count_60s": 60.0,
+                    "trade_baseline_bucket_count": 8.0,
+                    "trade_baseline_min_bucket_count": 4.0,
+                    "entry_minimum_favorable_move_pct": 0.05,
+                    "entry_target_move_pct": target_move,
+                    "entry_net_reward_to_risk": 1.0,
+                    "entry_min_net_reward_to_risk": 1.0,
+                })
+                result = evaluate_scalping_candidate("BUY", metrics)
+
+                self.assertEqual(result["strategy_score"], expected_score)
+                self.assertEqual(result["strategy_score_min"], 80.0)
+                self.assertEqual(result["strategy_eligible"], expected_eligible)
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
     def test_high_volatility_regime_rejects_candidate_against_directional_regime(self) -> None:
         metrics = strong_buy_metrics()
         metrics.update({
