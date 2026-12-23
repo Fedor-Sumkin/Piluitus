@@ -37,6 +37,14 @@ def evaluate_stock_signal(
     if not math.isfinite(signal_score):
         signal_score = 0.0
     signal_decision = side if eligible and side in {"BUY", "SELL"} else "HOLD"
+    if side not in {"BUY", "SELL"}:
+        signal_reason_code = "NO_DIRECTIONAL_CANDIDATE"
+    elif eligible:
+        signal_reason_code = "SIGNAL_ELIGIBLE"
+    elif blocks:
+        signal_reason_code = str(blocks[0])
+    else:
+        signal_reason_code = "NO_DIRECTIONAL_CANDIDATE"
     result = dict(evaluation)
     result.update({
         "signal_engine": SIGNAL_ENGINE_VERSION,
@@ -45,11 +53,7 @@ def evaluate_stock_signal(
         "signal_status": "SHADOW_PASS" if eligible else "SHADOW_BLOCKED",
         "signal_score": round(signal_score, 2),
         "signal_block_reasons": blocks,
-        "signal_reason_code": (
-            "SIGNAL_ELIGIBLE" if eligible
-            else str(blocks[0]) if blocks
-            else "NO_DIRECTIONAL_CANDIDATE"
-        ),
+        "signal_reason_code": signal_reason_code,
         "authorization": "SHADOW_ONLY",
         "execution_authorized": False,
     })
