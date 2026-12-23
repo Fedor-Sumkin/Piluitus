@@ -404,6 +404,28 @@ def test_symbol_health_exposes_order_book_recovery_without_relaxing_readiness():
     assert health["ready_for_paper"] is False
 
 
+def test_symbol_health_distinguishes_waiting_for_provider_snapshot_after_resubscribe():
+    from exchange.finam_stream_utils import _order_book_state_key_for_symbol
+
+    symbol = "SIH7@RTSX"
+    state_key = _order_book_state_key_for_symbol(symbol)
+    broker = FakeBroker()
+    broker._order_book_snapshot_required.add(state_key)
+    broker._crossed_bbo_resubscribe_at[state_key] = time.monotonic() - 15.0
+    manager = FuturesMarketDataManager(broker, lambda event: None)
+    manager.symbols = (symbol,)
+    manager._order_book_resync_attempts[state_key] = 1
+
+    recovery = manager.status()["symbol_health"][symbol]["order_book_recovery"]
+    assert recovery["state"] == "WAITING_FOR_PROVIDER_SNAPSHOT"
+    assert recovery["snapshot_required"] is True
+    assert recovery["resubscribe_pending"] is False
+    assert recovery["resubscribe_attempts"] == 1
+    assert recovery["last_resubscribe_age_sec"] >= 15.0
+    assert recovery["retry_cooldown_sec"] == 20.0
+    assert recovery["retry_cooldown_remaining_sec"] is None
+
+
 def test_provider_trade_timestamp_does_not_guess_numeric_units_or_timezone():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager._record_provider_timestamp_age({
