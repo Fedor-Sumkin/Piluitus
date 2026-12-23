@@ -90,7 +90,7 @@ class QueueFlowQualificationTests(unittest.TestCase):
         self.assertFalse(has_queue_trade_flow_conflict("SELL", metrics))
 
     def test_conflict_requires_full_five_second_queue_coverage_contract(self):
-        metrics, _ = inputs(queue_imbalance_5s_coverage_sec=0.99)
+        metrics, _ = inputs(queue_imbalance_5s_coverage_sec=0.99, trade_flow_imbalance_30s=-0.30)
         self.assertFalse(has_queue_trade_flow_conflict("BUY", metrics))
         metrics["queue_imbalance_5s_coverage_sec"] = 1.0
         self.assertTrue(has_queue_trade_flow_conflict("BUY", metrics))
