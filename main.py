@@ -51,7 +51,8 @@ from candidate_recovery import (
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
-from strategy.market_event_queue import MarketEventRuntime, PriorityItem
+from strategy.market_event_runtime import MarketEventRuntime
+from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
