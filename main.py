@@ -2344,7 +2344,7 @@ class MarketWorker:
                             queue_wait_sec * 1000.0, anomaly_queue.qsize(),
                             _AI_CANDIDATE_TTL_SEC,
                         )
-                    if candidate_created_at is not None and candidate_is_expired(
+                    if candidate_created_at is not None and _candidate_runtime.is_expired(
                         candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC
                     ):
                         _trade_flow_inc("candidate_expired")
@@ -2460,7 +2460,7 @@ class MarketWorker:
                 if (
                     event_type == "MARKET_TICK"
                     and candidate_created_at is not None
-                    and candidate_is_expired(candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC)
+                    and _candidate_runtime.is_expired(candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC)
                 ):
                     _trade_flow_inc("candidate_expired")
                     _trade_flow_inc("candidate_expired_before_signal")
@@ -4207,7 +4207,7 @@ async def cleanup_stale_and_resume_paper_session():
         for item in emergency_items:
             anomaly_queue.put_nowait(item)
 
-        _ai_candidate_deduplicator.clear()
+        _candidate_runtime.clear()
 
         try:
             storage_result = await db_manager.clear_unreconciled_paper_positions()
