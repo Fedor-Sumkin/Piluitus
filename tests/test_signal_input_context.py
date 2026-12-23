@@ -28,7 +28,7 @@ class SignalInputContextTests(unittest.TestCase):
         for metrics in (None, [], "invalid"):
             with self.subTest(metrics=metrics):
                 result = build_signal_input_context(metrics, "BUY")
-                self.assertEqual(result["metrics"], {})
+                self.assertEqual(result["metrics"]["m1_evidence_state"], "UNAVAILABLE")
                 self.assertEqual(result["features"]["m1_evidence_state"], "UNAVAILABLE")
 
     def test_non_directional_candidate_has_unavailable_m1_state(self):
