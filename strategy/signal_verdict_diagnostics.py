@@ -13,15 +13,19 @@ def build_signal_verdict_diagnostics(
     post_signal_evidence_reason: Any,
     post_signal_refresh: Any,
     candidate_direction: str,
-    model_decision: str,
-    reason_code: str,
+    signal_decision: str,
+    signal_reason_code: str,
     reason_code_raw: Any,
     reason_validation: Any,
     m1_evidence_state: Any,
-    prompt_chars: Any,
-    prompt_fingerprint: Any,
+    legacy_prompt_chars: Any,
+    legacy_prompt_fingerprint: Any,
 ) -> dict[str, Any]:
-    """Build canonical diagnostics and legacy aliases without model dependencies."""
+    """Build canonical diagnostics and explicit legacy aliases.
+
+    Prompt metadata is retained only because persisted verdict consumers still
+    read the historical llm_* schema; it is not used to invoke a model.
+    """
     return {
         "signal_input_features": signal_input_features,
         "pre_signal_features": pre_signal_features,
@@ -29,14 +33,14 @@ def build_signal_verdict_diagnostics(
         "post_signal_evidence_validation": post_signal_evidence_validation,
         "post_signal_evidence_reason": post_signal_evidence_reason,
         "post_signal_refresh": post_signal_refresh,
-        # Retained for clients and stored history written against the old schema.
+        # Compatibility aliases for clients and stored history using the old schema.
         "llm_input_features": signal_input_features,
         "llm_candidate_direction": candidate_direction,
-        "llm_model_decision": model_decision,
-        "llm_reason_code": reason_code,
+        "llm_model_decision": signal_decision,
+        "llm_reason_code": signal_reason_code,
         "llm_reason_code_raw": reason_code_raw,
         "llm_reason_validation": reason_validation,
         "llm_m1_evidence_state": m1_evidence_state,
-        "llm_prompt_chars": prompt_chars,
-        "llm_prompt_fingerprint": prompt_fingerprint,
+        "llm_prompt_chars": legacy_prompt_chars,
+        "llm_prompt_fingerprint": legacy_prompt_fingerprint,
     }
