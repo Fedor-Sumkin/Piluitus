@@ -44,6 +44,7 @@ class QuoteEventNormalizerTests(unittest.TestCase):
             "price": 100,
             "bid": 99,
             "ask": 101,
+            "ask_size": 7,
             "bid_present": False,
             "ask_present": True,
             "bid_size": 5,
