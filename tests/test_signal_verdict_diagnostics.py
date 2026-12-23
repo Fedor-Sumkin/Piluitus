@@ -12,13 +12,13 @@ def test_diagnostics_keep_canonical_fields_and_legacy_aliases_in_sync():
         post_signal_evidence_reason="FRESH",
         post_signal_refresh={"updated": True},
         candidate_direction="BUY",
-        model_decision="BUY",
-        reason_code="SIGNAL_ELIGIBLE",
+        signal_decision="BUY",
+        signal_reason_code="SIGNAL_ELIGIBLE",
         reason_code_raw="SIGNAL_ELIGIBLE",
         reason_validation="VALID",
         m1_evidence_state="CONFIRMED",
-        prompt_chars=None,
-        prompt_fingerprint=None,
+        legacy_prompt_chars=None,
+        legacy_prompt_fingerprint=None,
     )
 
     assert diagnostics["signal_input_features"] is features
@@ -41,13 +41,13 @@ def test_diagnostic_builder_preserves_unknown_metadata_without_inference():
         post_signal_evidence_reason="",
         post_signal_refresh={},
         candidate_direction="NONE",
-        model_decision="HOLD",
-        reason_code="NO_DIRECTIONAL_CANDIDATE",
+        signal_decision="HOLD",
+        signal_reason_code="NO_DIRECTIONAL_CANDIDATE",
         reason_code_raw="NOT_PROVIDED",
         reason_validation="UNKNOWN",
         m1_evidence_state="UNAVAILABLE",
-        prompt_chars=None,
-        prompt_fingerprint=None,
+        legacy_prompt_chars=None,
+        legacy_prompt_fingerprint=None,
     )
     assert diagnostics["llm_m1_evidence_state"] == "UNAVAILABLE"
     assert diagnostics["llm_reason_validation"] == "UNKNOWN"
