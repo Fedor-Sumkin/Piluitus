@@ -2556,17 +2556,14 @@ class MarketWorker:
                     + (", ".join(signal_block_reasons) or signal_reason_code)
                     if decision == "HOLD" and candidate_decision in {"BUY", "SELL"} else ""
                 )
-                # Rebuild executable BBO and trade-flow evidence after LLM latency.
-                # Pre-LLM metrics remain available separately for attribution, but
-                # stale quote sides must never authorize a new entry.
+                # Refresh executable market evidence before final signal evaluation.
+                # The signal must never authorize an entry from stale pre-refresh metrics.
                 evidence = metrics if isinstance(metrics, dict) else {}
-                post_llm_refresh: dict[str, Any] = {}
+                post_signal_refresh: dict[str, Any] = {}
                 if candidate_direction in {"BUY", "SELL"}:
-                    evidence, post_llm_refresh = refresh_post_llm_evidence(
+                    evidence, post_signal_refresh = refresh_post_llm_evidence(
                         screener, ticker, evidence
                     )
-                    # Recompute the post-LLM M1 label from the preserved closed-bar snapshot.
-                    # The execution guard still rechecks the original signal age and entry gap.
                     evidence["m1_evidence_state"] = classify_m1_evidence_state(
                         evidence, candidate_direction
                     )
@@ -2574,14 +2571,37 @@ class MarketWorker:
                         candidate_direction, evidence
                     )
                     if (
-                        post_llm_refresh.get("trade_refresh_status") == "PASS"
-                        and post_llm_refresh.get("price_refreshed")
+                        post_signal_refresh.get("trade_refresh_status") == "PASS"
+                        and post_signal_refresh.get("price_refreshed")
                     ):
                         refreshed_price = _parse_finite_float(evidence.get("current_price"))
                         if refreshed_price is not None and refreshed_price > 0.0:
                             price = refreshed_price
                     if isinstance(metrics, dict):
                         metrics.update(evidence)
+                    signal_evaluation = evaluate_stock_signal(candidate_direction, evidence)
+                    decision = str(signal_evaluation.get("signal_decision") or "HOLD").strip().upper()
+                    signal_reason_code = str(signal_evaluation.get("signal_reason_code") or "SIGNAL_NOT_EVALUATED").strip().upper()
+                    signal_score = signal_evaluation.get("signal_score")
+                    signal_block_reasons = list(signal_evaluation.get("signal_block_reasons") or [])
+                    model_decision = decision
+                    model_reason_code = signal_reason_code
+                    ai_analysis.update({
+                        "final_decision": decision,
+                        "signal_engine_version": signal_evaluation.get("signal_engine", "stock-signal-v1"),
+                        "signal_decision": decision,
+                        "signal_status": signal_evaluation.get("signal_status", "SHADOW_BLOCKED"),
+                        "signal_score": signal_score,
+                        "signal_block_reasons": signal_block_reasons,
+                        "signal_reason_code": signal_reason_code,
+                        "authorization": "SHADOW_ONLY",
+                        "execution_authorized": False,
+                    })
+                    signal_reason = (
+                        "Детерминированная стратегия не подтвердила сигнал на обновлённых данных: "
+                        + (", ".join(signal_block_reasons) or signal_reason_code)
+                        if decision == "HOLD" else ""
+                    )
 
                 entry_validation = validate_candidate_entry(
                     decision,
@@ -2847,11 +2867,16 @@ class MarketWorker:
                     "decision": decision,
                     "candidate_decision": candidate_decision,
                     "model_decision": model_decision,
-                    # Keep model confidence separate from the post-LLM final gate.
+                    # Deterministic signal score is diagnostic only; it is not confidence.
                     "confidence": round(candidate_confidence, 1) if candidate_confidence is not None else None,
                     "model_confidence": round(candidate_confidence, 1) if candidate_confidence is not None else None,
                     "final_confidence": round(confidence, 1) if confidence_valid else None,
                     "signal_status": signal_status,
+                    "signal_engine_version": ai_analysis.get("signal_engine_version", "stock-signal-v1"),
+                    "signal_decision": decision,
+                    "signal_score": signal_score,
+                    "signal_block_reasons": signal_block_reasons,
+                    "signal_reason_code": signal_reason_code,
                     "signal_reason": signal_reason,
                     "execution_status": execution_status,
                     "execution_message": execution_message,
@@ -2881,15 +2906,15 @@ class MarketWorker:
                 }
                 shadow_candidate_id = str(event_payload.get("shadow_candidate_id") or "")
                 if shadow_candidate_id:
-                    linked = scalping_shadow_tracker.attach_llm_verdict(
+                    linked = scalping_shadow_tracker.attach_signal_verdict(
                         shadow_candidate_id,
                         verdict_id=verdict_id,
-                        model_decision=model_decision,
-                        final_decision=decision,
-                        signal_status=signal_status,
-                        confidence=candidate_confidence,
-                        reason_code=model_reason_code,
-                        local_guard=local_evidence_diagnostic,
+                        engine_version=str(ai_analysis.get("signal_engine_version") or "stock-signal-v1"),
+                        decision=decision,
+                        signal_status=str(ai_analysis.get("signal_status") or "SHADOW_BLOCKED"),
+                        signal_score=signal_score,
+                        block_reasons=signal_block_reasons,
+                        reason_code=signal_reason_code,
                         execution_status=execution_status,
                     )
                     verdict_data["shadow_linked"] = bool(linked)
