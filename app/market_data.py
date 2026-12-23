@@ -728,7 +728,14 @@ class FuturesMarketDataManager:
             return
         feeds = self._consumer_queue_lag.setdefault(symbol, {})
         diagnostics = feeds.setdefault(feed_key, {})
+        now = time.monotonic()
+        first_sample = diagnostics.setdefault("_first_sample_monotonic", now)
         samples = int(diagnostics.get("samples", 0)) + 1
+        elapsed = max(0.0, now - float(first_sample))
+        diagnostics["observed_elapsed_sec"] = round(elapsed, 3)
+        diagnostics["throughput_events_per_sec"] = (
+            round(samples / elapsed, 3) if elapsed > 0 else None
+        )
         previous_max = diagnostics.get("max_sec")
         previous_min = diagnostics.get("min_sec")
         diagnostics["samples"] = samples
@@ -1197,7 +1204,10 @@ class FuturesMarketDataManager:
                     self._provider_timestamp_diagnostics.get(symbol, {})
                 ),
                 "consumer_queue_lag": {
-                    feed: dict(values)
+                    feed: {
+                        key: value for key, value in values.items()
+                        if not key.startswith("_")
+                    }
                     for feed, values in self._consumer_queue_lag.get(symbol, {}).items()
                 },
                 "consumer_processing_time": {

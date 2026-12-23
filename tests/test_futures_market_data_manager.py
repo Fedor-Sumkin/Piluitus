@@ -1700,3 +1700,19 @@ def test_symbol_freshness_summary_does_not_claim_ready_when_no_symbol_is_configu
     assert status["symbol_summary"]["symbols_total"] == 0
     assert status["symbol_summary"]["symbols_with_both_feeds_fresh"] == 0
 
+
+
+def test_consumer_queue_lag_reports_observed_throughput(monkeypatch):
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("SIH7@RTSX",)
+    clock = iter((200.0, 202.0, 205.0))
+    monkeypatch.setattr("app.market_data.time.monotonic", lambda: next(clock))
+
+    manager._record_consumer_queue_lag("SIH7@RTSX", "trades", 0.002)
+    manager._record_consumer_queue_lag("SIH7@RTSX", "trades", 0.003)
+
+    metrics = manager.status()["symbol_health"]["SIH7@RTSX"]["consumer_queue_lag"]["trades"]
+    assert metrics["samples"] == 2
+    assert metrics["observed_elapsed_sec"] == 3.0
+    assert metrics["throughput_events_per_sec"] == 0.667
+    assert not any(key.startswith("_") for key in metrics)
