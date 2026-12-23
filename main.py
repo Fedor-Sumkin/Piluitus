@@ -2497,241 +2497,65 @@ class MarketWorker:
                     )
                     continue
 
-                rag_started_at = time_module.monotonic()
-                try:
-                    from knowledge_parser import TechnicalKnowledgeParser
-
-                    rag_context_str = await TechnicalKnowledgeParser.get_knowledge_context(
-                        db=self.db,
-                        category="ScalpingRules",
-                        market_evidence=metrics if isinstance(metrics, dict) else {},
-                    )
-                    event_payload["rag_context"] = [rag_context_str]
-                    retrieved_rule_ids = re.findall(
-                        r"\[(?:RISK|BUY|SELL)\s*/\s*([A-Z0-9_]+)\]",
-                        rag_context_str,
-                    )
-                    # The prompt receives always-on RISK rules plus only the
-                    # selected local candidate's directional rules. They remain
-                    # advisory context; deterministic guards own hard entry gates.
-                    prompt_rule_text = select_prompt_rules(
-                        candidate_direction_for_diag, rag_context_str, max_chars=900
-                    )
-                    prompt_rule_ids = re.findall(
-                        r"\[(?:RISK|BUY|SELL)\s*/\s*([A-Z0-9_]+)\]",
-                        prompt_rule_text,
-                    )
-                    logger.info(
-                        "[LLM CONTEXT] ticker=%s candidate=%s retrieved_rule_ids=%s prompt_rule_ids=%s",
-                        ticker, candidate_direction_for_diag,
-                        ",".join(retrieved_rule_ids) if retrieved_rule_ids else "NONE",
-                        ",".join(prompt_rule_ids) if prompt_rule_ids else "NONE",
-                    )
-                except Exception as exc:
-                    logger.error("⚠️ Ошибка сборки RAG-контекста в main.py: %s", exc, exc_info=True)
-                    event_payload["rag_context"] = [
-                        "Нет проверенного контекста правил; направленный вход должен быть HOLD."
-                    ]
-
-                rag_elapsed_ms = max(0.0, time_module.monotonic() - rag_started_at) * 1000.0
+                signal_started_at = time_module.monotonic()
                 if (
                     event_type == "MARKET_TICK"
                     and candidate_created_at is not None
                     and candidate_is_expired(candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC)
                 ):
                     _trade_flow_inc("candidate_expired")
-                    _trade_flow_inc("candidate_expired_after_context")
-                    _mark_shadow_llm_not_called(
-                        event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED_CONTEXT"
-                    )
-                    logger.info(
-                        "[CANDIDATE TTL] %s side=%s expired while preparing RAG context; "
-                        "queue_wait_ms=%.1f rag_ms=%.1f ttl_sec=%.1f; inference skipped.",
-                        ticker, candidate_direction_for_diag,
-                        queue_wait_sec * 1000.0, rag_elapsed_ms, _AI_CANDIDATE_TTL_SEC,
-                    )
+                    _trade_flow_inc("candidate_expired_before_signal")
+                    _mark_shadow_llm_not_called(event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED")
+                    logger.info("[CANDIDATE TTL] %s expired before deterministic signal evaluation.", ticker)
                     continue
 
-                logger.info(
-                    "🧭 [LLM INPUT] ticker=%s candidate=%s features=%s",
-                    ticker, candidate_direction_for_diag,
-                    json.dumps(llm_input_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-                )
-                llm_started_at = time_module.monotonic()
-                try:
-                    _trade_flow_inc("llm_calls")
-                    ai_response = await asyncio.wait_for(
-                        self.ai.analyze_market_state(event_payload),
-                        timeout=float(Settings.VLLM_TIMEOUT) * 2.0 + 1.0,
-                    )
-                except asyncio.TimeoutError as exc:
-                    ai_response = {
-                        "final_decision": "HOLD",
-                        "model_decision": "HOLD",
-                        "model_raw_decision": "INVALID_RESPONSE",
-                        "model_contract_violation": False,
-                        "contract_error_type": None,
-                        "error_type": "worker_timeout",
-                        "request_error": True,
-                        "request_error_type": "worker_timeout",
-                        "confidence_score": 0.0,
-                        "confidence_valid": False,
-                        "tactic_opinion": "Превышено общее время ожидания ИИ; торговый вход заблокирован.",
-                        "critic_opinion": str(exc),
-                    }
-                except Exception as exc:
-                    ai_response = {
-                        "final_decision": "HOLD",
-                        "model_decision": "HOLD",
-                        "model_raw_decision": "INVALID_RESPONSE",
-                        "model_contract_violation": False,
-                        "contract_error_type": None,
-                        "error_type": "worker_error",
-                        "request_error": True,
-                        "request_error_type": "worker_error",
-                        "confidence_score": 0.0,
-                        "confidence_valid": False,
-                        "tactic_opinion": "Ошибка обработки запроса ИИ; торговый вход заблокирован.",
-                        "critic_opinion": str(exc),
-                    }
-
-                if (
-                    getattr(execution_engine, "_maintenance_active", False)
-                    or event_payload.get("paper_session_generation") != _paper_session_generation
-                ):
-                    continue
-
-                llm_elapsed_ms = max(0.0, time_module.monotonic() - llm_started_at) * 1000.0
+                candidate_direction = str(event_payload.get("candidate_direction", "")).strip().upper()
+                candidate_decision = candidate_direction if candidate_direction in {"BUY", "SELL"} else "HOLD"
+                signal_evaluation = evaluate_stock_signal(candidate_direction, metrics)
+                decision = str(signal_evaluation.get("signal_decision") or "HOLD").strip().upper()
+                signal_reason_code = str(signal_evaluation.get("signal_reason_code") or "SIGNAL_NOT_EVALUATED").strip().upper()
+                signal_score = signal_evaluation.get("signal_score")
+                signal_block_reasons = list(signal_evaluation.get("signal_block_reasons") or [])
+                model_decision = decision
+                model_reason_code = signal_reason_code
+                request_error = False
+                request_error_type = ""
+                model_contract_violation = False
+                confidence_valid = False
+                confidence = 0.0
+                candidate_confidence = None
+                latency_val = 0.0
+                ai_analysis = {
+                    "final_decision": decision,
+                    "signal_engine_version": signal_evaluation.get("signal_engine", "stock-signal-v1"),
+                    "signal_decision": decision,
+                    "signal_status": signal_evaluation.get("signal_status", "SHADOW_BLOCKED"),
+                    "signal_score": signal_score,
+                    "signal_block_reasons": signal_block_reasons,
+                    "signal_reason_code": signal_reason_code,
+                    "authorization": "SHADOW_ONLY",
+                    "execution_authorized": False,
+                    "tactic_opinion": "",
+                    "critic_opinion": "",
+                }
+                signal_elapsed_ms = max(0.0, time_module.monotonic() - signal_started_at) * 1000.0
                 candidate_total_age_ms = (
                     max(0.0, time_module.monotonic() - float(candidate_created_at)) * 1000.0
                     if candidate_created_at is not None else -1.0
                 )
                 logger.info(
-                    "[AI PIPELINE TIMING] worker=%d ticker=%s side=%s queue_wait_ms=%.1f "
-                    "rag_ms=%.1f inference_wall_ms=%.1f candidate_age_ms=%.1f",
-                    worker_id, ticker, candidate_direction_for_diag,
-                    queue_wait_sec * 1000.0, rag_elapsed_ms, llm_elapsed_ms,
-                    candidate_total_age_ms,
+                    "[SIGNAL ENGINE] worker=%d ticker=%s candidate=%s decision=%s status=%s score=%s reason=%s blocks=%s eval_ms=%.2f candidate_age_ms=%.1f",
+                    worker_id, ticker, candidate_direction or "NONE", decision,
+                    signal_evaluation.get("signal_status", "UNKNOWN"), signal_score,
+                    signal_reason_code, ",".join(str(item) for item in signal_block_reasons) or "NONE",
+                    signal_elapsed_ms, candidate_total_age_ms,
                 )
-
-                ai_analysis = {"final_decision": "HOLD", "confidence_score": 0.0, "confidence_valid": False, "tactic_opinion": "", "critic_opinion": ""}
-                if isinstance(ai_response, list) and len(ai_response) > 0:
-                    first_item = next(iter(ai_response), None)
-                    if isinstance(first_item, dict):
-                        ai_analysis = first_item
-                elif isinstance(ai_response, dict):
-                    ai_analysis = ai_response
-
-                if ai_analysis.get("contract_retry_attempted"):
-                    _trade_flow_inc("llm_contract_retry")
-                if ai_analysis.get("contract_retry_recovered"):
-                    _trade_flow_inc("llm_contract_retry_recovered")
-                if ai_analysis.get("contract_retry_failed"):
-                    _trade_flow_inc("llm_contract_retry_failed")
-
-                request_error = bool(ai_analysis.get("request_error", False))
-                request_error_type = str(ai_analysis.get("request_error_type") or "request_error")
-                if request_error:
-                    _trade_flow_inc("llm_request_error")
-                    if "timeout" in request_error_type:
-                        _trade_flow_inc("llm_timeout")
-
-                # LLM returns only APPROVE/HOLD. Trade direction comes exclusively
-                # from the deterministic local candidate and cannot be changed by the model.
-                model_decision = str(
-                    ai_analysis.get("model_decision", ai_analysis.get("final_decision", "HOLD"))
-                ).strip().upper()
-                candidate_direction = str(event_payload.get("candidate_direction", "")).strip().upper()
-                model_reason_code = str(
-                    ai_analysis.get("model_reason_code")
-                    or ("NO_LOCAL_CANDIDATE" if candidate_direction not in {"BUY", "SELL"} else "NOT_PROVIDED")
-                ).strip().upper()
-                logger.info(
-                    "[VLLM CANDIDATE AUDIT] ticker=%s candidate=%s model_decision=%s model_reason=%s "
-                    "confidence=%s contract_violation=%s flow_ready=%s known_flow_trades=%s "
-                    "known_flow_share=%s flow_imbalance=%s m1_state=%s direction_state=%s "
-                    "cost_atr=%s cost_limit=%s net_rr=%s min_net_rr=%s",
-                    ticker, candidate_direction or "NONE", model_decision, model_reason_code,
-                    ai_analysis.get("confidence_score"), ai_analysis.get("model_contract_violation", False),
-                    llm_input_features.get("trade_flow_ready"),
-                    llm_input_features.get("trade_flow_known_trade_count_30s"),
-                    llm_input_features.get("trade_flow_known_volume_share_30s"),
-                    llm_input_features.get("trade_flow_imbalance_30s"),
-                    llm_input_features.get("m1_evidence_state"),
-                    llm_input_features.get("direction_evidence_state"),
-                    llm_input_features.get("entry_cost_to_atr_ratio"),
-                    llm_input_features.get("entry_cost_to_atr_limit"),
-                    llm_input_features.get("entry_net_reward_to_risk"),
-                    llm_input_features.get("entry_min_net_reward_to_risk"),
+                _trade_flow_inc("signal_eligible" if decision in {"BUY", "SELL"} else "signal_hold")
+                signal_reason = (
+                    "Детерминированная стратегия не подтвердила сигнал: "
+                    + (", ".join(signal_block_reasons) or signal_reason_code)
+                    if decision == "HOLD" and candidate_decision in {"BUY", "SELL"} else ""
                 )
-                if model_decision == "HOLD" and candidate_direction in {"BUY", "SELL"} and not request_error:
-                    hold_bucket = classify_hold_reason_bucket(model_reason_code)
-                    _trade_flow_inc(f"llm_hold_{candidate_direction.lower()}_{hold_bucket}")
-                candidate_decision = candidate_direction if candidate_direction in {"BUY", "SELL"} else "HOLD"
-                model_contract_violation = bool(ai_analysis.get("model_contract_violation", False))
-                if not request_error:
-                    if (
-                        model_decision == "APPROVE"
-                        and candidate_direction in {"BUY", "SELL"}
-                        and not model_contract_violation
-                    ):
-                        _trade_flow_inc("llm_model_approve")
-                    elif model_decision == "HOLD" and not model_contract_violation:
-                        _trade_flow_inc("llm_model_hold")
-                if (
-                    model_decision == "APPROVE"
-                    and candidate_direction in {"BUY", "SELL"}
-                    and not model_contract_violation
-                    and not request_error
-                ):
-                    decision = candidate_direction
-                else:
-                    decision = "HOLD"
-                    if request_error:
-                        logger.error(
-                            "🛑 [LLM REQUEST ERROR] %s: запрос к vLLM не завершён; "
-                            "type=%s candidate=%s; вход запрещён.",
-                            ticker, request_error_type, candidate_direction or "NONE",
-                        )
-                    elif model_decision != "HOLD" or model_contract_violation:
-                        model_contract_violation = True
-                        _trade_flow_inc("llm_contract_violation")
-                        logger.error(
-                            "🛑 [LLM CONTRACT] %s: ответ не прошёл контракт APPROVE/HOLD; "
-                            "raw=%s error_type=%s retry_attempted=%s retry_failed=%s candidate=%s; вход запрещён.",
-                            ticker, ai_analysis.get("model_raw_decision", model_decision),
-                            ai_analysis.get("contract_error_type", "unknown"),
-                            ai_analysis.get("contract_retry_attempted", False),
-                            ai_analysis.get("contract_retry_failed", False),
-                            candidate_direction or "NONE",
-                        )
-                ai_analysis["model_decision"] = model_decision
-                ai_analysis["final_decision"] = decision
-                confidence_valid = bool(ai_analysis.get("confidence_valid", "confidence_score" in ai_analysis))
-                try:
-                    confidence = float(ai_analysis.get("confidence_score", 0.0)) * 100.0
-                    if not math.isfinite(confidence) or not 0.0 <= confidence <= 100.0:
-                        confidence_valid = False
-                        confidence = 0.0
-                except (TypeError, ValueError):
-                    confidence_valid = False
-                    confidence = 0.0
-                latency_val = float(ai_analysis.get("latency", 0.0) or 0.0)
-                if decision not in {"BUY", "SELL", "HOLD"}:
-                    decision = "HOLD"
-                    confidence = 0.0
-                candidate_confidence = confidence if confidence_valid else None
-                if decision == "BUY":
-                    _trade_flow_inc("llm_approve_buy")
-                elif decision == "SELL":
-                    _trade_flow_inc("llm_approve_sell")
-                else:
-                    if not request_error:
-                        _trade_flow_inc("llm_hold")
-                        if candidate_direction == "BUY":
-                            _trade_flow_inc("llm_hold_buy")
-                        elif candidate_direction == "SELL":
-                            _trade_flow_inc("llm_hold_sell")
                 # Rebuild executable BBO and trade-flow evidence after LLM latency.
                 # Pre-LLM metrics remain available separately for attribution, but
                 # stale quote sides must never authorize a new entry.
@@ -2846,21 +2670,6 @@ class MarketWorker:
                     ai_analysis["final_decision"] = decision
                     ai_analysis["confidence_score"] = 0.0
 
-                if decision in {"BUY", "SELL"} and (not confidence_valid or confidence < 75.0):
-                    _trade_flow_inc("confidence_blocked")
-                    _trade_flow_inc("post_llm_confidence_blocked")
-                    requested_decision = decision
-                    if not confidence_valid:
-                        reason = "Модель не вернула корректную числовую confidence_score; вход заблокирован."
-                    else:
-                        reason = f"Оценка модели {confidence:.0f}% ниже порога входа 75%; новая позиция не открыта."
-                    signal_reason = reason
-                    decision = "HOLD"
-                    # Keep the model's original candidate score visible; the critic
-                    # text explains that the candidate fell below the entry threshold.
-                    ai_analysis["final_decision"] = decision
-                    ai_analysis["confidence_score"] = confidence / 100.0
-
                 execution_status = "NOT_REQUESTED"
                 execution_message = "Новая позиция не запрашивалась."
                 requested_lots = 0
@@ -2868,8 +2677,8 @@ class MarketWorker:
                 lot_multiplier = max(int(FINAM_TRADE_LOT_SIZES.get(ticker, 0) or 0), 0)
                 verdict_id = uuid4().hex
 
-                if decision in ("BUY", "SELL") and confidence >= 75.0:
-                    logger.warning(f"🎯 СИГНАЛ УТВЕРЖДЁН ИИ: {ticker} → {decision} ({confidence:.1f}%)")
+                if decision in ("BUY", "SELL"):
+                    logger.info("[SIGNAL APPROVED] %s -> %s (strategy_score=%s; diagnostic only)", ticker, decision, signal_score)
                     atr_value = finite_float(metrics.get("bar_atr")) or 0.0
                     atr_periods = nonnegative_int(metrics.get("bar_atr_periods")) or 0
                     entry_bbo_available = (finite_float(metrics.get("spread_available")) or 0.0) >= 0.5
