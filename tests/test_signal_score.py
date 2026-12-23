@@ -56,6 +56,32 @@ class StrategyScoreContractTests(unittest.TestCase):
         self.assertEqual(self._score(net_edge_to_cost_ratio=10.0)[1], 25.0)
         self.assertEqual(self._score(net_edge_to_cost_ratio=-1.0)[1], 0.0)
 
+    def test_non_finite_economic_metrics_disable_edge_contribution(self):
+        for metric in (
+            "expected_net_edge",
+            "net_edge_to_cost_ratio",
+            "net_reward_to_risk",
+            "minimum_net_reward_to_risk",
+        ):
+            for invalid_value in (math.nan, math.inf, -math.inf):
+                with self.subTest(metric=metric, value=invalid_value):
+                    self.assertEqual(self._score(**{metric: invalid_value})[1], 0.0)
+
+    def test_reward_to_risk_equal_to_minimum_qualifies(self):
+        score, edge = self._score(
+            net_reward_to_risk=1.0,
+            minimum_net_reward_to_risk=1.0,
+            net_edge_to_cost_ratio=0.5,
+        )
+        self.assertEqual(edge, 12.5)
+        self.assertEqual(score, 87.5)
+
+    def test_economic_edge_ratio_boundaries_are_clamped(self):
+        self.assertEqual(self._score(net_edge_to_cost_ratio=0.0)[1], 0.0)
+        self.assertEqual(self._score(net_edge_to_cost_ratio=0.0001)[1], 0.0025)
+        self.assertEqual(self._score(net_edge_to_cost_ratio=1.0)[1], 25.0)
+        self.assertEqual(self._score(net_edge_to_cost_ratio=1.0001)[1], 25.0)
+
     def test_score_floor_is_a_research_threshold_not_execution_authority(self):
         score, _ = self._score()
         self.assertEqual(STRATEGY_SCORE_MINIMUM, 80.0)
