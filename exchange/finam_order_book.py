@@ -443,6 +443,21 @@ class FinamOrderBookMixin:
             size = cls._decimal(raw_size)
             if price <= 0.0 or size <= 0.0:
                 continue
+            if item.get("timestamp") not in (None, ""):
+                trade_timestamp = item.get("timestamp")
+                timestamp_source = "TRADE_TIMESTAMP"
+            elif item.get("tradeTimestamp") not in (None, ""):
+                trade_timestamp = item.get("tradeTimestamp")
+                timestamp_source = "TRADE_TIMESTAMP_CAMEL"
+            elif item.get("tradeTime") not in (None, ""):
+                trade_timestamp = item.get("tradeTime")
+                timestamp_source = "TRADE_TIME"
+            else:
+                trade_timestamp = envelope_timestamp
+                timestamp_source = (
+                    "ENVELOPE_TIMESTAMP"
+                    if envelope_timestamp not in (None, "") else "MISSING"
+                )
             result.append({
                 "event_type": "INSTRUMENT_TRADE",
                 "ticker": symbol.split("@", 1)[0].upper(),
@@ -453,12 +468,8 @@ class FinamOrderBookMixin:
                 "side": normalize_trade_side(
                     item.get("side") if item.get("side") is not None else item.get("tradeSide")
                 ),
-                "timestamp": (
-                    item.get("timestamp")
-                    or item.get("tradeTimestamp")
-                    or item.get("tradeTime")
-                    or envelope_timestamp
-                ),
+                "timestamp": trade_timestamp,
+                "timestamp_source": timestamp_source,
                 "received_monotonic": received,
                 "received_at_utc": envelope.get("_received_at_utc"),
             })
