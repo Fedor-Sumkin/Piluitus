@@ -588,5 +588,32 @@ class FinamAssetMetadataTests(unittest.TestCase):
             "retry_401_count": 0,
         })
 
+    def test_auth_refresh_does_not_retry_with_unchanged_rejected_jwt(self):
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "rejected-jwt"
+
+        async def _connect_without_rotation():
+            return None
+
+        client.connect = _connect_without_rotation
+        refreshed = asyncio.run(client._refresh_auth_if_unchanged("rejected-jwt"))
+
+        self.assertFalse(refreshed)
+        self.assertEqual(client.jwt_token, "rejected-jwt")
+
+    def test_auth_refresh_accepts_new_jwt(self):
+        client = FinamBrokerClient(token="test-token")
+        client.jwt_token = "old-jwt"
+
+        async def _connect_with_rotation():
+            client.jwt_token = "new-jwt"
+
+        client.connect = _connect_with_rotation
+        refreshed = asyncio.run(client._refresh_auth_if_unchanged("old-jwt"))
+
+        self.assertTrue(refreshed)
+        self.assertEqual(client.jwt_token, "new-jwt")
+
+
 if __name__ == "__main__":
     unittest.main()
