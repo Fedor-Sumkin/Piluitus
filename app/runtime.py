@@ -54,6 +54,11 @@ from monitoring.resource_usage import ProcessResourceMonitor
 logger = logging.getLogger("Piluitus.FuturesApp")
 
 
+def _should_defer_futures_catalog_refresh(market_state: object) -> bool:
+    """Avoid expensive catalog discovery while the Finam WebSocket is recovering."""
+    return str(market_state or "").strip().upper() == "RECONNECTING"
+
+
 def validate_order_flow_units(
     raw: str | Mapping[str, Any] | None,
     *,
@@ -1116,7 +1121,7 @@ class FuturesRuntime:
                         market_state_for_refresh = str(
                             market.get("status") or "NOT_STARTED"
                         ).strip().upper()
-                        if market_state_for_refresh == "RECONNECTING":
+                        if _should_defer_futures_catalog_refresh(market_state_for_refresh):
                             # A transient WebSocket interruption must not trigger a
                             # full 522-contract discovery while the feed is recovering.
                             # Keep the existing registry and let the stream reconnect;
