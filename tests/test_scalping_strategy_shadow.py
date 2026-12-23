@@ -533,5 +533,78 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
                     self.assertEqual(result["strategy_score_min"], 80.0)
                     self.assertEqual(result["strategy_hard_blocks"], [])
 
+    def test_end_to_end_sell_pipeline_is_directionally_symmetric(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "price_change_pct": -0.20,
+            "price_vs_vwap_pct": -0.12,
+            "queue_imbalance": -0.32,
+            "queue_imbalance_5s": -0.32,
+            "trade_flow_imbalance_30s": -0.35,
+            "bar_pattern_direction_code": -1.0,
+            "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+            "bar_breakout_up": 0.0,
+            "bar_breakout_down": 1.0,
+            "bar_trend_up": 0.0,
+            "bar_trend_down": 1.0,
+        })
+        result = evaluate_scalping_candidate("SELL", metrics)
+
+        self.assertEqual(result["side"], "SELL")
+        self.assertEqual(result["directional_regime"], "TREND_DOWN")
+        self.assertEqual(result["market_regime"], "TREND")
+        self.assertEqual(result["strategy_score"], 100.0)
+        self.assertEqual(result["strategy_score_min"], 80.0)
+        self.assertTrue(result["strategy_eligible"], result)
+        self.assertEqual(result["mode"], "SHADOW_ONLY")
+        self.assertNotIn("execution_authorized", result)
+
+    def test_invalid_market_data_never_passes_end_to_end_strategy_gate(self) -> None:
+        cases = (
+            ("nan_quote_age", {"bid_quote_age_sec": float("nan")}, "bbo_stale"),
+            ("infinite_quote_age", {"ask_quote_age_sec": float("inf")}, "bbo_stale"),
+            ("negative_quote_age", {"bid_quote_age_sec": -0.01}, "bbo_stale"),
+            ("invalid_spread", {"spread_pct": float("nan")}, "spread_unavailable_or_invalid"),
+            ("crossed_book", {"ask": 99.99}, "bbo_prices_invalid"),
+            ("missing_book", {"order_book_valid": 0.0}, "order_book_not_confirmed"),
+            ("invalid_atr", {"bar_atr": float("nan")}, "atr_not_ready"),
+        )
+
+        for case, updates, expected_block in cases:
+            with self.subTest(case=case):
+                metrics = strong_buy_metrics()
+                metrics.update({
+                    "trade_history_coverage_sec": 120.0,
+                    "trade_count_60s": 60.0,
+                    "trade_baseline_bucket_count": 8.0,
+                    "trade_baseline_min_bucket_count": 4.0,
+                    "entry_minimum_favorable_move_pct": 0.05,
+                    "entry_target_move_pct": 0.30,
+                    "entry_net_reward_to_risk": 1.50,
+                    "entry_min_net_reward_to_risk": 1.0,
+                })
+                metrics.update(updates)
+                result = evaluate_scalping_candidate("BUY", metrics)
+
+                self.assertFalse(result["eligible"], result)
+                self.assertFalse(result["strategy_eligible"], result)
+                self.assertIn(expected_block, result["hard_blocks"])
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
+    def test_invalid_direction_and_non_mapping_metrics_fail_closed(self) -> None:
+        for direction, metrics in (
+            ("HOLD", strong_buy_metrics()),
+            ("", strong_buy_metrics()),
+            ("BUY", None),
+            ("SELL", []),
+        ):
+            with self.subTest(direction=direction, metrics_type=type(metrics).__name__):
+                result = evaluate_scalping_candidate(direction, metrics)
+                self.assertFalse(result["eligible"])
+                self.assertFalse(result["strategy_eligible"])
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
 if __name__ == "__main__":
     unittest.main()
