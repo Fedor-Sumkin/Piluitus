@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import unittest
 
-from candidate_recovery import refresh_candidate_bbo_metrics
+from strategy.candidate_recovery import refresh_candidate_bbo_metrics
 
 
 class FakeScreener:
@@ -48,9 +48,15 @@ class FakeScreener:
 
 
 class CandidateRecoveryTests(unittest.TestCase):
+    def test_root_module_remains_a_compatibility_alias(self):
+        import candidate_recovery
+        import strategy.candidate_recovery
+
+        self.assertIs(candidate_recovery, strategy.candidate_recovery)
+
     def test_legacy_post_llm_refresh_alias_remains_available(self):
-        from candidate_recovery import refresh_post_llm_evidence
-        from candidate_recovery import refresh_post_signal_evidence
+        from strategy.candidate_recovery import refresh_post_llm_evidence
+        from strategy.candidate_recovery import refresh_post_signal_evidence
 
         self.assertTrue(callable(refresh_post_llm_evidence))
         self.assertTrue(callable(refresh_post_signal_evidence))
@@ -121,7 +127,7 @@ class CandidateRecoveryTests(unittest.TestCase):
         self.assertIn("непротиворечив", reason)
 
     def test_refresh_post_signal_evidence_refreshes_bbo_and_trade_flow(self):
-        from candidate_recovery import refresh_post_signal_evidence
+        from strategy.candidate_recovery import refresh_post_signal_evidence
 
         now = 100.0
         screener = FakePostLLMScreener(now)
@@ -159,7 +165,7 @@ class CandidateRecoveryTests(unittest.TestCase):
         self.assertEqual(original["volume_spike"], 1.0)
 
     def test_failed_post_llm_bbo_refresh_invalidates_old_quote_flags(self):
-        from candidate_recovery import refresh_post_signal_evidence
+        from strategy.candidate_recovery import refresh_post_signal_evidence
 
         now = 100.0
         screener = FakePostLLMScreener(now, trade_metrics={
@@ -189,7 +195,7 @@ class CandidateRecoveryTests(unittest.TestCase):
         self.assertEqual(evidence["post_llm_bbo_refresh_valid"], 0.0)
 
     def test_failed_post_llm_trade_refresh_fails_closed(self):
-        from candidate_recovery import refresh_post_signal_evidence
+        from strategy.candidate_recovery import refresh_post_signal_evidence
 
         now = 100.0
         screener = FakePostLLMScreener(now, trade_error=RuntimeError("stream unavailable"))
