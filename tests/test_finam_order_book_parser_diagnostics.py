@@ -339,6 +339,15 @@ class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
         self.assertEqual(updates[0]["ticker"], "RIH7")
         self.assertEqual(updates[0]["symbol"], symbol)
         self.assertFalse(updates[0]["book_valid"])
+        self.assertEqual(updates[0]["provider_payload_shape"], "BIDS_ASKS")
+        self.assertEqual(
+            updates[0]["provider_bids_sample"],
+            [{"price": "102.0", "buySize": "10.0"}],
+        )
+        self.assertEqual(
+            updates[0]["provider_asks_sample"],
+            [{"price": "101.0", "sellSize": "12.0"}],
+        )
         self.assertIn(symbol, self.client._crossed_bbo_since)
         self.assertIn(symbol, self.client._order_book_state)
 
