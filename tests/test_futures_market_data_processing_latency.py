@@ -157,3 +157,32 @@ def test_consumer_processing_reports_observed_throughput(monkeypatch):
     assert metrics["observed_elapsed_sec"] == 5.0
     assert metrics["throughput_events_per_sec"] == 0.6
     assert not any(key.startswith("_") for key in metrics)
+
+
+def test_consumer_queue_depth_diagnostics_track_average_and_high_watermark():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+
+    manager._record_consumer_queue_depth("SIH7@RTSX", "trades", 3)
+    manager._record_consumer_queue_depth("SIH7@RTSX", "trades", 0)
+    manager._record_consumer_queue_depth("SIH7@RTSX", "trades", 6)
+
+    metrics = manager.status()["symbol_health"]["SIH7@RTSX"][
+        "consumer_queue_lag"
+    ]["trades"]
+    assert metrics["queue_depth_samples"] == 3
+    assert metrics["pending_events_last"] == 6
+    assert metrics["pending_events_max"] == 6
+    assert metrics["pending_events_avg"] == 3.0
+    assert not any(key.startswith("_") for key in metrics)
+
+
+def test_consumer_queue_depth_diagnostics_ignore_invalid_values():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+
+    for value in (-1, 1.5, True, "2"):
+        manager._record_consumer_queue_depth("SIH7@RTSX", "trades", value)
+
+    assert manager.status()["symbol_health"]["SIH7@RTSX"][
+        "consumer_queue_lag"
+    ] == {}
+

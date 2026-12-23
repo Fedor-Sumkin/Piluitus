@@ -780,6 +780,32 @@ class FuturesMarketDataManager:
         diagnostics["p95_bucket"] = p95_bucket
         diagnostics["p95_upper_bound_sec"] = p95_upper_bounds[bucket_names.index(p95_bucket)]
 
+    def _record_consumer_queue_depth(
+        self, symbol: str, feed_key: str, pending_events: int
+    ) -> None:
+        """Track bounded queue pressure observed when an event is dequeued."""
+        if (
+            not symbol or feed_key not in {"order_book", "trades"}
+            or isinstance(pending_events, bool)
+            or not isinstance(pending_events, int) or pending_events < 0
+        ):
+            return
+        feeds = self._consumer_queue_lag.setdefault(symbol, {})
+        diagnostics = feeds.setdefault(feed_key, {})
+        samples = int(diagnostics.get("queue_depth_samples", 0)) + 1
+        previous_max = diagnostics.get("pending_events_max")
+        previous_total = float(diagnostics.get("_pending_events_total", 0.0))
+        diagnostics["queue_depth_samples"] = samples
+        diagnostics["pending_events_last"] = pending_events
+        diagnostics["pending_events_max"] = (
+            pending_events if previous_max is None
+            else max(int(previous_max), pending_events)
+        )
+        diagnostics["_pending_events_total"] = previous_total + pending_events
+        diagnostics["pending_events_avg"] = round(
+            diagnostics["_pending_events_total"] / samples, 3
+        )
+
     def _record_consumer_processing_time(
         self, symbol: str, feed_key: str, duration_sec: float, outcome: str
     ) -> None:
@@ -968,6 +994,10 @@ class FuturesMarketDataManager:
                             self._counts[f"session_{feed_key}_dropped"] += 1
                         continue
                     symbol = self._event_symbol(event)
+                    if symbol and feed_key:
+                        self._record_consumer_queue_depth(
+                            symbol, feed_key, self.queue.qsize()
+                        )
                     if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
                         self._record_provider_timestamp_age(event)
                     if self.symbols and symbol not in self.symbols:
