@@ -21,6 +21,29 @@ from exchange.finam_stream_utils import (
     _order_book_state_key_for_symbol,
 )
 
+def _provider_book_level_sample(raw_levels: object, *, limit: int = 8) -> list[dict[str, str]]:
+    """Return a bounded, credential-free sample of provider book level fields."""
+    if not isinstance(raw_levels, list):
+        return []
+    allowed = (
+        "price", "side", "book_side", "action",
+        "buySize", "sellSize", "buy_size", "sell_size",
+        "bidSize", "askSize", "bid_size", "ask_size",
+    )
+    sample: list[dict[str, str]] = []
+    for row in raw_levels[:limit]:
+        if not isinstance(row, dict):
+            continue
+        normalized = {
+            key: str(row[key])[:80]
+            for key in allowed
+            if key in row and row[key] is not None
+        }
+        if normalized:
+            sample.append(normalized)
+    return sample
+
+
 class FinamOrderBookMixin:
     @staticmethod
     def _decimal(value: Any, default: float = 0.0) -> float:
@@ -894,6 +917,19 @@ class FinamOrderBookMixin:
                     "ask_touched_levels": sorted(ask_rows_touched.keys())[:3],
                     "book_valid": False,
                     "book_reason": "CROSSED_BBO",
+                    # Keep a bounded, sanitized sample of the actual provider
+                    # level representation. This distinguishes a crossed wire
+                    # snapshot from a reconstruction/side-mapping defect without
+                    # ever admitting the invalid BBO into PAPER.
+                    "provider_payload_shape": (
+                        "ROWS" if isinstance(raw_rows_obj, list)
+                        else "BIDS_ASKS"
+                        if isinstance(raw_bids, list) or isinstance(raw_asks, list)
+                        else "EMPTY"
+                    ),
+                    "provider_rows_sample": _provider_book_level_sample(raw_rows),
+                    "provider_bids_sample": _provider_book_level_sample(raw_bids),
+                    "provider_asks_sample": _provider_book_level_sample(raw_asks),
                     "crossed_started": crossed_started,
                     "crossed_duration_sec": round(crossed_duration, 3),
                 })
