@@ -57,6 +57,7 @@ from strategy.signal_input_context import build_signal_input_context
 from strategy.signal_candidate_policy import resolve_signal_candidate_timing
 from strategy.signal_verdict_compat import build_legacy_signal_verdict_aliases
 from strategy.signal_verdict_diagnostics import build_signal_verdict_diagnostics
+from strategy.signal_risk_block import build_risk_block_signal_verdict
 from strategy.signal_verdict_history import (
     append_signal_verdict,
     restore_signal_verdict_history,
@@ -2255,23 +2256,17 @@ class MarketWorker:
         tactic, critic = build_verdict_explanation("HOLD", candidate, metrics, reason)
         now_local = datetime.now().astimezone()
         verdict_id = uuid4().hex
-        verdict = {
-            "verdict_id": verdict_id,
-            "timestamp": now_local.strftime("%H:%M:%S"),
-            "timestamp_iso": now_local.isoformat(timespec="milliseconds"),
-            "ticker": ticker,
-            "price": price,
-            "decision": "HOLD",
-            "candidate_decision": candidate,
-            "confidence": None,
-            "decision_source": "RISK_MANAGER",
-            "signal_status": "BLOCKED" if candidate in {"BUY", "SELL"} else "NO_ENTRY",
-            "signal_reason": reason,
-            "execution_status": "NOT_REQUESTED",
-            "execution_message": "Не запрашивалось: торговля остановлена RiskManager.",
-            "tactic_opinion": tactic,
-            "critic_opinion": critic,
-        }
+        verdict = build_risk_block_signal_verdict(
+            verdict_id=verdict_id,
+            timestamp=now_local.strftime("%H:%M:%S"),
+            timestamp_iso=now_local.isoformat(timespec="milliseconds"),
+            ticker=ticker,
+            price=price,
+            candidate_direction=candidate,
+            reason=reason,
+            tactic_opinion=tactic,
+            critic_opinion=critic,
+        )
         append_signal_verdict(last_signal_verdicts_cache, verdict, max_size=MAX_CACHE_SIZE)
         try:
             redis_inst = getattr(self.db, "redis", getattr(self.db, "_redis", None))
