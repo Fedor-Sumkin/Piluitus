@@ -2790,13 +2790,13 @@ class MarketWorker:
                         post_signal_evidence_reason=post_signal_evidence_reason,
                         post_signal_refresh=post_signal_refresh,
                         candidate_direction=candidate_decision,
-                        model_decision=model_decision,
-                        reason_code=model_reason_code,
+                        signal_decision=decision,
+                        signal_reason_code=model_reason_code,
                         reason_code_raw=ai_analysis.get("model_reason_code_raw", "NOT_PROVIDED"),
                         reason_validation=ai_analysis.get("model_reason_validation", "UNKNOWN"),
                         m1_evidence_state=ai_analysis.get("m1_evidence_state", "UNAVAILABLE"),
-                        prompt_chars=ai_analysis.get("prompt_chars"),
-                        prompt_fingerprint=ai_analysis.get("prompt_fingerprint"),
+                        legacy_prompt_chars=ai_analysis.get("prompt_chars"),
+                        legacy_prompt_fingerprint=ai_analysis.get("prompt_fingerprint"),
                     ),
                 }
                 shadow_candidate_id = str(event_payload.get("shadow_candidate_id") or "")
