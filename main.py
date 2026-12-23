@@ -53,6 +53,7 @@ from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_
 from strategy.signal_runtime import build_signal_runtime_result
 from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
+from strategy.signal_input_context import build_signal_input_context
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -2362,11 +2363,11 @@ class MarketWorker:
                 if not isinstance(metrics, dict):
                     metrics = {}
                 candidate_direction_for_diag = str(event_payload.get("candidate_direction") or "").upper()
-                llm_input_metrics = dict(metrics)
-                llm_input_metrics["m1_evidence_state"] = classify_m1_evidence_state(
+                signal_input_context = build_signal_input_context(
                     metrics, candidate_direction_for_diag
                 )
-                llm_input_features = build_signal_snapshot(llm_input_metrics)
+                signal_input_metrics = signal_input_context["metrics"]
+                signal_input_features = signal_input_context["features"]
                 volume_spike = _parse_finite_float(metrics.get("volume_spike"))
                 volume_5s = _parse_finite_float(metrics.get("trade_volume_5s"))
                 volume_baseline_5s = _parse_finite_float(metrics.get("trade_volume_baseline_5s"))
@@ -2741,7 +2742,7 @@ class MarketWorker:
                     ai_analysis.get("prompt_fingerprint", "N/A"),
                     signal_reason or ("APPROVED" if decision in {"BUY", "SELL"} else "SIGNAL_HOLD"),
                     local_evidence_diagnostic,
-                    json.dumps(llm_input_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                    json.dumps(signal_input_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                     json.dumps(post_signal_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                     post_signal_evidence_validation,
                     post_signal_evidence_reason,
@@ -2786,8 +2787,8 @@ class MarketWorker:
                     "tactic_opinion": tactic_text,
                     "critic_opinion": critic_text,
                     "local_evidence_reason": local_evidence_diagnostic,
-                    "llm_input_features": llm_input_features,
-                    "pre_signal_features": llm_input_features,
+                    "signal_input_features": signal_input_features,
+                    "pre_signal_features": signal_input_features,
                     "post_signal_features": post_signal_features,
                     "post_signal_evidence_validation": post_signal_evidence_validation,
                     "post_signal_evidence_reason": post_signal_evidence_reason,
@@ -2837,7 +2838,7 @@ class MarketWorker:
                     "llm_local_guard": local_evidence_diagnostic,
                     "candidate_direction": candidate_decision,
                     "llm_shadow_linked": bool(verdict_data.get("shadow_linked", False)),
-                    "pre_signal_features": llm_input_features,
+                    "pre_signal_features": signal_input_features,
                     "post_signal_features": post_signal_features,
                     "post_signal_evidence_validation": post_signal_evidence_validation,
                     "post_signal_evidence_reason": post_signal_evidence_reason,
