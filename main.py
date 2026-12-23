@@ -55,6 +55,11 @@ from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
 from strategy.signal_input_context import build_signal_input_context
 from strategy.signal_candidate_policy import resolve_signal_candidate_timing
+from strategy.signal_verdict_history import (
+    append_signal_verdict,
+    restore_signal_verdict_history,
+    update_signal_verdict_execution,
+)
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -2179,10 +2184,7 @@ class MarketWorker:
         }
 
         # Update in-memory history so a browser refresh shows the final outcome.
-        for cached in last_signal_verdicts_cache:
-            if isinstance(cached, dict) and cached.get("verdict_id") == verdict_id:
-                cached.update(update)
-                break
+        update_signal_verdict_execution(last_signal_verdicts_cache, verdict_id, update)
 
         # Persist execution outcome separately. This avoids list-index races when
         # several asynchronous orders finish while newer verdicts are LPUSH'ed.
@@ -2268,9 +2270,7 @@ class MarketWorker:
             "tactic_opinion": tactic,
             "critic_opinion": critic,
         }
-        last_signal_verdicts_cache.append(verdict)
-        if len(last_signal_verdicts_cache) > MAX_CACHE_SIZE:
-            last_signal_verdicts_cache.pop(0)
+        append_signal_verdict(last_signal_verdicts_cache, verdict, max_size=MAX_CACHE_SIZE)
         try:
             redis_inst = getattr(self.db, "redis", getattr(self.db, "_redis", None))
             if redis_inst is not None:
@@ -2880,9 +2880,9 @@ class MarketWorker:
                         or event_payload.get("paper_session_generation") != _paper_session_generation
                     ):
                         continue
-                    last_signal_verdicts_cache.append(verdict_data)
-                    if len(last_signal_verdicts_cache) > MAX_CACHE_SIZE:
-                        last_signal_verdicts_cache.pop(0)
+                    append_signal_verdict(
+                        last_signal_verdicts_cache, verdict_data, max_size=MAX_CACHE_SIZE
+                    )
 
                     redis_inst = getattr(self.db, "redis", None) or getattr(self.db, "_redis", None)
                     if redis_inst is None:
@@ -3358,7 +3358,11 @@ async def lifespan(app: FastAPI):
         if redis_inst is not None:
             cached_verdicts = await redis_inst.lrange("piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1)
             if cached_verdicts:
-                last_signal_verdicts_cache = [json.loads(v) for v in cached_verdicts][::-1]
+                restored_verdicts = restore_signal_verdict_history(
+                    (json.loads(value) for value in cached_verdicts),
+                    max_size=MAX_CACHE_SIZE,
+                )
+                last_signal_verdicts_cache = restored_verdicts[::-1]
                 logger.info(f"📚 Из Redis успешно восстановлено {len(last_signal_verdicts_cache)} вердиктов.")
     except Exception as redis_restore_err:
         logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
