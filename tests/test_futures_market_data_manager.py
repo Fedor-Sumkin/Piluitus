@@ -395,6 +395,27 @@ def test_provider_trade_timestamp_age_is_measured_separately_from_receive_age():
     assert health["SIH7@RTSX"]["provider_timestamp_diagnostics"]["timestamp_lag_samples"] == 5
 
 
+def test_consumer_queue_lag_is_bounded_and_scoped_by_symbol_and_feed():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("SIH7@RTSX", "CRH7@RTSX")
+    manager._record_consumer_queue_lag("SIH7@RTSX", "trades", 0.125)
+    manager._record_consumer_queue_lag("SIH7@RTSX", "trades", 2.5)
+    manager._record_consumer_queue_lag("SIH7@RTSX", "order_book", 0.04)
+    manager._record_consumer_queue_lag("CRH7@RTSX", "trades", 0.8)
+
+    health = manager.status()["symbol_health"]
+    si = health["SIH7@RTSX"]["consumer_queue_lag"]
+    cr = health["CRH7@RTSX"]["consumer_queue_lag"]
+    assert si["trades"] == {
+        "samples": 2, "last_sec": 2.5, "max_sec": 2.5, "min_sec": 0.125,
+    }
+    assert si["order_book"]["samples"] == 1
+    assert si["order_book"]["last_sec"] == 0.04
+    assert cr["trades"]["samples"] == 1
+    assert cr["trades"]["last_sec"] == 0.8
+    assert "order_book" not in cr
+
+
 def test_symbol_health_exposes_order_book_recovery_without_relaxing_readiness():
     from exchange.finam_stream_utils import _order_book_state_key_for_symbol
 

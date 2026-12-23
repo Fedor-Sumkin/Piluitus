@@ -136,6 +136,7 @@ class FuturesMarketDataManager:
         self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
         self._symbol_processed_counts: dict[str, dict[str, int]] = {}
         self._provider_timestamp_diagnostics: dict[str, dict[str, Any]] = {}
+        self._consumer_queue_lag: dict[str, dict[str, dict[str, Any]]] = {}
         self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -715,6 +716,26 @@ class FuturesMarketDataManager:
         if symbol:
             per_symbol = self._provider_timestamp_diagnostics.setdefault(symbol, {})
             per_symbol[counter] = int(per_symbol.get(counter, 0)) + 1
+    def _record_consumer_queue_lag(
+        self, symbol: str, feed_key: str, lag_sec: float
+    ) -> None:
+        """Track bounded per-symbol/per-feed local queue residence time."""
+        if not symbol or feed_key not in {"order_book", "trades"}:
+            return
+        feeds = self._consumer_queue_lag.setdefault(symbol, {})
+        diagnostics = feeds.setdefault(feed_key, {})
+        samples = int(diagnostics.get("samples", 0)) + 1
+        previous_max = diagnostics.get("max_sec")
+        previous_min = diagnostics.get("min_sec")
+        diagnostics["samples"] = samples
+        diagnostics["last_sec"] = round(lag_sec, 3)
+        diagnostics["max_sec"] = round(
+            lag_sec if previous_max is None else max(float(previous_max), lag_sec), 3
+        )
+        diagnostics["min_sec"] = round(
+            lag_sec if previous_min is None else min(float(previous_min), lag_sec), 3
+        )
+
     def _record_provider_timestamp_lag(self, event: dict[str, Any], age_sec: float) -> None:
         """Keep bounded O(1) per-symbol lag extrema and latest observation."""
         symbol = self._event_symbol(event)
@@ -851,6 +872,8 @@ class FuturesMarketDataManager:
                         continue
                     now = time.monotonic()
                     age = now - received
+                    if isfinite(received) and received > 0 and isfinite(age) and age >= 0:
+                        self._record_consumer_queue_lag(symbol, feed_key, age)
                     if (
                         max_age <= 0 or not isfinite(received) or received <= 0
                         or not isfinite(age) or age < 0 or age > max_age
@@ -1067,6 +1090,10 @@ class FuturesMarketDataManager:
                 "provider_timestamp_diagnostics": dict(
                     self._provider_timestamp_diagnostics.get(symbol, {})
                 ),
+                "consumer_queue_lag": {
+                    feed: dict(values)
+                    for feed, values in self._consumer_queue_lag.get(symbol, {}).items()
+                },
                 "ready_for_paper": not reasons,
                 "readiness_reasons": reasons,
                 "subscriptions": {
