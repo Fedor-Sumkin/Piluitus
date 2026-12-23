@@ -54,6 +54,7 @@ from strategy.signal_runtime import build_signal_runtime_result
 from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
 from strategy.signal_input_context import build_signal_input_context
+from strategy.signal_candidate_policy import resolve_signal_candidate_timing
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -212,7 +213,7 @@ if execution_engine.paper_mode:
     risk_manager.open_assets_cost_provider = _current_paper_assets_cost
 
 # Глобальные кэши и лимиты ОЗУ под High-Load тики
-last_ai_verdicts_cache: list[dict[str, Any]] = []
+last_signal_verdicts_cache: list[dict[str, Any]] = []
 MAX_CACHE_SIZE = 100  # Защита ОЗУ от утечек памяти
 tick_counter = 0
 spinner_frames = ["|", "/", "-", "\\"]
@@ -222,7 +223,7 @@ spinner_frames = ["|", "/", "-", "\\"]
 market_event_runtime = MarketEventRuntime(maxsize=1000)
 anomaly_queue = market_event_runtime.queue
 _priority_command_lock = asyncio.Lock()
-# Serializes order publication with PAPER maintenance; generation invalidates old queued/in-flight AI events.
+# Serializes order publication with PAPER maintenance; generation invalidates old queued/in-flight signal events.
 _paper_session_lock = asyncio.Lock()
 _paper_session_generation = 0
 bg_market_task = None
@@ -439,7 +440,7 @@ async def _restore_paper_performance() -> None:
         logger.error("[PAPER PERFORMANCE RESTORE ERROR] %s", exc, exc_info=True)
 
 
-# One outstanding AI event per ticker prevents repeated nearly identical
+# One outstanding signal event per ticker prevents repeated nearly identical
 # anomaly events from filling the queue while inference is still running.
 _m1_history_warmup_pending: set[str] = set()
 _m1_history_warmed: set[str] = set()
@@ -447,17 +448,10 @@ _m1_history_last_attempt: dict[str, float] = {}
 _m1_history_warmup_lock = threading.Lock()
 _m1_history_warmup_task: asyncio.Task | None = None
 _M1_HISTORY_RETRY_SEC = 30.0
-try:
-    _AI_CANDIDATE_COOLDOWN_SEC = max(
-        0.5, float(os.getenv("PILUITUS_AI_CANDIDATE_COOLDOWN_SEC", "8.0"))
-    )
-except (TypeError, ValueError, OverflowError):
-    _AI_CANDIDATE_COOLDOWN_SEC = 8.0
-_candidate_runtime = CandidateRuntime(_AI_CANDIDATE_COOLDOWN_SEC)
-try:
-    _AI_CANDIDATE_TTL_SEC = max(1.0, float(os.getenv("PILUITUS_AI_CANDIDATE_TTL_SEC", "5.0")))
-except (TypeError, ValueError, OverflowError):
-    _AI_CANDIDATE_TTL_SEC = 5.0
+_SIGNAL_CANDIDATE_COOLDOWN_SEC, _SIGNAL_CANDIDATE_TTL_SEC = (
+    resolve_signal_candidate_timing(os.environ)
+)
+_candidate_runtime = CandidateRuntime(_SIGNAL_CANDIDATE_COOLDOWN_SEC)
 _prefilter_last_logged: dict[tuple[str, str], float] = {}
 _prefilter_log_lock = threading.Lock()
 _pending_bbo_candidates: dict[str, dict[str, Any]] = {}
@@ -2040,7 +2034,7 @@ class MarketWorker:
             # Recheck the original market-evidence age immediately before execution.
             if _candidate_runtime.is_expired(
                 candidate_created_monotonic,
-                ttl_sec=_AI_CANDIDATE_TTL_SEC,
+                ttl_sec=_SIGNAL_CANDIDATE_TTL_SEC,
             ):
                 try:
                     candidate_age_sec = max(
@@ -2060,7 +2054,7 @@ class MarketWorker:
                 logger.warning(
                     "[EXECUTION STALE SIGNAL BLOCK] %s %s: age=%.3fs ttl=%.3fs; "
                     "устаревший сигнал не передан исполнителю.",
-                    side, ticker, candidate_age_sec, _AI_CANDIDATE_TTL_SEC,
+                    side, ticker, candidate_age_sec, _SIGNAL_CANDIDATE_TTL_SEC,
                 )
             # Re-read the complete risk state immediately before execution.
             # A candidate may have waited in an async task while another trade
@@ -2185,7 +2179,7 @@ class MarketWorker:
         }
 
         # Update in-memory history so a browser refresh shows the final outcome.
-        for cached in last_ai_verdicts_cache:
+        for cached in last_signal_verdicts_cache:
             if isinstance(cached, dict) and cached.get("verdict_id") == verdict_id:
                 cached.update(update)
                 break
@@ -2274,9 +2268,9 @@ class MarketWorker:
             "tactic_opinion": tactic,
             "critic_opinion": critic,
         }
-        last_ai_verdicts_cache.append(verdict)
-        if len(last_ai_verdicts_cache) > MAX_CACHE_SIZE:
-            last_ai_verdicts_cache.pop(0)
+        last_signal_verdicts_cache.append(verdict)
+        if len(last_signal_verdicts_cache) > MAX_CACHE_SIZE:
+            last_signal_verdicts_cache.pop(0)
         try:
             redis_inst = getattr(self.db, "redis", getattr(self.db, "_redis", None))
             if redis_inst is not None:
@@ -2291,7 +2285,7 @@ class MarketWorker:
             logger.error("Не удалось отправить RiskManager-вердикт в веб-интерфейс: %s", broadcast_exc)
 
     async def start_processing(self, *, worker_id: int = 1):
-        global last_ai_verdicts_cache
+        global last_signal_verdicts_cache
         logger.info("🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=%d.", worker_id)
 
         while True:
@@ -2325,10 +2319,10 @@ class MarketWorker:
                             worker_id, pending_ticker,
                             event_payload.get("candidate_direction", "NONE"),
                             queue_wait_sec * 1000.0, anomaly_queue.qsize(),
-                            _AI_CANDIDATE_TTL_SEC,
+                            _SIGNAL_CANDIDATE_TTL_SEC,
                         )
                     if candidate_created_at is not None and _candidate_runtime.is_expired(
-                        candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC
+                        candidate_created_at, ttl_sec=_SIGNAL_CANDIDATE_TTL_SEC
                     ):
                         _trade_flow_inc("candidate_expired")
                         _mark_shadow_signal_not_evaluated(
@@ -2339,7 +2333,7 @@ class MarketWorker:
                             "queue_wait_ms=%.1f ttl_sec=%.1f; inference skipped.",
                             pending_ticker,
                             event_payload.get("candidate_direction", "NONE"),
-                            queue_wait_sec * 1000.0, _AI_CANDIDATE_TTL_SEC,
+                            queue_wait_sec * 1000.0, _SIGNAL_CANDIDATE_TTL_SEC,
                         )
                         continue
 
@@ -2442,7 +2436,7 @@ class MarketWorker:
                 if (
                     event_type == "MARKET_TICK"
                     and candidate_created_at is not None
-                    and _candidate_runtime.is_expired(candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC)
+                    and _candidate_runtime.is_expired(candidate_created_at, ttl_sec=_SIGNAL_CANDIDATE_TTL_SEC)
                 ):
                     _trade_flow_inc("candidate_expired")
                     _trade_flow_inc("candidate_expired_before_signal")
@@ -2886,9 +2880,9 @@ class MarketWorker:
                         or event_payload.get("paper_session_generation") != _paper_session_generation
                     ):
                         continue
-                    last_ai_verdicts_cache.append(verdict_data)
-                    if len(last_ai_verdicts_cache) > MAX_CACHE_SIZE:
-                        last_ai_verdicts_cache.pop(0)
+                    last_signal_verdicts_cache.append(verdict_data)
+                    if len(last_signal_verdicts_cache) > MAX_CACHE_SIZE:
+                        last_signal_verdicts_cache.pop(0)
 
                     redis_inst = getattr(self.db, "redis", None) or getattr(self.db, "_redis", None)
                     if redis_inst is None:
@@ -3198,7 +3192,7 @@ async def _start_tables_sync_loop():
 # --------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global bg_market_task, last_ai_verdicts_cache
+    global bg_market_task, last_signal_verdicts_cache
     background_tasks: set[asyncio.Task] = set()
 
     def _spawn_background(coro, *, name: str) -> asyncio.Task:
@@ -3364,8 +3358,8 @@ async def lifespan(app: FastAPI):
         if redis_inst is not None:
             cached_verdicts = await redis_inst.lrange("piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1)
             if cached_verdicts:
-                last_ai_verdicts_cache = [json.loads(v) for v in cached_verdicts][::-1]
-                logger.info(f"📚 Из Redis успешно восстановлено {len(last_ai_verdicts_cache)} вердиктов.")
+                last_signal_verdicts_cache = [json.loads(v) for v in cached_verdicts][::-1]
+                logger.info(f"📚 Из Redis успешно восстановлено {len(last_signal_verdicts_cache)} вердиктов.")
     except Exception as redis_restore_err:
         logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
 
@@ -3991,7 +3985,7 @@ async def reconcile_paper_position(order_id: str, payload: dict[str, object] = B
 
 @app.post("/api/v1/paper/session/clear")
 async def clear_paper_session(payload: dict[str, object] = Body(...)):
-    global _paper_session_generation, last_ai_verdicts_cache, _balance_guard_last_signature
+    global _paper_session_generation, last_signal_verdicts_cache, _balance_guard_last_signature
     global _trade_flow_last_log_at
     _require_paper_mode()
     if str(payload.get("confirmation", "")).strip() != PAPER_CLEAR_CONFIRMATION:
@@ -4068,7 +4062,7 @@ async def clear_paper_session(payload: dict[str, object] = Body(...)):
         risk_manager._cached_trading_allowed = None
         risk_manager._last_risk_snapshot_monotonic = 0.0
 
-        last_ai_verdicts_cache.clear()
+        last_signal_verdicts_cache.clear()
         with _trade_flow_lock:
             _trade_flow_counts.clear()
             _trade_flow_last_log_at = time_module.monotonic()
@@ -4292,7 +4286,7 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
             pass
 
         raw_closed = getattr(execution_engine, "closed_trades", getattr(execution_engine, "_closed_trades", []))
-        verdicts_for_client = [dict(item) for item in last_ai_verdicts_cache if isinstance(item, dict)]
+        verdicts_for_client = [dict(item) for item in last_signal_verdicts_cache if isinstance(item, dict)]
         try:
             redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
             if redis_inst is not None:
