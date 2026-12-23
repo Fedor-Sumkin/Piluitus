@@ -46,7 +46,7 @@ from strategy.candidate_pipeline import validate_candidate_entry
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
-from candidate_recovery import (
+from strategy.candidate_recovery import (
     coalesce_pending_bbo_entry,
     refresh_candidate_bbo_metrics,
     refresh_post_signal_evidence,
