@@ -674,6 +674,64 @@ class FuturesMarketDataManager:
                     "MARKET_DATA_QUEUE_SATURATED"
                 ) from exc
 
+    def _record_provider_timestamp_age(self, event: dict[str, Any]) -> None:
+        """Classify exchange-time lag separately from local queue/receive age.
+
+        Only unambiguous ISO-8601 strings and protobuf seconds/nanos mappings are
+        interpreted. Numeric values are deliberately not guessed as seconds or
+        milliseconds; their provider schema must be established first.
+        """
+        raw_timestamp = event.get("timestamp")
+        if raw_timestamp in (None, ""):
+            self._counts["provider_timestamp_missing"] += 1
+            return
+        try:
+            if isinstance(raw_timestamp, dict):
+                seconds = raw_timestamp.get("seconds")
+                nanos = raw_timestamp.get("nanos", 0)
+                if seconds is None:
+                    raise ValueError("timestamp seconds missing")
+                event_time = datetime.fromtimestamp(
+                    float(seconds) + float(nanos) / 1_000_000_000,
+                    tz=timezone.utc,
+                )
+            elif isinstance(raw_timestamp, str):
+                normalized = raw_timestamp.strip()
+                if not normalized or normalized.replace(".", "", 1).replace("-", "", 1).isdigit():
+                    self._counts["provider_timestamp_unclassified"] += 1
+                    return
+                event_time = datetime.fromisoformat(
+                    normalized.replace("Z", "+00:00")
+                )
+                if event_time.tzinfo is None:
+                    self._counts["provider_timestamp_timezone_missing"] += 1
+                    return
+                event_time = event_time.astimezone(timezone.utc)
+            else:
+                self._counts["provider_timestamp_unclassified"] += 1
+                return
+            raw_received = event.get("received_at_utc")
+            if not isinstance(raw_received, str) or not raw_received.strip():
+                self._counts["provider_timestamp_receive_time_missing"] += 1
+                return
+            received_at = datetime.fromisoformat(
+                raw_received.strip().replace("Z", "+00:00")
+            )
+            if received_at.tzinfo is None:
+                self._counts["provider_timestamp_receive_timezone_missing"] += 1
+                return
+            age_sec = (received_at.astimezone(timezone.utc) - event_time).total_seconds()
+            if age_sec < -1.0:
+                self._counts["provider_timestamp_future"] += 1
+            elif age_sec <= 3.0:
+                self._counts["provider_timestamp_age_le_3s"] += 1
+            elif age_sec <= 30.0:
+                self._counts["provider_timestamp_age_3_30s"] += 1
+            else:
+                self._counts["provider_timestamp_age_gt_30s"] += 1
+        except (OverflowError, OSError, TypeError, ValueError):
+            self._counts["provider_timestamp_unparseable"] += 1
+
     async def _consume(self) -> None:
         try:
             while not self._stop.is_set():
@@ -713,6 +771,8 @@ class FuturesMarketDataManager:
                             self._counts[f"session_{feed_key}_dropped"] += 1
                         continue
                     symbol = self._event_symbol(event)
+                    if kind in {"INSTRUMENT_TRADE", "INSTRUMENT_TRADES"}:
+                        self._record_provider_timestamp_age(event)
                     if self.symbols and symbol not in self.symbols:
                         self._counts["rejected"] += 1
                         self._counts["unconfigured_symbol"] += 1
