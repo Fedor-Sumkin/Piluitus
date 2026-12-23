@@ -372,7 +372,7 @@ def test_provider_trade_timestamp_age_is_measured_separately_from_receive_age():
     assert counts["provider_timestamp_source_trade_timestamp"] == 4
     assert counts["provider_timestamp_source_envelope_timestamp"] == 1
     assert counts["provider_timestamp_source_missing"] == 1
-    per_symbol = manager.status()["symbols"]["SIH7@RTSX"]["provider_timestamp_diagnostics"]
+    per_symbol = manager.status()["symbol_health"]["SIH7@RTSX"]["provider_timestamp_diagnostics"]
     assert per_symbol["provider_timestamp_age_le_3s"] == 2
     assert per_symbol["provider_timestamp_age_3_30s"] == 1
     assert per_symbol["provider_timestamp_age_gt_30s"] == 1
