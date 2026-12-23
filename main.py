@@ -56,6 +56,7 @@ from strategy.market_event_normalizer import normalize_quote_event
 from strategy.signal_input_context import build_signal_input_context
 from strategy.signal_candidate_policy import resolve_signal_candidate_timing
 from strategy.signal_verdict_compat import build_legacy_signal_verdict_aliases
+from strategy.signal_verdict_diagnostics import build_signal_verdict_diagnostics
 from strategy.signal_verdict_history import (
     append_signal_verdict,
     restore_signal_verdict_history,
@@ -2781,21 +2782,22 @@ class MarketWorker:
                     "tactic_opinion": tactic_text,
                     "critic_opinion": critic_text,
                     "local_evidence_reason": local_evidence_diagnostic,
-                    "signal_input_features": signal_input_features,
-                    "llm_input_features": signal_input_features,
-                    "pre_signal_features": signal_input_features,
-                    "post_signal_features": post_signal_features,
-                    "post_signal_evidence_validation": post_signal_evidence_validation,
-                    "post_signal_evidence_reason": post_signal_evidence_reason,
-                    "post_signal_refresh": post_signal_refresh,
-                    "llm_candidate_direction": candidate_decision,
-                    "llm_model_decision": model_decision,
-                    "llm_reason_code": model_reason_code,
-                    "llm_reason_code_raw": ai_analysis.get("model_reason_code_raw", "NOT_PROVIDED"),
-                    "llm_reason_validation": ai_analysis.get("model_reason_validation", "UNKNOWN"),
-                    "llm_m1_evidence_state": ai_analysis.get("m1_evidence_state", "UNAVAILABLE"),
-                    "llm_prompt_chars": ai_analysis.get("prompt_chars"),
-                    "llm_prompt_fingerprint": ai_analysis.get("prompt_fingerprint"),
+                    **build_signal_verdict_diagnostics(
+                        signal_input_features=signal_input_features,
+                        pre_signal_features=signal_input_features,
+                        post_signal_features=post_signal_features,
+                        post_signal_evidence_validation=post_signal_evidence_validation,
+                        post_signal_evidence_reason=post_signal_evidence_reason,
+                        post_signal_refresh=post_signal_refresh,
+                        candidate_direction=candidate_decision,
+                        model_decision=model_decision,
+                        reason_code=model_reason_code,
+                        reason_code_raw=ai_analysis.get("model_reason_code_raw", "NOT_PROVIDED"),
+                        reason_validation=ai_analysis.get("model_reason_validation", "UNKNOWN"),
+                        m1_evidence_state=ai_analysis.get("m1_evidence_state", "UNAVAILABLE"),
+                        prompt_chars=ai_analysis.get("prompt_chars"),
+                        prompt_fingerprint=ai_analysis.get("prompt_fingerprint"),
+                    ),
                 }
                 shadow_candidate_id = str(event_payload.get("shadow_candidate_id") or "")
                 if shadow_candidate_id:
