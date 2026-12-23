@@ -1705,7 +1705,7 @@ def test_symbol_freshness_summary_does_not_claim_ready_when_no_symbol_is_configu
 def test_consumer_queue_lag_reports_observed_throughput(monkeypatch):
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("SIH7@RTSX",)
-    clock = iter((200.0, 202.0, 205.0))
+    clock = iter((200.0, 203.0, 205.0))
     monkeypatch.setattr("app.market_data.time.monotonic", lambda: next(clock))
 
     manager._record_consumer_queue_lag("SIH7@RTSX", "trades", 0.002)
