@@ -41,7 +41,7 @@ from signal_guard import (
     classify_direction_evidence, fresh_bar_pattern_direction,
     is_entry_candidate_trigger,
 )
-from strategy.candidate_dedup import CandidateDeduplicator, candidate_is_expired
+from strategy.candidate_runtime import CandidateRuntime
 from strategy.candidate_pipeline import validate_candidate_entry
 from strategy.market_evidence import classify_m1_evidence_state
 from candidate_recovery import (
@@ -449,7 +449,7 @@ try:
     )
 except (TypeError, ValueError, OverflowError):
     _AI_CANDIDATE_COOLDOWN_SEC = 8.0
-_ai_candidate_deduplicator = CandidateDeduplicator(_AI_CANDIDATE_COOLDOWN_SEC)
+_candidate_runtime = CandidateRuntime(_AI_CANDIDATE_COOLDOWN_SEC)
 try:
     _AI_CANDIDATE_TTL_SEC = max(1.0, float(os.getenv("PILUITUS_AI_CANDIDATE_TTL_SEC", "5.0")))
 except (TypeError, ValueError, OverflowError):
@@ -910,23 +910,11 @@ def _reserve_ai_ticker(
     direction: str = "NONE",
     metrics: dict[str, Any] | None = None,
 ) -> bool:
-    pattern = (
-        str((metrics or {}).get("bar_pattern_name") or "FLOW")
-        if isinstance(metrics, dict) else "FLOW"
-    )
-    if isinstance(metrics, dict):
-        # The same closed M1 candle is one signal even while its snapshot is
-        # attached to many subsequent quote ticks. Include its monotonic close
-        # stamp in the dedup fingerprint so a later candle is never suppressed
-        # by the previous candle's pattern cooldown.
-        signal_at = finite_float(metrics.get("_bar_pattern_signal_at_monotonic"))
-        if signal_at is not None and signal_at > 0.0:
-            pattern = f"{pattern}:{signal_at:.3f}"
-    return _ai_candidate_deduplicator.reserve(ticker, direction, pattern)
+    return _candidate_runtime.reserve(ticker, direction, metrics)
 
 
 def _release_ai_ticker(ticker: str) -> None:
-    _ai_candidate_deduplicator.release(ticker)
+    _candidate_runtime.release(ticker)
 
 
 async def _warmup_selected_m1_history(tickers: tuple[str, ...] | list[str]) -> None:
@@ -2067,7 +2055,7 @@ class MarketWorker:
         try:
             # The pre-LLM TTL check cannot protect against a slow inference call.
             # Recheck the original market-evidence age immediately before execution.
-            if candidate_is_expired(
+            if _candidate_runtime.is_expired(
                 candidate_created_monotonic,
                 ttl_sec=_AI_CANDIDATE_TTL_SEC,
             ):
@@ -4063,7 +4051,7 @@ async def clear_paper_session(payload: dict[str, object] = Body(...)):
         for item in emergency_items:
             anomaly_queue.put_nowait(item)
 
-        _ai_candidate_deduplicator.clear()
+        _candidate_runtime.clear()
 
         if execution_engine._opening_tickers or execution_engine._lock_closing:
             raise HTTPException(
