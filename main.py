@@ -621,18 +621,8 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "bbo_resume_queue_full",
         "local_candidate_buy", "local_candidate_sell",
         "prefilter_pass_buy", "prefilter_pass_sell",
-        "llm_calls", "llm_model_approve", "llm_model_hold",
-        "llm_hold_buy_m1", "llm_hold_buy_support", "llm_hold_buy_risk_reward",
-        "llm_hold_buy_direction", "llm_hold_buy_volume", "llm_hold_buy_spread",
-        "llm_hold_buy_stale", "llm_hold_buy_other",
-        "llm_hold_sell_m1", "llm_hold_sell_support", "llm_hold_sell_risk_reward",
-        "llm_hold_sell_direction", "llm_hold_sell_volume", "llm_hold_sell_spread",
-        "llm_hold_sell_stale", "llm_hold_sell_other",
-        "llm_request_error", "llm_timeout",
-        "signal_evidence_blocked", "post_llm_signal_blocked",
-        "llm_approve_buy", "llm_approve_sell",
-        "llm_hold", "llm_hold_buy", "llm_hold_sell", "llm_contract_violation",
-        "llm_contract_retry", "llm_contract_retry_recovered", "llm_contract_retry_failed",
+        "signal_evaluated", "signal_eligible", "signal_hold",
+        "signal_evidence_blocked", "signal_blocked", "risk_blocked",
         "orders_opened_buy", "orders_opened_sell", "guard_blocked",
         "guard_quotes", "guard_spread", "guard_cost", "guard_queue_flow", "guard_m1_pattern", "guard_atr",
         "guard_volume", "guard_direction", "guard_size", "guard_risk_reward",
@@ -661,20 +651,9 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "в_очереди=%(anomalies_queued)d, очередь_потери=%(queue_dropped)d; "
         "направление_не_совпало=%(direction_prefilter_skipped)d, prefilter_block=%(prefilter_blocked)d, "
         "duplicate=%(candidate_deduplicated)d; локально(BUY=%(local_candidate_buy)d,SELL=%(local_candidate_sell)d), "
-        "до_LLM(BUY=%(prefilter_pass_buy)d,SELL=%(prefilter_pass_sell)d;доля=%(prefilter_pass_pct).1f%%); "
-        "LLM=%(llm_calls)d, model(APPROVE=%(llm_model_approve)d,HOLD=%(llm_model_hold)d), "
-        "HOLD_reason BUY(M1=%(llm_hold_buy_m1)d,support=%(llm_hold_buy_support)d,RR=%(llm_hold_buy_risk_reward)d,"
-        "direction=%(llm_hold_buy_direction)d,volume=%(llm_hold_buy_volume)d,spread=%(llm_hold_buy_spread)d,"
-        "stale=%(llm_hold_buy_stale)d,other=%(llm_hold_buy_other)d); "
-        "SELL(M1=%(llm_hold_sell_m1)d,support=%(llm_hold_sell_support)d,RR=%(llm_hold_sell_risk_reward)d,"
-        "direction=%(llm_hold_sell_direction)d,volume=%(llm_hold_sell_volume)d,spread=%(llm_hold_sell_spread)d,"
-        "stale=%(llm_hold_sell_stale)d,other=%(llm_hold_sell_other)d); "
-        "после_сигнала(guard_block=%(signal_evidence_blocked)d,signal_block=%(post_llm_signal_blocked)d), "
-        "итог(APPROVE_BUY=%(llm_approve_buy)d,APPROVE_SELL=%(llm_approve_sell)d,"
-        "HOLD_BUY-кандидат=%(llm_hold_buy)d,HOLD_SELL-кандидат=%(llm_hold_sell)d), "
-        "request_error=%(llm_request_error)d (timeout=%(llm_timeout)d); "
-        "contract_error=%(llm_contract_violation)d (retry=%(llm_contract_retry)d,"
-        "recovered=%(llm_contract_retry_recovered)d,failed=%(llm_contract_retry_failed)d); "
+        "до_сигнала(BUY=%(prefilter_pass_buy)d,SELL=%(prefilter_pass_sell)d;доля=%(prefilter_pass_pct).1f%%); "
+        "сигналы(evaluated=%(signal_evaluated)d,eligible=%(signal_eligible)d,HOLD=%(signal_hold)d, "
+        "evidence_blocked=%(signal_evidence_blocked)d,other_blocked=%(signal_blocked)d); "
         "открыто(BUY=%(orders_opened_buy)d,SELL=%(orders_opened_sell)d); "
         "Guard=%(guard_blocked)d (BBO=%(guard_quotes)d, спред=%(guard_spread)d, издержки=%(guard_cost)d, "
         "queue_flow=%(guard_queue_flow)d, M1_pattern=%(guard_m1_pattern)d, ATR=%(guard_atr)d, объём=%(guard_volume)d, "
@@ -684,11 +663,11 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "heartbeat_без_движения_BBO=%(orderbook_heartbeats)d, некорректных_состояний=%(orderbook_invalid)d, "
         "событий_не_по_порядку=%(orderbook_out_of_order)d, ошибок_обработки=%(orderbook_unusable)d; "
         "повторные кандидаты по открытым позициям=%(active_position_skipped)d; "
-        "ATR ожидание до LLM (кандидаты отложены)=%(atr_unready_candidates)d; "
-        "блок ATR после APPROVE=%(atr_history_blocked)d; "
+        "ATR ожидание до оценки сигнала (кандидаты отложены)=%(atr_unready_candidates)d; "
+        "блок ATR после сигнала=%(atr_history_blocked)d; "
         "Spread/ATR execution block=%(execution_spread_atr_blocked)d; "
         "BBO wait=%(bbo_deferred)d, resumed=%(bbo_resumed)d, expired=%(bbo_expired)d, "
-        "superseded=%(bbo_superseded)d, coalesced=%(bbo_coalesced)d, cancelled=%(bbo_cancelled)d, pending_now=%(bbo_pending)d, candidate_expired_pre_LLM=%(candidate_expired)d (after_context=%(candidate_expired_after_context)d); "
+        "superseded=%(bbo_superseded)d, coalesced=%(bbo_coalesced)d, cancelled=%(bbo_cancelled)d, pending_now=%(bbo_pending)d, candidate_expired_pre_signal=%(candidate_expired)d (after_context=%(candidate_expired_after_context)d); "
         "BBO resume: attempts=%(bbo_resume_attempted)d (ORDER_BOOK=%(bbo_resume_from_book)d, QUOTES=%(bbo_resume_from_quotes)d), "
         "expired=%(bbo_resume_expired)d, session_cancel=%(bbo_resume_session_cancelled)d, "
         "funnel_not_ready=%(bbo_resume_funnel_not_ready)d, not_selected=%(bbo_resume_not_selected)d, "
@@ -708,7 +687,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "(reject=%(strategy_shadow_reject)d; hard_blocks: BBO_missing=%(shadow_block_bbo_unavailable)d, "
         "BBO_stale=%(shadow_block_bbo_stale)d, book_unconfirmed=%(shadow_block_order_book_not_confirmed)d, "
         "ATR=%(shadow_block_atr_not_ready)d, spread=%(shadow_block_spread)d, other=%(shadow_block_other)d); "
-        "confidence=%(signal_blocked)d, RiskManager_pre_LLM=%(risk_blocked)d, "
+        "signal_guard_other=%(signal_blocked)d, RiskManager_pre_signal=%(risk_blocked)d, "
         "минимальный_лот_по_риску=%(zero_lot)d, BBO_entry_block=%(execution_bbo_blocked)d, "
         "ордеров_принято/открыто=%(orders_scheduled)d",
         values,
@@ -2546,6 +2525,7 @@ class MarketWorker:
                     signal_reason_code, ",".join(str(item) for item in signal_block_reasons) or "NONE",
                     signal_elapsed_ms, candidate_total_age_ms,
                 )
+                _trade_flow_inc("signal_evaluated")
                 _trade_flow_inc("signal_eligible" if decision in {"BUY", "SELL"} else "signal_hold")
                 signal_reason = (
                     "Детерминированная стратегия не подтвердила сигнал: "
