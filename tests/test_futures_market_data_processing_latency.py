@@ -57,7 +57,7 @@ def test_consumer_processing_time_is_tracked_per_symbol_and_feed():
 
 def test_async_consumer_callback_duration_includes_awaited_work():
     async def on_event(event):
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
 
     manager = FuturesMarketDataManager(FakeBroker(), on_event)
     manager.symbols = ("SIH7@RTSX",)
@@ -84,7 +84,7 @@ def test_async_consumer_callback_duration_includes_awaited_work():
         "consumer_processing_time"
     ]["trades"]
     assert metrics["samples"] == 1
-    assert metrics["last_sec"] >= 0.009
+    assert metrics["last_sec"] >= 0.02
     assert metrics["processed"] == 1
     assert sum(metrics["latency_buckets"].values()) == 1
     bucket_upper_bounds = {
