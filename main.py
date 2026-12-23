@@ -31,8 +31,6 @@ from config import (
 from risk_limits import validate_daily_loss_limit
 
 # --- PILUITUS‑V3 modules ------------------------------------------------
-from ai_engine import AIEngine
-from ai.worker_pool import effective_ai_worker_count
 from db_manager import DBManager
 from finam_client import FinamBrokerClient
 from screener_funnel import HFTMemoryScreener
@@ -47,7 +45,6 @@ from signal_guard import (
 from strategy.candidate_dedup import CandidateDeduplicator, candidate_is_expired
 from strategy.candidate_pipeline import validate_candidate_entry
 from strategy.market_evidence import classify_m1_evidence_state
-from rag_prompt_utils import select_prompt_rules
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
     refresh_candidate_bbo_metrics,
@@ -55,6 +52,7 @@ from candidate_recovery import (
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_engine import evaluate_stock_signal
+from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
     BBOReplayRecorder,
@@ -132,7 +130,6 @@ from monitoring.terminal_status import terminal_status, update_numpy_impulse_sta
 #  1️⃣  GLOBAL OBJECTS & PRIORITIZED CONTOUR
 # --------------------------------------------------------------
 db_manager = DBManager()
-ai_engine = AIEngine()
 broker = FinamBrokerClient(token=FINAM_TOKEN, is_demo=Settings.FINAM_DEMO)
 screener = HFTMemoryScreener(window_size=30)
 execution_engine = BaseExecutionEngine(
@@ -2042,12 +2039,11 @@ async def process_market_event(event: Any):
     except Exception as e:
         logger.error("💥 Ошибка в обработчике тиков: %s", e, exc_info=True)
 # --------------------------------------------------------------
-#  5️⃣  MARKET WORKER С ПРИОРИТЕТНЫМ ПЕРЕХВАТОМ И КОНТУРОМ RAG
+#  5️⃣  MARKET WORKER С ДЕТЕРМИНИРОВАННЫМ КОНТУРОМ СИГНАЛОВ
 # --------------------------------------------------------------
 class MarketWorker:
-    def __init__(self, db: DBManager, ai: AIEngine, broker_client):
+    def __init__(self, db: DBManager, broker_client):
         self.db = db
-        self.ai = ai
         self.broker = broker_client
         self.client_id = CLIENT_ID
         self._last_risk_block_verdict_at = 0.0
@@ -2670,12 +2666,6 @@ class MarketWorker:
                     else "PASS" if decision in {"BUY", "SELL"}
                     else "NOT_APPLICABLE"
                 )
-                signal_reason = (
-                    f"Ошибка запроса к vLLM ({request_error_type}); вход запрещён."
-                    if request_error else
-                    "LLM нарушила контракт APPROVE/HOLD; вход запрещён."
-                    if model_contract_violation else ""
-                )
                 if decision in {"BUY", "SELL"} and not valid_evidence:
                     requested_decision = decision
                     signal_reason = block_reason or "Измеряемые условия входа не пройдены."
@@ -2804,20 +2794,10 @@ class MarketWorker:
                     local_evidence_diagnostic = block_reason
                 elif candidate_direction not in {"BUY", "SELL"}:
                     local_evidence_diagnostic = "NO_DIRECTIONAL_CANDIDATE"
-                elif request_error:
-                    local_evidence_diagnostic = f"LLM_REQUEST_ERROR:{request_error_type}"
-                elif model_contract_violation:
-                    local_evidence_diagnostic = "LLM_CONTRACT_VIOLATION"
-                elif model_decision == "HOLD":
-                    local_evidence_diagnostic = f"MODEL_HOLD:{model_reason_code}"
-                elif not confidence_valid:
-                    local_evidence_diagnostic = "CONFIDENCE_INVALID"
-                elif decision == "HOLD" and confidence < 75.0:
-                    local_evidence_diagnostic = f"CONFIDENCE_BELOW_THRESHOLD:{confidence:.1f}"
                 elif decision == "HOLD":
-                    local_evidence_diagnostic = "POST_LLM_GUARD_BLOCK"
+                    local_evidence_diagnostic = f"SIGNAL_BLOCKED:{signal_reason_code}"
                 else:
-                    local_evidence_diagnostic = "PRE_LLM_VALIDATED"
+                    local_evidence_diagnostic = "DETERMINISTIC_SIGNAL_VALIDATED"
                 logger.info(
                     "[LLM DECISION] %s candidate=%s candidate_id=%s verdict_id=%s model=%s final=%s "
                     "model_confidence=%s final_confidence=%s confidence_valid=%s "
@@ -2961,19 +2941,15 @@ class MarketWorker:
                     else signal_reason or local_evidence_diagnostic or model_reason_code
                 )
                 session_reason = " ".join(str(session_reason).replace("\r", " ").replace("\n", " ").split())[:180]
-                latency_text = (
-                    f"{latency_val:.2f}s"
-                    if math.isfinite(latency_val) and latency_val >= 0.0 else "n/a"
-                )
                 _spawn_tracked_operation(
                     log_trading_event_to_file(
                         ticker=ticker,
                         price=price,
                         decision=(
-                            f"ВЕРДИКТ ИИ: {decision} (кандидат={candidate_decision}, "
+                            f"СИГНАЛ СТРАТЕГИИ: {decision} (кандидат={candidate_decision}, "
                             f"исполнение={execution_status}; причина={session_reason}; "
-                            f"model_reason={model_reason_code}; guard={local_evidence_diagnostic}; "
-                            f"vLLM={latency_text})"
+                            f"signal_reason={signal_reason_code}; guard={local_evidence_diagnostic}; "
+                            f"evaluation_ms={signal_elapsed_ms:.2f})"
                         ),
                         confidence=round(candidate_confidence, 1) if candidate_confidence is not None else 0.0,
                         tactic=tactic_text,
@@ -3465,13 +3441,6 @@ async def lifespan(app: FastAPI):
             exc_info=True,
         )
 
-    # В v17 функция существовала, но не вызывалась при запуске: JSON мог не попасть в Redis.
-    try:
-        from knowledge_parser import TechnicalKnowledgeParser
-        await TechnicalKnowledgeParser.warm_up_rag_cache(db_manager)
-    except Exception as rag_start_err:
-        logger.error("⚠️ Не удалось загрузить базу ai_market_knowledge.json в RAG: %s", rag_start_err, exc_info=True)
-
     try:
         # Normal PAPER startup archives prior-session positions during reset.
         # This is a defensive fail-closed check for residual records if reset was
@@ -3492,17 +3461,16 @@ async def lifespan(app: FastAPI):
     except Exception as redis_restore_err:
         logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
 
-    worker_count = effective_ai_worker_count(
-        os.getenv("PILUITUS_AI_WORKERS", "3"),
-        getattr(Settings, "VLLM_MAX_CONCURRENCY", 4),
+    worker_count = effective_market_worker_count(
+        os.getenv("PILUITUS_MARKET_WORKERS", "3")
     )
     logger.info(
-        "[AI WORKER POOL] workers=%d vllm_max_concurrency=%s queue_maxsize=%d; "
-        "per-ticker deduplication and serialized PAPER execution remain active.",
-        worker_count, getattr(Settings, "VLLM_MAX_CONCURRENCY", 4), anomaly_queue.maxsize,
+        "[MARKET WORKER POOL] workers=%d queue_maxsize=%d; "
+        "deterministic signal evaluation and serialized PAPER execution active.",
+        worker_count, anomaly_queue.maxsize,
     )
 
-    worker = MarketWorker(db=db_manager, ai=ai_engine, broker_client=broker)
+    worker = MarketWorker(db=db_manager, broker_client=broker)
 
     async def _run_worker_safely(worker_id: int):
         try:
@@ -3584,14 +3552,10 @@ async def lifespan(app: FastAPI):
             logger.error("[PAPER BBO REPLAY] shutdown drain failed: %s", replay_close_err, exc_info=True)
 
         _trade_flow_maybe_log(force=True)
-        try:
-            await ai_engine.close()
-        except Exception as close_err:
-            logger.warning("Ошибка закрытия AIEngine: %s", close_err, exc_info=True)
-        logger.info("🛑 Фоновые задачи остановлены; AIEngine закрыт.")
+        logger.info("🛑 Фоновые задачи остановлены; торговый контур остановлен.")
 
 
-app = FastAPI(title="PILUITUS v35.2 — AI Trading Core", lifespan=lifespan)
+app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)
 
 # 🔥 HTTP-ЭНДПОИНТ ДЛЯ ПЕРЕХВАТА ИНТЕРАКТИВНЫХ КОМАНД С ВЫСШИМ ПРИОРИТЕТОМ (Priority 0)
 @app.post("/api/v1/control/close_all")
