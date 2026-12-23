@@ -721,7 +721,10 @@ class FuturesMarketDataManager:
         self, symbol: str, feed_key: str, lag_sec: float
     ) -> None:
         """Track bounded per-symbol/per-feed local queue residence time."""
-        if not symbol or feed_key not in {"order_book", "trades"}:
+        if (
+            not symbol or feed_key not in {"order_book", "trades"}
+            or not isfinite(lag_sec) or lag_sec < 0
+        ):
             return
         feeds = self._consumer_queue_lag.setdefault(symbol, {})
         diagnostics = feeds.setdefault(feed_key, {})
@@ -736,6 +739,31 @@ class FuturesMarketDataManager:
         diagnostics["min_sec"] = round(
             lag_sec if previous_min is None else min(float(previous_min), lag_sec), 3
         )
+        bucket_names = (
+            "le_1ms", "le_5ms", "le_10ms", "le_50ms", "le_100ms", "le_500ms", "gt_500ms"
+        )
+        bucket_limits = (0.001, 0.005, 0.01, 0.05, 0.1, 0.5)
+        buckets = diagnostics.setdefault(
+            "latency_buckets", {name: 0 for name in bucket_names}
+        )
+        bucket_index = next(
+            (index for index, limit in enumerate(bucket_limits) if lag_sec <= limit),
+            len(bucket_names) - 1,
+        )
+        buckets[bucket_names[bucket_index]] = int(
+            buckets.get(bucket_names[bucket_index], 0)
+        ) + 1
+        p95_target = max(1, int(samples * 0.95 + 0.999999))
+        cumulative = 0
+        p95_bucket = bucket_names[-1]
+        for name in bucket_names:
+            cumulative += int(buckets.get(name, 0))
+            if cumulative >= p95_target:
+                p95_bucket = name
+                break
+        p95_upper_bounds = (0.001, 0.005, 0.01, 0.05, 0.1, 0.5, None)
+        diagnostics["p95_bucket"] = p95_bucket
+        diagnostics["p95_upper_bound_sec"] = p95_upper_bounds[bucket_names.index(p95_bucket)]
 
     def _record_consumer_processing_time(
         self, symbol: str, feed_key: str, duration_sec: float, outcome: str

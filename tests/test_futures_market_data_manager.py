@@ -406,14 +406,28 @@ def test_consumer_queue_lag_is_bounded_and_scoped_by_symbol_and_feed():
     health = manager.status()["symbol_health"]
     si = health["SIH7@RTSX"]["consumer_queue_lag"]
     cr = health["CRH7@RTSX"]["consumer_queue_lag"]
-    assert si["trades"] == {
-        "samples": 2, "last_sec": 2.5, "max_sec": 2.5, "min_sec": 0.125,
+    assert si["trades"]["samples"] == 2
+    assert si["trades"]["last_sec"] == 2.5
+    assert si["trades"]["max_sec"] == 2.5
+    assert si["trades"]["min_sec"] == 0.125
+    assert si["trades"]["latency_buckets"] == {
+        "le_1ms": 0, "le_5ms": 0, "le_10ms": 0, "le_50ms": 0,
+        "le_100ms": 0, "le_500ms": 1, "gt_500ms": 1,
     }
+    assert si["trades"]["p95_bucket"] == "gt_500ms"
+    assert si["trades"]["p95_upper_bound_sec"] is None
     assert si["order_book"]["samples"] == 1
     assert si["order_book"]["last_sec"] == 0.04
     assert cr["trades"]["samples"] == 1
     assert cr["trades"]["last_sec"] == 0.8
     assert "order_book" not in cr
+
+
+def test_consumer_queue_lag_ignores_invalid_samples():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    for value in (-0.1, float("nan"), float("inf")):
+        manager._record_consumer_queue_lag("SIH7@RTSX", "trades", value)
+    assert "SIH7@RTSX" not in manager._consumer_queue_lag
 
 
 def test_symbol_health_exposes_order_book_recovery_without_relaxing_readiness():
