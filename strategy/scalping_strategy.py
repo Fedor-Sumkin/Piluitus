@@ -434,6 +434,7 @@ def evaluate_scalping_candidate(
         "LOW_LIQUIDITY": "BLOCKED_LOW_LIQUIDITY",
         "HIGH_VOLATILITY": "HIGH_VOLATILITY_CONFIRMED_IMPULSE",
     }.get(market_regime, "UNAVAILABLE")
+    # Keep model-v3 arithmetic in a pure, independently tested scoring contract.
     strategy_score, economic_edge_component = calculate_strategy_score(
         matching_pattern=matching_pattern,
         volume_impulse_confirmed=volume_impulse_confirmed,
