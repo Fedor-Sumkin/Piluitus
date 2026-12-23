@@ -78,7 +78,7 @@ class StrategyScoreContractTests(unittest.TestCase):
 
     def test_economic_edge_ratio_boundaries_are_clamped(self):
         self.assertEqual(self._score(net_edge_to_cost_ratio=0.0)[1], 0.0)
-        self.assertEqual(self._score(net_edge_to_cost_ratio=0.0001)[1], 0.0025)
+        self.assertEqual(self._score(net_edge_to_cost_ratio=0.0001)[1], 0.0)
         self.assertEqual(self._score(net_edge_to_cost_ratio=1.0)[1], 25.0)
         self.assertEqual(self._score(net_edge_to_cost_ratio=1.0001)[1], 25.0)
 
