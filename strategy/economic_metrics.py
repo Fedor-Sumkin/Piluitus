@@ -11,11 +11,13 @@ from typing import Any
 
 
 def _finite_metric(metrics: Mapping[str, Any], key: str, default: float = math.nan) -> float:
-    try:
-        value = float(metrics.get(key, default))
-    except (TypeError, ValueError, OverflowError):
+    if key not in metrics:
         return default
-    return value if math.isfinite(value) else default
+    try:
+        value = float(metrics[key])
+    except (TypeError, ValueError, OverflowError):
+        return math.nan
+    return value if math.isfinite(value) else math.nan
 
 
 def calculate_economic_metrics(metrics: Mapping[str, Any]) -> dict[str, float | bool]:
