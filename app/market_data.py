@@ -137,6 +137,7 @@ class FuturesMarketDataManager:
         self._symbol_processed_counts: dict[str, dict[str, int]] = {}
         self._provider_timestamp_diagnostics: dict[str, dict[str, Any]] = {}
         self._consumer_queue_lag: dict[str, dict[str, dict[str, Any]]] = {}
+        self._consumer_processing_time: dict[str, dict[str, dict[str, Any]]] = {}
         self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -736,6 +737,28 @@ class FuturesMarketDataManager:
             lag_sec if previous_min is None else min(float(previous_min), lag_sec), 3
         )
 
+    def _record_consumer_processing_time(
+        self, symbol: str, feed_key: str, duration_sec: float
+    ) -> None:
+        """Track bounded per-symbol/per-feed callback processing duration."""
+        if not symbol or feed_key not in {"order_book", "trades"}:
+            return
+        if not isfinite(duration_sec) or duration_sec < 0:
+            return
+        feeds = self._consumer_processing_time.setdefault(symbol, {})
+        diagnostics = feeds.setdefault(feed_key, {})
+        samples = int(diagnostics.get("samples", 0)) + 1
+        previous_max = diagnostics.get("max_sec")
+        previous_min = diagnostics.get("min_sec")
+        diagnostics["samples"] = samples
+        diagnostics["last_sec"] = round(duration_sec, 3)
+        diagnostics["max_sec"] = round(
+            duration_sec if previous_max is None else max(float(previous_max), duration_sec), 3
+        )
+        diagnostics["min_sec"] = round(
+            duration_sec if previous_min is None else min(float(previous_min), duration_sec), 3
+        )
+
     def _record_provider_timestamp_lag(self, event: dict[str, Any], age_sec: float) -> None:
         """Keep bounded O(1) per-symbol lag extrema and latest observation."""
         symbol = self._event_symbol(event)
@@ -883,9 +906,15 @@ class FuturesMarketDataManager:
                             self._counts[f"stale_{feed_key}_dropped"] += 1
                         continue
                     self._last_processed_lag_sec = age
-                    result = self.on_event(event)
-                    if inspect.isawaitable(result):
-                        result = await result
+                    processing_started = time.monotonic()
+                    try:
+                        result = self.on_event(event)
+                        if inspect.isawaitable(result):
+                            result = await result
+                    finally:
+                        self._record_consumer_processing_time(
+                            symbol, feed_key, time.monotonic() - processing_started
+                        )
                     if result is False:
                         self._counts["rejected"] += 1
                         if feed_key:
@@ -1093,6 +1122,10 @@ class FuturesMarketDataManager:
                 "consumer_queue_lag": {
                     feed: dict(values)
                     for feed, values in self._consumer_queue_lag.get(symbol, {}).items()
+                },
+                "consumer_processing_time": {
+                    feed: dict(values)
+                    for feed, values in self._consumer_processing_time.get(symbol, {}).items()
                 },
                 "ready_for_paper": not reasons,
                 "readiness_reasons": reasons,
