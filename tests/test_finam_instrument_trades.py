@@ -24,6 +24,8 @@ class FinamInstrumentTradesTests(unittest.TestCase):
         self.assertEqual(trades[0]["price"], 100.25)
         self.assertEqual(trades[0]["size"], 17.0)
         self.assertEqual(trades[0]["side"], "SIDE_BUY")
+        self.assertEqual(trades[0]["timestamp_source"], "TRADE_TIMESTAMP")
+        self.assertEqual(trades[0]["timestamp"], "2026-11-10T12:00:00Z")
         self.assertEqual(trades[0]["received_monotonic"], 123.0)
 
     def test_supports_finams_camel_case_trade_payload(self):
@@ -40,6 +42,30 @@ class FinamInstrumentTradesTests(unittest.TestCase):
         self.assertEqual(trades[0]["price"], 101.5)
         self.assertEqual(trades[0]["size"], 8.0)
         self.assertEqual(trades[0]["side"], "SIDE_SELL")
+
+    def test_timestamp_provenance_distinguishes_trade_and_envelope_fallbacks(self):
+        trade_timestamp = FinamBrokerClient._extract_instrument_trades({
+            "type": "DATA",
+            "subscription_type": "INSTRUMENT_TRADES",
+            "timestamp": "2026-12-23T08:00:00Z",
+            "payload": {"symbol": "SIH7@RTSX", "trades": [{
+                "tradeId": "trade-ts", "price": "100", "size": "1",
+                "tradeTimestamp": "2026-12-23T07:59:59Z",
+            }]},
+        })[0]
+        self.assertEqual(trade_timestamp["timestamp"], "2026-12-23T07:59:59Z")
+        self.assertEqual(trade_timestamp["timestamp_source"], "TRADE_TIMESTAMP_CAMEL")
+
+        envelope_fallback = FinamBrokerClient._extract_instrument_trades({
+            "type": "DATA",
+            "subscription_type": "INSTRUMENT_TRADES",
+            "timestamp": "2026-12-23T08:00:00Z",
+            "payload": {"symbol": "SIH7@RTSX", "trades": [{
+                "tradeId": "envelope-ts", "price": "100", "size": "1",
+            }]},
+        })[0]
+        self.assertEqual(envelope_fallback["timestamp"], "2026-12-23T08:00:00Z")
+        self.assertEqual(envelope_fallback["timestamp_source"], "ENVELOPE_TIMESTAMP")
 
     def test_does_not_infer_mic_when_trade_symbol_is_unqualified(self):
         envelope = {
