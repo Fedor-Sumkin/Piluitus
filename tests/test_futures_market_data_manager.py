@@ -1654,6 +1654,12 @@ def test_notify_disconnect_resets_per_symbol_accepted_counts_for_new_connection(
     manager._symbol_processed_counts = {
         symbol: {"order_book": 12, "trades": 7}
     }
+    manager._consumer_queue_lag = {
+        symbol: {"trades": {"samples": 12, "throughput_events_per_sec": 4.0}}
+    }
+    manager._consumer_processing_time = {
+        symbol: {"trades": {"samples": 9, "throughput_events_per_sec": 3.0}}
+    }
 
     async def scenario():
         await manager._notify_disconnect()
@@ -1663,6 +1669,46 @@ def test_notify_disconnect_resets_per_symbol_accepted_counts_for_new_connection(
         assert health["counts"]["processed_trades"] == 0
         assert health["order_book"]["age_sec"] is None
         assert health["trades"]["age_sec"] is None
+        assert health["consumer_queue_lag"] == {}
+        assert health["consumer_processing_time"] == {}
+
+    asyncio.run(scenario())
+
+
+def test_old_async_callback_cannot_repopulate_consumer_metrics_after_reconnect():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def on_event(event):
+        entered.set()
+        await release.wait()
+
+    manager = FuturesMarketDataManager(FakeBroker(), on_event)
+    manager.symbols = ( "SIH7@RTSX", )
+
+    async def scenario():
+        consumer = asyncio.create_task(manager._consume())
+        try:
+            await manager._enqueue({
+                "event_type": "INSTRUMENT_TRADE",
+                "symbol": "SIH7@RTSX",
+                "received_monotonic": time.monotonic(),
+            }, replaceable=False)
+            await asyncio.wait_for(entered.wait(), timeout=1.0)
+            await manager._notify_disconnect()
+            release.set()
+            await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+            health = manager.status()["symbol_health"]["SIH7@RTSX"]
+            assert health["consumer_queue_lag"] == {}
+            assert health["consumer_processing_time"] == {}
+        finally:
+            release.set()
+            manager._stop.set()
+            consumer.cancel()
+            try:
+                await consumer
+            except asyncio.CancelledError:
+                pass
 
     asyncio.run(scenario())
 

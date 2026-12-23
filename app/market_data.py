@@ -448,6 +448,10 @@ class FuturesMarketDataManager:
                 if counts is not None:
                     counts["order_book"] = 0
                     counts["trades"] = 0
+            # Consumer latency/throughput windows are connection-scoped. Clear
+            # them on reconnect so downtime is not included in observed rates.
+            self._consumer_queue_lag = {}
+            self._consumer_processing_time = {}
         # Notify the runtime once per successfully established WS session.
         # The exception path and task-finally path can both reach this method;
         # repeated cleanup must not disarm PAPER or reset research twice.
@@ -999,10 +1003,14 @@ class FuturesMarketDataManager:
                         processing_outcome = "ERROR"
                         raise
                     finally:
-                        self._record_consumer_processing_time(
-                            symbol, feed_key, time.monotonic() - processing_started,
-                            processing_outcome,
-                        )
+                        # The callback may have awaited across a disconnect.
+                        # Do not let an old-generation completion repopulate the
+                        # freshly reset connection-scoped diagnostic window.
+                        if generation == self._stream_generation:
+                            self._record_consumer_processing_time(
+                                symbol, feed_key, time.monotonic() - processing_started,
+                                processing_outcome,
+                            )
                     if result is False:
                         self._counts["rejected"] += 1
                         if feed_key:
