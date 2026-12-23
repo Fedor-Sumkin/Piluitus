@@ -462,5 +462,76 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertTrue(result["strategy_queue_opposes"])
         self.assertIn("trend_queue_opposes_candidate", result["strategy_hard_blocks"])
 
+    def test_end_to_end_signal_qualification_pipeline_fails_closed_at_each_stage(self) -> None:
+        baseline = strong_buy_metrics()
+        baseline.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+            "entry_net_reward_to_risk": 1.50,
+            "entry_min_net_reward_to_risk": 1.0,
+        })
+
+        qualified = evaluate_scalping_candidate("BUY", baseline)
+        self.assertEqual(qualified["market_regime"], "TREND")
+        self.assertEqual(qualified["strategy_score"], 100.0)
+        self.assertEqual(qualified["strategy_score_min"], 80.0)
+        self.assertTrue(qualified["strategy_eligible"])
+        self.assertEqual(qualified["mode"], "SHADOW_ONLY")
+        self.assertNotIn("execution_authorized", qualified)
+
+        failure_cases = (
+            ("market_data", {"bid_quote_age_sec": 8.0}, "bbo_stale"),
+            (
+                "m1_pattern",
+                {"_bar_pattern_signal_at_monotonic": time.monotonic() - 30.0},
+                "fresh_matching_m1_pattern_required",
+            ),
+            ("trade_flow", {"trade_data_ready": 0.0}, "trade_flow_unavailable_or_stale"),
+            (
+                "queue_flow",
+                {"trade_flow_imbalance_30s": -0.30},
+                "queue_trade_flow_conflict",
+            ),
+            (
+                "spread_atr",
+                {"spread_pct": 0.15, "bar_atr_pct": 0.20},
+                "spread_to_atr_above_limit",
+            ),
+            (
+                "regime",
+                {"trade_count_60s": 2.0, "trade_history_coverage_sec": 120.0},
+                "regime_low_liquidity",
+            ),
+            (
+                "economics",
+                {"entry_target_move_pct": 0.05},
+                "planned_move_does_not_cover_full_round_trip_cost",
+            ),
+            (
+                "score_floor",
+                {"entry_target_move_pct": 0.058, "entry_net_reward_to_risk": 1.0},
+                None,
+            ),
+        )
+
+        for stage, updates, expected_block in failure_cases:
+            with self.subTest(stage=stage):
+                metrics = dict(baseline)
+                metrics.update(updates)
+                result = evaluate_scalping_candidate("BUY", metrics)
+                self.assertFalse(result["strategy_eligible"], result)
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+                if expected_block is not None:
+                    self.assertIn(expected_block, result["strategy_hard_blocks"])
+                else:
+                    self.assertEqual(result["strategy_score"], 79.0)
+                    self.assertEqual(result["strategy_score_min"], 80.0)
+                    self.assertEqual(result["strategy_hard_blocks"], [])
+
 if __name__ == "__main__":
     unittest.main()
