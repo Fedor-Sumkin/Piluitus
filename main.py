@@ -44,6 +44,7 @@ from signal_guard import (
 from strategy.candidate_runtime import CandidateRuntime
 from strategy.candidate_pipeline import validate_candidate_entry
 from strategy.market_evidence import classify_m1_evidence_state
+from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
     refresh_candidate_bbo_metrics,
@@ -893,21 +894,15 @@ def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -
 
 
 def _paper_queue_flow_conflict_reason(direction: str, metrics: dict[str, Any]) -> str:
-    """Block only fresh, persistent queue/flow contradictions in PAPER mode."""
-    if not bool(Settings.PAPER_TRADING):
-        return ""
+    """Apply the isolated PAPER queue/flow policy to current market evidence."""
     enabled = str(os.getenv("PILUITUS_PAPER_QUEUE_FLOW_CONFLICT_GUARD", "1")).strip().lower()
-    if enabled in {"0", "false", "no", "off", "disabled"}:
-        return ""
-    if not has_queue_trade_flow_conflict(direction, metrics):
-        return ""
-    queue = finite_float(metrics.get("queue_imbalance_5s"))
-    flow = finite_float(metrics.get("trade_flow_imbalance_30s"))
-    return (
-        "Устойчивый дисбаланс очереди 5s противоречит агрессивному потоку сделок 30s "
-        f"(queue={queue:+.3f}, flow={flow:+.3f}); PAPER-вход заблокирован."
-        if queue is not None and flow is not None
-        else "Устойчивый дисбаланс очереди противоречит потоку сделок; PAPER-вход заблокирован."
+    guard_enabled = enabled not in {"0", "false", "no", "off", "disabled"}
+    return build_paper_queue_flow_conflict_reason(
+        paper_mode=bool(Settings.PAPER_TRADING),
+        guard_enabled=guard_enabled,
+        conflict_detected=has_queue_trade_flow_conflict(direction, metrics),
+        queue_imbalance=metrics.get("queue_imbalance_5s"),
+        trade_flow_imbalance=metrics.get("trade_flow_imbalance_30s"),
     )
 
 
