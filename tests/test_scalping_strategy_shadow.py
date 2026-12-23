@@ -188,6 +188,55 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         result = evaluate_scalping_candidate("BUY", metrics)
         self.assertFalse(result["eligible"])
         self.assertIn("queue_trade_flow_conflict", result["hard_blocks"])
+        self.assertFalse(result["strategy_eligible"])
+        self.assertIn("queue_trade_flow_conflict", result["strategy_hard_blocks"])
+        self.assertEqual(result["mode"], "SHADOW_ONLY")
+        self.assertNotIn("execution_authorized", result)
+
+    def test_zero_economic_edge_cannot_qualify_shadow_strategy(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.05,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertTrue(result["economic_edge_available"])
+        self.assertEqual(result["expected_net_edge_pct"], 0.0)
+        self.assertEqual(result["economic_edge_component"], 0.0)
+        self.assertEqual(result["strategy_score"], 75.0)
+        self.assertFalse(result["strategy_eligible"])
+        self.assertIn(
+            "planned_move_does_not_cover_full_round_trip_cost",
+            result["strategy_hard_blocks"],
+        )
+        self.assertEqual(result["mode"], "SHADOW_ONLY")
+        self.assertNotIn("execution_authorized", result)
+
+    def test_insufficient_volume_baseline_blocks_trend_shadow_qualification(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 3.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+        })
+        result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["market_regime"], "TREND")
+        self.assertFalse(result["volume_impulse_confirmed"])
+        self.assertEqual(result["volume_confirmation_mode"], "UNCONFIRMED")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertIn(
+            "trend_needs_m1_volume_and_strong_flow_confirmation",
+            result["strategy_hard_blocks"],
+        )
+        self.assertEqual(result["mode"], "SHADOW_ONLY")
+        self.assertNotIn("execution_authorized", result)
 
     def test_fresh_queue_flow_conflict_is_directional_for_paper_guard(self):
         # Queue supports BUY while aggressive selling opposes BUY.
