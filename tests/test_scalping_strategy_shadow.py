@@ -145,6 +145,29 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         self.assertFalse(result["eligible"])
         self.assertIn("spread_atr_unavailable", result["hard_blocks"])
 
+    def test_spread_atr_scoring_and_configuration_boundaries_are_integrated(self) -> None:
+        for ratio, expected_component in (
+            (0.10, 15.0), (0.20, 12.0), (0.35, 8.0), (0.50, 4.0), (0.501, 0.0),
+        ):
+            with self.subTest(ratio=ratio):
+                metrics = strong_buy_metrics()
+                metrics["spread_pct"] = ratio * metrics["bar_atr_pct"]
+                with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "2.0"}):
+                    result = evaluate_scalping_candidate("BUY", metrics)
+                self.assertEqual(result["components"]["spread_vs_atr"], expected_component)
+                self.assertAlmostEqual(result["spread_atr_ratio"], ratio, places=4)
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
+    def test_invalid_spread_atr_configuration_preserves_default_limit(self) -> None:
+        metrics = strong_buy_metrics()
+        metrics["bar_atr_pct"] = 0.01
+        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "invalid"}):
+            result = evaluate_scalping_candidate("BUY", metrics)
+        self.assertEqual(result["spread_atr_limit"], 0.5)
+        self.assertIn("spread_to_atr_above_limit", result["hard_blocks"])
+        self.assertFalse(result["strategy_eligible"])
+
     def test_crossed_or_missing_bbo_prices_are_a_shadow_hard_block(self) -> None:
         metrics = strong_buy_metrics()
         metrics["ask"] = 99.9

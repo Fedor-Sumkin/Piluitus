@@ -22,6 +22,7 @@ from strategy.queue_flow_qualification import (
     has_queue_trade_flow_conflict,
 )
 from strategy.regime_qualification import qualify_regime_candidate
+from strategy.spread_atr_qualification import evaluate_spread_atr
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
 
@@ -147,41 +148,16 @@ def evaluate_scalping_candidate(
     else:
         reasons.append("trade_size_impulse_weak")
 
-    atr_pct = _number(metrics, "bar_atr_pct", math.nan)
-    spread_pct = _number(metrics, "spread_pct", math.nan)
-    if (
-        not math.isfinite(atr_pct) or atr_pct <= 0.0
-        or not math.isfinite(spread_pct) or spread_pct < 0.0
-    ):
-        spread_atr_ratio = math.inf
-        hard_blocks.append("spread_atr_unavailable")
-    else:
-        spread_atr_ratio = spread_pct / atr_pct
-
-    try:
-        max_spread_atr_ratio = float(os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"))
-    except (TypeError, ValueError, OverflowError):
-        max_spread_atr_ratio = 0.50
-    if not math.isfinite(max_spread_atr_ratio) or max_spread_atr_ratio <= 0.0:
-        max_spread_atr_ratio = 0.50
-    max_spread_atr_ratio = min(2.0, max(0.05, max_spread_atr_ratio))
-    if math.isfinite(spread_atr_ratio) and spread_atr_ratio > max_spread_atr_ratio:
-        hard_blocks.append("spread_to_atr_above_limit")
-
-    if spread_atr_ratio <= 0.10:
-        components["spread_vs_atr"] = 15.0
-    elif spread_atr_ratio <= 0.20:
-        components["spread_vs_atr"] = 12.0
-    elif spread_atr_ratio <= 0.35:
-        components["spread_vs_atr"] = 8.0
-    elif spread_atr_ratio <= 0.50:
-        components["spread_vs_atr"] = 4.0
-    else:
-        components["spread_vs_atr"] = 0.0
-    if math.isfinite(spread_atr_ratio):
-        reasons.append("spread_to_atr_ratio=%.3f" % spread_atr_ratio)
-    else:
-        reasons.append("spread_to_atr_ratio_unavailable")
+    spread_atr = evaluate_spread_atr(
+        spread_pct=_number(metrics, "spread_pct", math.nan),
+        atr_pct=_number(metrics, "bar_atr_pct", math.nan),
+        configured_max_ratio=os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
+    )
+    spread_atr_ratio = spread_atr["ratio"]
+    max_spread_atr_ratio = spread_atr["max_ratio"]
+    components["spread_vs_atr"] = spread_atr["component"]
+    hard_blocks.extend(spread_atr["hard_blocks"])
+    reasons.extend(spread_atr["reasons"])
 
     max_quote_age = max(bid_age, ask_age)
     if math.isfinite(max_quote_age) and max_quote_age <= max_age * 0.5:
