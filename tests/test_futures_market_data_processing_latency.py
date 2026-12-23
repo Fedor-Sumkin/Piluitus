@@ -155,5 +155,5 @@ def test_consumer_processing_reports_observed_throughput(monkeypatch):
     ]["trades"]
     assert metrics["samples"] == 3
     assert metrics["observed_elapsed_sec"] == 5.0
-    assert metrics["throughput_events_per_sec"] == 0.4
+    assert metrics["throughput_events_per_sec"] == 0.6
     assert not any(key.startswith("_") for key in metrics)

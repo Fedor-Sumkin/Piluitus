@@ -750,12 +750,6 @@ class FuturesMarketDataManager:
         now = time.monotonic()
         first_sample = diagnostics.setdefault("_first_sample_monotonic", now)
         diagnostics["_last_sample_monotonic"] = now
-        elapsed = max(0.0, now - float(first_sample))
-        diagnostics["observed_elapsed_sec"] = round(elapsed, 3)
-        diagnostics["throughput_events_per_sec"] = (
-            round(max(0, int(diagnostics.get("samples", 0))) / elapsed, 3)
-            if elapsed > 0 else None
-        )
         # Initialize the outcome schema only for callback-processing metrics.
         for outcome_name in ("processed", "rejected", "error", "cancelled"):
             diagnostics.setdefault(outcome_name, 0)
@@ -763,6 +757,11 @@ class FuturesMarketDataManager:
         previous_max = diagnostics.get("max_sec")
         previous_min = diagnostics.get("min_sec")
         diagnostics["samples"] = samples
+        elapsed = max(0.0, now - float(first_sample))
+        diagnostics["observed_elapsed_sec"] = round(elapsed, 3)
+        diagnostics["throughput_events_per_sec"] = (
+            round(samples / elapsed, 3) if elapsed > 0 else None
+        )
         diagnostics["last_sec"] = round(duration_sec, 3)
         diagnostics["max_sec"] = round(
             duration_sec if previous_max is None else max(float(previous_max), duration_sec), 3
