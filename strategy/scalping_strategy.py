@@ -14,6 +14,7 @@ from typing import Any
 
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
+from strategy.regime_qualification import qualify_regime_candidate
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
 
@@ -397,43 +398,24 @@ def evaluate_scalping_candidate(
         expected_net_edge / minimum_favorable_move
         if economic_edge_available and minimum_favorable_move > 0.0 else math.nan
     )
-    regime_blocks: list[str] = []
-    if market_regime == "LOW_LIQUIDITY":
-        regime_blocks.append("regime_low_liquidity")
-    elif market_regime == "HIGH_VOLATILITY":
-        expected_directional_regime = "TREND_UP" if side == "BUY" else "TREND_DOWN"
-        if directional_regime != expected_directional_regime:
-            regime_blocks.append("high_volatility_direction_not_aligned")
-        if not matching_pattern or not volume_impulse_confirmed or not flow_support or signed_flow < 0.20:
-            regime_blocks.append("high_volatility_needs_m1_volume_and_strong_flow")
-    elif market_regime == "TREND":
-        if directional_regime != ("TREND_UP" if side == "BUY" else "TREND_DOWN"):
-            regime_blocks.append("trend_direction_not_aligned")
-        if not m1_direction_confirmed or not volume_impulse_confirmed or not flow_support:
-            regime_blocks.append("trend_needs_m1_volume_and_strong_flow_confirmation")
-        if queue_opposes:
-            regime_blocks.append("trend_queue_opposes_candidate")
-    elif market_regime == "RANGE_OR_MIXED":
-        if not matching_pattern or not queue_support or not flow_support:
-            regime_blocks.append("range_needs_fresh_breakout_queue_and_flow")
-        if not math.isfinite(signed_momentum) or signed_momentum <= 0.0:
-            regime_blocks.append("range_breakout_momentum_not_confirmed")
-    else:
-        regime_blocks.append("market_regime_unavailable")
-    if not economic_edge_available or not math.isfinite(economic_coverage):
-        regime_blocks.append("planned_move_vs_full_cost_or_net_rr_unavailable")
-    else:
-        if expected_net_edge <= 0.0:
-            regime_blocks.append("planned_move_does_not_cover_full_round_trip_cost")
-        if net_reward_to_risk < minimum_net_reward_to_risk:
-            regime_blocks.append("net_reward_to_risk_below_minimum")
+    regime_blocks, strategy_variant = qualify_regime_candidate(
+        side=side,
+        market_regime=market_regime,
+        directional_regime=directional_regime,
+        matching_pattern=matching_pattern,
+        volume_impulse_confirmed=volume_impulse_confirmed,
+        flow_support=flow_support,
+        queue_support=queue_support,
+        queue_opposes=queue_opposes,
+        signed_flow=signed_flow,
+        signed_momentum=signed_momentum,
+        economic_edge_available=economic_edge_available,
+        economic_coverage=economic_coverage,
+        expected_net_edge=expected_net_edge,
+        net_reward_to_risk=net_reward_to_risk,
+        minimum_net_reward_to_risk=minimum_net_reward_to_risk,
+    )
     strategy_hard_blocks = sorted(set(hard_blocks + regime_blocks))
-    strategy_variant = {
-        "TREND": "TREND_CONTINUATION",
-        "RANGE_OR_MIXED": "RANGE_BREAKOUT_PULLBACK",
-        "LOW_LIQUIDITY": "BLOCKED_LOW_LIQUIDITY",
-        "HIGH_VOLATILITY": "HIGH_VOLATILITY_CONFIRMED_IMPULSE",
-    }.get(market_regime, "UNAVAILABLE")
     # Keep model-v3 arithmetic in a pure, independently tested scoring contract.
     strategy_score, economic_edge_component = calculate_strategy_score(
         matching_pattern=matching_pattern,
