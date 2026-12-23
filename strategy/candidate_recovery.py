@@ -219,19 +219,19 @@ _POST_LLM_TRADE_METRIC_FIELDS = (
 )
 
 
-def refresh_post_llm_evidence(
+def refresh_post_signal_evidence(
     screener: Any,
     ticker: str,
     metrics: Mapping[str, Any],
     *,
     now: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Rebuild the executable BBO and trade-flow evidence immediately after LLM.
+    """Rebuild executable BBO and trade-flow evidence before final signal evaluation.
 
-    The original pre-LLM signal is retained for attribution, but it is never
-    allowed to stand in for the current book or current trade-flow window at the
-    final entry gate. Failed refreshes explicitly invalidate the corresponding
-    evidence so stale values cannot accidentally pass validation.
+    Pre-refresh observations remain useful for diagnostics, but cannot stand in
+    for the current book or trade-flow window at the final entry gate. Failed
+    refreshes explicitly invalidate corresponding evidence so stale values
+    cannot accidentally pass validation.
     """
     evidence = dict(metrics) if isinstance(metrics, Mapping) else {}
     symbol = str(ticker or "").strip().upper().split("@")[0]
@@ -303,13 +303,28 @@ def refresh_post_llm_evidence(
             diagnostics["trade_refresh_status"] = "ERROR"
             diagnostics["trade_refresh_reason"] = f"INSTRUMENT_TRADES refresh failed ({type(exc).__name__})."
 
-    evidence["post_llm_bbo_refresh_valid"] = float(bbo_ready)
-    evidence["post_llm_trade_refresh_valid"] = float(
+    evidence["post_signal_bbo_refresh_valid"] = float(bbo_ready)
+    evidence["post_signal_trade_refresh_valid"] = float(
         diagnostics["trade_refresh_status"] == "PASS"
         if diagnostics["trade_refresh_status"] != "NOT_REQUIRED" else True
     )
-    evidence["post_llm_refresh_monotonic"] = refreshed_at
+    evidence["post_signal_refresh_monotonic"] = refreshed_at
+    # Retain legacy diagnostic keys for historical dashboards and saved snapshots.
+    evidence["post_llm_bbo_refresh_valid"] = evidence["post_signal_bbo_refresh_valid"]
+    evidence["post_llm_trade_refresh_valid"] = evidence["post_signal_trade_refresh_valid"]
+    evidence["post_llm_refresh_monotonic"] = evidence["post_signal_refresh_monotonic"]
     return evidence, diagnostics
+
+
+def refresh_post_llm_evidence(
+    screener: Any,
+    ticker: str,
+    metrics: Mapping[str, Any],
+    *,
+    now: float | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Backward-compatible name for historical callers."""
+    return refresh_post_signal_evidence(screener, ticker, metrics, now=now)
 
 
 def coalesce_pending_bbo_entry(

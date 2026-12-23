@@ -48,7 +48,7 @@ from strategy.market_evidence import classify_m1_evidence_state
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
     refresh_candidate_bbo_metrics,
-    refresh_post_llm_evidence,
+    refresh_post_signal_evidence,
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_engine import evaluate_stock_signal
@@ -629,14 +629,14 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "llm_hold_sell_direction", "llm_hold_sell_volume", "llm_hold_sell_spread",
         "llm_hold_sell_stale", "llm_hold_sell_other",
         "llm_request_error", "llm_timeout",
-        "post_llm_evidence_blocked", "post_llm_confidence_blocked",
+        "signal_evidence_blocked", "post_llm_signal_blocked",
         "llm_approve_buy", "llm_approve_sell",
         "llm_hold", "llm_hold_buy", "llm_hold_sell", "llm_contract_violation",
         "llm_contract_retry", "llm_contract_retry_recovered", "llm_contract_retry_failed",
         "orders_opened_buy", "orders_opened_sell", "guard_blocked",
         "guard_quotes", "guard_spread", "guard_cost", "guard_queue_flow", "guard_m1_pattern", "guard_atr",
         "guard_volume", "guard_direction", "guard_size", "guard_risk_reward",
-        "guard_text", "guard_other", "confidence_blocked", "risk_blocked", "zero_lot",
+        "guard_text", "guard_other", "signal_blocked", "risk_blocked", "zero_lot",
         "strategy_shadow_evaluated", "strategy_shadow_pass", "strategy_shadow_reject",
         "shadow_block_bbo_unavailable", "shadow_block_bbo_stale",
         "shadow_block_order_book_not_confirmed", "shadow_block_atr_not_ready",
@@ -669,7 +669,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "SELL(M1=%(llm_hold_sell_m1)d,support=%(llm_hold_sell_support)d,RR=%(llm_hold_sell_risk_reward)d,"
         "direction=%(llm_hold_sell_direction)d,volume=%(llm_hold_sell_volume)d,spread=%(llm_hold_sell_spread)d,"
         "stale=%(llm_hold_sell_stale)d,other=%(llm_hold_sell_other)d); "
-        "после_LLM(guard_block=%(post_llm_evidence_blocked)d,confidence_block=%(post_llm_confidence_blocked)d), "
+        "после_сигнала(guard_block=%(signal_evidence_blocked)d,signal_block=%(post_llm_signal_blocked)d), "
         "итог(APPROVE_BUY=%(llm_approve_buy)d,APPROVE_SELL=%(llm_approve_sell)d,"
         "HOLD_BUY-кандидат=%(llm_hold_buy)d,HOLD_SELL-кандидат=%(llm_hold_sell)d), "
         "request_error=%(llm_request_error)d (timeout=%(llm_timeout)d); "
@@ -700,7 +700,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "blocked=%(bbo_resume_evidence_blocked)d), ATR=%(bbo_resume_atr_blocked)d, "
         "payload_changed=%(bbo_resume_payload_changed)d, deduplicated=%(bbo_resume_deduplicated)d, "
         "queue_full=%(bbo_resume_queue_full)d; "
-        "после_LLM_исполнение: portfolio_cap_block=%(portfolio_cap_blocked)d, "
+        "после_сигнала_исполнение: portfolio_cap_block=%(portfolio_cap_blocked)d, "
         "portfolio_size_reduced=%(portfolio_size_reduced)d, entry_session_block=%(entry_session_blocked)d, "
         "other_block=%(execution_other_blocked)d, stale_signal_block=%(execution_stale_signal_blocked)d, "
         "risk_final_gate_block=%(risk_final_gate_blocked)d, finam_lot_unavailable=%(finam_lot_unavailable)d; "
@@ -708,7 +708,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "(reject=%(strategy_shadow_reject)d; hard_blocks: BBO_missing=%(shadow_block_bbo_unavailable)d, "
         "BBO_stale=%(shadow_block_bbo_stale)d, book_unconfirmed=%(shadow_block_order_book_not_confirmed)d, "
         "ATR=%(shadow_block_atr_not_ready)d, spread=%(shadow_block_spread)d, other=%(shadow_block_other)d); "
-        "confidence=%(confidence_blocked)d, RiskManager_pre_LLM=%(risk_blocked)d, "
+        "confidence=%(signal_blocked)d, RiskManager_pre_LLM=%(risk_blocked)d, "
         "минимальный_лот_по_риску=%(zero_lot)d, BBO_entry_block=%(execution_bbo_blocked)d, "
         "ордеров_принято/открыто=%(orders_scheduled)d",
         values,
@@ -796,16 +796,16 @@ def _guard_reason_bucket(reason: str) -> str:
     return classify_guard_reason(reason)
 
 
-def _mark_shadow_llm_not_called(candidate_id: object, reason_code: str) -> None:
-    """Keep known pre-LLM rejects distinct from missing candidate/verdict links."""
+def _mark_shadow_signal_not_evaluated(candidate_id: object, reason_code: str) -> None:
+    """Record a candidate rejected before deterministic signal evaluation."""
     identifier = str(candidate_id or "").strip()
     if not identifier:
         return
-    if scalping_shadow_tracker.mark_llm_not_called(
+    if scalping_shadow_tracker.mark_signal_not_evaluated(
         identifier, reason_code=reason_code,
     ):
-        _trade_flow_inc("shadow_llm_not_called")
-        _trade_flow_inc("shadow_llm_not_called_" + _guard_reason_bucket(reason_code))
+        _trade_flow_inc("shadow_signal_not_evaluated")
+        _trade_flow_inc("shadow_signal_not_evaluated_" + _guard_reason_bucket(reason_code))
 
 
 def _log_prefilter_blocked(ticker: str, reason: str, *, interval_sec: float = 15.0) -> None:
@@ -819,7 +819,7 @@ def _log_prefilter_blocked(ticker: str, reason: str, *, interval_sec: float = 15
             return
         _prefilter_last_logged[key] = now
     logger.warning(
-        "⏭️ [PRE-LLM FILTER] %s пропущен до запроса LLM (%s): %s",
+        "⏭️ [PRE-SIGNAL FILTER] %s пропущен до оценки сигнала (%s): %s",
         ticker, bucket, reason,
     )
 
@@ -1168,26 +1168,26 @@ async def _resume_pending_bbo_candidate(
         getattr(execution_engine, "_maintenance_active", False)
         or payload.get("paper_session_generation") != _paper_session_generation
     ):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "PAPER_SESSION_CHANGED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "PAPER_SESSION_CHANGED")
         _trade_flow_inc("bbo_resume_session_cancelled")
         _cancel_pending_bbo_candidate(key, pending)
         return
 
     funnel_status = screener.get_status()
     if not funnel_status.get("ready"):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "FUNNEL_NOT_READY")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "FUNNEL_NOT_READY")
         _trade_flow_inc("bbo_resume_funnel_not_ready")
         _cancel_pending_bbo_candidate(key, pending)
         return
     if key not in set(funnel_status.get("selected_tickers", [])):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "TOP15_DESELECTED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "TOP15_DESELECTED")
         _trade_flow_inc("bbo_resume_not_selected")
         _cancel_pending_bbo_candidate(key, pending)
         return
 
     active_tickers = execution_engine.get_open_position_tickers()
     if key in active_tickers or key in getattr(execution_engine, "_opening_tickers", set()):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "POSITION_ALREADY_OPEN")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "POSITION_ALREADY_OPEN")
         _trade_flow_inc("bbo_resume_active_position")
         _cancel_pending_bbo_candidate(key, pending)
         _trade_flow_inc("active_position_skipped")
@@ -1195,7 +1195,7 @@ async def _resume_pending_bbo_candidate(
 
     metrics = payload.get("metrics")
     if not isinstance(metrics, dict):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "INVALID_METRICS_PAYLOAD")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "INVALID_METRICS_PAYLOAD")
         _trade_flow_inc("bbo_resume_invalid_payload")
         _cancel_pending_bbo_candidate(key, pending)
         return
@@ -1212,7 +1212,7 @@ async def _resume_pending_bbo_candidate(
     direction = infer_candidate_direction(metrics)
     original_direction = str(payload.get("candidate_direction", "")).upper()
     if direction not in {"BUY", "SELL"} or direction != original_direction:
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "DIRECTION_CHANGED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "DIRECTION_CHANGED")
         _trade_flow_inc("bbo_resume_direction_changed")
         _cancel_pending_bbo_candidate(key, pending)
         _trade_flow_inc("direction_prefilter_skipped")
@@ -1241,7 +1241,7 @@ async def _resume_pending_bbo_candidate(
         if _guard_reason_bucket(evidence_reason) == "quotes":
             _trade_flow_inc("bbo_resume_evidence_quotes")
             return
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "SIGNAL_EVIDENCE_BLOCKED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "SIGNAL_EVIDENCE_BLOCKED")
         _trade_flow_inc("bbo_resume_evidence_blocked")
         _cancel_pending_bbo_candidate(key, pending)
         _trade_flow_inc("prefilter_blocked")
@@ -1251,7 +1251,7 @@ async def _resume_pending_bbo_candidate(
 
     atr_ready, atr_reason = validate_atr_readiness(metrics)
     if not atr_ready:
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "ATR_NOT_READY")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "ATR_NOT_READY")
         _trade_flow_inc("bbo_resume_atr_blocked")
         _trade_flow_inc("atr_unready_candidates")
         _cancel_pending_bbo_candidate(key, pending)
@@ -1267,12 +1267,12 @@ async def _resume_pending_bbo_candidate(
             and pending.get("payload") is payload
         )
     if not still_current:
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "PAYLOAD_SUPERSEDED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "PAYLOAD_SUPERSEDED")
         _trade_flow_inc("bbo_resume_payload_changed")
         return
 
     if not _reserve_ai_ticker(key, payload.get("candidate_direction"), metrics):
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "AI_DEDUPLICATED")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "AI_DEDUPLICATED")
         _trade_flow_inc("bbo_resume_deduplicated")
         _cancel_pending_bbo_candidate(key, pending)
         _trade_flow_inc("candidate_deduplicated")
@@ -1295,7 +1295,7 @@ async def _resume_pending_bbo_candidate(
         )
         update_numpy_impulse_status(key)
     except asyncio.QueueFull:
-        _mark_shadow_llm_not_called(payload.get("shadow_candidate_id"), "AI_QUEUE_FULL")
+        _mark_shadow_signal_not_evaluated(payload.get("shadow_candidate_id"), "AI_QUEUE_FULL")
         _release_ai_ticker(key)
         _drop_pending_bbo_candidate(key, pending)
         _trade_flow_inc("bbo_resume_queue_full")
@@ -1932,14 +1932,14 @@ async def process_market_event(event: Any):
                             }
                             _store_pending_bbo_candidate(ticker, pending_payload, received_monotonic)
                         else:
-                            _mark_shadow_llm_not_called(shadow_candidate_id, "SIGNAL_EVIDENCE_BLOCKED")
+                            _mark_shadow_signal_not_evaluated(shadow_candidate_id, "SIGNAL_EVIDENCE_BLOCKED")
                             _trade_flow_inc("prefilter_blocked")
                             _trade_flow_guard_block(evidence_reason)
                             _log_prefilter_blocked(ticker, evidence_reason)
                     else:
                         atr_ready, atr_reason = validate_atr_readiness(metrics_payload)
                         if not atr_ready:
-                            _mark_shadow_llm_not_called(shadow_candidate_id, "ATR_NOT_READY")
+                            _mark_shadow_signal_not_evaluated(shadow_candidate_id, "ATR_NOT_READY")
                             # ATR is a hard pre-LLM prerequisite. Re-evaluate on a
                             # later fresh tick instead of spending inference only to
                             # reject an APPROVE after the model has answered.
@@ -1965,7 +1965,7 @@ async def process_market_event(event: Any):
                                     "ATR_STOP_UNAVAILABLE: не удалось построить положительные SL/TP "
                                     f"до LLM (M1 periods={preflight_atr_periods})."
                                 )
-                                _mark_shadow_llm_not_called(shadow_candidate_id, "ATR_STOP_UNAVAILABLE")
+                                _mark_shadow_signal_not_evaluated(shadow_candidate_id, "ATR_STOP_UNAVAILABLE")
                                 _trade_flow_inc("atr_stop_unavailable_prefilter")
                                 _trade_flow_guard_block(preflight_reason)
                                 _log_prefilter_blocked(ticker, preflight_reason, interval_sec=60.0)
@@ -1985,12 +1985,12 @@ async def process_market_event(event: Any):
                                         _trade_flow_inc("min_lot_risk_prefiltered")
                                     else:
                                         shadow_reason_code = "POSITION_SIZE_UNAVAILABLE"
-                                    _mark_shadow_llm_not_called(shadow_candidate_id, shadow_reason_code)
+                                    _mark_shadow_signal_not_evaluated(shadow_candidate_id, shadow_reason_code)
                                     _trade_flow_inc("position_size_prefiltered")
                                     _trade_flow_guard_block(preflight_size_reason)
                                     _log_prefilter_blocked(ticker, preflight_size_reason, interval_sec=120.0)
                                 elif not _reserve_ai_ticker(ticker, candidate_direction, metrics_payload):
-                                    _mark_shadow_llm_not_called(shadow_candidate_id, "AI_DEDUPLICATED")
+                                    _mark_shadow_signal_not_evaluated(shadow_candidate_id, "AI_DEDUPLICATED")
                                     _trade_flow_inc("candidate_deduplicated")
                                 else:
                                     logger.debug(
@@ -2022,7 +2022,7 @@ async def process_market_event(event: Any):
                                         _trade_flow_inc("prefilter_pass_buy" if candidate_direction == "BUY" else "prefilter_pass_sell")
                                         update_numpy_impulse_status(ticker)
                                     except asyncio.QueueFull:
-                                        _mark_shadow_llm_not_called(shadow_candidate_id, "AI_QUEUE_FULL")
+                                        _mark_shadow_signal_not_evaluated(shadow_candidate_id, "AI_QUEUE_FULL")
                                         _release_ai_ticker(ticker)
                                         _trade_flow_inc("queue_dropped")
                                         logger.error("Очередь AI-сигналов заполнена; аномалия %s отброшена.", ticker)
@@ -2307,7 +2307,7 @@ class MarketWorker:
         if not isinstance(metrics, dict):
             metrics = {}
         candidate = str(event_payload.get("candidate_direction", "HOLD")).upper()
-        reason = "RiskManager остановил торговлю до запроса к ИИ; исполнитель не вызывался."
+        reason = "RiskManager остановил торговлю до оценки детерминированного сигнала; исполнитель не вызывался."
         tactic, critic = build_verdict_explanation("HOLD", candidate, metrics, reason)
         now_local = datetime.now().astimezone()
         verdict_id = uuid4().hex
@@ -2385,7 +2385,7 @@ class MarketWorker:
                         candidate_created_at, ttl_sec=_AI_CANDIDATE_TTL_SEC
                     ):
                         _trade_flow_inc("candidate_expired")
-                        _mark_shadow_llm_not_called(
+                        _mark_shadow_signal_not_evaluated(
                             event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED_QUEUE"
                         )
                         logger.info(
@@ -2483,7 +2483,7 @@ class MarketWorker:
                             "RISK_BLOCK",
                             0.0,
                             "Торговля заблокирована.",
-                            "RiskManager запретил торговлю до запроса к ИИ.",
+                            "RiskManager запретил торговлю до оценки детерминированного сигнала.",
                             candidate_id=str(event_payload.get("shadow_candidate_id") or "") or None,
                         ),
                         name=f"trading-log-risk-block:{ticker}",
@@ -2501,7 +2501,7 @@ class MarketWorker:
                 ):
                     _trade_flow_inc("candidate_expired")
                     _trade_flow_inc("candidate_expired_before_signal")
-                    _mark_shadow_llm_not_called(event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED")
+                    _mark_shadow_signal_not_evaluated(event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED")
                     logger.info("[CANDIDATE TTL] %s expired before deterministic signal evaluation.", ticker)
                     continue
 
@@ -2555,9 +2555,9 @@ class MarketWorker:
                 # Refresh executable market evidence before final signal evaluation.
                 # The signal must never authorize an entry from stale pre-refresh metrics.
                 evidence = metrics if isinstance(metrics, dict) else {}
-                post_llm_refresh: dict[str, Any] = {}
+                post_signal_refresh: dict[str, Any] = {}
                 if candidate_direction in {"BUY", "SELL"}:
-                    evidence, post_llm_refresh = refresh_post_llm_evidence(
+                    evidence, post_signal_refresh = refresh_post_signal_evidence(
                         screener, ticker, evidence
                     )
                     evidence["m1_evidence_state"] = classify_m1_evidence_state(
@@ -2567,8 +2567,8 @@ class MarketWorker:
                         candidate_direction, evidence
                     )
                     if (
-                        post_llm_refresh.get("trade_refresh_status") == "PASS"
-                        and post_llm_refresh.get("price_refreshed")
+                        post_signal_refresh.get("trade_refresh_status") == "PASS"
+                        and post_signal_refresh.get("price_refreshed")
                     ):
                         refreshed_price = _parse_finite_float(evidence.get("current_price"))
                         if refreshed_price is not None and refreshed_price > 0.0:
@@ -2655,13 +2655,13 @@ class MarketWorker:
                             "результаты продолжают собираться в research report.",
                             ticker, decision,
                         )
-                post_llm_features = build_signal_snapshot(evidence)
-                post_llm_evidence_validation = (
+                post_signal_features = build_signal_snapshot(evidence)
+                post_signal_evidence_validation = (
                     "NOT_APPLICABLE"
                     if decision not in {"BUY", "SELL"}
                     else "PASS" if valid_evidence else "BLOCKED"
                 )
-                post_llm_evidence_reason = (
+                post_signal_evidence_reason = (
                     block_reason if block_reason
                     else "PASS" if decision in {"BUY", "SELL"}
                     else "NOT_APPLICABLE"
@@ -2669,7 +2669,7 @@ class MarketWorker:
                 if decision in {"BUY", "SELL"} and not valid_evidence:
                     requested_decision = decision
                     signal_reason = block_reason or "Измеряемые условия входа не пройдены."
-                    _trade_flow_inc("post_llm_evidence_blocked")
+                    _trade_flow_inc("signal_evidence_blocked")
                     _trade_flow_guard_block(signal_reason)
                     logger.warning(
                         "🛑 [SIGNAL GUARD] Заблокирован кандидат %s по %s: %s",
@@ -2717,7 +2717,7 @@ class MarketWorker:
                         )
                         _trade_flow_inc("atr_history_blocked")
                         ai_analysis["atr_entry_ready"] = False
-                        logger.warning("Сигнал %s по %s заблокирован после LLM: %s", decision, ticker, execution_message)
+                        logger.warning("Сигнал %s по %s заблокирован после проверки сигнала: %s", decision, ticker, execution_message)
                     else:
                         ai_analysis["atr_entry_ready"] = True
                         ai_analysis["stop_loss"] = stop_loss
@@ -2759,9 +2759,7 @@ class MarketWorker:
                 # Do not expose free-form LLM reasoning as evidence. User-facing text
                 # is generated only from locally measured values and guard outcomes.
                 if decision == "HOLD" and not signal_reason:
-                    if not confidence_valid:
-                        signal_reason = "Ответ модели не содержит корректной числовой оценки; вход запрещён."
-                    elif model_decision == "HOLD" and candidate_decision in {"BUY", "SELL"}:
+                    if candidate_decision in {"BUY", "SELL"}:
                         hold_reason_labels = {
                             "HOLD_WEAK_DIRECTION": "направленное подтверждение недостаточно",
                             "HOLD_M1_CONTRADICTION": "закрытый M1-паттерн противоречит кандидату",
@@ -2771,16 +2769,14 @@ class MarketWorker:
                             "HOLD_INSUFFICIENT_SUPPORT": "совокупных подтверждений недостаточно",
                         }
                         hold_reason_text = hold_reason_labels.get(
-                            model_reason_code, "модель не подтвердила вход"
+                            signal_reason_code, "детерминированный сигнал не подтвердил вход"
                         )
                         signal_reason = (
-                            f"Модель HOLD: {hold_reason_text} ({model_reason_code}). "
+                            f"Сигнал HOLD: {hold_reason_text} ({signal_reason_code}). "
                             "Локальный кандидат не изменён."
                         )
-                    elif candidate_decision in {"BUY", "SELL"}:
-                        signal_reason = "Кандидат ИИ не прошёл локальные проверки входа."
                     else:
-                        signal_reason = "Модель не предложила направленный вход."
+                        signal_reason = "Нет направленного кандидата для входа."
                 tactic_text, critic_text = build_verdict_explanation(
                     decision, candidate_decision, evidence, signal_reason
                 )
@@ -2799,21 +2795,19 @@ class MarketWorker:
                 else:
                     local_evidence_diagnostic = "DETERMINISTIC_SIGNAL_VALIDATED"
                 logger.info(
-                    "[LLM DECISION] %s candidate=%s candidate_id=%s verdict_id=%s model=%s final=%s "
-                    "model_confidence=%s final_confidence=%s confidence_valid=%s "
-                    "contract_violation=%s model_reason_code=%s model_reason_raw=%s "
-                    "reason_validation=%s m1=%s direction_gate=%s prompt_chars=%s prompt_fingerprint=%s "
-                    "reason=%s local_evidence=%s pre_llm_features=%s post_llm_features=%s "
-                    "post_llm_evidence_validation=%s post_llm_evidence_reason=%s post_llm_refresh=%s",
+                    "[SIGNAL DECISION] %s candidate=%s candidate_id=%s verdict_id=%s model=%s final=%s "
+                    "signal_score=%s "
+                    "legacy_contract_flag=%s signal_reason_code=%s legacy_reason_raw=%s "
+                    "legacy_reason_validation=%s m1=%s direction_gate=%s legacy_prompt_chars=%s legacy_prompt_fingerprint=%s "
+                    "reason=%s local_evidence=%s pre_signal_features=%s post_signal_features=%s "
+                    "post_signal_evidence_validation=%s post_signal_evidence_reason=%s post_signal_refresh=%s",
                     ticker,
                     candidate_direction or "NONE",
                     str(event_payload.get("shadow_candidate_id") or "NONE"),
                     verdict_id,
                     model_decision,
                     decision,
-                    f"{candidate_confidence:.1f}%" if candidate_confidence is not None else "invalid",
-                    f"{confidence:.1f}%" if confidence_valid else "invalid",
-                    confidence_valid,
+                    f"{signal_score:.2f}" if isinstance(signal_score, (int, float)) else "unavailable",
                     model_contract_violation,
                     model_reason_code,
                     ai_analysis.get("model_reason_code_raw", "NOT_PROVIDED"),
@@ -2822,13 +2816,13 @@ class MarketWorker:
                     metrics.get("direction_evidence_state", "UNAVAILABLE"),
                     ai_analysis.get("prompt_chars", "N/A"),
                     ai_analysis.get("prompt_fingerprint", "N/A"),
-                    signal_reason or ("APPROVED" if decision in {"BUY", "SELL"} else "MODEL_HOLD"),
+                    signal_reason or ("APPROVED" if decision in {"BUY", "SELL"} else "SIGNAL_HOLD"),
                     local_evidence_diagnostic,
                     json.dumps(llm_input_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-                    json.dumps(post_llm_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-                    post_llm_evidence_validation,
-                    post_llm_evidence_reason,
-                    json.dumps(post_llm_refresh, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                    json.dumps(post_signal_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                    post_signal_evidence_validation,
+                    post_signal_evidence_reason,
+                    json.dumps(post_signal_refresh, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                 )
 
                 signal_status = (
@@ -2870,11 +2864,11 @@ class MarketWorker:
                     "critic_opinion": critic_text,
                     "local_evidence_reason": local_evidence_diagnostic,
                     "llm_input_features": llm_input_features,
-                    "pre_llm_features": llm_input_features,
-                    "post_llm_features": post_llm_features,
-                    "post_llm_evidence_validation": post_llm_evidence_validation,
-                    "post_llm_evidence_reason": post_llm_evidence_reason,
-                    "post_llm_refresh": post_llm_refresh,
+                    "pre_signal_features": llm_input_features,
+                    "post_signal_features": post_signal_features,
+                    "post_signal_evidence_validation": post_signal_evidence_validation,
+                    "post_signal_evidence_reason": post_signal_evidence_reason,
+                    "post_signal_refresh": post_signal_refresh,
                     "llm_candidate_direction": candidate_decision,
                     "llm_model_decision": model_decision,
                     "llm_reason_code": model_reason_code,
@@ -2920,11 +2914,11 @@ class MarketWorker:
                     "llm_local_guard": local_evidence_diagnostic,
                     "candidate_direction": candidate_decision,
                     "llm_shadow_linked": bool(verdict_data.get("shadow_linked", False)),
-                    "pre_llm_features": llm_input_features,
-                    "post_llm_features": post_llm_features,
-                    "post_llm_evidence_validation": post_llm_evidence_validation,
-                    "post_llm_evidence_reason": post_llm_evidence_reason,
-                    "post_llm_refresh": post_llm_refresh,
+                    "pre_signal_features": llm_input_features,
+                    "post_signal_features": post_signal_features,
+                    "post_signal_evidence_validation": post_signal_evidence_validation,
+                    "post_signal_evidence_reason": post_signal_evidence_reason,
+                    "post_signal_refresh": post_signal_refresh,
                     # Persist point-in-time regime labels with the trade. Missing
                     # source fields remain UNKNOWN rather than being inferred later.
                     "market_regime": metrics.get("market_regime", metrics.get("regime", "UNKNOWN")),
