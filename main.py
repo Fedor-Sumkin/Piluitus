@@ -35,7 +35,7 @@ from finam_client import FinamBrokerClient
 from screener_funnel import HFTMemoryScreener
 from execution_layer import BaseExecutionEngine
 from risk_manager import RiskManager
-from signal_guard import (
+from strategy.signal_guard import (
     validate_entry_evidence, validate_paper_market_quality,
     infer_candidate_direction, validate_atr_readiness,
     classify_direction_evidence, fresh_bar_pattern_direction,
