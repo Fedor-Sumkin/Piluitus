@@ -14,7 +14,7 @@ from typing import Any
 
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
-from strategy.signal_score import calculate_strategy_score
+from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
 
 def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
@@ -446,7 +446,7 @@ def evaluate_scalping_candidate(
         net_reward_to_risk=net_reward_to_risk,
         minimum_net_reward_to_risk=minimum_net_reward_to_risk,
     )
-    strategy_score_min = 80.0
+    strategy_score_min = STRATEGY_SCORE_MINIMUM
     strategy_eligible = not strategy_hard_blocks and strategy_score >= strategy_score_min
     strategy_variant_id = f"{side}|{strategy_variant}"
     return {
