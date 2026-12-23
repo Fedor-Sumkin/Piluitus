@@ -1,1 +1,1 @@
-"""AI, LLM and knowledge integration components."""
+"""Compatibility namespace for deterministic dashboard and news adapters only."""

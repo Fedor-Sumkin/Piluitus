@@ -191,35 +191,6 @@ class Settings:
     REDIS_DB: int   = int(os.getenv("REDIS_DB", "0"))
     REDIS_PASSWORD: str | None = os.getenv("REDIS_PASSWORD")
 
-    # ---------- vLLM (LLM‑инференс) ----------
-    # URL, по которому доступен HTTP‑API vLLM
-    VLLM_ENDPOINT: str = os.getenv(
-        "VLLM_ENDPOINT",
-        "http://127.0.0.1:8000/v1/chat/completions"
-    )
-    # Путь (или имя) модели, которую принимает ваш vLLM‑сервер
-    # Если модель уже указана в самом vLLM‑контейнере, можно оставить пустой строкой,
-    # тогда сервер будет использовать «default model».
-    VLLM_MODEL: str = os.getenv(
-        "VLLM_MODEL",
-        "/home/sumkin/models/deepseek-r1-7b"
-    )
-    # Таймаут одной попытки vLLM; AIEngine выполняет один ограниченный сетевой повтор.
-    VLLM_TIMEOUT: int = int(os.getenv("VLLM_TIMEOUT", "30"))
-    # Compact structured verdict; AIEngine clamps this to 384..768 tokens.
-    VLLM_MAX_TOKENS: int = int(os.getenv("VLLM_MAX_TOKENS", "768"))
-    # Bound simultaneous inference requests; queueing is measured by AIEngine.
-    VLLM_MAX_CONCURRENCY: int = max(
-        1, min(16, int(os.getenv("PILUITUS_VLLM_MAX_CONCURRENCY", "4")))
-    )
-    # Consecutive vLLM connection failures open an exponential backoff circuit.
-    VLLM_CONNECT_BACKOFF_BASE_SEC: float = max(
-        1.0, float(os.getenv("PILUITUS_VLLM_CONNECT_BACKOFF_BASE_SEC", "5"))
-    )
-    VLLM_CONNECT_BACKOFF_MAX_SEC: float = max(
-        VLLM_CONNECT_BACKOFF_BASE_SEC,
-        float(os.getenv("PILUITUS_VLLM_CONNECT_BACKOFF_MAX_SEC", "60")),
-    )
     # Maximum acceptable spread as a fraction of M1 ATR; tune from shadow outcomes.
     MAX_SPREAD_TO_ATR_RATIO: float = min(
         2.0, max(0.05, float(os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")))
