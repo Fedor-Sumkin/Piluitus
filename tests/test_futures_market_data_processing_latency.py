@@ -161,6 +161,7 @@ def test_consumer_processing_reports_observed_throughput(monkeypatch):
 
 def test_consumer_queue_depth_diagnostics_track_average_and_high_watermark():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("SIH7@RTSX",)
 
     manager._record_consumer_queue_depth("SIH7@RTSX", "trades", 3)
     manager._record_consumer_queue_depth("SIH7@RTSX", "trades", 0)
@@ -178,6 +179,7 @@ def test_consumer_queue_depth_diagnostics_track_average_and_high_watermark():
 
 def test_consumer_queue_depth_diagnostics_ignore_invalid_values():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("SIH7@RTSX",)
 
     for value in (-1, 1.5, True, "2"):
         manager._record_consumer_queue_depth("SIH7@RTSX", "trades", value)
