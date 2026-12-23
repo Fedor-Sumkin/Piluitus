@@ -1113,32 +1113,52 @@ class FuturesRuntime:
                         next_refresh = now + 60.0
                     else:
                         market = self.market_manager.status() if self.market_manager else {}
-                        if market.get("status") in {"RUNNING", "STARTING", "RECONNECTING"}:
-                            await self.stop_market_data()
-                        self._set_automatic_data_state(
-                            "REFRESHING_CONTRACTS",
-                            "Finam: автоматическое обновление каталога и спецификаций фьючерсов.",
-                        )
-                        result = await self.refresh_contracts()
-                        next_refresh = time.monotonic() + self._automatic_refresh_interval_sec
-                        next_session_refresh = 0.0
-                        self._automatic_data_state["last_catalog_refresh_at"] = (
-                            datetime.now(timezone.utc).isoformat()
-                        )
-                        selected = tuple(sorted(
-                            set(self.subscription_symbols())
-                            | set(self.diagnostic_subscription_symbols())
-                        ))
-                        logger.info(
-                            "[FUTURES AUTO] catalog refreshed discovered=%d registered=%d "
-                            "catalog_complete=%s ready=%d auto_feed_symbols=%d symbols=%s",
-                            int(result.get("discovered", 0) or 0),
-                            int(result.get("registered", 0) or 0),
-                            bool(result.get("catalog_complete")),
-                            int(self._contract_summary().get("ready_count", 0) or 0),
-                            len(selected),
-                            ",".join(selected[:20]) or "NONE",
-                        )
+                        market_state_for_refresh = str(
+                            market.get("status") or "NOT_STARTED"
+                        ).strip().upper()
+                        if market_state_for_refresh == "RECONNECTING":
+                            # A transient WebSocket interruption must not trigger a
+                            # full 522-contract discovery while the feed is recovering.
+                            # Keep the existing registry and let the stream reconnect;
+                            # the scheduled catalog refresh will be retried afterwards.
+                            self._set_automatic_data_state(
+                                "CATALOG_REFRESH_DEFERRED_DURING_RECONNECT",
+                                "Каталог сохранён; ждём восстановления потока Finam перед плановым обновлением.",
+                                error=str(market.get("error") or "") or None,
+                            )
+                            logger.info(
+                                "[FUTURES AUTO] catalog refresh deferred: market feed is reconnecting"
+                            )
+                            next_refresh = now + min(
+                                60.0, max(5.0, self._automatic_retry_interval_sec)
+                            )
+                        else:
+                            if market_state_for_refresh in {"RUNNING", "STARTING"}:
+                                await self.stop_market_data()
+                            self._set_automatic_data_state(
+                                "REFRESHING_CONTRACTS",
+                                "Finam: автоматическое обновление каталога и спецификаций фьючерсов.",
+                            )
+                            result = await self.refresh_contracts()
+                            next_refresh = time.monotonic() + self._automatic_refresh_interval_sec
+                            next_session_refresh = 0.0
+                            self._automatic_data_state["last_catalog_refresh_at"] = (
+                                datetime.now(timezone.utc).isoformat()
+                            )
+                            selected = tuple(sorted(
+                                set(self.subscription_symbols())
+                                | set(self.diagnostic_subscription_symbols())
+                            ))
+                            logger.info(
+                                "[FUTURES AUTO] catalog refreshed discovered=%d registered=%d "
+                                "catalog_complete=%s ready=%d auto_feed_symbols=%d symbols=%s",
+                                int(result.get("discovered", 0) or 0),
+                                int(result.get("registered", 0) or 0),
+                                bool(result.get("catalog_complete")),
+                                int(self._contract_summary().get("ready_count", 0) or 0),
+                                len(selected),
+                                ",".join(selected[:20]) or "NONE",
+                            )
 
                 now = time.monotonic()
                 if (
