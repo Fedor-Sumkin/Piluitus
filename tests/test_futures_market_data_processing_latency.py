@@ -143,7 +143,7 @@ def test_consumer_processing_diagnostics_count_rejections_and_errors():
 def test_consumer_processing_reports_observed_throughput(monkeypatch):
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
     manager.symbols = ("SIH7@RTSX",)
-    clock = iter((100.0, 102.0, 105.0))
+    clock = iter((100.0, 102.0, 105.0, 108.0))
     monkeypatch.setattr("app.market_data.time.monotonic", lambda: next(clock))
 
     manager._record_consumer_processing_time("SIH7@RTSX", "trades", 0.002, "PROCESSED")
