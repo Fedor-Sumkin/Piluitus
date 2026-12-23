@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.economic_metrics import calculate_economic_metrics
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 from strategy.regime_qualification import qualify_regime_candidate
@@ -370,34 +371,15 @@ def evaluate_scalping_candidate(
     queue_opposes = bool(queue_history_ready and signed_queue <= -0.10)
     minimum_flow_support = 0.20 if market_regime in {"TREND", "HIGH_VOLATILITY"} else 0.10
     flow_support = bool(math.isfinite(signed_flow) and signed_flow >= minimum_flow_support)
-    try:
-        minimum_favorable_move = float(metrics.get("entry_minimum_favorable_move_pct"))
-        planned_target_move = float(metrics.get("entry_target_move_pct"))
-        net_reward_to_risk = float(metrics.get("entry_net_reward_to_risk"))
-        minimum_net_reward_to_risk = float(metrics.get("entry_min_net_reward_to_risk", 1.0))
-        economic_edge_available = (
-            math.isfinite(minimum_favorable_move)
-            and math.isfinite(planned_target_move)
-            and math.isfinite(net_reward_to_risk)
-            and math.isfinite(minimum_net_reward_to_risk)
-            and minimum_favorable_move > 0.0
-        )
-    except (TypeError, ValueError, OverflowError):
-        minimum_favorable_move = planned_target_move = math.nan
-        net_reward_to_risk = minimum_net_reward_to_risk = math.nan
-        economic_edge_available = False
-    expected_net_edge = (
-        planned_target_move - minimum_favorable_move
-        if economic_edge_available else math.nan
-    )
-    economic_coverage = (
-        planned_target_move / minimum_favorable_move
-        if economic_edge_available and minimum_favorable_move > 0.0 else math.nan
-    )
-    net_edge_to_cost_ratio = (
-        expected_net_edge / minimum_favorable_move
-        if economic_edge_available and minimum_favorable_move > 0.0 else math.nan
-    )
+    economic = calculate_economic_metrics(metrics)
+    minimum_favorable_move = economic["minimum_favorable_move"]
+    planned_target_move = economic["planned_target_move"]
+    net_reward_to_risk = economic["net_reward_to_risk"]
+    minimum_net_reward_to_risk = economic["minimum_net_reward_to_risk"]
+    economic_edge_available = economic["available"]
+    expected_net_edge = economic["expected_net_edge"]
+    economic_coverage = economic["coverage_ratio"]
+    net_edge_to_cost_ratio = economic["edge_to_cost_ratio"]
     regime_blocks, strategy_variant = qualify_regime_candidate(
         side=side,
         market_regime=market_regime,
