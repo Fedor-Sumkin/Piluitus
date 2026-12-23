@@ -641,7 +641,13 @@ class FinamBrokerClient(FinamAssetMetadataMixin, FinamOrderBookMixin):
                     type(exc).__name__,
                 )
                 return False
-            return bool(self.jwt_token)
+            refreshed = bool(self.jwt_token and self.jwt_token != rejected_token)
+            if not refreshed:
+                logger.warning(
+                    "Finam повторно выдал тот же JWT после HTTP 401; "
+                    "повтор запроса с прежним токеном отменён."
+                )
+            return refreshed
 
     async def get_orders(
         self,
