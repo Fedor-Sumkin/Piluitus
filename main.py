@@ -52,6 +52,7 @@ from candidate_recovery import (
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
 from strategy.market_event_runtime import MarketEventRuntime
+from strategy.market_event_normalizer import normalize_quote_event
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -1679,44 +1680,23 @@ async def process_market_event(event: Any):
                     logger.debug("ORDER_BOOK %s не принят: %s", book_ticker, book_result["reason"])
             return
 
-        if isinstance(event, dict):
-            ticker = event.get("security_code") or event.get("ticker", "SBER")
-            price = float(event.get("price", 0.0) or 0.0)
-            volume = float(event.get("volume", 0.0) or 0.0)
-            bid = float(event.get("bid", 0.0) or 0.0)
-            ask = float(event.get("ask", 0.0) or 0.0)
-            bid_size = float(event.get("bid_size", event.get("bidSize", 0.0)) or 0.0)
-            ask_size = float(event.get("ask_size", event.get("askSize", 0.0)) or 0.0)
-            bid_present = bool(event.get("bid_present", bid > 0.0))
-            ask_present = bool(event.get("ask_present", ask > 0.0))
-            bid_size_present = bool(event.get("bid_size_present", bid_size > 0.0))
-            ask_size_present = bool(event.get("ask_size_present", ask_size > 0.0))
-            day_volume = float(event.get("day_volume", 0.0) or 0.0)
-            supplied_metrics = event.get("metrics", {})
-            event_timestamp = event.get("timestamp") or event.get("datetime") or event.get("time")
-            received_monotonic = event.get("received_monotonic")
-        else:
-            ticker = getattr(event, "security_code", getattr(event, "ticker", "SBER"))
-            price = float(getattr(event, "price", 0.0) or 0.0)
-            volume = float(getattr(event, "volume", 0.0) or 0.0)
-            bid = float(getattr(event, "bid", 0.0) or 0.0)
-            ask = float(getattr(event, "ask", 0.0) or 0.0)
-            bid_size = float(getattr(event, "bid_size", getattr(event, "bidSize", 0.0)) or 0.0)
-            ask_size = float(getattr(event, "ask_size", getattr(event, "askSize", 0.0)) or 0.0)
-            bid_present = bool(getattr(event, "bid_present", bid > 0.0))
-            ask_present = bool(getattr(event, "ask_present", ask > 0.0))
-            bid_size_present = bool(getattr(event, "bid_size_present", bid_size > 0.0))
-            ask_size_present = bool(getattr(event, "ask_size_present", ask_size > 0.0))
-            day_volume = float(getattr(event, "day_volume", 0.0) or 0.0)
-            supplied_metrics = getattr(event, "metrics", {})
-            event_timestamp = (
-                getattr(event, "timestamp", None)
-                or getattr(event, "datetime", None)
-                or getattr(event, "time", None)
-            )
-            received_monotonic = getattr(event, "received_monotonic", None)
+        normalized_event = normalize_quote_event(event)
+        ticker = normalized_event["ticker"]
+        price = normalized_event["price"]
+        volume = normalized_event["volume"]
+        bid = normalized_event["bid"]
+        ask = normalized_event["ask"]
+        bid_size = normalized_event["bid_size"]
+        ask_size = normalized_event["ask_size"]
+        bid_present = normalized_event["bid_present"]
+        ask_present = normalized_event["ask_present"]
+        bid_size_present = normalized_event["bid_size_present"]
+        ask_size_present = normalized_event["ask_size_present"]
+        day_volume = normalized_event["day_volume"]
+        supplied_metrics = normalized_event["supplied_metrics"]
+        event_timestamp = normalized_event["event_timestamp"]
+        received_monotonic = normalized_event["received_monotonic"]
 
-        ticker = str(ticker or "").strip().upper().split("@")[0]
         if price <= 0.0 or not ticker or volume < 0.0:
             return
         # Quote ticks do not cancel deferred candidates. They may refresh the
