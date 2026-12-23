@@ -52,25 +52,42 @@ def qualify_regime_candidate(
             not matching_pattern
             or not volume_impulse_confirmed
             or not flow_support
+            or not math.isfinite(signed_flow)
             or signed_flow < 0.20
         ):
             regime_blocks.append("high_volatility_needs_m1_volume_and_strong_flow")
     elif market_regime == "TREND":
         if directional_regime != expected_direction:
             regime_blocks.append("trend_direction_not_aligned")
-        if not matching_pattern or not volume_impulse_confirmed or not flow_support:
+        if (
+            not matching_pattern
+            or not volume_impulse_confirmed
+            or not flow_support
+            or not math.isfinite(signed_flow)
+        ):
             regime_blocks.append("trend_needs_m1_volume_and_strong_flow_confirmation")
         if queue_opposes:
             regime_blocks.append("trend_queue_opposes_candidate")
     elif market_regime == "RANGE_OR_MIXED":
-        if not matching_pattern or not queue_support or not flow_support:
+        if (
+            not matching_pattern
+            or not queue_support
+            or not flow_support
+            or not math.isfinite(signed_flow)
+        ):
             regime_blocks.append("range_needs_fresh_breakout_queue_and_flow")
         if not math.isfinite(signed_momentum) or signed_momentum <= 0.0:
             regime_blocks.append("range_breakout_momentum_not_confirmed")
     else:
         regime_blocks.append("market_regime_unavailable")
 
-    if not economic_edge_available or not math.isfinite(economic_coverage):
+    economic_values_finite = all(math.isfinite(value) for value in (
+        economic_coverage,
+        expected_net_edge,
+        net_reward_to_risk,
+        minimum_net_reward_to_risk,
+    ))
+    if not economic_edge_available or not economic_values_finite:
         regime_blocks.append("planned_move_vs_full_cost_or_net_rr_unavailable")
     else:
         if expected_net_edge <= 0.0:

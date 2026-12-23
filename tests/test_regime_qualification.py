@@ -107,6 +107,43 @@ class RegimeQualificationPolicyTests(unittest.TestCase):
         self.assertIn("planned_move_does_not_cover_full_round_trip_cost", blocks)
         self.assertIn("net_reward_to_risk_below_minimum", blocks)
 
+    def test_non_finite_economic_inputs_fail_closed_individually(self):
+        for key in (
+            "economic_coverage",
+            "expected_net_edge",
+            "net_reward_to_risk",
+            "minimum_net_reward_to_risk",
+        ):
+            for value in (math.nan, math.inf, -math.inf):
+                with self.subTest(key=key, value=value):
+                    blocks, _ = qualify_regime_candidate(**valid_inputs(**{key: value}))
+                    self.assertIn(
+                        "planned_move_vs_full_cost_or_net_rr_unavailable",
+                        blocks,
+                    )
+                    self.assertNotIn(
+                        "planned_move_does_not_cover_full_round_trip_cost",
+                        blocks,
+                    )
+                    self.assertNotIn("net_reward_to_risk_below_minimum", blocks)
+
+    def test_non_finite_directional_flow_cannot_satisfy_regime_confirmation(self):
+        for regime, expected_block in (
+            ("TREND", "trend_needs_m1_volume_and_strong_flow_confirmation"),
+            ("HIGH_VOLATILITY", "high_volatility_needs_m1_volume_and_strong_flow"),
+            ("RANGE_OR_MIXED", "range_needs_fresh_breakout_queue_and_flow"),
+        ):
+            with self.subTest(regime=regime):
+                directional_regime = "TREND_UP" if regime != "HIGH_VOLATILITY" else "TREND_UP"
+                blocks, _ = qualify_regime_candidate(**valid_inputs(
+                    market_regime=regime,
+                    directional_regime=directional_regime,
+                    signed_flow=math.nan,
+                    flow_support=True,
+                    queue_support=True,
+                ))
+                self.assertIn(expected_block, blocks)
+
 
 if __name__ == "__main__":
     unittest.main()
