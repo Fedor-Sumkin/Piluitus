@@ -69,7 +69,7 @@ def evaluate_scalping_candidate(
     """
     side = str(direction or "").strip().upper()
     empty = {
-        "schema_version": 1,
+        "schema_version": 2,
         "side": side,
         "score": 0.0,
         "eligible": False,
@@ -77,13 +77,25 @@ def evaluate_scalping_candidate(
         "components": {},
         "reasons": [],
         "hard_blocks": [],
+        "mode": "SHADOW_ONLY",
+        "market_regime": "INSUFFICIENT_DATA",
+        "directional_regime": "DIRECTION_UNAVAILABLE",
+        "strategy_variant": "UNAVAILABLE",
+        "strategy_variant_id": f"{side}|UNAVAILABLE",
+        "strategy_score": 0.0,
+        "strategy_score_min": STRATEGY_SCORE_MINIMUM,
+        "strategy_eligible": False,
+        "strategy_hard_blocks": [],
+        "economic_edge_available": False,
     }
     if side not in {"BUY", "SELL"}:
         empty["hard_blocks"] = ["invalid_direction"]
+        empty["strategy_hard_blocks"] = list(empty["hard_blocks"])
         empty["reasons"] = ["Направление не BUY/SELL."]
         return empty
     if not isinstance(metrics, Mapping):
         empty["hard_blocks"] = ["missing_metrics"]
+        empty["strategy_hard_blocks"] = list(empty["hard_blocks"])
         empty["reasons"] = ["Нет измеренных рыночных метрик."]
         return empty
 

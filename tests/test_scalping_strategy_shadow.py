@@ -547,6 +547,8 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
             "bar_breakout_down": 1.0,
             "bar_trend_up": 0.0,
             "bar_trend_down": 1.0,
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
         })
         result = evaluate_scalping_candidate("SELL", metrics)
 
