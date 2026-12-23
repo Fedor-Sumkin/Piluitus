@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from strategy.market_event_queue import MarketEventRuntime
+from strategy.market_event_runtime import MarketEventRuntime
 
 
 class MarketEventRuntimeTests(unittest.IsolatedAsyncioTestCase):
