@@ -342,6 +342,7 @@ def test_market_manager_refuses_to_start_without_jwt():
 
 def test_provider_trade_timestamp_age_is_measured_separately_from_receive_age():
     manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager.symbols = ("SIH7@RTSX",)
     base = {
         "symbol": "SIH7@RTSX",
         "timestamp": "2026-12-23T08:00:00Z",
