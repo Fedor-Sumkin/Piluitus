@@ -16,6 +16,7 @@ from strategy.economic_metrics import calculate_economic_metrics
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 from strategy.market_data_readiness import assess_market_data_readiness
+from strategy.microstructure_diagnostics import build_microstructure_diagnostics
 from strategy.m1_pattern_qualification import evaluate_m1_pattern
 from strategy.queue_flow_qualification import (
     evaluate_queue_flow_confirmation,
@@ -141,11 +142,8 @@ def evaluate_scalping_candidate(
 
     queue_flow = evaluate_queue_flow_confirmation(side, metrics, readiness)
     queue_available = readiness["queue_available"]
-    queue_age = readiness["queue_age"]
     queue_imbalance = readiness["queue_imbalance"]
     queue_coverage = readiness["queue_coverage"]
-    queue_samples = readiness["queue_samples"]
-    flow_age = readiness["flow_age"]
     flow_ready = readiness["flow_ready"]
     flow_imbalance = readiness["flow_imbalance"]
     components["queue_imbalance"] = queue_flow["queue_component"]
@@ -210,7 +208,6 @@ def evaluate_scalping_candidate(
     signed_flow = (flow_imbalance if side == "BUY" else -flow_imbalance) if flow_ready and math.isfinite(flow_imbalance) else math.nan
     signed_momentum = price_change if side == "BUY" else -price_change
     matching_pattern = bool(pattern_confirmed and pattern_side == side)
-    m1_direction_confirmed = matching_pattern
     signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
     queue_history_ready = readiness["queue_history_ready"]
     queue_support = bool(queue_history_ready and signed_queue >= 0.10)
@@ -218,8 +215,6 @@ def evaluate_scalping_candidate(
     minimum_flow_support = 0.20 if market_regime in {"TREND", "HIGH_VOLATILITY"} else 0.10
     flow_support = bool(math.isfinite(signed_flow) and signed_flow >= minimum_flow_support)
     economic = calculate_economic_metrics(metrics)
-    minimum_favorable_move = economic["minimum_favorable_move"]
-    planned_target_move = economic["planned_target_move"]
     net_reward_to_risk = economic["net_reward_to_risk"]
     minimum_net_reward_to_risk = economic["minimum_net_reward_to_risk"]
     economic_edge_available = economic["available"]
@@ -269,29 +264,16 @@ def evaluate_scalping_candidate(
         "components": components,
         "reasons": reasons,
         "hard_blocks": hard_blocks,
-        "queue_imbalance": round(_number(metrics, "queue_imbalance"), 4) if _number(metrics, "queue_imbalance_available") >= 0.5 else None,
-        "queue_imbalance_5s": round(queue_imbalance, 4) if queue_available else None,
-        "queue_imbalance_5s_coverage_sec": round(queue_coverage, 3),
-        "trade_flow_imbalance_30s": round(flow_imbalance, 4) if flow_ready and math.isfinite(flow_imbalance) else None,
-        # OFI is reported for research only; it deliberately contributes no
-        # points and creates no eligibility block until independently validated.
-        "ofi_5s": (
-            round(_number(metrics, "ofi_5s"), 6)
-            if _number(metrics, "ofi_5s_available") >= 0.5 else None
+        **build_microstructure_diagnostics(
+            side=side,
+            metrics=metrics,
+            queue_available=queue_available,
+            queue_imbalance=queue_imbalance,
+            queue_coverage=queue_coverage,
+            flow_ready=flow_ready,
+            flow_imbalance=flow_imbalance,
+            spread_atr_ratio=spread_atr_ratio,
         ),
-        "ofi_5s_available": _number(metrics, "ofi_5s_available"),
-        "ofi_5s_samples": int(max(0.0, _number(metrics, "ofi_5s_samples"))),
-        "ofi_5s_coverage_sec": round(_number(metrics, "ofi_5s_coverage_sec"), 3),
-        "ofi_directional_alignment": (
-            "SUPPORTS" if (
-                _number(metrics, "ofi_5s_available") >= 0.5
-                and (_number(metrics, "ofi_5s") if side == "BUY" else -_number(metrics, "ofi_5s")) > 0.0
-            ) else "OPPOSES" if (
-                _number(metrics, "ofi_5s_available") >= 0.5
-                and (_number(metrics, "ofi_5s") if side == "BUY" else -_number(metrics, "ofi_5s")) < 0.0
-            ) else "NEUTRAL_OR_UNAVAILABLE"
-        ),
-        "spread_atr_ratio": round(spread_atr_ratio, 4) if math.isfinite(spread_atr_ratio) else None,
         "threshold": 85.0,
         "spread_atr_limit": max_spread_atr_ratio,
         "mode": "SHADOW_ONLY",
