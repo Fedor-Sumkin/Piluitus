@@ -27,14 +27,14 @@ from config import (
     FINAM_TRADE_LOT_SIZES,
     LOT_SIZES,
 )
-from risk_limits import validate_daily_loss_limit
+from risk.risk_limits import validate_daily_loss_limit
 
 # --- PILUITUS‑V3 modules ------------------------------------------------
 from db_manager import DBManager
 from finam_client import FinamBrokerClient
 from strategy.screener_funnel import HFTMemoryScreener
-from execution_layer import BaseExecutionEngine
-from risk_manager import RiskManager
+from execution.execution_layer import BaseExecutionEngine
+from risk.risk_manager import RiskManager
 from strategy.signal_guard import (
     validate_entry_evidence, validate_paper_market_quality,
     infer_candidate_direction, validate_atr_readiness,
@@ -92,7 +92,7 @@ from strategy.paper_performance import (
     paper_performance_tracker,
 )
 from monitoring.trading_status import build_trading_status_snapshot
-from dashboard_verdicts import (
+from ai.dashboard_verdicts import (
     build_verdict_explanation,
     finite_float,
     nonnegative_int,
@@ -104,7 +104,7 @@ from strategy.decision_diagnostics import (
 )
 from strategy.signal_diagnostics import classify_guard_reason
 import tg_bot
-from news_parser import MarketNewsParser
+from ai.news_parser import MarketNewsParser
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
