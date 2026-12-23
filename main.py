@@ -30,8 +30,8 @@ from config import (
 from risk.risk_limits import validate_daily_loss_limit
 
 # --- PILUITUS‑V3 modules ------------------------------------------------
-from db_manager import DBManager
-from finam_client import FinamBrokerClient
+from storage.db_manager import DBManager
+from exchange.finam_client import FinamBrokerClient
 from strategy.screener_funnel import HFTMemoryScreener
 from execution.execution_layer import BaseExecutionEngine
 from risk.risk_manager import RiskManager
@@ -68,7 +68,7 @@ from strategy.signal_verdict_history import (
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
-from shadow_outcomes import ShadowForwardTracker
+from strategy.shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
     BBOReplayRecorder,
     BBO_REPLAY_STORAGE_KEY,
@@ -103,7 +103,7 @@ from strategy.decision_diagnostics import (
     classify_hold_reason_bucket,
 )
 from strategy.signal_diagnostics import classify_guard_reason
-import tg_bot
+from interface import tg_bot
 from ai.news_parser import MarketNewsParser
 
 # --------------------------------------------------------------
