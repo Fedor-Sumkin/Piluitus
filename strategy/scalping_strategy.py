@@ -16,6 +16,10 @@ from strategy.economic_metrics import calculate_economic_metrics
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 from strategy.market_data_readiness import assess_market_data_readiness
+from strategy.queue_flow_qualification import (
+    evaluate_queue_flow_confirmation,
+    has_queue_trade_flow_conflict,
+)
 from strategy.regime_qualification import qualify_regime_candidate
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
@@ -38,44 +42,6 @@ def _minimum_atr_periods() -> int:
         return min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
     except (TypeError, ValueError, OverflowError):
         return 5
-
-
-def has_queue_trade_flow_conflict(direction: str, metrics: Mapping[str, Any] | None) -> bool:
-    """Return True only when fresh persistent queue and aggressor flow oppose each other.
-
-    Missing or warming-up measurements are not treated as a conflict. The active
-    PAPER guard uses this narrow condition; all other strategy-score criteria remain
-    research-only until separately validated.
-    """
-    side = str(direction or "").strip().upper()
-    if side not in {"BUY", "SELL"} or not isinstance(metrics, Mapping):
-        return False
-
-    max_age = min(5.0, max(0.25, _number(metrics, "bbo_max_age_sec", 2.0)))
-    queue_available = (
-        _number(metrics, "queue_imbalance_5s_available") >= 0.5
-        and _number(metrics, "queue_imbalance_available") >= 0.5
-        and _number(metrics, "order_book_valid") >= 0.5
-    )
-    queue_age = _number(metrics, "queue_imbalance_5s_age_sec", math.inf)
-    queue_imbalance = _number(metrics, "queue_imbalance_5s", math.nan)
-    queue_coverage = _number(metrics, "queue_imbalance_5s_coverage_sec")
-    flow_age = _number(metrics, "trade_metrics_age_sec", math.inf)
-    flow_ready = _number(metrics, "trade_data_ready") >= 0.5 and 0.0 <= flow_age <= 5.0
-    flow_imbalance = _number(metrics, "trade_flow_imbalance_30s", math.nan)
-    if (
-        not queue_available or queue_age < 0.0 or queue_age > max_age
-        or not math.isfinite(queue_imbalance) or queue_coverage < 1.0
-        or not flow_ready or not math.isfinite(flow_imbalance)
-    ):
-        return False
-
-    signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
-    signed_flow = flow_imbalance if side == "BUY" else -flow_imbalance
-    # A conflict is a strong queue that supports the candidate while fresh
-    # aggressor flow strongly opposes it. If flow confirms the candidate while
-    # the queue opposes it, this predicate must not label the flow as a conflict.
-    return signed_queue >= 0.10 and signed_flow <= -0.10
 
 
 def evaluate_scalping_candidate(
@@ -190,6 +156,7 @@ def evaluate_scalping_candidate(
         hard_blocks.append("fresh_matching_m1_pattern_required")
         reasons.append("fresh_matching_m1_pattern_required")
 
+    queue_flow = evaluate_queue_flow_confirmation(side, metrics, readiness)
     queue_available = readiness["queue_available"]
     queue_age = readiness["queue_age"]
     queue_imbalance = readiness["queue_imbalance"]
@@ -198,54 +165,10 @@ def evaluate_scalping_candidate(
     flow_age = readiness["flow_age"]
     flow_ready = readiness["flow_ready"]
     flow_imbalance = readiness["flow_imbalance"]
-    if not queue_available or queue_age < 0.0 or queue_age > max_age or not math.isfinite(queue_imbalance) or queue_coverage < 1.0:
-        components["queue_imbalance"] = 0.0
-        components["trade_flow_confirmation"] = 0.0
-        reasons.append("time_weighted_queue_imbalance_warmup_or_stale")
-    else:
-        signed_imbalance = queue_imbalance if side == "BUY" else -queue_imbalance
-        if signed_imbalance >= 0.25:
-            components["queue_imbalance"] = 12.0
-            reasons.append("persistent_best_queue_imbalance_strongly_supports_side")
-        elif signed_imbalance >= 0.10:
-            components["queue_imbalance"] = 9.0
-            reasons.append("persistent_best_queue_imbalance_supports_side")
-        elif signed_imbalance > 0.0:
-            components["queue_imbalance"] = 6.0
-            reasons.append("persistent_best_queue_imbalance_weak_support")
-        elif signed_imbalance >= -0.10:
-            components["queue_imbalance"] = 3.0
-            reasons.append("time_weighted_queue_imbalance_neutral")
-        else:
-            # A materially opposing persistent queue should lower the shadow
-            # score, not merely remove the positive points: otherwise a very
-            # strong momentum/volume setup can still cross the eligibility
-            # threshold despite a clearly adverse book imbalance.
-            components["queue_imbalance"] = -3.0
-            reasons.append("time_weighted_queue_imbalance_opposes_side")
-        if flow_ready and math.isfinite(flow_imbalance):
-            signed_flow = flow_imbalance if side == "BUY" else -flow_imbalance
-            if signed_flow >= 0.25:
-                components["trade_flow_confirmation"] = 8.0
-                reasons.append("aggressor_trade_flow_strongly_confirms_side")
-            elif signed_flow >= 0.10:
-                components["trade_flow_confirmation"] = 6.0
-                reasons.append("aggressor_trade_flow_confirms_side")
-            elif signed_flow > 0.0:
-                components["trade_flow_confirmation"] = 4.0
-                reasons.append("aggressor_trade_flow_weakly_confirms_side")
-            elif signed_flow >= -0.10:
-                components["trade_flow_confirmation"] = 2.0
-                reasons.append("aggressor_trade_flow_neutral")
-            else:
-                components["trade_flow_confirmation"] = 0.0
-                reasons.append("aggressor_trade_flow_opposes_side")
-            if has_queue_trade_flow_conflict(side, metrics):
-                hard_blocks.append("queue_trade_flow_conflict")
-        else:
-            components["trade_flow_confirmation"] = 0.0
-            hard_blocks.append("trade_flow_unavailable_or_stale")
-            reasons.append("aggressor_trade_flow_unavailable_or_stale")
+    components["queue_imbalance"] = queue_flow["queue_component"]
+    components["trade_flow_confirmation"] = queue_flow["flow_component"]
+    reasons.extend(queue_flow["reasons"])
+    hard_blocks.extend(queue_flow["hard_blocks"])
 
     volume_spike = _number(metrics, "volume_spike")
     components["volume"] = 10.0 if volume_spike >= 2.0 else 7.0 if volume_spike >= 1.5 else 0.0
