@@ -51,7 +51,7 @@ from candidate_recovery import (
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
-from strategy.market_event_queue import PriorityEventSequencer, PriorityItem
+from strategy.market_event_queue import MarketEventRuntime, PriorityItem
 from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
@@ -215,8 +215,8 @@ spinner_frames = ["|", "/", "-", "\\"]
 
 # Асинхронная очередь с приоритетами. Формирование стабильных элементов вынесено
 # в отдельный модуль; очередь остаётся общей для worker-ов и команд управления.
-anomaly_queue: asyncio.PriorityQueue[PriorityItem] = asyncio.PriorityQueue(maxsize=1000)
-_priority_event_sequencer = PriorityEventSequencer()
+market_event_runtime = MarketEventRuntime(maxsize=1000)
+anomaly_queue = market_event_runtime.queue
 _priority_command_lock = asyncio.Lock()
 # Serializes order publication with PAPER maintenance; generation invalidates old queued/in-flight AI events.
 _paper_session_lock = asyncio.Lock()
@@ -1418,7 +1418,7 @@ async def _refresh_dashboard_balance_snapshot(positions: list[dict] | None = Non
 
 def _make_priority_item(priority: int, event_type: str, payload: dict[str, Any]) -> PriorityItem:
     """Совместимый фасад для общей фабрики событий с уникальным tie-breaker."""
-    return _priority_event_sequencer.build(priority, event_type, payload)
+    return market_event_runtime.build(priority, event_type, payload)
 
 
 
@@ -4037,19 +4037,8 @@ async def clear_paper_session(payload: dict[str, object] = Body(...)):
         })
 
         # Purge queued market events but retain emergency priority-zero commands.
-        emergency_items = []
-        while True:
-            try:
-                queued_item = anomaly_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-            try:
-                if isinstance(queued_item, tuple) and queued_item and queued_item[0] == 0:
-                    emergency_items.append(queued_item)
-            finally:
-                anomaly_queue.task_done()
-        for item in emergency_items:
-            anomaly_queue.put_nowait(item)
+        market_event_runtime.discard_non_emergency()
+
 
         _candidate_runtime.clear()
 
@@ -4193,19 +4182,8 @@ async def cleanup_stale_and_resume_paper_session():
 
         # Drop queued market events so old candidates cannot run immediately after resume.
         # Priority-zero emergency commands are retained.
-        emergency_items = []
-        while True:
-            try:
-                queued_item = anomaly_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-            try:
-                if isinstance(queued_item, tuple) and queued_item and queued_item[0] == 0:
-                    emergency_items.append(queued_item)
-            finally:
-                anomaly_queue.task_done()
-        for item in emergency_items:
-            anomaly_queue.put_nowait(item)
+        market_event_runtime.discard_non_emergency()
+
 
         _candidate_runtime.clear()
 
