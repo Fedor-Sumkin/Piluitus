@@ -2366,7 +2366,6 @@ class MarketWorker:
                 signal_input_context = build_signal_input_context(
                     metrics, candidate_direction_for_diag
                 )
-                signal_input_metrics = signal_input_context["metrics"]
                 signal_input_features = signal_input_context["features"]
                 volume_spike = _parse_finite_float(metrics.get("volume_spike"))
                 volume_5s = _parse_finite_float(metrics.get("trade_volume_5s"))
@@ -2788,6 +2787,7 @@ class MarketWorker:
                     "critic_opinion": critic_text,
                     "local_evidence_reason": local_evidence_diagnostic,
                     "signal_input_features": signal_input_features,
+                    "llm_input_features": signal_input_features,
                     "pre_signal_features": signal_input_features,
                     "post_signal_features": post_signal_features,
                     "post_signal_evidence_validation": post_signal_evidence_validation,
