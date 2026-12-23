@@ -57,8 +57,10 @@ class StrategyScoreContractTests(unittest.TestCase):
         self.assertEqual(self._score(net_edge_to_cost_ratio=-1.0)[1], 0.0)
 
     def test_score_floor_is_a_research_threshold_not_execution_authority(self):
+        score, _ = self._score()
         self.assertEqual(STRATEGY_SCORE_MINIMUM, 80.0)
-        self.assertEqual(self._score()[0], 90.0)
+        self.assertEqual(score, 100.0)
+        self.assertGreaterEqual(score, STRATEGY_SCORE_MINIMUM)
 
 
 if __name__ == "__main__":
