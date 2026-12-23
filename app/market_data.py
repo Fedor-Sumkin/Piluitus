@@ -725,6 +725,9 @@ class FuturesMarketDataManager:
             return
         feeds = self._consumer_queue_lag.setdefault(symbol, {})
         diagnostics = feeds.setdefault(feed_key, {})
+        # Keep the exported schema stable even when an outcome has not yet occurred.
+        for outcome_name in ("processed", "rejected", "error", "cancelled"):
+            diagnostics.setdefault(outcome_name, 0)
         samples = int(diagnostics.get("samples", 0)) + 1
         previous_max = diagnostics.get("max_sec")
         previous_min = diagnostics.get("min_sec")

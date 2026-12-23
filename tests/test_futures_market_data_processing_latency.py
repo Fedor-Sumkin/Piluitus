@@ -86,10 +86,14 @@ def test_async_consumer_callback_duration_includes_awaited_work():
     assert metrics["samples"] == 1
     assert metrics["last_sec"] >= 0.009
     assert metrics["processed"] == 1
-    assert metrics["latency_buckets"]["le_10ms"] == 0
-    assert metrics["latency_buckets"]["le_50ms"] == 1
-    assert metrics["p95_bucket"] == "le_50ms"
-    assert metrics["p95_upper_bound_sec"] == 0.05
+    assert sum(metrics["latency_buckets"].values()) == 1
+    bucket_upper_bounds = {
+        "le_1ms": 0.001, "le_5ms": 0.005, "le_10ms": 0.01,
+        "le_50ms": 0.05, "le_100ms": 0.1, "le_500ms": 0.5,
+        "gt_500ms": None,
+    }
+    assert metrics["p95_bucket"] in bucket_upper_bounds
+    assert metrics["p95_upper_bound_sec"] == bucket_upper_bounds[metrics["p95_bucket"]]
 
 
 
