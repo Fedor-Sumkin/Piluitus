@@ -14,6 +14,7 @@ from typing import Any
 
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
+from strategy.signal_score import calculate_strategy_score
 
 
 def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
@@ -433,17 +434,16 @@ def evaluate_scalping_candidate(
         "LOW_LIQUIDITY": "BLOCKED_LOW_LIQUIDITY",
         "HIGH_VOLATILITY": "HIGH_VOLATILITY_CONFIRMED_IMPULSE",
     }.get(market_regime, "UNAVAILABLE")
-    economic_edge_component = (
-        min(25.0, max(0.0, net_edge_to_cost_ratio * 25.0))
-        if economic_edge_available and expected_net_edge > 0.0
-        and net_reward_to_risk >= minimum_net_reward_to_risk else 0.0
-    )
-    strategy_score = round(
-        (20.0 if matching_pattern else 0.0)
-        + (20.0 if volume_impulse_confirmed else 0.0)
-        + (20.0 if flow_support else 0.0)
-        + (15.0 if queue_support else 0.0)
-        + economic_edge_component, 2
+    strategy_score, economic_edge_component = calculate_strategy_score(
+        matching_pattern=matching_pattern,
+        volume_impulse_confirmed=volume_impulse_confirmed,
+        flow_support=flow_support,
+        queue_support=queue_support,
+        economic_edge_available=economic_edge_available,
+        expected_net_edge=expected_net_edge,
+        net_edge_to_cost_ratio=net_edge_to_cost_ratio,
+        net_reward_to_risk=net_reward_to_risk,
+        minimum_net_reward_to_risk=minimum_net_reward_to_risk,
     )
     strategy_score_min = 80.0
     strategy_eligible = not strategy_hard_blocks and strategy_score >= strategy_score_min
