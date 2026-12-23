@@ -156,6 +156,23 @@ class FuturesTradeBarBuilderTests(unittest.TestCase):
         builder.ingest(restarted)
         self.assertEqual(builder.closed_bars("Si-3.27@RTSX"), ())
 
+    def test_reconnect_reset_preserves_bounded_trade_id_deduplication(self):
+        builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
+        first = self.make_event(0, 5, 100, 100.0)
+        first["trade_id"] = "replayed-by-finam"
+        builder.ingest(first)
+
+        builder.reset(preserve_trade_ids=True)
+        replay = self.make_event(0, 6, 101, 100.5)
+        replay["trade_id"] = "replayed-by-finam"
+        with self.assertRaisesRegex(ValueError, "duplicate trade id"):
+            builder.ingest(replay)
+
+        # A genuinely new exchange print remains admissible after the reset.
+        fresh = self.make_event(0, 7, 102, 100.6)
+        fresh["trade_id"] = "new-after-reconnect"
+        self.assertIsNone(builder.ingest(fresh))
+
     def test_out_of_order_exchange_trade_is_rejected(self):
         builder = FuturesTradeBarBuilder(bar_seconds=60, history_bars=20)
         builder.ingest(self.make_event(1, 5, 100, 100.0))
