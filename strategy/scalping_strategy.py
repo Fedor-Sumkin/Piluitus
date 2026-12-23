@@ -15,6 +15,7 @@ from typing import Any
 from strategy.economic_metrics import calculate_economic_metrics
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
+from strategy.market_data_readiness import assess_market_data_readiness
 from strategy.regime_qualification import qualify_regime_candidate
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
@@ -122,40 +123,12 @@ def evaluate_scalping_candidate(
     hard_blocks: list[str] = []
     components: dict[str, float] = {}
 
-    # Hard data-integrity checks are intentionally stricter in this shadow
-    # hypothesis than in the active baseline; they do not block real entries.
-    if _number(metrics, "bid_ask_available") < 0.5 or _number(metrics, "spread_available") < 0.5:
-        hard_blocks.append("bbo_unavailable")
-    if _number(metrics, "order_book_valid") < 0.5:
-        hard_blocks.append("order_book_not_confirmed")
-    spread_value = _number(metrics, "spread_pct", math.nan)
-    if not math.isfinite(spread_value) or spread_value < 0.0:
-        hard_blocks.append("spread_unavailable_or_invalid")
-    elif spread_value > 0.50:
-        hard_blocks.append("spread_above_0.50_pct")
-
-    bid = _number(metrics, "bid", math.nan)
-    ask = _number(metrics, "ask", math.nan)
-    if (
-        not math.isfinite(bid) or not math.isfinite(ask)
-        or bid <= 0.0 or ask <= 0.0 or ask < bid
-    ):
-        hard_blocks.append("bbo_prices_invalid")
-
-    atr = _number(metrics, "bar_atr")
-    atr_periods = int(max(0.0, _number(metrics, "bar_atr_periods")))
-    min_periods = _minimum_atr_periods()
-    if atr <= 0.0 or atr_periods < min_periods:
-        hard_blocks.append("atr_not_ready")
-
-    bid_age = _number(metrics, "bid_quote_age_sec", math.inf)
-    ask_age = _number(metrics, "ask_quote_age_sec", math.inf)
-    max_age = min(5.0, max(0.25, _number(metrics, "bbo_max_age_sec", 2.0)))
-    if (
-        bid_age < 0.0 or ask_age < 0.0
-        or bid_age > max_age or ask_age > max_age
-    ):
-        hard_blocks.append("bbo_stale")
+    # The pure readiness policy owns hard market-data integrity/freshness checks.
+    readiness = assess_market_data_readiness(metrics, minimum_atr_periods=_minimum_atr_periods())
+    hard_blocks.extend(readiness["hard_blocks"])
+    bid_age = readiness["bid_age"]
+    ask_age = readiness["ask_age"]
+    max_age = readiness["max_age"]
 
     price_change = _number(metrics, "price_change_pct")
     price_vs_vwap = _number(metrics, "price_vs_vwap_pct")
@@ -217,18 +190,14 @@ def evaluate_scalping_candidate(
         hard_blocks.append("fresh_matching_m1_pattern_required")
         reasons.append("fresh_matching_m1_pattern_required")
 
-    queue_available = (
-        _number(metrics, "queue_imbalance_5s_available") >= 0.5
-        and _number(metrics, "queue_imbalance_available") >= 0.5
-        and _number(metrics, "order_book_valid") >= 0.5
-    )
-    queue_age = _number(metrics, "queue_imbalance_5s_age_sec", math.inf)
-    queue_imbalance = _number(metrics, "queue_imbalance_5s", math.nan)
-    queue_coverage = _number(metrics, "queue_imbalance_5s_coverage_sec")
-    queue_samples = int(max(0.0, _number(metrics, "queue_imbalance_5s_samples")))
-    flow_age = _number(metrics, "trade_metrics_age_sec", math.inf)
-    flow_ready = _number(metrics, "trade_data_ready") >= 0.5 and 0.0 <= flow_age <= 5.0
-    flow_imbalance = _number(metrics, "trade_flow_imbalance_30s", math.nan)
+    queue_available = readiness["queue_available"]
+    queue_age = readiness["queue_age"]
+    queue_imbalance = readiness["queue_imbalance"]
+    queue_coverage = readiness["queue_coverage"]
+    queue_samples = readiness["queue_samples"]
+    flow_age = readiness["flow_age"]
+    flow_ready = readiness["flow_ready"]
+    flow_imbalance = readiness["flow_imbalance"]
     if not queue_available or queue_age < 0.0 or queue_age > max_age or not math.isfinite(queue_imbalance) or queue_coverage < 1.0:
         components["queue_imbalance"] = 0.0
         components["trade_flow_confirmation"] = 0.0
@@ -362,11 +331,7 @@ def evaluate_scalping_candidate(
     matching_pattern = bool(pattern_confirmed and pattern_side == side)
     m1_direction_confirmed = matching_pattern
     signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
-    queue_history_ready = bool(
-        queue_available and math.isfinite(queue_imbalance)
-        and 0.0 <= queue_age <= max_age
-        and queue_coverage >= 3.0 and queue_samples >= 5
-    )
+    queue_history_ready = readiness["queue_history_ready"]
     queue_support = bool(queue_history_ready and signed_queue >= 0.10)
     queue_opposes = bool(queue_history_ready and signed_queue <= -0.10)
     minimum_flow_support = 0.20 if market_regime in {"TREND", "HIGH_VOLATILITY"} else 0.10
