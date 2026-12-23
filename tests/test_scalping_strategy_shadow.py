@@ -610,5 +610,85 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
                 self.assertEqual(result["mode"], "SHADOW_ONLY")
                 self.assertNotIn("execution_authorized", result)
 
+
+    def test_end_to_end_sell_pipeline_fails_closed_symmetrically(self) -> None:
+        baseline = strong_buy_metrics()
+        baseline.update({
+            "price_change_pct": -0.20,
+            "price_vs_vwap_pct": -0.12,
+            "queue_imbalance": -0.32,
+            "queue_imbalance_5s": -0.32,
+            "trade_flow_imbalance_30s": -0.35,
+            "bar_pattern_direction_code": -1.0,
+            "bar_pattern_name": "M1_RANGE_BREAKOUT_SELL",
+            "bar_breakout_up": 0.0,
+            "bar_breakout_down": 1.0,
+            "bar_trend_up": 0.0,
+            "bar_trend_down": 1.0,
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+        })
+        qualified = evaluate_scalping_candidate("SELL", baseline)
+        self.assertTrue(qualified["strategy_eligible"], qualified)
+        self.assertEqual(qualified["strategy_score"], 100.0)
+
+        failure_cases = (
+            ("stale_quote", {"bid_quote_age_sec": 8.0}, "bbo_stale"),
+            (
+                "stale_pattern",
+                {"_bar_pattern_signal_at_monotonic": time.monotonic() - 30.0},
+                "fresh_matching_m1_pattern_required",
+            ),
+            ("stale_flow", {"trade_data_ready": 0.0}, "trade_flow_unavailable_or_stale"),
+            (
+                "queue_flow_conflict",
+                {"queue_imbalance_5s": 0.30, "queue_imbalance": 0.30,
+                 "trade_flow_imbalance_30s": 0.30},
+                "queue_trade_flow_conflict",
+            ),
+            (
+                "spread_atr",
+                {"spread_pct": 0.15, "bar_atr_pct": 0.20},
+                "spread_to_atr_above_limit",
+            ),
+            (
+                "low_liquidity",
+                {"trade_count_60s": 2.0, "trade_history_coverage_sec": 120.0},
+                "regime_low_liquidity",
+            ),
+            (
+                "insufficient_economics",
+                {"entry_target_move_pct": 0.05},
+                "planned_move_does_not_cover_full_round_trip_cost",
+            ),
+            (
+                "invalid_economics",
+                {"entry_target_move_pct": float("nan")},
+                "planned_move_vs_full_cost_or_net_rr_unavailable",
+            ),
+        )
+        for stage, updates, expected_block in failure_cases:
+            with self.subTest(stage=stage):
+                metrics = dict(baseline)
+                metrics.update(updates)
+                result = evaluate_scalping_candidate("SELL", metrics)
+                self.assertFalse(result["strategy_eligible"], result)
+                self.assertIn(expected_block, result["strategy_hard_blocks"])
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
+        below_floor = dict(baseline)
+        below_floor.update({
+            "entry_target_move_pct": 0.058,
+            "entry_net_reward_to_risk": 1.0,
+        })
+        result = evaluate_scalping_candidate("SELL", below_floor)
+        self.assertFalse(result["strategy_eligible"], result)
+        self.assertEqual(result["strategy_score"], 79.0)
+        self.assertEqual(result["strategy_score_min"], 80.0)
+        self.assertEqual(result["strategy_hard_blocks"], [])
+
 if __name__ == "__main__":
     unittest.main()
