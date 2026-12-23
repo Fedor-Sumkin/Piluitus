@@ -3030,7 +3030,6 @@ async def _start_news_updater() -> None:
 
 async def _finam_metadata_refresh_loop() -> None:
     """Refresh exchange lots for PAPER or account-specific lots for LIVE."""
-    from risk.risk_manager import RiskManager
 
     try:
         refresh_sec = max(300.0, float(os.getenv("FINAM_METADATA_REFRESH_SEC", "900")))
@@ -3387,9 +3386,8 @@ async def lifespan(app: FastAPI):
     if bool(getattr(execution_engine, "paper_mode", True)):
         _spawn_background(_paper_exit_watchdog_loop(), name="paper-exit-watchdog")
 
-    import interface.tg_bot as tb
-    tb.global_broker_ref = broker
-    tb.global_execution_engine_ref = execution_engine
+    tg_bot.global_broker_ref = broker
+    tg_bot.global_execution_engine_ref = execution_engine
 
     if tg_bot.bot and tg_bot.dp:
         logger.info("🤖 Подключаем Telegram‑бот к API...")
