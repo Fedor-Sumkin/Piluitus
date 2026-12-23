@@ -207,7 +207,7 @@ def _current_paper_assets_cost() -> float:
     """Cost basis of active and quarantined PAPER positions, never mark-to-market."""
     if not getattr(execution_engine, "paper_mode", True):
         return 0.0
-    from portfolio_metrics import calculate_assets_used
+from portfolio.portfolio_metrics import calculate_assets_used
 
     positions = list(getattr(execution_engine, "paper_positions", {}).values())
     unresolved = getattr(execution_engine, "_unreconciled_paper_positions", {})
@@ -1316,7 +1316,7 @@ async def _refresh_dashboard_balance_snapshot(positions: list[dict] | None = Non
     risk limits; equity reports deposit plus total (realized + floating) PnL.
     """
     global _dashboard_balance_snapshot
-    from portfolio_metrics import calculate_assets_used, calculate_free_balance
+from portfolio.portfolio_metrics import calculate_assets_used, calculate_free_balance
 
     if positions is None:
         positions = await _get_dashboard_open_positions()
@@ -3030,7 +3030,7 @@ async def _start_news_updater() -> None:
 
 async def _finam_metadata_refresh_loop() -> None:
     """Refresh exchange lots for PAPER or account-specific lots for LIVE."""
-    from risk_manager import RiskManager
+from risk.risk_manager import RiskManager
 
     try:
         refresh_sec = max(300.0, float(os.getenv("FINAM_METADATA_REFRESH_SEC", "900")))
@@ -3387,7 +3387,7 @@ async def lifespan(app: FastAPI):
     if bool(getattr(execution_engine, "paper_mode", True)):
         _spawn_background(_paper_exit_watchdog_loop(), name="paper-exit-watchdog")
 
-    import tg_bot as tb
+import interface.tg_bot as tb
     tb.global_broker_ref = broker
     tb.global_execution_engine_ref = execution_engine
 
