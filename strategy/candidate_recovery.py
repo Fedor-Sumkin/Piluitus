@@ -193,7 +193,7 @@ def refresh_candidate_bbo_metrics(
         return _refresh_locked(screener, ticker, metrics, timestamp)
 
 
-_POST_LLM_TRADE_METRIC_FIELDS = (
+_POST_SIGNAL_TRADE_METRIC_FIELDS = (
     "trade_data_ready",
     "trade_vwap_60s",
     "trade_volume_5s",
@@ -275,7 +275,7 @@ def refresh_post_signal_evidence(
                 fresh_trade = refresh_method(symbol)
             if not isinstance(fresh_trade, Mapping):
                 raise TypeError("refresh_trade_metrics returned a non-mapping value")
-            for field in _POST_LLM_TRADE_METRIC_FIELDS:
+            for field in _POST_SIGNAL_TRADE_METRIC_FIELDS:
                 if field in fresh_trade:
                     evidence[field] = fresh_trade[field]
             trade_ready = _finite(evidence.get("trade_data_ready")) >= 0.5
