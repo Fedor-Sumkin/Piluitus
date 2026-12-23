@@ -22,10 +22,15 @@ class MarketDataBridgeRuntimeTests(unittest.IsolatedAsyncioTestCase):
             await queue.put({"id": 1})
             await queue.put({"id": 2})
             await dispatched.wait()
-            raise asyncio.CancelledError
+            await asyncio.Future()
 
+        runtime_task = asyncio.create_task(
+            runtime.run(stream, handler, logging.getLogger("test.bridge"))
+        )
+        await asyncio.wait_for(dispatched.wait(), timeout=1.0)
+        runtime_task.cancel()
         with self.assertRaises(asyncio.CancelledError):
-            await runtime.run(stream, handler, logging.getLogger("test.bridge"))
+            await runtime_task
 
         self.assertEqual(received, [{"id": 1}, {"id": 2}])
         self.assertEqual(runtime.queue.qsize(), 0)
