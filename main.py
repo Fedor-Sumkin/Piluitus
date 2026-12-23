@@ -51,7 +51,7 @@ from candidate_recovery import (
     refresh_post_signal_evidence,
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
-from strategy.signal_engine import evaluate_stock_signal
+from strategy.signal_runtime import build_signal_runtime_result
 from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
@@ -2486,33 +2486,19 @@ class MarketWorker:
 
                 candidate_direction = str(event_payload.get("candidate_direction", "")).strip().upper()
                 candidate_decision = candidate_direction if candidate_direction in {"BUY", "SELL"} else "HOLD"
-                signal_evaluation = evaluate_stock_signal(candidate_direction, metrics)
-                decision = str(signal_evaluation.get("signal_decision") or "HOLD").strip().upper()
-                signal_reason_code = str(signal_evaluation.get("signal_reason_code") or "SIGNAL_NOT_EVALUATED").strip().upper()
-                signal_score = signal_evaluation.get("signal_score")
-                signal_block_reasons = list(signal_evaluation.get("signal_block_reasons") or [])
+                signal_runtime = build_signal_runtime_result(candidate_direction, metrics)
+                signal_evaluation = signal_runtime["evaluation"]
+                decision = signal_runtime["decision"]
+                signal_reason_code = signal_runtime["reason_code"]
+                signal_score = signal_runtime["score"]
+                signal_block_reasons = signal_runtime["block_reasons"]
                 model_decision = decision
                 model_reason_code = signal_reason_code
-                request_error = False
-                request_error_type = ""
                 model_contract_violation = False
                 confidence_valid = False
                 confidence = 0.0
                 candidate_confidence = None
-                latency_val = 0.0
-                ai_analysis = {
-                    "final_decision": decision,
-                    "signal_engine_version": signal_evaluation.get("signal_engine", "stock-signal-v1"),
-                    "signal_decision": decision,
-                    "signal_status": signal_evaluation.get("signal_status", "SHADOW_BLOCKED"),
-                    "signal_score": signal_score,
-                    "signal_block_reasons": signal_block_reasons,
-                    "signal_reason_code": signal_reason_code,
-                    "authorization": "SHADOW_ONLY",
-                    "execution_authorized": False,
-                    "tactic_opinion": "",
-                    "critic_opinion": "",
-                }
+                ai_analysis = signal_runtime["analysis"]
                 signal_elapsed_ms = max(0.0, time_module.monotonic() - signal_started_at) * 1000.0
                 candidate_total_age_ms = (
                     max(0.0, time_module.monotonic() - float(candidate_created_at)) * 1000.0
@@ -2555,24 +2541,15 @@ class MarketWorker:
                             price = refreshed_price
                     if isinstance(metrics, dict):
                         metrics.update(evidence)
-                    signal_evaluation = evaluate_stock_signal(candidate_direction, evidence)
-                    decision = str(signal_evaluation.get("signal_decision") or "HOLD").strip().upper()
-                    signal_reason_code = str(signal_evaluation.get("signal_reason_code") or "SIGNAL_NOT_EVALUATED").strip().upper()
-                    signal_score = signal_evaluation.get("signal_score")
-                    signal_block_reasons = list(signal_evaluation.get("signal_block_reasons") or [])
+                    signal_runtime = build_signal_runtime_result(candidate_direction, evidence)
+                    signal_evaluation = signal_runtime["evaluation"]
+                    decision = signal_runtime["decision"]
+                    signal_reason_code = signal_runtime["reason_code"]
+                    signal_score = signal_runtime["score"]
+                    signal_block_reasons = signal_runtime["block_reasons"]
                     model_decision = decision
                     model_reason_code = signal_reason_code
-                    ai_analysis.update({
-                        "final_decision": decision,
-                        "signal_engine_version": signal_evaluation.get("signal_engine", "stock-signal-v1"),
-                        "signal_decision": decision,
-                        "signal_status": signal_evaluation.get("signal_status", "SHADOW_BLOCKED"),
-                        "signal_score": signal_score,
-                        "signal_block_reasons": signal_block_reasons,
-                        "signal_reason_code": signal_reason_code,
-                        "authorization": "SHADOW_ONLY",
-                        "execution_authorized": False,
-                    })
+                    ai_analysis.update(signal_runtime["analysis"])
                     signal_reason = (
                         "Детерминированная стратегия не подтвердила сигнал на обновлённых данных: "
                         + (", ".join(signal_block_reasons) or signal_reason_code)
