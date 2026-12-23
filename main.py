@@ -2559,9 +2559,9 @@ class MarketWorker:
                 # Refresh executable market evidence before final signal evaluation.
                 # The signal must never authorize an entry from stale pre-refresh metrics.
                 evidence = metrics if isinstance(metrics, dict) else {}
-                post_signal_refresh: dict[str, Any] = {}
+                post_llm_refresh: dict[str, Any] = {}
                 if candidate_direction in {"BUY", "SELL"}:
-                    evidence, post_signal_refresh = refresh_post_llm_evidence(
+                    evidence, post_llm_refresh = refresh_post_llm_evidence(
                         screener, ticker, evidence
                     )
                     evidence["m1_evidence_state"] = classify_m1_evidence_state(
@@ -2571,8 +2571,8 @@ class MarketWorker:
                         candidate_direction, evidence
                     )
                     if (
-                        post_signal_refresh.get("trade_refresh_status") == "PASS"
-                        and post_signal_refresh.get("price_refreshed")
+                        post_llm_refresh.get("trade_refresh_status") == "PASS"
+                        and post_llm_refresh.get("price_refreshed")
                     ):
                         refreshed_price = _parse_finite_float(evidence.get("current_price"))
                         if refreshed_price is not None and refreshed_price > 0.0:
