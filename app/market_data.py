@@ -159,6 +159,16 @@ class FuturesMarketDataManager:
             "processing_rejected_order_book": 0, "processing_rejected_trades": 0,
             "processing_errors_order_book": 0, "processing_errors_trades": 0,
             "queue_saturated_order_book": 0, "queue_saturated_trades": 0,
+            "provider_timestamp_age_le_3s": 0,
+            "provider_timestamp_age_3_30s": 0,
+            "provider_timestamp_age_gt_30s": 0,
+            "provider_timestamp_future": 0,
+            "provider_timestamp_missing": 0,
+            "provider_timestamp_unclassified": 0,
+            "provider_timestamp_timezone_missing": 0,
+            "provider_timestamp_receive_time_missing": 0,
+            "provider_timestamp_receive_timezone_missing": 0,
+            "provider_timestamp_unparseable": 0,
         }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic: float | None = None
@@ -215,6 +225,16 @@ class FuturesMarketDataManager:
             "processing_rejected_order_book": 0, "processing_rejected_trades": 0,
             "processing_errors_order_book": 0, "processing_errors_trades": 0,
             "queue_saturated_order_book": 0, "queue_saturated_trades": 0,
+            "provider_timestamp_age_le_3s": 0,
+            "provider_timestamp_age_3_30s": 0,
+            "provider_timestamp_age_gt_30s": 0,
+            "provider_timestamp_future": 0,
+            "provider_timestamp_missing": 0,
+            "provider_timestamp_unclassified": 0,
+            "provider_timestamp_timezone_missing": 0,
+            "provider_timestamp_receive_time_missing": 0,
+            "provider_timestamp_receive_timezone_missing": 0,
+            "provider_timestamp_unparseable": 0,
         }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic = None
