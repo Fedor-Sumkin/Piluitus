@@ -738,9 +738,9 @@ class FuturesMarketDataManager:
         )
 
     def _record_consumer_processing_time(
-        self, symbol: str, feed_key: str, duration_sec: float
+        self, symbol: str, feed_key: str, duration_sec: float, outcome: str
     ) -> None:
-        """Track bounded per-symbol/per-feed callback processing duration."""
+        """Track bounded per-symbol/per-feed callback latency and outcomes."""
         if not symbol or feed_key not in {"order_book", "trades"}:
             return
         if not isfinite(duration_sec) or duration_sec < 0:
@@ -758,6 +758,35 @@ class FuturesMarketDataManager:
         diagnostics["min_sec"] = round(
             duration_sec if previous_min is None else min(float(previous_min), duration_sec), 3
         )
+        outcome_key = outcome.lower() if outcome in {
+            "PROCESSED", "REJECTED", "ERROR", "CANCELLED"
+        } else "error"
+        diagnostics[outcome_key] = int(diagnostics.get(outcome_key, 0)) + 1
+        bucket_names = (
+            "le_1ms", "le_5ms", "le_10ms", "le_50ms", "le_100ms", "le_500ms", "gt_500ms"
+        )
+        bucket_limits = (0.001, 0.005, 0.01, 0.05, 0.1, 0.5)
+        buckets = diagnostics.setdefault(
+            "latency_buckets", {name: 0 for name in bucket_names}
+        )
+        bucket_index = next(
+            (index for index, limit in enumerate(bucket_limits) if duration_sec <= limit),
+            len(bucket_names) - 1,
+        )
+        buckets[bucket_names[bucket_index]] = int(
+            buckets.get(bucket_names[bucket_index], 0)
+        ) + 1
+        p95_target = max(1, int(samples * 0.95 + 0.999999))
+        cumulative = 0
+        p95_bucket = bucket_names[-1]
+        for name in bucket_names:
+            cumulative += int(buckets.get(name, 0))
+            if cumulative >= p95_target:
+                p95_bucket = name
+                break
+        p95_upper_bounds = (0.001, 0.005, 0.01, 0.05, 0.1, 0.5, None)
+        diagnostics["p95_bucket"] = p95_bucket
+        diagnostics["p95_upper_bound_sec"] = p95_upper_bounds[bucket_names.index(p95_bucket)]
 
     def _record_provider_timestamp_lag(self, event: dict[str, Any], age_sec: float) -> None:
         """Keep bounded O(1) per-symbol lag extrema and latest observation."""
@@ -907,13 +936,22 @@ class FuturesMarketDataManager:
                         continue
                     self._last_processed_lag_sec = age
                     processing_started = time.monotonic()
+                    processing_outcome = "ERROR"
                     try:
                         result = self.on_event(event)
                         if inspect.isawaitable(result):
                             result = await result
+                        processing_outcome = "REJECTED" if result is False else "PROCESSED"
+                    except asyncio.CancelledError:
+                        processing_outcome = "CANCELLED"
+                        raise
+                    except Exception:
+                        processing_outcome = "ERROR"
+                        raise
                     finally:
                         self._record_consumer_processing_time(
-                            symbol, feed_key, time.monotonic() - processing_started
+                            symbol, feed_key, time.monotonic() - processing_started,
+                            processing_outcome,
                         )
                     if result is False:
                         self._counts["rejected"] += 1

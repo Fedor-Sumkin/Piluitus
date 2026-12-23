@@ -85,4 +85,51 @@ def test_async_consumer_callback_duration_includes_awaited_work():
     ]["trades"]
     assert metrics["samples"] == 1
     assert metrics["last_sec"] >= 0.009
+    assert metrics["processed"] == 1
+    assert metrics["latency_buckets"]["le_10ms"] == 0
+    assert metrics["latency_buckets"]["le_50ms"] == 1
+    assert metrics["p95_bucket"] == "le_50ms"
+    assert metrics["p95_upper_bound_sec"] == 0.05
 
+
+
+def test_consumer_processing_diagnostics_count_rejections_and_errors():
+    calls = 0
+
+    def on_event(event):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return False
+        raise RuntimeError("expected test callback failure")
+
+    manager = FuturesMarketDataManager(FakeBroker(), on_event)
+    manager.symbols = ("SIH7@RTSX",)
+
+    async def scenario():
+        consumer = asyncio.create_task(manager._consume())
+        try:
+            for _ in range(2):
+                await manager._enqueue({
+                    "event_type": "INSTRUMENT_TRADE",
+                    "symbol": "SIH7@RTSX",
+                    "received_monotonic": time.monotonic(),
+                }, replaceable=False)
+            await asyncio.wait_for(manager.queue.join(), timeout=1.0)
+        finally:
+            manager._stop.set()
+            consumer.cancel()
+            try:
+                await consumer
+            except asyncio.CancelledError:
+                pass
+
+    asyncio.run(scenario())
+    metrics = manager.status()["symbol_health"]["SIH7@RTSX"][
+        "consumer_processing_time"
+    ]["trades"]
+    assert metrics["samples"] == 2
+    assert metrics["rejected"] == 1
+    assert metrics["error"] == 1
+    assert metrics["processed"] == 0
+    assert sum(metrics["latency_buckets"].values()) == 2
