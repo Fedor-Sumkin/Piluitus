@@ -16,6 +16,7 @@ from strategy.economic_metrics import calculate_economic_metrics
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 from strategy.market_data_readiness import assess_market_data_readiness
+from strategy.m1_pattern_qualification import evaluate_m1_pattern
 from strategy.queue_flow_qualification import (
     evaluate_queue_flow_confirmation,
     has_queue_trade_flow_conflict,
@@ -109,52 +110,21 @@ def evaluate_scalping_candidate(
     else:
         reasons.append("price_momentum_or_vwap_not_aligned")
 
-    pattern_name = str(metrics.get("bar_pattern_name") or "").strip().upper()
-    pattern_flags = {
-        "M1_RANGE_BREAKOUT_BUY": ("bar_breakout_up", 1.0),
-        "M1_RANGE_BREAKOUT_SELL": ("bar_breakout_down", -1.0),
-        "M1_EMA_PULLBACK_BUY": ("bar_pullback_buy", 1.0),
-        "M1_EMA_PULLBACK_SELL": ("bar_pullback_sell", -1.0),
-    }
-    pattern_confirmed = (
-        _number(metrics, "bar_pattern_confirmed") >= 0.5
-        and pattern_name in pattern_flags
-        and _number(metrics, pattern_flags[pattern_name][0]) >= 0.5
-        and _number(metrics, "bar_pattern_direction_code") * pattern_flags[pattern_name][1] >= 0.5
+    try:
+        max_pattern_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+    except (TypeError, ValueError, OverflowError):
+        max_pattern_age = 15.0
+    pattern = evaluate_m1_pattern(
+        side, metrics, now_monotonic=time.monotonic(), max_age_sec=max_pattern_age,
     )
-    if pattern_confirmed:
-        signal_at = _number(metrics, "_bar_pattern_signal_at_monotonic", -1.0)
-        try:
-            max_pattern_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
-        except (TypeError, ValueError, OverflowError):
-            max_pattern_age = 15.0
-        pattern_age = time.monotonic() - signal_at if signal_at > 0.0 else math.inf
-        pattern_confirmed = -0.25 <= pattern_age <= max_pattern_age
-    pattern_side = "BUY" if pattern_name.endswith("_BUY") else "SELL" if pattern_name.endswith("_SELL") else ""
-    matching_pattern = bool(pattern_confirmed and pattern_side == side)
-    trend_aligned = (
-        _number(metrics, "bar_trend_up") >= 0.5
-        if side == "BUY"
-        else _number(metrics, "bar_trend_down") >= 0.5
-    )
-    if matching_pattern:
-        pattern_quality = _number(metrics, "bar_pattern_quality_score", 0.0)
-        # Legacy fixtures without a quality score retain the historical full
-        # pattern weight; live detector signals always carry a measured score.
-        components["m1_pattern"] = (
-            round(20.0 * min(100.0, max(0.0, pattern_quality)) / 100.0, 2)
-            if pattern_quality > 0.0 else 20.0
-        )
-        reasons.append("fresh_matching_m1_pattern_with_quality_score")
-    elif pattern_confirmed and pattern_side and pattern_side != side:
-        components["m1_pattern"] = 0.0
-        hard_blocks.append("m1_pattern_conflicts_with_candidate")
-        reasons.append("fresh_m1_pattern_opposes_candidate")
-    else:
-        # EMA9/EMA21 is regime context, never a substitute for a closed-candle trigger.
-        components["m1_pattern"] = 0.0
-        hard_blocks.append("fresh_matching_m1_pattern_required")
-        reasons.append("fresh_matching_m1_pattern_required")
+    pattern_name = pattern["pattern_name"]
+    pattern_confirmed = pattern["pattern_confirmed"]
+    pattern_side = pattern["pattern_side"]
+    matching_pattern = pattern["matching_pattern"]
+    trend_aligned = pattern["trend_aligned"]
+    components["m1_pattern"] = pattern["component"]
+    hard_blocks.extend(pattern["hard_blocks"])
+    reasons.extend(pattern["reasons"])
 
     queue_flow = evaluate_queue_flow_confirmation(side, metrics, readiness)
     queue_available = readiness["queue_available"]
