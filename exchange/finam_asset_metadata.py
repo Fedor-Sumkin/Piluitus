@@ -622,6 +622,7 @@ class FinamAssetMetadataMixin:
                     continue
                 if exc.response.status_code == 401 and attempt == 0:
                     if await self._refresh_auth_if_unchanged(request_jwt):
+                        request_jwt = self.jwt_token
                         continue
                 response_hint = self._safe_response_hint(exc.response)
                 if "quote delayed" in response_hint.lower():
