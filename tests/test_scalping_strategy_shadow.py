@@ -151,7 +151,8 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
         ):
             with self.subTest(ratio=ratio):
                 metrics = strong_buy_metrics()
-                metrics["spread_pct"] = ratio * metrics["bar_atr_pct"]
+                metrics["spread_pct"] = ratio
+                metrics["bar_atr_pct"] = 1.0
                 with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "2.0"}):
                     result = evaluate_scalping_candidate("BUY", metrics)
                 self.assertEqual(result["components"]["spread_vs_atr"], expected_component)

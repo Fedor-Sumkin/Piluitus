@@ -11,7 +11,7 @@ class SpreadAtrQualificationTests(unittest.TestCase):
         for ratio, component in ((0.10, 15.0), (0.20, 12.0), (0.35, 8.0), (0.50, 4.0)):
             with self.subTest(ratio=ratio):
                 result = evaluate_spread_atr(
-                    spread_pct=ratio * 0.2, atr_pct=0.2, configured_max_ratio=2.0,
+                    spread_pct=ratio, atr_pct=1.0, configured_max_ratio=2.0,
                 )
                 self.assertAlmostEqual(result["ratio"], ratio)
                 self.assertEqual(result["component"], component)
