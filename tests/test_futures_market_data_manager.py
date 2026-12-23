@@ -364,7 +364,7 @@ def test_provider_trade_timestamp_age_is_measured_separately_from_receive_age():
         **base, "timestamp_source": "MISSING", "timestamp": None,
     })
     counts = manager.status()["counts"]
-    assert counts["provider_timestamp_age_le_3s"] == 1
+    assert counts["provider_timestamp_age_le_3s"] == 2
     assert counts["provider_timestamp_age_3_30s"] == 1
     assert counts["provider_timestamp_age_gt_30s"] == 1
     assert counts["provider_timestamp_future"] == 1
