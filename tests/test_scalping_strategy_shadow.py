@@ -644,7 +644,7 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
             ("stale_flow", {"trade_data_ready": 0.0}, "trade_flow_unavailable_or_stale"),
             (
                 "queue_flow_conflict",
-                {"queue_imbalance_5s": 0.30, "queue_imbalance": 0.30,
+                {"queue_imbalance_5s": -0.30, "queue_imbalance": -0.30,
                  "trade_flow_imbalance_30s": 0.30},
                 "queue_trade_flow_conflict",
             ),
