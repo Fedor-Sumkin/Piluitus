@@ -169,6 +169,12 @@ class FuturesMarketDataManager:
             "provider_timestamp_receive_time_missing": 0,
             "provider_timestamp_receive_timezone_missing": 0,
             "provider_timestamp_unparseable": 0,
+            "provider_timestamp_source_trade_timestamp": 0,
+            "provider_timestamp_source_trade_timestamp_camel": 0,
+            "provider_timestamp_source_trade_time": 0,
+            "provider_timestamp_source_envelope_timestamp": 0,
+            "provider_timestamp_source_missing": 0,
+            "provider_timestamp_source_unknown": 0,
         }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic: float | None = None
@@ -235,6 +241,12 @@ class FuturesMarketDataManager:
             "provider_timestamp_receive_time_missing": 0,
             "provider_timestamp_receive_timezone_missing": 0,
             "provider_timestamp_unparseable": 0,
+            "provider_timestamp_source_trade_timestamp": 0,
+            "provider_timestamp_source_trade_timestamp_camel": 0,
+            "provider_timestamp_source_trade_time": 0,
+            "provider_timestamp_source_envelope_timestamp": 0,
+            "provider_timestamp_source_missing": 0,
+            "provider_timestamp_source_unknown": 0,
         }
         self._queue_high_watermark = 0
         self._last_queue_saturation_monotonic = None
@@ -701,6 +713,16 @@ class FuturesMarketDataManager:
         interpreted. Numeric values are deliberately not guessed as seconds or
         milliseconds; their provider schema must be established first.
         """
+        timestamp_source = str(event.get("timestamp_source") or "UNKNOWN").strip().upper()
+        source_counter = {
+            "TRADE_TIMESTAMP": "provider_timestamp_source_trade_timestamp",
+            "TRADE_TIMESTAMP_CAMEL": "provider_timestamp_source_trade_timestamp_camel",
+            "TRADE_TIME": "provider_timestamp_source_trade_time",
+            "ENVELOPE_TIMESTAMP": "provider_timestamp_source_envelope_timestamp",
+            "MISSING": "provider_timestamp_source_missing",
+        }.get(timestamp_source, "provider_timestamp_source_unknown")
+        self._counts[source_counter] += 1
+
         raw_timestamp = event.get("timestamp")
         if raw_timestamp in (None, ""):
             self._counts["provider_timestamp_missing"] += 1
