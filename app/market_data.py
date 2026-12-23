@@ -747,6 +747,15 @@ class FuturesMarketDataManager:
             return
         feeds = self._consumer_processing_time.setdefault(symbol, {})
         diagnostics = feeds.setdefault(feed_key, {})
+        now = time.monotonic()
+        first_sample = diagnostics.setdefault("_first_sample_monotonic", now)
+        diagnostics["_last_sample_monotonic"] = now
+        elapsed = max(0.0, now - float(first_sample))
+        diagnostics["observed_elapsed_sec"] = round(elapsed, 3)
+        diagnostics["throughput_events_per_sec"] = (
+            round(max(0, int(diagnostics.get("samples", 0))) / elapsed, 3)
+            if elapsed > 0 else None
+        )
         # Initialize the outcome schema only for callback-processing metrics.
         for outcome_name in ("processed", "rejected", "error", "cancelled"):
             diagnostics.setdefault(outcome_name, 0)
@@ -1165,7 +1174,10 @@ class FuturesMarketDataManager:
                     for feed, values in self._consumer_queue_lag.get(symbol, {}).items()
                 },
                 "consumer_processing_time": {
-                    feed: dict(values)
+                    feed: {
+                        key: value for key, value in values.items()
+                        if not key.startswith("_")
+                    }
                     for feed, values in self._consumer_processing_time.get(symbol, {}).items()
                 },
                 "ready_for_paper": not reasons,
