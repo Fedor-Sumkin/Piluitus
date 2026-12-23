@@ -977,6 +977,27 @@ class FuturesMarketDataManager:
                 reasons.append("TRADES_NOT_FRESH")
             if queue_depth > self.max_queue_depth_for_ready:
                 reasons.append("MARKET_DATA_QUEUE_BACKLOG")
+            pending_resync = getattr(
+                self.broker, "_order_book_stream_resync_requested", set()
+            )
+            crossed_since = getattr(self.broker, "_crossed_bbo_since", {})
+            crossed_started_at = (
+                crossed_since.get(state_key)
+                if isinstance(crossed_since, dict) else None
+            )
+            resync_attempts = self._order_book_resync_attempts.get(state_key, 0)
+            recovery_diagnostics = {
+                "snapshot_required": book_snapshot_pending,
+                "resubscribe_pending": (
+                    isinstance(pending_resync, set) and state_key in pending_resync
+                ),
+                "resubscribe_attempts": int(resync_attempts),
+                "crossed_bbo_active": crossed_started_at is not None,
+                "crossed_bbo_duration_sec": (
+                    round(max(0.0, now - float(crossed_started_at)), 3)
+                    if crossed_started_at is not None else None
+                ),
+            }
             processed_counts = self._symbol_processed_counts.get(
                 symbol, {"order_book": 0, "trades": 0}
             )
@@ -995,6 +1016,7 @@ class FuturesMarketDataManager:
                     "order_book_requested": order_book_requested,
                     "trades_requested": trades_requested,
                 },
+                "order_book_recovery": recovery_diagnostics,
                 "order_book": {
                     "age_sec": round(book_age, 3) if book_age is not None else None,
                     "max_age_sec": self.max_book_age_sec,
