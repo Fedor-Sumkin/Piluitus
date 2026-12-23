@@ -265,15 +265,21 @@ class FuturesTradeBarBuilder:
         key = str(symbol or "").strip().upper()
         return tuple(self._closed.get(key, ()))
 
-    def reset(self) -> None:
-        """Break bar continuity after a feed gap or reconnect."""
+    def reset(self, *, preserve_trade_ids: bool = False) -> None:
+        """Break bar continuity, optionally retaining bounded provider-ID deduplication.
+
+        On a WebSocket reconnect, Finam may replay recent prints. Keep the bounded
+        ID window across that boundary so replayed trades cannot be ingested twice;
+        ordinary explicit resets retain the historical full-reset behavior.
+        """
         self._active.clear()
         self._closed.clear()
         self._last_received.clear()
         self._last_receive_sequence.clear()
         self._last_event_time.clear()
-        self._trade_ids.clear()
-        self._trade_id_sets.clear()
+        if not preserve_trade_ids:
+            self._trade_ids.clear()
+            self._trade_id_sets.clear()
 
 
 class FuturesResearchShadow:
@@ -492,7 +498,9 @@ class FuturesResearchShadow:
     def reset_market_state(self) -> None:
         """Clear feed-derived snapshots when the WebSocket disconnects."""
         self.order_flow.reset_books()
-        self.bars.reset()
+        # Preserve the bounded exchange trade-ID window across reconnects:
+        # recent Finam replay frames must not be counted as new market prints.
+        self.bars.reset(preserve_trade_ids=True)
         self._latest_structure.clear()
         for symbol in tuple(self._configured_symbols):
             self.forward.invalidate(symbol)
