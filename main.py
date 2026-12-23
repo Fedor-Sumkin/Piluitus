@@ -45,6 +45,7 @@ from strategy.candidate_runtime import CandidateRuntime
 from strategy.candidate_pipeline import validate_candidate_entry
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
+from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
 from candidate_recovery import (
     coalesce_pending_bbo_entry,
     refresh_candidate_bbo_metrics,
@@ -1083,19 +1084,8 @@ def _store_pending_bbo_candidate(
 
 
 def _bbo_resume_reason_bucket(reason: object) -> str:
-    """Map a human-readable BBO recovery failure to a stable diagnostic counter."""
-    lowered = str(reason or "").strip().lower()
-    if "состояние котировок" in lowered or "состояния стакана" in lowered:
-        return "quote_missing"
-    if "не подтверждён" in lowered or "не подтвержден" in lowered or "целостный" in lowered:
-        return "book_unconfirmed"
-    if "непротиворечив" in lowered or "двухсторон" in lowered:
-        return "invalid_bbo"
-    if "order_book устарело" in lowered:
-        return "book_stale"
-    if "свежего подтверждения" in lowered:
-        return "confirmation_stale"
-    return "other_book_failure"
+    """Delegate BBO recovery diagnostics to the isolated taxonomy."""
+    return classify_bbo_resume_reason(reason)
 
 
 async def _resume_pending_bbo_candidate(
