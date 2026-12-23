@@ -1716,3 +1716,28 @@ def test_consumer_queue_lag_reports_observed_throughput(monkeypatch):
     assert metrics["observed_elapsed_sec"] == 3.0
     assert metrics["throughput_events_per_sec"] == 0.667
     assert not any(key.startswith("_") for key in metrics)
+
+
+def test_explicit_stream_restart_resets_per_symbol_consumer_diagnostics():
+    manager = FuturesMarketDataManager(FakeBroker(), lambda event: None)
+    manager._consumer_queue_lag = {
+        "SIH7@RTSX": {"trades": {"samples": 12, "throughput_events_per_sec": 4.0}}
+    }
+    manager._consumer_processing_time = {
+        "SIH7@RTSX": {"trades": {"samples": 9, "throughput_events_per_sec": 3.0}}
+    }
+
+    async def waiting_stream():
+        await asyncio.Future()
+
+    async def scenario():
+        manager._run_stream = waiting_stream
+        await manager.start(["SIH7@RTSX"])
+        try:
+            health = manager.status()["symbol_health"]["SIH7@RTSX"]
+            assert health["consumer_queue_lag"] == {}
+            assert health["consumer_processing_time"] == {}
+        finally:
+            await manager.stop()
+
+    asyncio.run(scenario())

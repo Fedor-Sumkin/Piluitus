@@ -264,6 +264,10 @@ class FuturesMarketDataManager:
             for symbol in self.symbols
         }
         self._provider_timestamp_diagnostics = {symbol: {} for symbol in self.symbols}
+        # A new explicit start is a new diagnostic session. Do not mix samples
+        # or throughput windows from a previous stream lifecycle.
+        self._consumer_queue_lag = {}
+        self._consumer_processing_time = {}
         self._status = "STARTING"
         self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
