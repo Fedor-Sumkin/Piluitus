@@ -32,7 +32,7 @@ from risk_limits import validate_daily_loss_limit
 # --- PILUITUS‑V3 modules ------------------------------------------------
 from db_manager import DBManager
 from finam_client import FinamBrokerClient
-from screener_funnel import HFTMemoryScreener
+from strategy.screener_funnel import HFTMemoryScreener
 from execution_layer import BaseExecutionEngine
 from risk_manager import RiskManager
 from strategy.signal_guard import (
@@ -51,7 +51,7 @@ from strategy.candidate_recovery import (
     refresh_candidate_bbo_metrics,
     refresh_post_signal_evidence,
 )
-from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
+from strategy.scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
 from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
