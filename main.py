@@ -52,6 +52,7 @@ from candidate_recovery import (
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
 from strategy.market_event_runtime import MarketEventRuntime
+from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
@@ -3036,31 +3037,21 @@ async def background_broker_init():
                 exc_info=True,
             )
 
-        bridge_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=50000)
-        async def _run_market_stream():
+        bridge_runtime = MarketDataBridgeRuntime(maxsize=50000)
+
+        async def _run_market_stream(queue: asyncio.Queue[Any]):
             await broker.start_market_data_stream(
                 tickers=TICKERS_TO_TRADE,
-                queue=bridge_queue,
+                queue=queue,
                 screener=screener,
             )
 
-        async def _bridge_worker():
-            while True:
-                try:
-                    raw_event = await bridge_queue.get()
-                    try:
-                        await process_market_event(raw_event)
-                    finally:
-                        bridge_queue.task_done()
-                except Exception as bridge_err:
-                    logger.error("❌ Ошибка моста WebSocket-котировок: %s", bridge_err, exc_info=True)
-                    await asyncio.sleep(0.1)
-
-        # TaskGroup ties both stream tasks to this parent task.
-        async with asyncio.TaskGroup() as task_group:
-            task_group.create_task(_run_market_stream(), name="finam-market-stream")
-            task_group.create_task(_bridge_worker(), name="finam-bridge-worker")
-            logger.info("⏳ Задача Finam WebSocket запущена; ожидаем HANDSHAKE_SUCCESS.")
+        logger.info("⏳ Задача Finam WebSocket запущена; ожидаем HANDSHAKE_SUCCESS.")
+        await bridge_runtime.run(
+            _run_market_stream,
+            process_market_event,
+            logger,
+        )
     except Exception as exc:
         logger.error("❌ Ошибка инициализации API Finam: %s", exc, exc_info=True)
 
