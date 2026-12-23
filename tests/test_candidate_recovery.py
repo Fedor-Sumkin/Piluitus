@@ -52,7 +52,12 @@ class CandidateRecoveryTests(unittest.TestCase):
         from candidate_recovery import refresh_post_llm_evidence
         from candidate_recovery import refresh_post_signal_evidence
 
-        self.assertIs(refresh_post_llm_evidence, refresh_post_signal_evidence)
+        self.assertTrue(callable(refresh_post_llm_evidence))
+        self.assertTrue(callable(refresh_post_signal_evidence))
+        self.assertNotEqual(
+            refresh_post_llm_evidence.__name__,
+            refresh_post_signal_evidence.__name__,
+        )
 
     def test_refreshes_quote_fields_but_preserves_original_trade_evidence(self):
         now = 100.0
