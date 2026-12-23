@@ -379,6 +379,18 @@ def test_provider_trade_timestamp_age_is_measured_separately_from_receive_age():
     assert per_symbol["provider_timestamp_age_gt_30s"] == 1
     assert per_symbol["provider_timestamp_future"] == 1
     assert per_symbol["provider_timestamp_source_trade_timestamp"] == 4
+    assert per_symbol["timestamp_lag_samples"] == 5
+    assert per_symbol["timestamp_lag_last_sec"] == 2.0
+    assert per_symbol["timestamp_lag_max_sec"] == 62.0
+    assert per_symbol["timestamp_lag_min_sec"] == -3.0
+
+    manager._record_provider_timestamp_age({
+        **base, "symbol": "CRH7@RTSX", "timestamp": "2026-12-23T07:59:55Z",
+    })
+    other_symbol = manager.status()["symbol_health"]["CRH7@RTSX"]["provider_timestamp_diagnostics"]
+    assert other_symbol["timestamp_lag_samples"] == 1
+    assert other_symbol["timestamp_lag_last_sec"] == 7.0
+    assert "timestamp_lag_samples" not in manager.status()["symbol_health"]["SIH7@RTSX"]["provider_timestamp_diagnostics"] or per_symbol["timestamp_lag_samples"] == 5
 
 
 def test_symbol_health_exposes_order_book_recovery_without_relaxing_readiness():

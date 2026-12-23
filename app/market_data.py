@@ -135,7 +135,7 @@ class FuturesMarketDataManager:
         self._last_processed_lag_sec: float | None = None
         self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
         self._symbol_processed_counts: dict[str, dict[str, int]] = {}
-        self._provider_timestamp_diagnostics: dict[str, dict[str, int]] = {}
+        self._provider_timestamp_diagnostics: dict[str, dict[str, Any]] = {}
         self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -715,6 +715,24 @@ class FuturesMarketDataManager:
         if symbol:
             per_symbol = self._provider_timestamp_diagnostics.setdefault(symbol, {})
             per_symbol[counter] = int(per_symbol.get(counter, 0)) + 1
+    def _record_provider_timestamp_lag(self, event: dict[str, Any], age_sec: float) -> None:
+        """Keep bounded O(1) per-symbol lag extrema and latest observation."""
+        symbol = self._event_symbol(event)
+        if not symbol:
+            return
+        diagnostics = self._provider_timestamp_diagnostics.setdefault(symbol, {})
+        samples = int(diagnostics.get("timestamp_lag_samples", 0)) + 1
+        previous_max = diagnostics.get("timestamp_lag_max_sec")
+        previous_min = diagnostics.get("timestamp_lag_min_sec")
+        diagnostics["timestamp_lag_samples"] = samples
+        diagnostics["timestamp_lag_last_sec"] = round(age_sec, 3)
+        diagnostics["timestamp_lag_max_sec"] = round(
+            age_sec if previous_max is None else max(float(previous_max), age_sec), 3
+        )
+        diagnostics["timestamp_lag_min_sec"] = round(
+            age_sec if previous_min is None else min(float(previous_min), age_sec), 3
+        )
+
     def _record_provider_timestamp_age(self, event: dict[str, Any]) -> None:
         """Classify exchange-time lag separately from local queue/receive age.
 
@@ -772,6 +790,7 @@ class FuturesMarketDataManager:
                 self._record_provider_timestamp_counter(event, "provider_timestamp_receive_timezone_missing")
                 return
             age_sec = (received_at.astimezone(timezone.utc) - event_time).total_seconds()
+            self._record_provider_timestamp_lag(event, age_sec)
             if age_sec < -1.0:
                 self._record_provider_timestamp_counter(event, "provider_timestamp_future")
             elif age_sec <= 3.0:
