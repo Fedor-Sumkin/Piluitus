@@ -135,6 +135,7 @@ class FuturesMarketDataManager:
         self._last_processed_lag_sec: float | None = None
         self._symbol_event_monotonic: dict[str, dict[str, float | None]] = {}
         self._symbol_processed_counts: dict[str, dict[str, int]] = {}
+        self._provider_timestamp_diagnostics: dict[str, dict[str, int]] = {}
         self._symbol_receive_sequence: dict[str, int] = {}
         self.symbols: tuple[str, ...] = ()
         self._stop = asyncio.Event()
@@ -260,6 +261,7 @@ class FuturesMarketDataManager:
             symbol: {"order_book": 0, "trades": 0}
             for symbol in self.symbols
         }
+        self._provider_timestamp_diagnostics = {symbol: {} for symbol in self.symbols}
         self._status = "STARTING"
         self._consumer_task = asyncio.create_task(self._consume(), name="futures-market-consumer")
         self._stream_task = asyncio.create_task(self._run_stream(), name="futures-market-stream")
@@ -706,6 +708,13 @@ class FuturesMarketDataManager:
                     "MARKET_DATA_QUEUE_SATURATED"
                 ) from exc
 
+    def _record_provider_timestamp_counter(self, event: dict[str, Any], counter: str) -> None:
+        """Increment global and exact-symbol provider timestamp diagnostics."""
+        self._counts[counter] += 1
+        symbol = self._event_symbol(event)
+        if symbol:
+            per_symbol = self._provider_timestamp_diagnostics.setdefault(symbol, {})
+            per_symbol[counter] = int(per_symbol.get(counter, 0)) + 1
     def _record_provider_timestamp_age(self, event: dict[str, Any]) -> None:
         """Classify exchange-time lag separately from local queue/receive age.
 
@@ -721,11 +730,11 @@ class FuturesMarketDataManager:
             "ENVELOPE_TIMESTAMP": "provider_timestamp_source_envelope_timestamp",
             "MISSING": "provider_timestamp_source_missing",
         }.get(timestamp_source, "provider_timestamp_source_unknown")
-        self._counts[source_counter] += 1
+        self._record_provider_timestamp_counter(event, source_counter)
 
         raw_timestamp = event.get("timestamp")
         if raw_timestamp in (None, ""):
-            self._counts["provider_timestamp_missing"] += 1
+            self._record_provider_timestamp_counter(event, "provider_timestamp_missing")
             return
         try:
             if isinstance(raw_timestamp, dict):
@@ -740,39 +749,39 @@ class FuturesMarketDataManager:
             elif isinstance(raw_timestamp, str):
                 normalized = raw_timestamp.strip()
                 if not normalized or normalized.replace(".", "", 1).replace("-", "", 1).isdigit():
-                    self._counts["provider_timestamp_unclassified"] += 1
+                    self._record_provider_timestamp_counter(event, "provider_timestamp_unclassified")
                     return
                 event_time = datetime.fromisoformat(
                     normalized.replace("Z", "+00:00")
                 )
                 if event_time.tzinfo is None:
-                    self._counts["provider_timestamp_timezone_missing"] += 1
+                    self._record_provider_timestamp_counter(event, "provider_timestamp_timezone_missing")
                     return
                 event_time = event_time.astimezone(timezone.utc)
             else:
-                self._counts["provider_timestamp_unclassified"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_unclassified")
                 return
             raw_received = event.get("received_at_utc")
             if not isinstance(raw_received, str) or not raw_received.strip():
-                self._counts["provider_timestamp_receive_time_missing"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_receive_time_missing")
                 return
             received_at = datetime.fromisoformat(
                 raw_received.strip().replace("Z", "+00:00")
             )
             if received_at.tzinfo is None:
-                self._counts["provider_timestamp_receive_timezone_missing"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_receive_timezone_missing")
                 return
             age_sec = (received_at.astimezone(timezone.utc) - event_time).total_seconds()
             if age_sec < -1.0:
-                self._counts["provider_timestamp_future"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_future")
             elif age_sec <= 3.0:
-                self._counts["provider_timestamp_age_le_3s"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_age_le_3s")
             elif age_sec <= 30.0:
-                self._counts["provider_timestamp_age_3_30s"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_age_3_30s")
             else:
-                self._counts["provider_timestamp_age_gt_30s"] += 1
+                self._record_provider_timestamp_counter(event, "provider_timestamp_age_gt_30s")
         except (OverflowError, OSError, TypeError, ValueError):
-            self._counts["provider_timestamp_unparseable"] += 1
+            self._record_provider_timestamp_counter(event, "provider_timestamp_unparseable")
 
     async def _consume(self) -> None:
         try:
@@ -976,6 +985,9 @@ class FuturesMarketDataManager:
                     "processed_order_book": int(processed_counts.get("order_book", 0)),
                     "processed_trades": int(processed_counts.get("trades", 0)),
                 },
+                "provider_timestamp_diagnostics": dict(
+                    self._provider_timestamp_diagnostics.get(symbol, {})
+                ),
                 "ready_for_paper": not reasons,
                 "readiness_reasons": reasons,
                 "subscriptions": {
