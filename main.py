@@ -55,6 +55,7 @@ from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
 from strategy.signal_input_context import build_signal_input_context
 from strategy.signal_candidate_policy import resolve_signal_candidate_timing
+from strategy.signal_verdict_compat import build_legacy_signal_verdict_aliases
 from strategy.signal_verdict_history import (
     append_signal_verdict,
     restore_signal_verdict_history,
@@ -2822,16 +2823,20 @@ class MarketWorker:
                 ai_analysis["confidence_score"] = (confidence / 100.0) if confidence_valid else 0.0
                 ai_analysis.update({
                     "shadow_candidate_id": shadow_candidate_id or None,
-                    "llm_verdict_id": verdict_id,
-                    "llm_model_decision": model_decision,
-                    "llm_final_decision": decision,
-                    "llm_confidence_pct": candidate_confidence,
-                    "llm_final_confidence_pct": round(confidence, 1) if confidence_valid else None,
-                    "llm_signal_status": signal_status,
-                    "llm_reason_code": model_reason_code,
-                    "llm_local_guard": local_evidence_diagnostic,
+                    **build_legacy_signal_verdict_aliases(
+                        verdict_id=verdict_id,
+                        model_decision=model_decision,
+                        final_decision=decision,
+                        model_confidence_pct=candidate_confidence,
+                        final_confidence_pct=(
+                            round(confidence, 1) if confidence_valid else None
+                        ),
+                        signal_status=signal_status,
+                        reason_code=model_reason_code,
+                        local_guard=local_evidence_diagnostic,
+                        shadow_linked=verdict_data.get("shadow_linked", False),
+                    ),
                     "candidate_direction": candidate_decision,
-                    "llm_shadow_linked": bool(verdict_data.get("shadow_linked", False)),
                     "pre_signal_features": signal_input_features,
                     "post_signal_features": post_signal_features,
                     "post_signal_evidence_validation": post_signal_evidence_validation,
