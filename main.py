@@ -6,7 +6,6 @@ import re
 import os
 import time as time_module
 import threading
-from itertools import count
 from contextlib import asynccontextmanager
 from typing import Any, List, Mapping, Union, cast
 from aiogram import Bot 
@@ -52,6 +51,7 @@ from candidate_recovery import (
 )
 from scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
+from strategy.market_event_queue import PriorityEventSequencer, PriorityItem
 from strategy.worker_pool import effective_market_worker_count
 from shadow_outcomes import ShadowForwardTracker
 from strategy.bbo_replay import (
@@ -213,13 +213,10 @@ MAX_CACHE_SIZE = 100  # Защита ОЗУ от утечек памяти
 tick_counter = 0
 spinner_frames = ["|", "/", "-", "\\"]
 
-# Асинхронная очередь с приоритетами. Второй элемент — уникальный sequence ID:
-# PriorityQueue сравнивает tuple поэлементно; без уникального ID при совпадении
-# priority/timestamp/event_type Python пытался сравнивать payload-словари и падал
-# с TypeError: '<' not supported between instances of 'dict' and 'dict'.
-PriorityItem = tuple[int, int, float, str, dict[str, Any]]
+# Асинхронная очередь с приоритетами. Формирование стабильных элементов вынесено
+# в отдельный модуль; очередь остаётся общей для worker-ов и команд управления.
 anomaly_queue: asyncio.PriorityQueue[PriorityItem] = asyncio.PriorityQueue(maxsize=1000)
-_priority_sequence = count()
+_priority_event_sequencer = PriorityEventSequencer()
 _priority_command_lock = asyncio.Lock()
 # Serializes order publication with PAPER maintenance; generation invalidates old queued/in-flight AI events.
 _paper_session_lock = asyncio.Lock()
@@ -1432,9 +1429,8 @@ async def _refresh_dashboard_balance_snapshot(positions: list[dict] | None = Non
 
 
 def _make_priority_item(priority: int, event_type: str, payload: dict[str, Any]) -> PriorityItem:
-    """Создаёт единый формат элемента PriorityQueue со стабильным tie-breaker."""
-    loop = asyncio.get_running_loop()
-    return (int(priority), next(_priority_sequence), loop.time(), event_type, payload)
+    """Совместимый фасад для общей фабрики событий с уникальным tie-breaker."""
+    return _priority_event_sequencer.build(priority, event_type, payload)
 
 
 
