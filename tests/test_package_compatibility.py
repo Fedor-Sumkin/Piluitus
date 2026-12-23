@@ -6,20 +6,17 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 LEGACY_SHIMS = {
-    "ai_engine.py": "ai.ai_engine",
     "candidate_recovery.py": "strategy.candidate_recovery",
     "dashboard_verdicts.py": "ai.dashboard_verdicts",
     "db_manager.py": "storage.db_manager",
     "execution_layer.py": "execution.execution_layer",
     "evolution_agent.py": "execution.legacy_evolution_agent",
     "finam_client.py": "exchange.finam_client",
-    "knowledge_parser.py": "ai.knowledge_parser",
     "market_logger.py": "monitoring.market_logger",
     "minute_bar_patterns.py": "strategy.minute_bar_patterns",
     "news_parser.py": "ai.news_parser",
     "pnl_exporter.py": "portfolio.pnl_exporter",
     "portfolio_metrics.py": "portfolio.portfolio_metrics",
-    "rag_prompt_utils.py": "ai.rag_prompt_utils",
     "risk_limits.py": "risk.risk_limits",
     "risk_manager.py": "risk.risk_manager",
     "screener.py": "strategy.screener",
@@ -28,7 +25,6 @@ LEGACY_SHIMS = {
     "shadow_outcomes.py": "strategy.shadow_outcomes",
     "signal_guard.py": "strategy.signal_guard",
     "tg_bot.py": "interface.tg_bot",
-    "vllm_client.py": "ai.vllm_client",
 }
 
 
