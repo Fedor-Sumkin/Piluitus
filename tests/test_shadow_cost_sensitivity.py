@@ -103,6 +103,23 @@ class ShadowCostSensitivityTests(unittest.TestCase):
         self.assertIn("600s", report["thresholds"]["0.50"]["by_horizon"])
 
 
+    def test_fractional_and_boolean_cost_parameters_are_rejected(self):
+        for kwargs in (
+            {"limit": 100.5}, {"limit": True}, {"scenarios_bps": (1.5,)},
+            {"scenarios_bps": (True,)}, {"scenarios_bps": "1"},
+        ):
+            with self.subTest(kwargs=kwargs):
+                report = build_shadow_cost_sensitivity(self.labels(), **kwargs)
+                self.assertEqual(report["reason"], "INVALID_PARAMETERS")
+        for kwargs in (
+            {"limit": 100.5}, {"limit": True}, {"thresholds": (0.5, True)},
+            {"thresholds": "0.5"}, {"required_horizons": (60, 180.5)},
+            {"required_horizons": "60"},
+        ):
+            with self.subTest(kwargs=kwargs):
+                report = build_shadow_cost_atr_gate_sensitivity(self.labels(), **kwargs)
+                self.assertEqual(report["reason"], "INVALID_PARAMETERS")
+
     def test_fractional_horizons_do_not_alias_supported_horizons(self):
         labels = [
             {

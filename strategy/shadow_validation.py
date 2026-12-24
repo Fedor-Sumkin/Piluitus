@@ -217,18 +217,15 @@ def build_shadow_walk_forward_validation(
     limit: int = 20000,
 ) -> dict[str, Any]:
     """Build expanding-window temporal folds with candidate-level purge/embargo."""
-    try:
-        fold_count = int(folds)
-        embargo = float(embargo_seconds)
-        max_horizon = int(max_horizon_seconds)
-        row_limit = int(limit)
-    except (TypeError, ValueError, OverflowError):
-        return {"available": False, "reason": "INVALID_PARAMETERS"}
+    fold_count = positive_integer(folds)
+    max_horizon = positive_integer(max_horizon_seconds)
+    row_limit = positive_integer(limit)
+    embargo = _finite(embargo_seconds)
     if (
-        fold_count < 3 or fold_count > 10
-        or not math.isfinite(embargo) or embargo < 0.0 or embargo > 3600.0
-        or max_horizon < 1 or max_horizon > 86400
-        or row_limit < 1 or row_limit > 20000
+        fold_count is None or fold_count < 3 or fold_count > 10
+        or embargo is None or embargo < 0.0 or embargo > 3600.0
+        or max_horizon is None or max_horizon > 86400
+        or row_limit is None or row_limit > 20000
     ):
         return {"available": False, "reason": "INVALID_PARAMETERS"}
 
@@ -425,16 +422,16 @@ def build_shadow_cost_sensitivity(
     spread is already reflected by the executable entry/exit prices. No linear
     approximation of the return impact is used.
     """
-    try:
-        row_limit = int(limit)
-        scenarios = sorted({float(value) for value in scenarios_bps})
-    except (TypeError, ValueError, OverflowError):
-        return {"available": False, "reason": "INVALID_PARAMETERS"}
+    row_limit = positive_integer(limit)
+    scenario_inputs = scenarios_bps if isinstance(scenarios_bps, (list, tuple)) else ()
+    parsed_scenarios = [_finite(value) for value in scenario_inputs]
     if (
-        row_limit < 1 or row_limit > 20000
-        or not scenarios
-        or any(not math.isfinite(value) or value < 0.0 or value > 100.0 for value in scenarios)
+        row_limit is None or row_limit > 20000
+        or not parsed_scenarios or any(value is None for value in parsed_scenarios)
     ):
+        return {"available": False, "reason": "INVALID_PARAMETERS"}
+    scenarios = sorted(set(parsed_scenarios))
+    if any(value < 0.0 or value > 100.0 for value in scenarios):
         return {"available": False, "reason": "INVALID_PARAMETERS"}
 
     source = labels if isinstance(labels, (list, tuple)) else []
@@ -556,18 +553,23 @@ def build_shadow_cost_atr_gate_sensitivity(
     limit: int = 20000,
 ) -> dict[str, Any]:
     """Compare historical cost/ATR thresholds without changing active gates."""
-    try:
-        row_limit = int(limit)
-        scenario_values = sorted({float(value) for value in thresholds})
-        parsed_horizons = [positive_integer(value) for value in required_horizons]
-        if not parsed_horizons or any(value is None for value in parsed_horizons):
-            return {"available": False, "reason": "INVALID_PARAMETERS"}
-        horizons = sorted(set(parsed_horizons))
-    except (TypeError, ValueError, OverflowError):
-        return {"available": False, "reason": "INVALID_PARAMETERS"}
+    row_limit = positive_integer(limit)
+    threshold_inputs = thresholds if isinstance(thresholds, (list, tuple)) else ()
+    parsed_thresholds = [_finite(value) for value in threshold_inputs]
+    parsed_horizons = (
+        [positive_integer(value) for value in required_horizons]
+        if isinstance(required_horizons, (list, tuple)) else []
+    )
     if (
-        row_limit < 1 or row_limit > 20000 or not scenario_values or not horizons
-        or any(not math.isfinite(value) or value <= 0.0 or value > 2.0 for value in scenario_values)
+        row_limit is None or row_limit > 20000
+        or not parsed_thresholds or any(value is None for value in parsed_thresholds)
+        or not parsed_horizons or any(value is None for value in parsed_horizons)
+    ):
+        return {"available": False, "reason": "INVALID_PARAMETERS"}
+    scenario_values = sorted(set(parsed_thresholds))
+    horizons = sorted(set(parsed_horizons))
+    if (
+        any(value <= 0.0 or value > 2.0 for value in scenario_values)
         or any(value not in {60, 180, 300, 600} for value in horizons)
     ):
         return {"available": False, "reason": "INVALID_PARAMETERS"}

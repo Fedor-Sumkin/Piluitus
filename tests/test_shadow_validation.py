@@ -154,6 +154,16 @@ class ShadowWalkForwardValidationTests(unittest.TestCase):
         )
 
 
+    def test_fractional_and_boolean_parameters_are_rejected(self):
+        for kwargs in (
+            {"folds": 3.5}, {"folds": True}, {"max_horizon_seconds": 600.5},
+            {"max_horizon_seconds": False}, {"limit": 100.9}, {"limit": True},
+            {"embargo_seconds": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                report = build_shadow_walk_forward_validation(self.labels(), **kwargs)
+                self.assertEqual(report["reason"], "INVALID_PARAMETERS")
+
     def test_fractional_horizons_are_counted_as_malformed_not_truncated(self):
         rows = self.labels(12)
         fractional = dict(rows[0])
