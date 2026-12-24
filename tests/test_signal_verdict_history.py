@@ -1,6 +1,7 @@
 from strategy.signal_verdict_history import (
     append_signal_verdict,
     restore_signal_verdict_history,
+    restore_signal_verdict_execution_updates,
     update_signal_verdict_execution,
 )
 
