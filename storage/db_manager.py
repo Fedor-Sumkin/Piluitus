@@ -95,6 +95,18 @@ class _InMemory:
                         self._store.setdefault(key, [])
                         self._store[key].insert(0, list_val)
                         self._store[key] = self._store[key][:limit]
+                    elif cmd == "lpush_many_trim":
+                        list_values = event.get("list_values")
+                        limit = int(event.get("max_len", 0))
+                        if (
+                            not isinstance(list_values, list)
+                            or not all(isinstance(item, str) for item in list_values)
+                            or not list_values
+                            or limit < 1
+                        ):
+                            raise ValueError("AOF lpush_many_trim event is invalid")
+                        self._store.setdefault(key, [])
+                        self._store[key] = (list_values[::-1] + self._store[key])[:limit]
                     elif cmd == "trade_write":
                         list_key = event.get("list_key")
                         list_val = event.get("list_val")
@@ -220,6 +232,24 @@ class _InMemory:
             self._store.setdefault(key, [])
             lst: List[str] = cast(List[str], self._store[key])
             lst.insert(0, value)
+            del lst[limit:]
+            return len(lst)
+
+    async def lpush_many_trim(self, key: str, values: list[str], max_len: int) -> int:
+        """Atomically prepend a batch and trim it as one durable AOF event."""
+        if not isinstance(values, list) or not values or not all(isinstance(item, str) for item in values):
+            raise ValueError("A non-empty list of string values is required")
+        limit = int(max_len)
+        if limit < 1:
+            raise ValueError("max_len must be positive")
+        async with self._lock:
+            await self._append_aof_locked({
+                "cmd": "lpush_many_trim", "key": key,
+                "list_values": values, "max_len": limit,
+            })
+            self._store.setdefault(key, [])
+            lst: List[str] = cast(List[str], self._store[key])
+            lst[0:0] = values[::-1]
             del lst[limit:]
             return len(lst)
 
@@ -1018,20 +1048,18 @@ class DBManager:
         """Append a batch to a bounded Redis list with one network round trip."""
         if not items:
             return
+        limit = int(max_len)
+        if limit < 1:
+            raise ValueError("max_len must be positive")
         client = await self._get_client()
-        payloads = [json.dumps(item, ensure_ascii=False) for item in items]
-        pipeline_factory = getattr(client, "pipeline", None)
-        if callable(pipeline_factory):
-            pipeline = pipeline_factory(transaction=False)
-            pipeline.lpush(key, *payloads)
-            pipeline.ltrim(key, 0, max_len - 1)
-            await pipeline.execute()
+        payloads = [json.dumps(item, ensure_ascii=False, allow_nan=False) for item in items]
+        if isinstance(client, _InMemory):
+            await client.lpush_many_trim(key, payloads, limit)
             return
-        # The local AOF fallback has no Redis pipeline; preserve the same
-        # newest-first list order while keeping the operation bounded.
-        for payload in payloads:
-            await client.lpush(key, payload)
-        await client.ltrim(key, 0, max_len - 1)
+        pipeline = client.pipeline(transaction=True)
+        pipeline.lpush(key, *payloads)
+        pipeline.ltrim(key, 0, limit - 1)
+        await pipeline.execute()
 
     async def get_list(self, key: str, start: int = 0, stop: int = -1) -> List[Any]:
         return await RedisClient.get_list(key, start, stop)

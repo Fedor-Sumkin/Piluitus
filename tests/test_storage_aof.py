@@ -31,6 +31,33 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(events), 7)
             self.assertEqual(len(set(events)), 7)
 
+    async def test_atomic_batch_list_write_survives_reload_and_preserves_newest_first_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "fallback.aof")
+            store = _InMemory(path)
+            await store.lpush_many_trim("shadow", ["newest", "middle", "oldest"], 5)
+            await store.lpush_many_trim("shadow", ["newer", "new"], 4)
+
+            self.assertEqual(
+                await store.lrange("shadow", 0, -1),
+                ["newer", "new", "newest", "middle"],
+            )
+            restored = _InMemory(path)
+            self.assertEqual(
+                await restored.lrange("shadow", 0, -1),
+                ["newer", "new", "newest", "middle"],
+            )
+
+    async def test_failed_atomic_batch_write_does_not_mutate_memory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = _InMemory(str(Path(directory) / "fallback.aof"))
+            await store.lpush_many_trim("shadow", ["existing"], 5)
+            before = await store.lrange("shadow", 0, -1)
+            with patch.object(store, "_sync_write_aof", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    await store.lpush_many_trim("shadow", ["partial", "batch"], 5)
+            self.assertEqual(await store.lrange("shadow", 0, -1), before)
+
     async def test_concurrent_compaction_does_not_lose_concurrent_writes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "fallback.aof")
