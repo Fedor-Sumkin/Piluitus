@@ -449,6 +449,44 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             original.statistics_snapshot()["segments"],
         )
 
+    def test_completed_label_restore_is_idempotent_per_candidate_and_horizon(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60, 180))
+        label = {
+            "candidate_id": "candidate-1",
+            "ticker": "SBER",
+            "side": "BUY",
+            "result": "OK",
+            "shadow_eligible": True,
+            "horizon_sec": 60,
+            "net_executable_return_pct": 0.25,
+            "gross_executable_return_pct": 0.30,
+        }
+        self.assertEqual(tracker.restore_completed_labels([label, dict(label)]), 1)
+        self.assertEqual(tracker.restore_completed_labels([dict(label)]), 0)
+        second_horizon = {**label, "horizon_sec": 180}
+        self.assertEqual(tracker.restore_completed_labels([second_horizon]), 1)
+        stats = tracker.statistics_snapshot()["eligible"]
+        self.assertEqual(stats["labels"], 2)
+        self.assertEqual(stats["ok"], 2)
+
+    def test_restore_rejects_missing_fractional_and_boolean_horizons(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        base = {
+            "candidate_id": "candidate-invalid-horizon",
+            "ticker": "SBER",
+            "side": "BUY",
+            "result": "OK",
+            "shadow_eligible": True,
+        }
+        rows = [
+            dict(base),
+            {**base, "horizon_sec": 60.5},
+            {**base, "horizon_sec": True},
+            {**base, "horizon_sec": 0},
+        ]
+        self.assertEqual(tracker.restore_completed_labels(rows), 0)
+        self.assertEqual(tracker.statistics_snapshot()["eligible"]["labels"], 0)
+
     def test_restore_ignores_malformed_or_unrecognized_outcome_rows(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         restored = tracker.restore_completed_labels([
@@ -457,7 +495,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             {"candidate_id": "x", "ticker": "SBER", "result": "UNKNOWN"},
             {
                 "candidate_id": "x", "ticker": "SBER", "result": "OK",
-                "side": "BUY", "shadow_eligible": True,
+                "side": "BUY", "shadow_eligible": True, "horizon_sec": 60,
             },
         ])
         self.assertEqual(restored, 1)

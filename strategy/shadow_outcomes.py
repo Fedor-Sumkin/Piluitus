@@ -178,6 +178,9 @@ class ShadowForwardTracker:
         self.max_pending_per_ticker = max(1, int(pending_limit))
         self._pending: dict[str, list[dict[str, Any]]] = {}
         self._pending_backlog_warned: set[str] = set()
+        # A candidate produces exactly one terminal row per horizon. Keep
+        # restored identities so replaying a journal batch cannot inflate stats.
+        self._completed_label_keys: set[tuple[str, int]] = set()
         self.max_segment_groups = 1800
         self._label_stats: dict[str, dict[str, float | int]] = {
             "eligible": self._new_stats_bucket(),
@@ -200,6 +203,7 @@ class ShadowForwardTracker:
         discarded_pending = sum(len(rows) for rows in self._pending.values())
         self._pending.clear()
         self._pending_backlog_warned.clear()
+        self._completed_label_keys.clear()
         self._label_stats = {
             "eligible": self._new_stats_bucket(),
             "ineligible": self._new_stats_bucket(),
@@ -1153,14 +1157,24 @@ class ShadowForwardTracker:
                 continue
             if str(label.get("result") or "") not in {"OK", "LABEL_LATE", "NO_FRESH_BBO"}:
                 continue
-            if not label.get("candidate_id") or not label.get("ticker"):
+            candidate_id = str(label.get("candidate_id") or "").strip()
+            ticker = str(label.get("ticker") or "").strip().upper()
+            if not candidate_id or not ticker:
                 continue
             if str(label.get("side") or "").upper() not in {"BUY", "SELL"}:
                 continue
-            # Eligibility is part of the persisted outcome schema. Do not
-            # silently classify incomplete legacy/corrupt rows as ineligible.
+            horizon = positive_integer(label.get("horizon_sec"))
+            if horizon is None:
+                continue
+            # Eligibility and horizon are part of the persisted outcome
+            # schema. Reject incomplete/corrupt rows rather than inventing a
+            # bucket or allowing a malformed identity into cumulative stats.
             if not isinstance(label.get("shadow_eligible"), bool):
                 continue
+            identity = (candidate_id, horizon)
+            if identity in self._completed_label_keys:
+                continue
+            self._completed_label_keys.add(identity)
             self._accumulate_completed_label(label)
             restored += 1
         return restored
