@@ -1098,3 +1098,86 @@ if __name__ == "__main__":
             signal_status="SHADOW_PASS", signal_score=90.0, block_reasons="not-a-list",
         ))
         self.assertEqual(tracker._pending["SBER"][0]["signal_block_reasons"], [])
+
+
+    def test_execution_result_rejects_unknown_status_without_mutation(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="status-1", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="PENDING",
+        ))
+        self.assertFalse(tracker.update_execution_result(
+            candidate_id, execution_status="UNKNOWN",
+        ))
+        self.assertEqual(
+            tracker._pending["SBER"][0]["signal_execution_status"], "PENDING",
+        )
+
+    def test_execution_result_rejects_stale_pending_after_terminal_status(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="status-2", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="PENDING",
+        ))
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+        ))
+        self.assertFalse(tracker.update_execution_result(
+            candidate_id, execution_status="PENDING",
+        ))
+        self.assertFalse(tracker.update_execution_result(
+            candidate_id, execution_status="FAILED",
+        ))
+        self.assertEqual(
+            tracker._pending["SBER"][0]["signal_execution_status"], "OPENED",
+        )
+
+    def test_accepted_execution_can_be_confirmed_as_opened(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="status-3", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="ACCEPTED",
+        ))
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+        ))
+        self.assertEqual(
+            tracker._pending["SBER"][0]["signal_execution_status"], "OPENED",
+        )
+
+    def test_execution_result_duplicate_is_idempotent(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="status-4", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="PENDING",
+        ))
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+        ))
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+        ))

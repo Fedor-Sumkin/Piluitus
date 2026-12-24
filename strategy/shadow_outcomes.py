@@ -799,18 +799,38 @@ class ShadowForwardTracker:
         identifier = str(candidate_id or "").strip()
         if not identifier:
             return False
-        status = str(execution_status or "UNKNOWN").strip().upper()
+        if not isinstance(execution_status, str):
+            return False
+        status = execution_status.strip().upper()
+        allowed_transitions = {
+            "NOT_REQUESTED": {"PENDING", "OPENED", "ACCEPTED", "BLOCKED", "FAILED"},
+            "PENDING": {"OPENED", "ACCEPTED", "BLOCKED", "FAILED"},
+            # Broker acceptance is not a fill; it may later be confirmed or rejected.
+            "ACCEPTED": {"OPENED", "FAILED"},
+            "OPENED": set(),
+            "BLOCKED": set(),
+            "FAILED": set(),
+        }
+        if status not in {"PENDING", "OPENED", "ACCEPTED", "BLOCKED", "FAILED"}:
+            return False
         for rows in self._pending.values():
             for row in rows:
                 if row.get("candidate_id") != identifier:
                     continue
-                if row.get("signal_linked"):
-                    row["signal_execution_status"] = status
+                field = (
+                    "signal_execution_status" if row.get("signal_linked")
+                    else "llm_execution_status" if row.get("llm_linked")
+                    else None
+                )
+                if field is None:
+                    return False
+                current = str(row.get(field) or "NOT_REQUESTED").strip().upper()
+                if status == current:
                     return True
-                # Historical records retain their original LLM attribution contract.
-                if row.get("llm_linked"):
-                    row["llm_execution_status"] = status
-                    return True
+                if status not in allowed_transitions.get(current, set()):
+                    return False
+                row[field] = status
+                return True
         return False
 
     @staticmethod
