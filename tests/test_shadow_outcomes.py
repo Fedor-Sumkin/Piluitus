@@ -538,6 +538,66 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertNotIn("llm_linked", label)
         self.assertNotIn("llm_confidence", label)
 
+    def test_signal_attribution_is_segmented_by_state_reason_and_execution(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True, "regime": "TREND_ALIGNED"},
+            )
+            self.assertTrue(tracker.attach_signal_verdict(
+                candidate_id,
+                verdict_id="signal-segment-1",
+                engine_version="stock-signal-v1",
+                decision="BUY",
+                signal_status="SHADOW_PASS",
+                signal_score=73.5,
+                block_reasons=(),
+                reason_code="LOCAL_CANDIDATE_ACCEPTED",
+                execution_status="PENDING",
+            ))
+            self.assertTrue(tracker.update_execution_result(
+                candidate_id, execution_status="OPENED",
+            ))
+            labels = tracker.observe_market_tick("SBER", quote_metrics(100.3, 100.4))
+        self.assertEqual(len(labels), 1)
+        segments = tracker.statistics_snapshot()["segments"]
+        self.assertEqual(segments["signal_linked=True"]["ok"], 1)
+        self.assertEqual(segments["signal_attribution_state=LINKED"]["ok"], 1)
+        self.assertEqual(segments["signal_reason_code=LOCAL_CANDIDATE_ACCEPTED"]["ok"], 1)
+        self.assertEqual(segments["signal_execution_status=OPENED"]["ok"], 1)
+        self.assertEqual(segments["horizon_signal_decision=60s|BUY"]["ok"], 1)
+        self.assertEqual(segments["horizon_signal_status=60s|SHADOW_PASS"]["ok"], 1)
+        self.assertEqual(segments["horizon_signal_execution=60s|OPENED"]["ok"], 1)
+
+    def test_signal_verdict_duplicate_is_idempotent_and_conflict_cannot_overwrite(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        kwargs = {
+            "verdict_id": "signal-stable",
+            "engine_version": "stock-signal-v1",
+            "decision": "BUY",
+            "signal_status": "SHADOW_PASS",
+            "signal_score": 73.5,
+            "reason_code": "ACCEPTED",
+            "execution_status": "PENDING",
+        }
+        self.assertTrue(tracker.attach_signal_verdict(candidate_id, **kwargs))
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, **{**kwargs, "decision": "SELL", "signal_score": 99.0},
+        ))
+        self.assertFalse(tracker.attach_signal_verdict(
+            candidate_id, **{**kwargs, "verdict_id": "different-verdict", "decision": "SELL"},
+        ))
+        row = tracker._pending["SBER"][0]
+        self.assertEqual(row["signal_verdict_id"], "signal-stable")
+        self.assertEqual(row["signal_decision"], "BUY")
+        self.assertEqual(row["signal_score"], 73.5)
+
     def test_signal_prefilter_rejection_cannot_be_overwritten(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)):
