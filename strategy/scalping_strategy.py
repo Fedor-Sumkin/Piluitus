@@ -24,6 +24,7 @@ from strategy.queue_flow_qualification import (
 )
 from strategy.regime_qualification import qualify_regime_candidate
 from strategy.spread_atr_qualification import evaluate_spread_atr
+from strategy.signal_result_contract import build_empty_signal_result
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
 
 
@@ -69,26 +70,7 @@ def evaluate_scalping_candidate(
     its per-ticker, out-of-sample relationship with executable outcomes is validated.
     """
     side = str(direction or "").strip().upper()
-    empty = {
-        "schema_version": 2,
-        "side": side,
-        "score": 0.0,
-        "eligible": False,
-        "regime": "UNKNOWN",
-        "components": {},
-        "reasons": [],
-        "hard_blocks": [],
-        "mode": "SHADOW_ONLY",
-        "market_regime": "INSUFFICIENT_DATA",
-        "directional_regime": "DIRECTION_UNAVAILABLE",
-        "strategy_variant": "UNAVAILABLE",
-        "strategy_variant_id": f"{side}|UNAVAILABLE",
-        "strategy_score": 0.0,
-        "strategy_score_min": STRATEGY_SCORE_MINIMUM,
-        "strategy_eligible": False,
-        "strategy_hard_blocks": [],
-        "economic_edge_available": False,
-    }
+    empty = build_empty_signal_result(side, STRATEGY_SCORE_MINIMUM)
     if side not in {"BUY", "SELL"}:
         empty["hard_blocks"] = ["invalid_direction"]
         empty["strategy_hard_blocks"] = list(empty["hard_blocks"])
