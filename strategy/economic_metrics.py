@@ -9,15 +9,13 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.numeric_metrics import finite_value
+
 
 def _finite_metric(metrics: Mapping[str, Any], key: str, default: float = math.nan) -> float:
     if key not in metrics:
         return default
-    try:
-        value = float(metrics[key])
-    except (TypeError, ValueError, OverflowError):
-        return math.nan
-    return value if math.isfinite(value) else math.nan
+    return finite_value(metrics[key], math.nan)
 
 
 def calculate_economic_metrics(metrics: Mapping[str, Any]) -> dict[str, float | bool]:

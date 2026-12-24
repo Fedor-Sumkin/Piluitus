@@ -5,11 +5,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from strategy.numeric_metrics import finite_value
-
-
-def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
-    return finite_value(metrics.get(key, default), default)
+from strategy.numeric_metrics import finite_number as _number
 
 
 def evaluate_m1_pattern(
