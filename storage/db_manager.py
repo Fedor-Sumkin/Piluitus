@@ -266,10 +266,13 @@ class _InMemory:
         return True
 
     async def get(self, key: str, **_: Any) -> Optional[str]:
+        self._validate_key(key)
         async with self._lock:
             self._ensure_healthy()
             val = self._store.get(key)
-            return val if isinstance(val, str) else None
+            if isinstance(val, list):
+                raise TypeError(f"WRONGTYPE key {key!r} contains a list, not a string")
+            return val
 
     async def delete(self, *keys: str) -> int:
         normalized = list(dict.fromkeys(str(key) for key in keys))
@@ -389,10 +392,18 @@ class _InMemory:
             self._store[key] = trimmed
 
     async def lrange(self, key: str, start: int, end: int) -> List[str]:
+        self._validate_key(key)
+        exact_start = _strict_integer(start)
+        exact_end = _strict_integer(end)
+        if exact_start is None or exact_end is None:
+            raise ValueError("lrange bounds must be integers")
         async with self._lock:
             self._ensure_healthy()
-            lst = cast(List[Any], self._store.get(key, []))
-            left, right = self._redis_slice_bounds(len(lst), start, end)
+            current = self._store.get(key)
+            if current is not None and not isinstance(current, list):
+                raise TypeError(f"WRONGTYPE key {key!r} does not contain a list")
+            lst = cast(List[Any], current if current is not None else [])
+            left, right = self._redis_slice_bounds(len(lst), exact_start, exact_end)
             return [str(item) for item in lst[left:right]]
 
     # ---------- scan ----------

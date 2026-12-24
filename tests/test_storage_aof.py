@@ -347,6 +347,26 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(path.exists())
             self.assertEqual(await store.lrange("list", 0, -1), [])
 
+    async def test_read_operations_enforce_redis_key_types_and_integer_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = _InMemory(str(Path(directory) / "read-types.aof"))
+            await store.set("scalar", "value")
+            await store.lpush("list", "row")
+
+            self.assertEqual(await store.get("scalar"), "value")
+            self.assertIsNone(await store.get("missing"))
+            self.assertEqual(await store.lrange("list", 0, -1), ["row"])
+
+            with self.assertRaisesRegex(TypeError, "WRONGTYPE"):
+                await store.get("list")
+            with self.assertRaisesRegex(TypeError, "WRONGTYPE"):
+                await store.lrange("scalar", 0, -1)
+
+            for start, end in ((0.5, -1), (True, -1), (0, False)):
+                with self.subTest(start=start, end=end):
+                    with self.assertRaisesRegex(ValueError, "bounds must be integers"):
+                        await store.lrange("list", start, end)
+
     async def test_replay_rejects_wrongtype_list_events_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wrongtype-replay.aof"
