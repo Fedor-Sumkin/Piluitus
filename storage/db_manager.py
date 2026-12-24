@@ -182,12 +182,12 @@ class _InMemory:
                             event = {"cmd": "lpush", "key": key, "val": item}
                             stream.write(json.dumps(
                                 event, ensure_ascii=False, allow_nan=False,
-                            ) + "\\n")
+                            ) + "\n")
                     else:
                         event = {"cmd": "set", "key": key, "val": value}
                         stream.write(json.dumps(
                             event, ensure_ascii=False, allow_nan=False,
-                        ) + "\\n")
+                        ) + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary_path, self.aof_path)

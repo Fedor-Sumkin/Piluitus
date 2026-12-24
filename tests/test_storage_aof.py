@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -83,15 +84,15 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                 store._sync_compact_aof({"invalid": float("nan")})
 
             self.assertEqual(path.read_bytes(), original)
-            self.assertEqual(sorted(item.name for item in Path(directory).iterdir()), ["fallback.aof"])
+            self.assertEqual(
+                sorted(item.name for item in Path(directory).iterdir()), ["fallback.aof"],
+            )
             restored = _InMemory(str(path))
             self.assertEqual(await restored.get("stable"), "value")
 
     async def test_compaction_fsyncs_parent_directory_after_atomic_replace(self) -> None:
-        if __import__("os").name == "nt":
+        if os.name == "nt":
             self.skipTest("Directory fsync is not supported on Windows")
-        import os
-
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "fallback.aof")
             store = _InMemory(path)
