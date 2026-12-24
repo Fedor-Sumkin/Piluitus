@@ -53,6 +53,7 @@ from strategy.candidate_recovery import (
 )
 from strategy.scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
+from strategy.signal_engine import evaluate_stock_signal
 from strategy.market_event_runtime import MarketEventRuntime
 from strategy.market_event_normalizer import normalize_quote_event
 from strategy.signal_input_context import build_signal_input_context
