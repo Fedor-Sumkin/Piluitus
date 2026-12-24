@@ -112,6 +112,58 @@ class StockSignalEngineTests(unittest.TestCase):
         self.assertIn("SIGNAL_EVALUATION_ERROR", result["signal_block_reasons"])
         self.assertFalse(result["execution_authorized"])
 
+    def test_all_hard_block_sources_are_merged_and_prevent_eligibility(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": True,
+                "strategy_score": 100.0,
+                "strategy_score_min": 80.0,
+                "strategy_hard_blocks": ["STALE_BOOK"],
+                "hard_blocks": ["RISK_GUARD", "STALE_BOOK"],
+            },
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertFalse(result["strategy_eligible"])
+        self.assertEqual(
+            result["signal_block_reasons"],
+            ["STALE_BOOK", "RISK_GUARD", "SIGNAL_RESULT_CONTRACT_CONFLICT"],
+        )
+
+    def test_legacy_hard_block_cannot_be_hidden_by_empty_strategy_block_list(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": True,
+                "strategy_score": 100.0,
+                "strategy_score_min": 80.0,
+                "strategy_hard_blocks": [],
+                "hard_blocks": ["ENTRY_GUARD"],
+            },
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertIn("ENTRY_GUARD", result["strategy_hard_blocks"])
+
+    def test_successful_evaluation_keeps_both_block_lists_empty(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": True,
+                "strategy_score": 100.0,
+                "strategy_score_min": 80.0,
+                "strategy_hard_blocks": [],
+                "hard_blocks": [],
+            },
+        ):
+            result = evaluate_stock_signal("SELL", {})
+        self.assertEqual(result["signal"], "SELL")
+        self.assertTrue(result["strategy_eligible"])
+        self.assertEqual(result["strategy_hard_blocks"], [])
+        self.assertEqual(result["signal_block_reasons"], [])
+        self.assertFalse(result["execution_authorized"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,9 +73,11 @@ def evaluate_stock_signal(
     minimum_is_valid = math.isfinite(parsed_minimum) and parsed_minimum >= 0.0
     score_minimum = parsed_minimum if minimum_is_valid else DEFAULT_SCORE_MINIMUM
 
-    blocks = _normalize_blocks(
-        evaluation.get("strategy_hard_blocks") or evaluation.get("hard_blocks")
-    )
+    blocks = _normalize_blocks(evaluation.get("strategy_hard_blocks"))
+    for reason in _normalize_blocks(evaluation.get("hard_blocks")):
+        if reason not in blocks:
+            blocks.append(reason)
+
     if not score_is_valid and "INVALID_SIGNAL_SCORE" not in blocks:
         blocks.append("INVALID_SIGNAL_SCORE")
     if not minimum_is_valid and "INVALID_SIGNAL_SCORE_THRESHOLD" not in blocks:
@@ -83,16 +85,21 @@ def evaluate_stock_signal(
     if side not in {"BUY", "SELL"} and "NO_DIRECTIONAL_CANDIDATE" not in blocks:
         blocks.append("NO_DIRECTIONAL_CANDIDATE")
 
+    evaluator_eligible = evaluation.get("strategy_eligible") is True
+    if evaluator_eligible and blocks and "SIGNAL_RESULT_CONTRACT_CONFLICT" not in blocks:
+        blocks.append("SIGNAL_RESULT_CONTRACT_CONFLICT")
+    if evaluator_eligible and score_is_valid and minimum_is_valid:
+        if score_value < score_minimum and "strategy_score_below_minimum" not in blocks:
+            blocks.append("strategy_score_below_minimum")
+
     eligible = (
-        evaluation.get("strategy_eligible") is True
+        evaluator_eligible
         and side in {"BUY", "SELL"}
         and score_is_valid
         and minimum_is_valid
         and score_value >= score_minimum
+        and not blocks
     )
-    if evaluation.get("strategy_eligible") is True and score_is_valid and minimum_is_valid:
-        if score_value < score_minimum and "strategy_score_below_minimum" not in blocks:
-            blocks.append("strategy_score_below_minimum")
 
     signal_decision = side if eligible else "HOLD"
     if side not in {"BUY", "SELL"}:
@@ -105,6 +112,8 @@ def evaluate_stock_signal(
         signal_reason_code = "NO_DIRECTIONAL_CANDIDATE"
 
     result.update({
+        "strategy_eligible": eligible,
+        "strategy_hard_blocks": blocks,
         "signal_engine": SIGNAL_ENGINE_VERSION,
         "signal": signal_decision,
         "signal_decision": signal_decision,
