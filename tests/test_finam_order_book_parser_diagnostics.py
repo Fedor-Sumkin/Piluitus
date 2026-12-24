@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import unittest
+import time
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from finam_client import FinamBrokerClient, _should_resync_position_order_book
+
+
+class FinamOrderBookParserDiagnosticsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = FinamBrokerClient(token="test-token")
+        self.now = datetime.now(timezone.utc)
+
+    def envelope(self, timestamp: datetime, book: dict, received_monotonic: float | None = None) -> dict:
+        envelope = {
+            "type": "DATA",
+            "subscription_type": "ORDER_BOOK",
+            "timestamp": timestamp.isoformat(),
+            "payload": {"order_book": [book]},
+        }
+        if received_monotonic is not None:
+            envelope["_received_monotonic"] = received_monotonic
+        return envelope
+
+    def test_order_book_size_parser_accepts_integer_decimal_strings_and_rejects_fractional_values(self) -> None:
+        parse = self.client._book_size_lots
+        self.assertEqual(parse("1100.0"), 1100)
+        self.assertEqual(parse({"value": "905.000"}), 905)
+        self.assertEqual(parse(0), 0)
+        for invalid in ("1100.5", "-1", "NaN", "Infinity", "bad", True, None):
+            self.assertIsNone(parse(invalid))
+
+    def test_fractional_book_delta_is_ignored_without_deleting_valid_level(self) -> None:
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": "1100.0"}],
+            "asks": [{"price": 101.0, "sellSize": "1200.0"}],
+        }
+        self.client._extract_order_book_updates(self.envelope(self.now, snapshot))
+        delta = {"symbol": "SBER@MISX", "rows": [{"price": 100.0, "buySize": "1100.5"}]}
+        update = self.client._extract_order_book_updates(self.envelope(self.now + timedelta(seconds=1), delta))
+        self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 1100)
+        self.assertEqual(len(update), 1)
+        self.assertTrue(update[0]["book_valid"])
+
+    def test_out_of_order_delta_is_classified_by_ticker_and_not_applied(self) -> None:
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        first = self.client._extract_order_book_updates(
+            self.envelope(self.now, snapshot)
+        )
+        self.assertEqual(len(first), 1)
+        self.assertTrue(first[0]["book_valid"])
+
+        old_delta = {
+            "symbol": "SBER@MISX",
+            "rows": [{"price": 100.0, "buySize": 2.0}],
+        }
+        second = self.client._extract_order_book_updates(
+            self.envelope(self.now - timedelta(seconds=3), old_delta)
+        )
+
+        self.assertEqual(second, [])
+        self.assertEqual(self.client._last_order_book_out_of_order_tickers, {"SBER"})
+        self.assertNotIn("SBER", self.client._last_order_book_unrecognized_tickers)
+        detail = self.client._last_order_book_out_of_order_details["SBER"]
+        self.assertGreater(detail["age_delta_ms"], 0.0)
+        self.assertEqual(detail["event_timestamp"], (self.now - timedelta(seconds=3)).isoformat())
+        self.assertGreater(detail["prior_monotonic"], detail["event_monotonic"])
+        state = self.client._order_book_state["SBER"]
+        self.assertEqual(state["bids"][100.0], 10.0)
+
+    def test_small_provider_timestamp_regression_is_tolerated_without_rewinding_watermark(self) -> None:
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=100.0):
+            initial = self.client._extract_order_book_updates(
+                self.envelope(self.now, snapshot, 100.0)
+            )
+        self.assertEqual(len(initial), 1)
+
+        small_reversal = {
+            "symbol": "SBER@MISX",
+            "rows": [{"price": 100.0, "buySize": 7.0}],
+        }
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=99.990):
+            update = self.client._extract_order_book_updates(
+                self.envelope(self.now - timedelta(milliseconds=10), small_reversal, 100.02)
+            )
+
+        self.assertEqual(len(update), 1)
+        self.assertNotIn("SBER", self.client._last_order_book_out_of_order_tickers)
+        self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 7.0)
+        self.assertEqual(self.client._order_book_state["SBER"]["last_event_monotonic"], 100.0)
+
+    def test_material_provider_timestamp_regression_is_still_rejected(self) -> None:
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=100.0):
+            self.client._extract_order_book_updates(
+                self.envelope(self.now, snapshot, 100.0)
+            )
+        delta = {
+            "symbol": "SBER@MISX",
+            "rows": [{"price": 100.0, "buySize": 7.0}],
+        }
+        with patch("exchange.finam_order_book._event_timestamp_to_monotonic", return_value=99.970):
+            update = self.client._extract_order_book_updates(
+                self.envelope(self.now - timedelta(milliseconds=30), delta, 100.03)
+            )
+        self.assertEqual(update, [])
+        self.assertEqual(self.client._last_order_book_out_of_order_tickers, {"SBER"})
+        self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 10.0)
+
+    def test_crossed_bbo_episode_records_recovery_duration(self) -> None:
+        base_mono = time.monotonic()
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        initial = self.client._extract_order_book_updates(
+            self.envelope(self.now, snapshot, base_mono)
+        )
+        self.assertTrue(initial[0]["book_valid"])
+
+        crossed = {
+            "symbol": "SBER@MISX",
+            "rows": [{"price": 102.0, "buySize": 5.0}],
+        }
+        crossed_updates = self.client._extract_order_book_updates(
+            self.envelope(self.now, crossed, base_mono + 1.0)
+        )
+        self.assertEqual(len(crossed_updates), 1)
+        self.assertFalse(crossed_updates[0]["book_valid"])
+        self.assertTrue(crossed_updates[0]["crossed_started"])
+        self.assertAlmostEqual(crossed_updates[0]["crossed_duration_sec"], 0.0, places=2)
+
+        # Remove the crossed 102.0 bid level. Adding a higher ask alone
+        # cannot recover the book while the old best ask at 101.0 remains
+        # crossed by the 102.0 bid.
+        recovered = {
+            "symbol": "SBER@MISX",
+            "rows": [{"price": 102.0, "buySize": 0.0}],
+        }
+        recovered_updates = self.client._extract_order_book_updates(
+            self.envelope(self.now, recovered, base_mono + 2.0)
+        )
+        self.assertTrue(recovered_updates[0]["book_valid"])
+        self.assertTrue(recovered_updates[0]["crossed_recovered"])
+        self.assertAlmostEqual(
+            recovered_updates[0]["crossed_recovered_after_sec"], 1.0, places=2
+        )
+        self.assertNotIn("SBER", self.client._crossed_bbo_since)
+
+
+    def test_deltas_are_ignored_after_resubscribe_until_full_snapshot(self) -> None:
+        self.client._order_book_snapshot_required.add("SBER")
+        delta = {
+            "symbol": "SBER@MISX",
+            "rows": [
+                {"price": 100.0, "buySize": 10.0},
+                {"price": 101.0, "sellSize": 12.0},
+            ],
+        }
+        updates = self.client._extract_order_book_updates(
+            self.envelope(self.now, delta)
+        )
+        self.assertEqual(updates, [])
+        self.assertEqual(self.client._last_order_book_snapshot_wait_tickers, {"SBER"})
+        self.assertNotIn("SBER", self.client._order_book_state)
+
+        snapshot = {
+            "symbol": "SBER@MISX",
+            "is_data_snapshot": True,
+            "bids": [{"price": 100.0, "buySize": 10.0}],
+            "asks": [{"price": 101.0, "sellSize": 12.0}],
+        }
+        recovered = self.client._extract_order_book_updates(
+            self.envelope(self.now + timedelta(seconds=1), snapshot)
+        )
+        self.assertEqual(len(recovered), 1)
+        self.assertTrue(recovered[0]["book_valid"])
+        self.assertNotIn("SBER", self.client._order_book_snapshot_required)
+        self.assertEqual(self.client._order_book_state["SBER"]["bids"][100.0], 10.0)
+
+    def test_active_order_book_stream_does_not_resubscribe_for_unchanged_best_level(self) -> None:
+        self.assertFalse(_should_resync_position_order_book(
+            12.0, 11.0, 0.2, stale_after_sec=1.5, stream_idle_sec=3.0
+        ))
+
+    def test_idle_order_book_stream_resubscribes_when_bbo_is_stale(self) -> None:
+        self.assertTrue(_should_resync_position_order_book(
+            12.0, 11.0, 3.1, stale_after_sec=1.5, stream_idle_sec=3.0
+        ))
+
+    def test_fresh_bbo_does_not_resubscribe_even_if_stream_is_idle(self) -> None:
+        self.assertFalse(_should_resync_position_order_book(
+            0.4, 0.6, 10.0, stale_after_sec=1.5, stream_idle_sec=3.0
+        ))
+
+    def test_unrecognized_symbol_is_not_misclassified_as_out_of_order(self) -> None:
+        malformed = {"symbol": "GAZP@MISX", "message": "unsupported payload"}
+        updates = self.client._extract_order_book_updates(
+            self.envelope(self.now, malformed)
+        )
+
+        self.assertEqual(updates, [])
+        self.assertEqual(self.client._last_order_book_unrecognized_tickers, {"GAZP"})
+        self.assertEqual(self.client._last_order_book_out_of_order_tickers, set())
+
+
+if __name__ == "__main__":
+    unittest.main()

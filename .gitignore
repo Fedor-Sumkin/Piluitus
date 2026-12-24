@@ -1,0 +1,19 @@
+.env
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+trading_logs/
+live_market_logs/
+# Session logs are runtime artifacts and must not be committed.
+*.log
+/test-logs/**
+!/test-logs/.gitkeep
+test-logs/piluitus_session_*.txt
+/import_knowledge/
+/data/knowledge/sources/
+/data/historical_trades/
+/data/historical_bars/
+/data/historical_download_manifest.json
+data/historical_ticks/
