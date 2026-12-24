@@ -52,11 +52,16 @@ def restore_signal_verdict_execution_updates(
     history: Iterable[dict[str, Any]],
     updates_by_verdict_id: Mapping[str, Any],
 ) -> int:
-    """Reattach separately persisted execution outcomes to restored verdict snapshots."""
+    """Reattach separately persisted execution outcomes to restored verdict snapshots.
+
+    Materialize history once: callers may provide a one-shot iterator, while each
+    update must search the same complete set of restored verdicts.
+    """
     if not isinstance(updates_by_verdict_id, Mapping):
         return 0
+    history_records = list(history)
     restored = 0
-    for verdict in history:
+    for verdict in history_records:
         if not isinstance(verdict, dict):
             continue
         verdict_id = verdict.get("verdict_id")
@@ -68,6 +73,6 @@ def restore_signal_verdict_execution_updates(
         update_verdict_id = update.get("verdict_id")
         if update_verdict_id is not None and update_verdict_id != verdict_id:
             continue
-        if update_signal_verdict_execution(history, verdict_id, update):
+        if update_signal_verdict_execution(history_records, verdict_id, update):
             restored += 1
     return restored

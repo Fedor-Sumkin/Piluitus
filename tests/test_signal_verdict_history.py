@@ -83,6 +83,22 @@ def test_restore_rejoins_separately_persisted_execution_updates():
     assert history[0]["execution"]["fills"] == [{"price": 100.0}]
 
 
+def test_restore_execution_updates_materializes_one_shot_history_iterators():
+    history = [
+        {"verdict_id": "v-1", "execution_status": "PENDING"},
+        {"verdict_id": "v-2", "execution_status": "PENDING"},
+    ]
+    restored = restore_signal_verdict_execution_updates(
+        (record for record in history),
+        {
+            "v-1": {"verdict_id": "v-1", "execution_status": "OPENED"},
+            "v-2": {"verdict_id": "v-2", "execution_status": "CLOSED"},
+        },
+    )
+    assert restored == 2
+    assert [row["execution_status"] for row in history] == ["OPENED", "CLOSED"]
+
+
 def test_restore_ignores_malformed_execution_update_payloads():
     history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
     assert restore_signal_verdict_execution_updates(
