@@ -876,7 +876,9 @@ class ShadowForwardTracker:
         pending = self._pending.get(symbol)
         if not symbol or not pending:
             return []
-        now_mono = time.monotonic()
+        now_mono = _monotonic_stamp()
+        if now_mono is None:
+            return []
         fresh, quote = self._fresh_bbo(metrics) if isinstance(metrics, Mapping) else (False, {})
         completed: list[dict[str, Any]] = []
         survivors: list[dict[str, Any]] = []

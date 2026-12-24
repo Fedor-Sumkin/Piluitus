@@ -33,6 +33,25 @@ class ShadowForwardTrackerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ShadowForwardTracker(horizons_seconds=horizons)
 
+    def test_invalid_observation_timestamp_does_not_mutate_pending_candidates(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 90.0, "eligible": True},
+            )
+        self.assertIsNotNone(candidate_id)
+        before = tracker._pending["SBER"][0].copy()
+        for invalid_stamp in (float("nan"), float("inf"), -1.0, True):
+            with self.subTest(invalid_stamp=repr(invalid_stamp)):
+                with patch("strategy.shadow_outcomes.time.monotonic", return_value=invalid_stamp):
+                    self.assertEqual(
+                        tracker.observe_market_tick("SBER", quote_metrics(100.2, 100.3)),
+                        [],
+                    )
+                self.assertEqual(tracker._pending["SBER"][0], before)
+        self.assertEqual(tracker.pending_count("SBER"), 1)
+
     def test_candidate_timestamp_validation_fails_closed_without_raising(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         invalid_values = (True, float("nan"), float("inf"), -1.0, "not-a-time", object())
