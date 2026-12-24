@@ -151,6 +151,7 @@ class ShadowForwardTracker:
         max_label_lag_sec: float = 30.0,
         on_time_label_lag_sec: float = 10.0,
         max_pending_per_ticker: int = 100,
+        completed_label_capacity: int = 20_000,
     ) -> None:
         if not isinstance(horizons_seconds, (list, tuple)) or not horizons_seconds:
             raise ValueError("At least one positive integral shadow horizon is required.")
@@ -176,11 +177,16 @@ class ShadowForwardTracker:
         # during high-activity periods. Keep every candidate until its horizons
         # are labelled and expose sustained backlog through a rate-limited log.
         self.max_pending_per_ticker = max(1, int(pending_limit))
+        completed_capacity = positive_integer(completed_label_capacity)
+        if completed_capacity is None:
+            raise ValueError("Completed-label deduplication capacity must be a positive integer.")
+        self.completed_label_capacity = completed_capacity
         self._pending: dict[str, list[dict[str, Any]]] = {}
         self._pending_backlog_warned: set[str] = set()
-        # A candidate produces exactly one terminal row per horizon. Keep
-        # restored identities so replaying a journal batch cannot inflate stats.
+        # Match the bounded persistent outcome journal: retain only identities
+        # that can still be replayed from that journal, in chronological order.
         self._completed_label_keys: set[tuple[str, int]] = set()
+        self._completed_label_order: deque[tuple[str, int]] = deque()
         self.max_segment_groups = 1800
         self._label_stats: dict[str, dict[str, float | int]] = {
             "eligible": self._new_stats_bucket(),
@@ -204,6 +210,7 @@ class ShadowForwardTracker:
         self._pending.clear()
         self._pending_backlog_warned.clear()
         self._completed_label_keys.clear()
+        self._completed_label_order.clear()
         self._label_stats = {
             "eligible": self._new_stats_bucket(),
             "ineligible": self._new_stats_bucket(),
@@ -1143,15 +1150,20 @@ class ShadowForwardTracker:
         self.restore_completed_labels(completed)
         return completed
 
-    def restore_completed_labels(self, labels: Any) -> int:
-        """Restore cumulative research statistics from persisted completed labels.
+    def restore_completed_labels(
+        self, labels: Any, *, newest_first: bool = False,
+    ) -> int:
+        """Restore cumulative statistics and bounded completed-label identities.
 
-        Replaying the same stored batch more than once would double-count it;
-        callers must load the bounded outcome journal exactly once at startup.
+        newest_first is used when loading the persistent newest-first journal:
+        statistics are accumulated in its existing order, while identity retention
+        is seeded oldest-to-newest so the most recent replayable rows stay indexed.
         """
         if not isinstance(labels, (list, tuple)):
             return 0
         restored = 0
+        batch_seen: set[tuple[str, int]] = set()
+        accepted_identities: list[tuple[str, int]] = []
         for label in labels:
             if not isinstance(label, Mapping):
                 continue
@@ -1167,17 +1179,34 @@ class ShadowForwardTracker:
             if horizon is None:
                 continue
             # Eligibility and horizon are part of the persisted outcome
-            # schema. Reject incomplete/corrupt rows rather than inventing a
-            # bucket or allowing a malformed identity into cumulative stats.
+            # schema. Reject incomplete/corrupt rows rather than inventing
+            # a bucket or allowing a malformed identity into cumulative stats.
             if not isinstance(label.get("shadow_eligible"), bool):
                 continue
             identity = (candidate_id, horizon)
-            if identity in self._completed_label_keys:
+            if identity in self._completed_label_keys or identity in batch_seen:
                 continue
-            self._completed_label_keys.add(identity)
+            batch_seen.add(identity)
             self._accumulate_completed_label(label)
             restored += 1
+            if newest_first:
+                accepted_identities.append(identity)
+            else:
+                self._remember_completed_label(identity)
+        if newest_first:
+            for identity in reversed(accepted_identities):
+                self._remember_completed_label(identity)
         return restored
+
+    def _remember_completed_label(self, identity: tuple[str, int]) -> None:
+        """Remember a completed outcome within the persistent journal's replay window."""
+        if identity in self._completed_label_keys:
+            return
+        self._completed_label_keys.add(identity)
+        self._completed_label_order.append(identity)
+        while len(self._completed_label_order) > self.completed_label_capacity:
+            expired = self._completed_label_order.popleft()
+            self._completed_label_keys.discard(expired)
 
     def _accumulate_completed_label(self, label: Mapping[str, Any]) -> None:
         eligible = bool(label.get("shadow_eligible"))

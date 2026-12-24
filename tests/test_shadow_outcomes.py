@@ -469,6 +469,53 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(stats["labels"], 2)
         self.assertEqual(stats["ok"], 2)
 
+    def test_completed_label_deduplication_is_bounded_to_newest_journal_window(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,), completed_label_capacity=3)
+
+        def label(candidate_id: str) -> dict[str, object]:
+            return {
+                "candidate_id": candidate_id,
+                "ticker": "SBER",
+                "side": "BUY",
+                "result": "OK",
+                "shadow_eligible": True,
+                "horizon_sec": 60,
+                "net_executable_return_pct": 0.1,
+                "gross_executable_return_pct": 0.2,
+            }
+
+        # The storage journal is returned newest-first. All three retained
+        # identities must remain protected against replay after restoration.
+        newest_first = [label("candidate-3"), label("candidate-2"), label("candidate-1")]
+        self.assertEqual(tracker.restore_completed_labels(newest_first, newest_first=True), 3)
+        self.assertEqual(
+            list(tracker._completed_label_order),
+            [("candidate-1", 60), ("candidate-2", 60), ("candidate-3", 60)],
+        )
+
+        # Runtime outcomes arrive chronologically; the oldest journal identity
+        # expires as new rows are added, keeping memory bounded without losing
+        # dedupe coverage for rows that can still exist in the bounded journal.
+        self.assertEqual(tracker.restore_completed_labels([label("candidate-4")]), 1)
+        self.assertEqual(tracker.restore_completed_labels([label("candidate-5")]), 1)
+        self.assertEqual(
+            list(tracker._completed_label_order),
+            [("candidate-3", 60), ("candidate-4", 60), ("candidate-5", 60)],
+        )
+        self.assertEqual(
+            tracker.restore_completed_labels([
+                label("candidate-5"), label("candidate-4"), label("candidate-3"),
+            ], newest_first=True),
+            0,
+        )
+        self.assertEqual(tracker.statistics_snapshot()["eligible"]["labels"], 5)
+
+    def test_completed_label_capacity_rejects_non_positive_or_lossy_values(self) -> None:
+        for capacity in (0, -1, 1.5, True, float("inf")):
+            with self.subTest(capacity=capacity):
+                with self.assertRaises(ValueError):
+                    ShadowForwardTracker(completed_label_capacity=capacity)
+
     def test_restore_rejects_missing_fractional_and_boolean_horizons(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         base = {
