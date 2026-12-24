@@ -58,6 +58,40 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                     await store.lpush_many_trim("shadow", ["partial", "batch"], 5)
             self.assertEqual(await store.lrange("shadow", 0, -1), before)
 
+    async def test_batch_journal_survives_compaction_and_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "fallback.aof")
+            store = _InMemory(path)
+            await store.lpush_many_trim("shadow", ["oldest", "middle", "newest"], 5)
+            await store.lpush_many_trim("shadow", ["new", "newer"], 4)
+            await store.compact_aof()
+
+            restored = _InMemory(path)
+            self.assertEqual(
+                await restored.lrange("shadow", 0, -1),
+                ["newer", "new", "newest", "middle"],
+            )
+
+    async def test_batch_write_rejects_lossy_or_non_positive_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = _InMemory(str(Path(directory) / "fallback.aof"))
+            for invalid_limit in (True, False, 1.5, 0, -1, float("nan"), float("inf")):
+                with self.subTest(max_len=invalid_limit):
+                    with self.assertRaisesRegex(ValueError, "positive integer"):
+                        await store.lpush_many_trim("shadow", ["row"], invalid_limit)
+            self.assertEqual(await store.lrange("shadow", 0, -1), [])
+
+    async def test_corrupt_batch_event_with_fractional_limit_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fallback.aof"
+            path.write_text(
+                '{"cmd":"lpush_many_trim","key":"shadow","list_values":["row"],"max_len":1.5}\\n',
+                encoding="utf-8",
+            )
+            store = _InMemory(str(path))
+            with self.assertRaisesRegex(RuntimeError, "fail-closed"):
+                await store.lrange("shadow", 0, -1)
+
     async def test_concurrent_compaction_does_not_lose_concurrent_writes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "fallback.aof")

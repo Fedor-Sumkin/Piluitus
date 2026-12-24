@@ -35,6 +35,14 @@ def _positive_number(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0.0 else None
 
 
+def _positive_integer(value: Any) -> int | None:
+    """Return a lossless positive integer, rejecting booleans and fractions."""
+    number = _positive_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
+
+
 # ----------------------------------------------------------------------
 # 1️⃣  In‑memory fallback‑клиент с персистентным AOF-дисковым бэкапом
 # ----------------------------------------------------------------------
@@ -97,12 +105,12 @@ class _InMemory:
                         self._store[key] = self._store[key][:limit]
                     elif cmd == "lpush_many_trim":
                         list_values = event.get("list_values")
-                        limit = int(event.get("max_len", 0))
+                        limit = _positive_integer(event.get("max_len"))
                         if (
                             not isinstance(list_values, list)
                             or not all(isinstance(item, str) for item in list_values)
                             or not list_values
-                            or limit < 1
+                            or limit is None
                         ):
                             raise ValueError("AOF lpush_many_trim event is invalid")
                         self._store.setdefault(key, [])
@@ -239,17 +247,18 @@ class _InMemory:
         """Atomically prepend a batch and trim it as one durable AOF event."""
         if not isinstance(values, list) or not values or not all(isinstance(item, str) for item in values):
             raise ValueError("A non-empty list of string values is required")
-        limit = int(max_len)
-        if limit < 1:
-            raise ValueError("max_len must be positive")
+        normalized_values = list(values)
+        limit = _positive_integer(max_len)
+        if limit is None:
+            raise ValueError("max_len must be a positive integer")
         async with self._lock:
             await self._append_aof_locked({
                 "cmd": "lpush_many_trim", "key": key,
-                "list_values": values, "max_len": limit,
+                "list_values": normalized_values, "max_len": limit,
             })
             self._store.setdefault(key, [])
             lst: List[str] = cast(List[str], self._store[key])
-            lst[0:0] = values[::-1]
+            lst[0:0] = normalized_values[::-1]
             del lst[limit:]
             return len(lst)
 
