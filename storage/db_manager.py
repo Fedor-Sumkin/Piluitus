@@ -1056,10 +1056,17 @@ class DBManager:
         if isinstance(client, _InMemory):
             await client.lpush_many_trim(key, payloads, limit)
             return
-        pipeline = client.pipeline(transaction=True)
-        pipeline.lpush(key, *payloads)
-        pipeline.ltrim(key, 0, limit - 1)
-        await pipeline.execute()
+        pipeline_factory = getattr(client, "pipeline", None)
+        if callable(pipeline_factory):
+            pipeline = pipeline_factory(transaction=True)
+            pipeline.lpush(key, *payloads)
+            pipeline.ltrim(key, 0, limit - 1)
+            await pipeline.execute()
+            return
+        # Lightweight compatible clients may expose only the Redis list primitives.
+        for payload in payloads:
+            await client.lpush(key, payload)
+        await client.ltrim(key, 0, limit - 1)
 
     async def get_list(self, key: str, start: int = 0, stop: int = -1) -> List[Any]:
         return await RedisClient.get_list(key, start, stop)

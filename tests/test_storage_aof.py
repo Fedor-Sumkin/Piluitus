@@ -35,8 +35,8 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "fallback.aof")
             store = _InMemory(path)
-            await store.lpush_many_trim("shadow", ["newest", "middle", "oldest"], 5)
-            await store.lpush_many_trim("shadow", ["newer", "new"], 4)
+            await store.lpush_many_trim("shadow", ["oldest", "middle", "newest"], 5)
+            await store.lpush_many_trim("shadow", ["new", "newer"], 4)
 
             self.assertEqual(
                 await store.lrange("shadow", 0, -1),
