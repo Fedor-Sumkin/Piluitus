@@ -536,6 +536,30 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(tracker.restore_completed_labels(rows), 0)
         self.assertEqual(tracker.statistics_snapshot()["eligible"]["labels"], 0)
 
+    def test_completed_label_archive_filter_matches_tracker_restore_input(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        valid = {
+            "candidate_id": "candidate-valid",
+            "ticker": "SBER",
+            "side": "BUY",
+            "result": "OK",
+            "shadow_eligible": True,
+            "horizon_sec": 60,
+            "net_executable_return_pct": 0.25,
+        }
+        invalid_horizon = {**valid, "candidate_id": "candidate-invalid", "horizon_sec": 60.5}
+        invalid_side = {**valid, "candidate_id": "candidate-invalid-side", "side": "HOLD"}
+        duplicate = {**valid, "net_executable_return_pct": 9.0}
+        accepted = tracker.validated_completed_labels([
+            valid, invalid_horizon, invalid_side, None, duplicate,
+        ])
+        self.assertEqual(accepted, [valid])
+        self.assertEqual(tracker.restore_completed_labels(accepted, newest_first=True), 1)
+        self.assertEqual(tracker.statistics_snapshot()["eligible"]["labels"], 1)
+        self.assertEqual(
+            tracker.statistics_snapshot()["eligible"]["net_sum_pct"], 0.25,
+        )
+
     def test_restore_ignores_malformed_or_unrecognized_outcome_rows(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         restored = tracker.restore_completed_labels([

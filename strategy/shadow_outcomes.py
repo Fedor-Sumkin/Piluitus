@@ -1153,20 +1153,17 @@ class ShadowForwardTracker:
         self.restore_completed_labels(completed)
         return completed
 
-    def restore_completed_labels(
-        self, labels: Any, *, newest_first: bool = False,
-    ) -> int:
-        """Restore cumulative statistics and bounded completed-label identities.
+    @staticmethod
+    def validated_completed_labels(labels: Any) -> list[dict[str, Any]]:
+        """Return valid, batch-deduplicated rows from the persisted outcome journal.
 
-        newest_first is used when loading the persistent newest-first journal:
-        statistics are accumulated in its existing order, while identity retention
-        is seeded oldest-to-newest so the most recent replayable rows stay indexed.
+        This is the canonical archive filter used by both tracker restoration
+        and consumers that retain the raw completed-label rows.
         """
         if not isinstance(labels, (list, tuple)):
-            return 0
-        restored = 0
-        batch_seen: set[tuple[str, int]] = set()
-        accepted_identities: list[tuple[str, int]] = []
+            return []
+        accepted: list[dict[str, Any]] = []
+        seen: set[tuple[str, int]] = set()
         for label in labels:
             if not isinstance(label, Mapping):
                 continue
@@ -1179,17 +1176,36 @@ class ShadowForwardTracker:
             if str(label.get("side") or "").upper() not in {"BUY", "SELL"}:
                 continue
             horizon = positive_integer(label.get("horizon_sec"))
-            if horizon is None:
-                continue
-            # Eligibility and horizon are part of the persisted outcome
-            # schema. Reject incomplete/corrupt rows rather than inventing
-            # a bucket or allowing a malformed identity into cumulative stats.
-            if not isinstance(label.get("shadow_eligible"), bool):
+            if horizon is None or not isinstance(label.get("shadow_eligible"), bool):
                 continue
             identity = (candidate_id, horizon)
-            if identity in self._completed_label_keys or identity in batch_seen:
+            if identity in seen:
                 continue
-            batch_seen.add(identity)
+            seen.add(identity)
+            accepted.append(dict(label))
+        return accepted
+
+    def restore_completed_labels(
+        self, labels: Any, *, newest_first: bool = False,
+    ) -> int:
+        """Restore cumulative statistics and bounded completed-label identities.
+
+        newest_first is used when loading the persistent newest-first journal:
+        statistics are accumulated in its existing order, while identity retention
+        is seeded oldest-to-newest so the most recent replayable rows stay indexed.
+        """
+        if not isinstance(labels, (list, tuple)):
+            return 0
+        restored = 0
+        accepted_identities: list[tuple[str, int]] = []
+        for label in self.validated_completed_labels(labels):
+            candidate_id = str(label.get("candidate_id") or "").strip()
+            horizon = positive_integer(label.get("horizon_sec"))
+            if horizon is None:
+                continue
+            identity = (candidate_id, horizon)
+            if identity in self._completed_label_keys:
+                continue
             self._accumulate_completed_label(label)
             restored += 1
             if newest_first:

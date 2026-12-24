@@ -378,12 +378,11 @@ async def _restore_shadow_outcomes() -> None:
         stored = await db_manager.get_list(
             SHADOW_OUTCOMES_STORAGE_KEY, start=0, stop=SHADOW_OUTCOMES_STORAGE_LIMIT - 1
         )
+        accepted_labels = scalping_shadow_tracker.validated_completed_labels(stored)
         restored = scalping_shadow_tracker.restore_completed_labels(
-            stored, newest_first=True,
+            accepted_labels, newest_first=True,
         )
-        paper_shadow_labels.extend(
-            dict(label) for label in stored if isinstance(label, dict)
-        )
+        paper_shadow_labels.extend(accepted_labels)
         logger.info(
             "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
             "pending_discarded=%d storage_limit=%d",
