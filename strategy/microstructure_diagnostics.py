@@ -1,22 +1,11 @@
 """Point-in-time microstructure diagnostics for deterministic stock signals."""
 from __future__ import annotations
 
+from strategy.numeric_metrics import finite_number as _number
+
 import math
 from collections.abc import Mapping
 from typing import Any
-
-
-def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
-    value = metrics.get(key, default)
-    if isinstance(value, bool):
-        return float(value)
-    if not isinstance(value, (int, float, str)):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return number if math.isfinite(number) else default
 
 
 def build_microstructure_diagnostics(

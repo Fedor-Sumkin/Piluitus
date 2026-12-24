@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from strategy.economic_metrics import calculate_economic_metrics
+from strategy.numeric_metrics import finite_number as _number
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import classify_market_regime
 from strategy.market_data_readiness import assess_market_data_readiness
@@ -26,19 +27,6 @@ from strategy.regime_qualification import qualify_regime_candidate
 from strategy.spread_atr_qualification import evaluate_spread_atr
 from strategy.signal_result_contract import build_empty_signal_result
 from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
-
-
-def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
-    value = metrics.get(key, default)
-    if isinstance(value, bool):
-        return float(value)
-    if not isinstance(value, (int, float, str)):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return number if math.isfinite(number) else default
 
 
 def _minimum_atr_periods() -> int:
