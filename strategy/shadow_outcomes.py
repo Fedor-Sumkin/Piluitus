@@ -590,7 +590,8 @@ class ShadowForwardTracker:
     ) -> bool:
         """Attach a deterministic signal decision without probability semantics."""
         identifier = str(candidate_id or "").strip()
-        if not identifier:
+        verdict_identifier = str(verdict_id or "").strip()
+        if not identifier or not verdict_identifier:
             return False
         score_value: float | None
         try:
@@ -598,28 +599,48 @@ class ShadowForwardTracker:
         except (TypeError, ValueError, OverflowError):
             parsed_score = math.nan
         score_value = parsed_score if math.isfinite(parsed_score) else None
+        raw_reasons = block_reasons if isinstance(block_reasons, (list, tuple, set)) else ()
         reasons = [
             str(reason).strip()[:120]
-            for reason in block_reasons
+            for reason in raw_reasons
             if str(reason).strip()
         ][:30]
+        normalized_decision = str(decision or "").strip().upper()
+        normalized_status = str(signal_status or "UNKNOWN").strip().upper()
+        normalized_reason = str(reason_code or "NOT_PROVIDED").strip().upper()[:80]
         for rows in self._pending.values():
             for row in rows:
                 if row.get("candidate_id") != identifier:
                     continue
-                if row.get("signal_attribution_state") == "NOT_EVALUATED":
+                state = row.get("signal_attribution_state")
+                if state == "NOT_EVALUATED":
                     return False
+                if state == "LINKED":
+                    # Duplicate delivery is idempotent; a second verdict cannot
+                    # rewrite the decision already attributed to this candidate.
+                    return row.get("signal_verdict_id") == verdict_identifier
+                side = str(row.get("side") or "").strip().upper()
+                if normalized_decision not in {"BUY", "SELL", "HOLD"}:
+                    normalized_decision = "HOLD"
+                    normalized_status = "SHADOW_BLOCKED"
+                    normalized_reason = "INVALID_SIGNAL_DECISION"
+                    reasons = list(dict.fromkeys([*reasons, normalized_reason]))[:30]
+                elif normalized_decision in {"BUY", "SELL"} and normalized_decision != side:
+                    normalized_decision = "HOLD"
+                    normalized_status = "SHADOW_BLOCKED"
+                    normalized_reason = "SIGNAL_DIRECTION_CONFLICT"
+                    reasons = list(dict.fromkeys([*reasons, normalized_reason]))[:30]
                 row.update({
                     "signal_linked": True,
                     "signal_attribution_state": "LINKED",
-                    "signal_verdict_id": str(verdict_id or "") or None,
+                    "signal_verdict_id": verdict_identifier,
                     "signal_engine_version": str(engine_version or "UNAVAILABLE")[:80],
-                    "signal_decision": str(decision or "HOLD").strip().upper(),
-                    "signal_status": str(signal_status or "UNKNOWN").strip().upper(),
+                    "signal_decision": normalized_decision,
+                    "signal_status": normalized_status,
                     "signal_score": score_value,
                     "signal_block_reasons": reasons,
-                    "signal_reason_code": str(reason_code or "NOT_PROVIDED")[:80],
-                    "signal_execution_status": str(execution_status or "UNKNOWN").upper(),
+                    "signal_reason_code": normalized_reason,
+                    "signal_execution_status": str(execution_status or "UNKNOWN").strip().upper()[:80],
                 })
                 return True
         return False

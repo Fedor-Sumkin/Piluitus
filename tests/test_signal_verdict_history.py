@@ -35,3 +35,23 @@ def test_restore_filters_invalid_records_and_keeps_newest():
         max_size=2,
     )
     assert restored == [{"verdict_id": "b"}, {"verdict_id": "c"}]
+
+
+def test_append_and_restore_detach_nested_verdict_payloads():
+    source = {"verdict_id": "nested", "diagnostics": {"blocks": ["A"]}}
+    history = []
+    append_signal_verdict(history, source, max_size=2)
+    source["diagnostics"]["blocks"].append("B")
+    assert history[0]["diagnostics"]["blocks"] == ["A"]
+
+    restored = restore_signal_verdict_history(history, max_size=2)
+    history[0]["diagnostics"]["blocks"].append("C")
+    assert restored[0]["diagnostics"]["blocks"] == ["A"]
+
+
+def test_execution_update_detaches_nested_metadata():
+    history = [{"verdict_id": "nested", "execution": {"fills": []}}]
+    update = {"execution": {"fills": [{"price": 100.0}]}}
+    assert update_signal_verdict_execution(history, "nested", update)
+    update["execution"]["fills"].append({"price": 101.0})
+    assert history[0]["execution"]["fills"] == [{"price": 100.0}]

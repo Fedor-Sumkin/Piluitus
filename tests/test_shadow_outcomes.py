@@ -800,3 +800,62 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_signal_attribution_fails_closed_on_invalid_or_opposite_decision(self) -> None:
+        for decision, expected_reason in (
+            ("BUY_NOW", "INVALID_SIGNAL_DECISION"),
+            ("SELL", "SIGNAL_DIRECTION_CONFLICT"),
+        ):
+            tracker = ShadowForwardTracker(horizons_seconds=(60,))
+            with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+                candidate_id = tracker.record_candidate(
+                    "SBER", "BUY", quote_metrics(100.0, 100.1),
+                    {"score": 90.0, "eligible": True},
+                )
+            self.assertTrue(tracker.attach_signal_verdict(
+                candidate_id, verdict_id=f"bad-{decision}", engine_version="v1",
+                decision=decision, signal_status="SHADOW_PASS", signal_score=90.0,
+            ))
+            row = tracker._pending["SBER"][0]
+            self.assertEqual(row["signal_decision"], "HOLD")
+            self.assertEqual(row["signal_status"], "SHADOW_BLOCKED")
+            self.assertEqual(row["signal_reason_code"], expected_reason)
+            self.assertIn(expected_reason, row["signal_block_reasons"])
+
+    def test_signal_attribution_is_idempotent_and_cannot_be_overwritten(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 90.0, "eligible": True},
+            )
+        kwargs = dict(
+            candidate_id=candidate_id, verdict_id="first", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=90.0,
+        )
+        self.assertTrue(tracker.attach_signal_verdict(**kwargs))
+        self.assertTrue(tracker.attach_signal_verdict(**kwargs))
+        self.assertFalse(tracker.attach_signal_verdict(
+            **{**kwargs, "verdict_id": "second", "decision": "HOLD"},
+        ))
+        row = tracker._pending["SBER"][0]
+        self.assertEqual(row["signal_verdict_id"], "first")
+        self.assertEqual(row["signal_decision"], "BUY")
+
+    def test_signal_attribution_rejects_missing_verdict_id_and_malformed_reasons(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 90.0, "eligible": True},
+            )
+        self.assertFalse(tracker.attach_signal_verdict(
+            candidate_id, verdict_id=None, engine_version="v1", decision="BUY",
+            signal_status="SHADOW_PASS", signal_score=90.0,
+        ))
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="valid", engine_version="v1", decision="BUY",
+            signal_status="SHADOW_PASS", signal_score=90.0, block_reasons="not-a-list",
+        ))
+        self.assertEqual(tracker._pending["SBER"][0]["signal_block_reasons"], [])

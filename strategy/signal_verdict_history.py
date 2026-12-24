@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, MutableSequence, Mapping
+from copy import deepcopy
 from typing import Any
 
 
@@ -16,7 +17,7 @@ def append_signal_verdict(
     if limit == 0:
         history.clear()
         return
-    history.append(dict(verdict))
+    history.append(deepcopy(dict(verdict)))
     if len(history) > limit:
         del history[:-limit]
 
@@ -31,7 +32,7 @@ def update_signal_verdict_execution(
         return False
     for cached in history:
         if isinstance(cached, dict) and cached.get("verdict_id") == verdict_id:
-            cached.update(dict(update))
+            cached.update(deepcopy(dict(update)))
             return True
     return False
 
@@ -42,6 +43,6 @@ def restore_signal_verdict_history(
     max_size: int,
 ) -> list[dict[str, Any]]:
     """Restore valid mapping records in chronological order, bounded to max_size."""
-    restored = [dict(record) for record in records if isinstance(record, Mapping)]
+    restored = [deepcopy(dict(record)) for record in records if isinstance(record, Mapping)]
     limit = max(0, int(max_size))
     return restored[-limit:] if limit else []
