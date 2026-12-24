@@ -46,15 +46,17 @@ def build_signal_runtime_result(
         raw_evaluation = {}
 
     evaluation = dict(raw_evaluation) if isinstance(raw_evaluation, Mapping) else {}
-    raw_decision = str(evaluation.get("signal_decision") or "HOLD").strip().upper()
-    decision = raw_decision if raw_decision in {"BUY", "SELL", "HOLD"} else "HOLD"
+    raw_decision_value = evaluation.get("signal_decision")
+    raw_decision = str(raw_decision_value or "").strip().upper()
+    decision_is_valid = raw_decision in {"BUY", "SELL", "HOLD"}
+    decision = raw_decision if decision_is_valid else "HOLD"
 
     blocks = _normalize_reasons(
         evaluation.get("signal_block_reasons"),
         evaluation.get("strategy_hard_blocks"),
         evaluation.get("hard_blocks"),
     )
-    if raw_decision not in {"BUY", "SELL", "HOLD"}:
+    if not decision_is_valid:
         blocks = _normalize_reasons(blocks, "INVALID_SIGNAL_DECISION")
 
     raw_score = finite_value(evaluation.get("signal_score"), math.nan)
