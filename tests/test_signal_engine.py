@@ -45,9 +45,72 @@ class StockSignalEngineTests(unittest.TestCase):
                 ):
                     result = evaluate_stock_signal("BUY", {})
                 self.assertEqual(result["signal_score"], 0.0)
-                self.assertEqual(result["signal"], "BUY")
+                self.assertEqual(result["signal"], "HOLD")
+                self.assertEqual(result["signal_status"], "SHADOW_BLOCKED")
+                self.assertIn("INVALID_SIGNAL_SCORE", result["signal_block_reasons"])
                 self.assertEqual(result["authorization"], "SHADOW_ONLY")
                 self.assertFalse(result["execution_authorized"])
+
+    def test_score_below_declared_floor_cannot_be_exported_as_eligible(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": True,
+                "strategy_score": 79.0,
+                "strategy_score_min": 80.0,
+            },
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertIn("strategy_score_below_minimum", result["signal_block_reasons"])
+
+    def test_non_boolean_eligibility_does_not_authorize_direction(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": "true",
+                "strategy_score": 100.0,
+                "strategy_score_min": 80.0,
+            },
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertFalse(result["execution_authorized"])
+
+    def test_string_block_is_one_reason_not_character_sequence(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value={
+                "strategy_eligible": False,
+                "strategy_score": 10.0,
+                "strategy_score_min": 80.0,
+                "strategy_hard_blocks": "STALE_QUOTES",
+            },
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal_block_reasons"], ["STALE_QUOTES"])
+
+    def test_invalid_evaluator_result_fails_closed_with_stable_contract(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            return_value=None,
+        ):
+            result = evaluate_stock_signal("BUY", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertIn("INVALID_SIGNAL_EVALUATION_RESULT", result["signal_block_reasons"])
+        self.assertEqual(result["authorization"], "SHADOW_ONLY")
+        self.assertFalse(result["execution_authorized"])
+        self.assertIn("strategy_score_min", result)
+
+    def test_evaluator_exception_fails_closed(self):
+        with patch(
+            "strategy.signal_engine.evaluate_scalping_candidate",
+            side_effect=RuntimeError("internal detail"),
+        ):
+            result = evaluate_stock_signal("SELL", {})
+        self.assertEqual(result["signal"], "HOLD")
+        self.assertIn("SIGNAL_EVALUATION_ERROR", result["signal_block_reasons"])
+        self.assertFalse(result["execution_authorized"])
 
 
 if __name__ == "__main__":
