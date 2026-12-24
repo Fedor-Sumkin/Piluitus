@@ -248,7 +248,7 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(event=event):
                     path = Path(directory) / f"invalid-schema-{index}.aof"
                     path.write_text(
-                        __import__("json").dumps(event, allow_nan=False) + "\\n",
+                        __import__("json").dumps(event, allow_nan=False) + "\n",
                         encoding="utf-8",
                     )
                     store = _InMemory(str(path))
@@ -265,7 +265,7 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                 {"cmd": "ltrim", "key": "events", "start": 1, "end": -1},
             )
             path.write_text(
-                "".join(__import__("json").dumps(event) + "\\n" for event in events),
+                "".join(__import__("json").dumps(event) + "\n" for event in events),
                 encoding="utf-8",
             )
             store = _InMemory(str(path))
