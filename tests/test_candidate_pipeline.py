@@ -99,7 +99,7 @@ class CandidatePipelineTests(unittest.TestCase):
 
     def test_malformed_entry_guard_result_fails_closed(self):
         for malformed in (
-            None, False, (True, ""), (1, ""), (True, None), (True, "", "extra")
+            None, False, (1, ""), (True, None), (True, "", "extra")
         ):
             with self.subTest(malformed=malformed):
                 with patch(
@@ -114,6 +114,17 @@ class CandidatePipelineTests(unittest.TestCase):
                 self.assertEqual(
                     result["status"], "ENTRY_EVIDENCE_CHECK_INVALID_RESULT"
                 )
+
+    def test_valid_entry_guard_pass_may_have_empty_reason(self):
+        with patch(
+            "strategy.candidate_pipeline.validate_entry_evidence",
+            return_value=(True, ""),
+        ):
+            result = validate_candidate_entry(
+                "BUY", "BUY", {}, paper_mode=True,
+                require_strategy_quality=True,
+            )
+        self.assertEqual(result, {"valid": True, "reason": "", "status": "PASS"})
 
     def test_missing_evidence_fails_closed_through_existing_guard(self):
         with patch(
