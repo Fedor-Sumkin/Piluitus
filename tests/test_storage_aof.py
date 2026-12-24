@@ -111,6 +111,31 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                         await store.lpush_many_trim("shadow", ["row"], invalid_limit)
             self.assertEqual(await store.lrange("shadow", 0, -1), [])
 
+    async def test_corrupt_legacy_trim_events_reject_lossy_limits(self) -> None:
+        invalid_events = (
+            {"cmd": "lpush_trim", "key": "events", "list_val": "row", "max_len": 1.5},
+            {
+                "cmd": "trade_write", "key": "trade", "val": "payload",
+                "list_key": "active", "list_val": "row", "max_len": 1.5,
+            },
+            {"cmd": "lpush_trim", "key": "events", "list_val": "row", "max_len": True},
+            {
+                "cmd": "trade_write", "key": "trade", "val": "payload",
+                "list_key": "active", "list_val": "row", "max_len": True,
+            },
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, event in enumerate(invalid_events):
+                with self.subTest(event=event):
+                    path = Path(directory) / f"corrupt-{index}.aof"
+                    path.write_text(
+                        __import__("json").dumps(event, allow_nan=False) + "\n",
+                        encoding="utf-8",
+                    )
+                    store = _InMemory(str(path))
+                    with self.assertRaisesRegex(RuntimeError, "fail-closed"):
+                        await store.ping()
+
     async def test_corrupt_batch_event_with_fractional_limit_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "fallback.aof"

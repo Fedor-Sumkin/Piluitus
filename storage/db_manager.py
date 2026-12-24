@@ -44,6 +44,13 @@ def _positive_integer(value: Any) -> int | None:
     return int(number)
 
 
+def _strict_integer(value: Any) -> int | None:
+    """Return an exact JSON integer; reject booleans, strings, and fractions."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 # ----------------------------------------------------------------------
 # 1️⃣  In‑memory fallback‑клиент с персистентным AOF-дисковым бэкапом
 # ----------------------------------------------------------------------
@@ -98,8 +105,8 @@ class _InMemory:
                         self._store[key] = lst[left:right]
                     elif cmd == "lpush_trim":
                         list_val = event.get("list_val")
-                        limit = int(event.get("max_len", 0))
-                        if not isinstance(list_val, str) or limit < 1:
+                        limit = _strict_integer(event.get("max_len"))
+                        if not isinstance(list_val, str) or limit is None or limit < 1:
                             raise ValueError("AOF lpush_trim event is invalid")
                         self._store.setdefault(key, [])
                         self._store[key].insert(0, list_val)
@@ -119,8 +126,12 @@ class _InMemory:
                     elif cmd == "trade_write":
                         list_key = event.get("list_key")
                         list_val = event.get("list_val")
-                        limit = int(event.get("max_len", 0))
-                        if not isinstance(list_key, str) or not list_key or not isinstance(list_val, str) or limit < 1:
+                        limit = _strict_integer(event.get("max_len"))
+                        if (
+                            not isinstance(list_key, str) or not list_key
+                            or not isinstance(list_val, str)
+                            or limit is None or limit < 1
+                        ):
                             raise ValueError("AOF trade_write event is invalid")
                         self._store[key] = val
                         self._store.setdefault(list_key, [])
