@@ -1189,7 +1189,11 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
             execution_status="UNKNOWN",
         ))
-        self.assertNotIn("signal_linked", tracker._pending["SBER"][0])
+        row = tracker._pending["SBER"][0]
+        self.assertFalse(row["signal_linked"])
+        self.assertIsNone(row["signal_verdict_id"])
+        self.assertEqual(row["signal_decision"], "UNAVAILABLE")
+        self.assertEqual(row["signal_execution_status"], "NOT_REQUESTED")
 
 
 
