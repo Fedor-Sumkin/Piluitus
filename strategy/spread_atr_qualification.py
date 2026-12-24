@@ -4,17 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-
-def _finite_number(value: Any) -> float:
-    if isinstance(value, bool):
-        return float(value)
-    if not isinstance(value, (int, float, str)):
-        return math.nan
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return math.nan
-    return number if math.isfinite(number) else math.nan
+from strategy.numeric_metrics import finite_value as _finite_number
 
 
 def normalize_max_spread_atr_ratio(configured_value: Any) -> float:
@@ -39,8 +29,8 @@ def evaluate_spread_atr(
     Scoring breakpoints and configured hard-limit semantics preserve the
     previous evaluator contract. Invalid measurements fail closed.
     """
-    spread = _finite_number(spread_pct)
-    atr = _finite_number(atr_pct)
+    spread = _finite_number(spread_pct, math.nan)
+    atr = _finite_number(atr_pct, math.nan)
     maximum = normalize_max_spread_atr_ratio(configured_max_ratio)
     hard_blocks: list[str] = []
     if not math.isfinite(atr) or atr <= 0.0 or not math.isfinite(spread) or spread < 0.0:

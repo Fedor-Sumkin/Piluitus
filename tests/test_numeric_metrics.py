@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from strategy.numeric_metrics import finite_number
+from strategy.numeric_metrics import finite_number, finite_value
 
 
 @pytest.mark.parametrize(
@@ -25,6 +25,30 @@ from strategy.numeric_metrics import finite_number
 )
 def test_finite_number_preserves_legacy_conversion_and_fallbacks(metrics, key, default, expected):
     assert finite_number(metrics, key, default) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "default", "expected"),
+    [
+        (1.25, 0.0, 1.25),
+        ("2.5", 0.0, 2.5),
+        (True, 0.0, 1.0),
+        (False, 0.0, 0.0),
+        (None, math.nan, math.nan),
+        ([], math.nan, math.nan),
+        ("invalid", math.nan, math.nan),
+        (math.inf, math.nan, math.nan),
+        (-math.inf, math.nan, math.nan),
+        (math.nan, math.nan, math.nan),
+        ("1e10000", math.nan, math.nan),
+    ],
+)
+def test_finite_value_preserves_caller_selected_fallback(value, default, expected):
+    result = finite_value(value, default)
+    if math.isnan(expected):
+        assert math.isnan(result)
+    else:
+        assert result == expected
 
 
 def test_finite_number_handles_overflowing_numeric_strings():
