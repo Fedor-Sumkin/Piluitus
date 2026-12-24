@@ -1036,11 +1036,6 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(labels[0]["cost_gate_band"], "near_fail")
         self.assertEqual(labels[0]["spread_gate_band"], "near_fail")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_signal_attribution_fails_closed_on_invalid_or_opposite_decision(self) -> None:
         for decision, expected_reason in (
             ("BUY_NOW", "INVALID_SIGNAL_DECISION"),
@@ -1181,3 +1176,22 @@ if __name__ == "__main__":
         self.assertTrue(tracker.update_execution_result(
             candidate_id, execution_status="OPENED",
         ))
+
+    def test_signal_attribution_rejects_unknown_initial_execution_status(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertFalse(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="invalid-status", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="UNKNOWN",
+        ))
+        self.assertNotIn("signal_linked", tracker._pending["SBER"][0])
+
+
+
+if __name__ == "__main__":
+    unittest.main()

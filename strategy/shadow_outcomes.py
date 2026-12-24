@@ -652,6 +652,13 @@ class ShadowForwardTracker:
         normalized_decision = str(decision or "").strip().upper()
         normalized_status = str(signal_status or "UNKNOWN").strip().upper()
         normalized_reason = str(reason_code or "NOT_PROVIDED").strip().upper()[:80]
+        if not isinstance(execution_status, str):
+            return False
+        normalized_execution_status = execution_status.strip().upper()
+        if normalized_execution_status not in {
+            "NOT_REQUESTED", "PENDING", "OPENED", "ACCEPTED", "BLOCKED", "FAILED",
+        }:
+            return False
         for rows in self._pending.values():
             for row in rows:
                 if row.get("candidate_id") != identifier:
@@ -684,7 +691,7 @@ class ShadowForwardTracker:
                     "signal_score": score_value,
                     "signal_block_reasons": reasons,
                     "signal_reason_code": normalized_reason,
-                    "signal_execution_status": str(execution_status or "UNKNOWN").strip().upper()[:80],
+                    "signal_execution_status": normalized_execution_status,
                 })
                 return True
         return False
