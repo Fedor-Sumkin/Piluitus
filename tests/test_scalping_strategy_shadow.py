@@ -596,6 +596,33 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
                 self.assertEqual(result["mode"], "SHADOW_ONLY")
                 self.assertNotIn("execution_authorized", result)
 
+    def test_invalid_signal_results_preserve_complete_success_schema(self) -> None:
+        valid_metrics = strong_buy_metrics()
+        valid_metrics.update({
+            "trade_history_coverage_sec": 120.0,
+            "trade_count_60s": 60.0,
+            "trade_baseline_bucket_count": 8.0,
+            "trade_baseline_min_bucket_count": 4.0,
+            "entry_minimum_favorable_move_pct": 0.05,
+            "entry_target_move_pct": 0.30,
+            "entry_net_reward_to_risk": 1.50,
+            "entry_min_net_reward_to_risk": 1.0,
+        })
+        valid = evaluate_scalping_candidate("BUY", valid_metrics)
+        expected_keys = set(valid)
+
+        for direction, metrics in (
+            ("HOLD", valid_metrics),
+            ("BUY", None),
+            ("SELL", []),
+        ):
+            with self.subTest(direction=direction, metrics_type=type(metrics).__name__):
+                result = evaluate_scalping_candidate(direction, metrics)
+                self.assertEqual(set(result), expected_keys)
+                self.assertFalse(result["strategy_eligible"])
+                self.assertEqual(result["mode"], "SHADOW_ONLY")
+                self.assertNotIn("execution_authorized", result)
+
     def test_invalid_direction_and_non_mapping_metrics_fail_closed(self) -> None:
         for direction, metrics in (
             ("HOLD", strong_buy_metrics()),
