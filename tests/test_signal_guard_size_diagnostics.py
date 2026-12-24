@@ -2,10 +2,17 @@ from __future__ import annotations
 
 import unittest
 
-from signal_guard import validate_signal_evidence
+from signal_guard import _num, validate_signal_evidence
 
 
 class SignalGuardSizeDiagnosticsTests(unittest.TestCase):
+    def test_numeric_parser_handles_non_finite_and_overflowing_values(self) -> None:
+        self.assertEqual(_num({"metric": True}, "metric"), 1.0)
+        self.assertEqual(_num({"metric": "2.5"}, "metric"), 2.5)
+        self.assertEqual(_num({"metric": float("nan")}, "metric", -1.0), -1.0)
+        self.assertEqual(_num({"metric": 10 ** 10000}, "metric", -1.0), -1.0)
+        self.assertEqual(_num({}, "metric", -1.0), -1.0)
+
     @staticmethod
     def metrics(drop: float) -> dict:
         return {

@@ -14,6 +14,7 @@ from typing import Any
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import estimate_planned_trade_risk_reward, validate_entry_economics
 from strategy.scalping_strategy import evaluate_scalping_candidate
+from strategy.numeric_metrics import finite_number as _num
 
 MIN_VOLUME_SPIKE = 1.5
 MIN_TOP_SIZE_DROP_PCT = 50.0
@@ -28,14 +29,6 @@ ALLOWED_BAR_PATTERNS = {
     "M1_RANGE_BREAKOUT_BUY", "M1_RANGE_BREAKOUT_SELL",
     "M1_EMA_PULLBACK_BUY", "M1_EMA_PULLBACK_SELL",
 }
-
-
-def _num(metrics: dict[str, Any], key: str, default: float = 0.0) -> float:
-    try:
-        value = float(metrics.get(key, default))
-        return value if math.isfinite(value) else default
-    except (TypeError, ValueError):
-        return default
 
 
 def _fresh_bar_pattern_direction(metrics: dict[str, Any]) -> str | None:

@@ -5,19 +5,14 @@ existing deployments do not change behavior during the terminology migration.
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.numeric_metrics import finite_value
+
 
 def _positive_float(value: Any, default: float, minimum: float) -> float:
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    if not math.isfinite(parsed):
-        return default
-    return max(minimum, parsed)
+    return max(minimum, finite_value(value, default))
 
 
 def resolve_signal_candidate_timing(

@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from strategy.signal_candidate_policy import resolve_signal_candidate_timing
@@ -38,3 +36,17 @@ def test_values_are_clamped_to_existing_minimums():
         "PILUITUS_SIGNAL_CANDIDATE_COOLDOWN_SEC": "0.1",
         "PILUITUS_SIGNAL_CANDIDATE_TTL_SEC": "0.1",
     }) == (0.5, 1.0)
+
+
+def test_boolean_values_keep_float_conversion_semantics():
+    assert resolve_signal_candidate_timing({
+        "PILUITUS_SIGNAL_CANDIDATE_COOLDOWN_SEC": True,
+        "PILUITUS_SIGNAL_CANDIDATE_TTL_SEC": False,
+    }) == (1.0, 1.0)
+
+
+def test_overflowing_integer_falls_back_without_raising():
+    huge_integer = 10 ** 10000
+    assert resolve_signal_candidate_timing({
+        "PILUITUS_SIGNAL_CANDIDATE_COOLDOWN_SEC": huge_integer,
+    }) == (8.0, 5.0)
