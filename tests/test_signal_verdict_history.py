@@ -27,7 +27,7 @@ def test_update_execution_metadata_by_verdict_id():
         history, "a", {"execution_status": "OPENED"}
     )
     assert history[0]["execution_status"] == "OPENED"
-    assert not update_signal_verdict_execution(history, "missing", {"x": 1})
+    assert not update_signal_verdict_execution(history, "missing", {"execution_status": "CLOSED"})
 
 
 def test_execution_update_rejects_mismatched_identity_without_mutation():
@@ -52,6 +52,56 @@ def test_execution_update_rejects_non_mapping_payload():
     assert history[0]["execution_status"] == "PENDING"
 
 
+def test_execution_update_cannot_overwrite_signal_or_verdict_fields():
+    history = [{
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "decision": "BUY",
+        "signal_score": 91.5,
+        "signal_block_reasons": [],
+        "execution_status": "PENDING",
+    }]
+    assert update_signal_verdict_execution(history, "v-1", {
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "decision": "SELL",
+        "signal_score": 0,
+        "signal_block_reasons": ["FORGED"],
+        "execution_status": "OPENED",
+        "order_id": "paper-1",
+        "active_positions": [{"ticker": "OTHER"}],
+    })
+    assert history[0] == {
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "decision": "BUY",
+        "signal_score": 91.5,
+        "signal_block_reasons": [],
+        "execution_status": "OPENED",
+        "order_id": "paper-1",
+    }
+
+
+def test_execution_update_rejects_ticker_mismatch():
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}]
+    assert not update_signal_verdict_execution(
+        history, "v-1", {
+            "verdict_id": "v-1",
+            "ticker": "GAZP",
+            "execution_status": "OPENED",
+        }
+    )
+    assert history[0]["execution_status"] == "PENDING"
+
+
+def test_execution_update_ignores_payload_without_execution_fields():
+    history = [{"verdict_id": "v-1", "decision": "BUY"}]
+    assert not update_signal_verdict_execution(
+        history, "v-1", {"decision": "SELL", "ticker": "SBER"}
+    )
+    assert history[0]["decision"] == "BUY"
+
+
 def test_restore_filters_invalid_records_and_keeps_newest():
     restored = restore_signal_verdict_history(
         [{"verdict_id": "a"}, None, "invalid", {"verdict_id": "b"}, {"verdict_id": "c"}],
@@ -72,37 +122,28 @@ def test_append_and_restore_detach_nested_verdict_payloads():
     assert restored[0]["diagnostics"]["blocks"] == ["A"]
 
 
-def test_execution_update_detaches_nested_metadata():
-    history = [{"verdict_id": "nested", "execution": {"fills": []}}]
-    update = {"execution": {"fills": [{"price": 100.0}]}}
-    assert update_signal_verdict_execution(history, "nested", update)
-    update["execution"]["fills"].append({"price": 101.0})
-    assert history[0]["execution"]["fills"] == [{"price": 100.0}]
-
-
 def test_restore_rejoins_separately_persisted_execution_updates():
     history = [
-        {"verdict_id": "v-1", "execution_status": "PENDING"},
-        {"verdict_id": "v-2", "execution_status": "PENDING"},
+        {"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"},
+        {"verdict_id": "v-2", "ticker": "GAZP", "execution_status": "PENDING"},
     ]
-    source_update = {
-        "verdict_id": "v-1",
-        "execution_status": "OPENED",
-        "execution": {"fills": [{"price": 100.0}]},
-    }
     restored = restore_signal_verdict_execution_updates(
         history,
         {
-            "v-1": source_update,
+            "v-1": {
+                "verdict_id": "v-1",
+                "ticker": "SBER",
+                "execution_status": "OPENED",
+                "execution_message": "PAPER opened",
+            },
             "v-2": {"verdict_id": "other", "execution_status": "CLOSED"},
             "unknown": {"verdict_id": "unknown", "execution_status": "OPENED"},
         },
     )
     assert restored == 1
     assert history[0]["execution_status"] == "OPENED"
+    assert history[0]["execution_message"] == "PAPER opened"
     assert history[1]["execution_status"] == "PENDING"
-    source_update["execution"]["fills"].append({"price": 101.0})
-    assert history[0]["execution"]["fills"] == [{"price": 100.0}]
 
 
 def test_restore_execution_updates_materializes_one_shot_history_iterators():

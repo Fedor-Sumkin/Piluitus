@@ -6,6 +6,17 @@ from copy import deepcopy
 from typing import Any
 
 
+_EXECUTION_UPDATE_FIELDS = frozenset({
+    "execution_status",
+    "execution_message",
+    "order_id",
+    "executed_lots",
+    "executed_shares",
+    "actual_notional_rub",
+    "execution_timestamp",
+})
+
+
 def append_signal_verdict(
     history: MutableSequence[dict[str, Any]],
     verdict: Mapping[str, Any],
@@ -27,20 +38,32 @@ def update_signal_verdict_execution(
     verdict_id: Any,
     update: Mapping[str, Any],
 ) -> bool:
-    """Apply execution metadata to the matching in-memory verdict, if retained."""
+    """Apply only execution-owned fields to the matching retained verdict."""
     if verdict_id is None or not isinstance(update, Mapping):
         return False
     update_verdict_id = update.get("verdict_id")
     if update_verdict_id is not None and update_verdict_id != verdict_id:
         return False
-    detached_update = deepcopy(dict(update))
-    # The cache identity is authoritative; execution metadata may enrich it,
-    # but must never re-key a verdict.
-    detached_update.pop("verdict_id", None)
+    detached_update = {
+        key: deepcopy(value)
+        for key, value in update.items()
+        if key in _EXECUTION_UPDATE_FIELDS
+    }
+    if not detached_update:
+        return False
     for cached in history:
-        if isinstance(cached, dict) and cached.get("verdict_id") == verdict_id:
-            cached.update(detached_update)
-            return True
+        if not isinstance(cached, dict) or cached.get("verdict_id") != verdict_id:
+            continue
+        update_ticker = update.get("ticker")
+        cached_ticker = cached.get("ticker")
+        if (
+            isinstance(update_ticker, str)
+            and isinstance(cached_ticker, str)
+            and update_ticker.strip().upper() != cached_ticker.strip().upper()
+        ):
+            return False
+        cached.update(detached_update)
+        return True
     return False
 
 
