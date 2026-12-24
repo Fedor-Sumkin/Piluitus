@@ -72,6 +72,35 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                 ["newer", "new", "newest", "middle"],
             )
 
+    async def test_compaction_encode_failure_preserves_previous_journal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fallback.aof"
+            store = _InMemory(str(path))
+            await store.set("stable", "value")
+            original = path.read_bytes()
+
+            with self.assertRaises(ValueError):
+                store._sync_compact_aof({"invalid": float("nan")})
+
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(sorted(item.name for item in Path(directory).iterdir()), ["fallback.aof"])
+            restored = _InMemory(str(path))
+            self.assertEqual(await restored.get("stable"), "value")
+
+    async def test_compaction_fsyncs_parent_directory_after_atomic_replace(self) -> None:
+        if __import__("os").name == "nt":
+            self.skipTest("Directory fsync is not supported on Windows")
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "fallback.aof")
+            store = _InMemory(path)
+            await store.set("stable", "value")
+            real_fsync = os.fsync
+            with patch("storage.db_manager.os.fsync", wraps=real_fsync) as fsync:
+                await store.compact_aof()
+            self.assertGreaterEqual(fsync.call_count, 2)
+
     async def test_batch_write_rejects_lossy_or_non_positive_limits(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = _InMemory(str(Path(directory) / "fallback.aof"))

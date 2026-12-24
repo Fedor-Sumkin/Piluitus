@@ -15,6 +15,7 @@ import os
 import asyncio
 import fnmatch
 import math
+import tempfile
 from datetime import datetime
 from typing import Any, List, Optional, Union, cast
 
@@ -165,22 +166,39 @@ class _InMemory:
             await self._append_aof_locked(event)
 
     def _sync_compact_aof(self, snapshot: dict[str, Any]) -> None:
-        """Atomically rewrite fallback AOF from current state (without deleted history)."""
-        temporary_path = f"{self.aof_path}.tmp"
+        """Atomically rewrite fallback AOF and durably publish the replacement."""
         parent = os.path.dirname(os.path.abspath(self.aof_path))
         os.makedirs(parent, exist_ok=True)
+        prefix = f".{os.path.basename(self.aof_path)}."
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=prefix, suffix=".tmp", dir=parent,
+        )
         try:
-            with open(temporary_path, "w", encoding="utf-8") as stream:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
                 for key, value in snapshot.items():
                     if isinstance(value, list):
                         # Replay LPUSH from oldest to newest to preserve current list order.
                         for item in reversed(value):
-                            stream.write(json.dumps({"cmd": "lpush", "key": key, "val": item}, ensure_ascii=False) + "\n")
+                            event = {"cmd": "lpush", "key": key, "val": item}
+                            stream.write(json.dumps(
+                                event, ensure_ascii=False, allow_nan=False,
+                            ) + "\\n")
                     else:
-                        stream.write(json.dumps({"cmd": "set", "key": key, "val": value}, ensure_ascii=False) + "\n")
+                        event = {"cmd": "set", "key": key, "val": value}
+                        stream.write(json.dumps(
+                            event, ensure_ascii=False, allow_nan=False,
+                        ) + "\\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary_path, self.aof_path)
+            # On POSIX, syncing the containing directory makes the rename durable
+            # across a sudden power loss. Windows does not support directory fsync.
+            if os.name != "nt":
+                directory_fd = os.open(parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
         finally:
             if os.path.exists(temporary_path):
                 try:
