@@ -18,6 +18,7 @@ from typing import Any
 
 from config import Settings
 from strategy.market_context import classify_market_regime, estimate_entry_economics
+from strategy.shadow_label_quality import finite_number, positive_integer
 from uuid import uuid4
 
 logger = logging.getLogger("Piluitus.StrategyShadow")
@@ -135,17 +136,30 @@ class ShadowForwardTracker:
         on_time_label_lag_sec: float = 10.0,
         max_pending_per_ticker: int = 100,
     ) -> None:
-        normalized = tuple(sorted({int(x) for x in horizons_seconds if int(x) > 0}))
-        if not normalized:
-            raise ValueError("At least one positive shadow horizon is required.")
+        if not isinstance(horizons_seconds, (list, tuple)) or not horizons_seconds:
+            raise ValueError("At least one positive integral shadow horizon is required.")
+        parsed_horizons = [positive_integer(value) for value in horizons_seconds]
+        if any(value is None for value in parsed_horizons):
+            raise ValueError("Shadow horizons must be positive integral seconds.")
+        normalized = tuple(sorted(set(parsed_horizons)))
         self.horizons_seconds = normalized
-        self.max_label_lag_sec = max(1.0, float(max_label_lag_sec))
-        self.on_time_label_lag_sec = max(0.0, float(on_time_label_lag_sec))
+
+        max_label_lag = finite_number(max_label_lag_sec)
+        on_time_label_lag = finite_number(on_time_label_lag_sec)
+        pending_limit = finite_number(max_pending_per_ticker)
+        if (
+            max_label_lag is None or on_time_label_lag is None
+            or pending_limit is None or pending_limit < 0.0
+            or not pending_limit.is_integer()
+        ):
+            raise ValueError("Shadow tracker limits must be finite numeric values; pending limit must be integral.")
+        self.max_label_lag_sec = max(1.0, max_label_lag)
+        self.on_time_label_lag_sec = max(0.0, on_time_label_lag)
         # This is a warning threshold, not a hard cap. Dropping the oldest
         # candidate here silently destroys forward-label coverage precisely
         # during high-activity periods. Keep every candidate until its horizons
         # are labelled and expose sustained backlog through a rate-limited log.
-        self.max_pending_per_ticker = max(1, int(max_pending_per_ticker))
+        self.max_pending_per_ticker = max(1, int(pending_limit))
         self._pending: dict[str, list[dict[str, Any]]] = {}
         self._pending_backlog_warned: set[str] = set()
         self.max_segment_groups = 1800

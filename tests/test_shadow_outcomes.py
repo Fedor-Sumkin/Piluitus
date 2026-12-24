@@ -27,6 +27,25 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         tracker = ShadowForwardTracker()
         self.assertEqual(tracker.horizons_seconds, (60, 180, 300, 600))
 
+    def test_tracker_rejects_fractional_and_boolean_horizons_without_truncation(self) -> None:
+        for horizons in ((60.9,), (True,), (60, 180.5), (), "60"):
+            with self.subTest(horizons=horizons):
+                with self.assertRaises(ValueError):
+                    ShadowForwardTracker(horizons_seconds=horizons)
+
+    def test_tracker_normalizes_valid_horizons_and_rejects_lossy_limits(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(180, 60, 180))
+        self.assertEqual(tracker.horizons_seconds, (60, 180))
+        for kwargs in (
+            {"max_label_lag_sec": True},
+            {"on_time_label_lag_sec": float("inf")},
+            {"max_pending_per_ticker": 10.5},
+            {"max_pending_per_ticker": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    ShadowForwardTracker(**kwargs)
+
     def test_shadow_cost_defaults_match_paper_execution_commission(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
             commission_pct, slippage_bps = _cost_settings()
