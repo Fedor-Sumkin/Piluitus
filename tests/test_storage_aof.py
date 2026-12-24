@@ -90,6 +90,30 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             restored = _InMemory(str(path))
             self.assertEqual(await restored.get("stable"), "value")
 
+    async def test_compaction_rejects_invalid_snapshot_without_replacing_journal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fallback.aof"
+            store = _InMemory(str(path))
+            await store.set("stable", "value")
+            original = path.read_bytes()
+            invalid_snapshots = (
+                {"bad-scalar": 7},
+                {"bad-list": ["valid", object()]},
+                {"": "empty-key"},
+                {"bad-list": "scalar", "other": ["row"]},
+            )
+            for snapshot in invalid_snapshots:
+                with self.subTest(snapshot=snapshot):
+                    with self.assertRaises(ValueError):
+                        store._sync_compact_aof(snapshot)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(
+                        sorted(item.name for item in Path(directory).iterdir()),
+                        ["fallback.aof"],
+                    )
+            restored = _InMemory(str(path))
+            self.assertEqual(await restored.get("stable"), "value")
+
     async def test_compaction_fsyncs_parent_directory_after_atomic_replace(self) -> None:
         if os.name == "nt":
             self.skipTest("Directory fsync is not supported on Windows")

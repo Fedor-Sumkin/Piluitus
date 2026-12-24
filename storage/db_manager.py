@@ -210,6 +210,18 @@ class _InMemory:
 
     def _sync_compact_aof(self, snapshot: dict[str, Any]) -> None:
         """Atomically rewrite fallback AOF and durably publish the replacement."""
+        # Validate the complete snapshot before creating or replacing the journal.
+        # A compacted file must always be replayable by the strict AOF loader.
+        if not isinstance(snapshot, dict):
+            raise ValueError("AOF snapshot must be a dictionary")
+        for key, value in snapshot.items():
+            self._validate_key(key)
+            if isinstance(value, list):
+                if not all(isinstance(item, str) for item in value):
+                    raise ValueError(f"AOF snapshot list {key!r} contains a non-string value")
+            elif not isinstance(value, str):
+                raise ValueError(f"AOF snapshot scalar {key!r} is not a string")
+
         parent = os.path.dirname(os.path.abspath(self.aof_path))
         os.makedirs(parent, exist_ok=True)
         prefix = f".{os.path.basename(self.aof_path)}."
