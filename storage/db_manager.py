@@ -103,6 +103,7 @@ class _InMemory:
                     elif cmd == "lpush":
                         if not isinstance(val, str):
                             raise ValueError("AOF lpush event has invalid value")
+                        self._validate_list_target(key)
                         self._store.setdefault(key, [])
                         self._store[key].insert(0, val)
                     elif cmd == "ltrim":
@@ -110,6 +111,7 @@ class _InMemory:
                         end = _strict_integer(event.get("end"))
                         if start is None or end is None:
                             raise ValueError("AOF ltrim event has invalid bounds")
+                        self._validate_list_target(key)
                         lst = self._store.get(key, [])
                         left, right = self._redis_slice_bounds(len(lst), start, end)
                         self._store[key] = lst[left:right]
@@ -118,6 +120,7 @@ class _InMemory:
                         limit = _strict_integer(event.get("max_len"))
                         if not isinstance(list_val, str) or limit is None or limit < 1:
                             raise ValueError("AOF lpush_trim event is invalid")
+                        self._validate_list_target(key)
                         self._store.setdefault(key, [])
                         self._store[key].insert(0, list_val)
                         self._store[key] = self._store[key][:limit]
@@ -131,6 +134,7 @@ class _InMemory:
                             or limit is None
                         ):
                             raise ValueError("AOF lpush_many_trim event is invalid")
+                        self._validate_list_target(key)
                         self._store.setdefault(key, [])
                         self._store[key] = (list_values[::-1] + self._store[key])[:limit]
                     elif cmd == "trade_write":
@@ -141,9 +145,11 @@ class _InMemory:
                             not isinstance(list_key, str) or not list_key
                             or not isinstance(list_val, str)
                             or not isinstance(val, str)
+                            or list_key == key
                             or limit is None or limit < 1
                         ):
                             raise ValueError("AOF trade_write event is invalid")
+                        self._validate_list_target(list_key)
                         self._store[key] = val
                         self._store.setdefault(list_key, [])
                         self._store[list_key].insert(0, list_val)
@@ -167,6 +173,21 @@ class _InMemory:
                 "Fallback AOF is unreadable; storage is fail-closed: "
                 f"{self._load_error}"
             )
+
+    @staticmethod
+    def _validate_key(key: str) -> None:
+        if not isinstance(key, str) or not key:
+            raise ValueError("key must be a non-empty string")
+
+    @staticmethod
+    def _validate_string_value(value: str, field: str = "value") -> None:
+        if not isinstance(value, str):
+            raise ValueError(f"{field} must be a string")
+
+    def _validate_list_target(self, key: str) -> None:
+        current = self._store.get(key)
+        if current is not None and not isinstance(current, list):
+            raise TypeError(f"WRONGTYPE key {key!r} does not contain a list")
 
     def _sync_write_aof(self, event: dict) -> None:
         """Append and fsync one journal event; persistence errors must propagate."""
@@ -237,6 +258,8 @@ class _InMemory:
             await loop.run_in_executor(None, self._sync_compact_aof, snapshot)
     # ---------- базовые операции ----------
     async def set(self, key: str, value: str, ex: Optional[int] = None, **_: Any) -> bool:
+        self._validate_key(key)
+        self._validate_string_value(value)
         async with self._lock:
             await self._append_aof_locked({"cmd": "set", "key": key, "val": value})
             self._store[key] = value
@@ -264,7 +287,10 @@ class _InMemory:
 
     # ---------- list‑ops ----------
     async def lpush(self, key: str, value: str) -> int:
+        self._validate_key(key)
+        self._validate_string_value(value)
         async with self._lock:
+            self._validate_list_target(key)
             await self._append_aof_locked({"cmd": "lpush", "key": key, "val": value})
             self._store.setdefault(key, [])
             lst: List[str] = cast(List[str], self._store[key])
@@ -272,11 +298,14 @@ class _InMemory:
             return len(lst)
 
     async def lpush_trim(self, key: str, value: str, max_len: int) -> int:
+        self._validate_key(key)
+        self._validate_string_value(value)
         exact_limit = _strict_integer(max_len)
         if exact_limit is None:
             raise ValueError("max_len must be an integer")
         limit = max(1, exact_limit)
         async with self._lock:
+            self._validate_list_target(key)
             await self._append_aof_locked({
                 "cmd": "lpush_trim", "key": key, "list_val": value, "max_len": limit,
             })
@@ -288,6 +317,7 @@ class _InMemory:
 
     async def lpush_many_trim(self, key: str, values: list[str], max_len: int) -> int:
         """Atomically prepend a batch and trim it as one durable AOF event."""
+        self._validate_key(key)
         if not isinstance(values, list) or not values or not all(isinstance(item, str) for item in values):
             raise ValueError("A non-empty list of string values is required")
         normalized_values = list(values)
@@ -295,6 +325,7 @@ class _InMemory:
         if limit is None:
             raise ValueError("max_len must be a positive integer")
         async with self._lock:
+            self._validate_list_target(key)
             await self._append_aof_locked({
                 "cmd": "lpush_many_trim", "key": key,
                 "list_values": normalized_values, "max_len": limit,
@@ -308,11 +339,18 @@ class _InMemory:
     async def set_and_lpush_trim(
         self, key: str, value: str, list_key: str, list_value: str, max_len: int
     ) -> None:
+        self._validate_key(key)
+        self._validate_string_value(value)
+        self._validate_key(list_key)
+        self._validate_string_value(list_value, "list_value")
+        if key == list_key:
+            raise ValueError("trade key and active-order list key must differ")
         exact_limit = _strict_integer(max_len)
         if exact_limit is None:
             raise ValueError("max_len must be an integer")
         limit = max(1, exact_limit)
         async with self._lock:
+            self._validate_list_target(list_key)
             await self._append_aof_locked({
                 "cmd": "trade_write", "key": key, "val": value,
                 "list_key": list_key, "list_val": list_value, "max_len": limit,
@@ -336,12 +374,18 @@ class _InMemory:
         return min(max(normalized_start, 0), length), min(max(normalized_end, 0), length)
 
     async def ltrim(self, key: str, start: int, end: int) -> None:
+        self._validate_key(key)
+        exact_start = _strict_integer(start)
+        exact_end = _strict_integer(end)
+        if exact_start is None or exact_end is None:
+            raise ValueError("ltrim bounds must be integers")
         async with self._lock:
             self._ensure_healthy()
+            self._validate_list_target(key)
             lst = cast(List[Any], self._store.get(key, []))
-            left, right = self._redis_slice_bounds(len(lst), start, end)
+            left, right = self._redis_slice_bounds(len(lst), exact_start, exact_end)
             trimmed = lst[left:right]
-            await self._append_aof_locked({"cmd": "ltrim", "key": key, "start": start, "end": end})
+            await self._append_aof_locked({"cmd": "ltrim", "key": key, "start": exact_start, "end": exact_end})
             self._store[key] = trimmed
 
     async def lrange(self, key: str, start: int, end: int) -> List[str]:

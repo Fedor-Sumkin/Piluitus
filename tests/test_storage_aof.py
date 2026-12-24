@@ -285,5 +285,82 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await store.lrange("events", 0, -1), [])
             self.assertEqual(await store.lrange("active", 0, -1), [])
 
+
+    async def test_list_operations_reject_wrongtype_before_journaling(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrongtype.aof"
+            store = _InMemory(str(path))
+            await store.set("scalar", "value")
+            original_journal = path.read_text(encoding="utf-8")
+            invalid_operations = (
+                store.lpush("scalar", "row"),
+                store.lpush_trim("scalar", "row", 5),
+                store.lpush_many_trim("scalar", ["row"], 5),
+                store.ltrim("scalar", 0, -1),
+            )
+            for operation in invalid_operations:
+                with self.subTest(operation=operation):
+                    with self.assertRaisesRegex(TypeError, "WRONGTYPE"):
+                        await operation
+            self.assertEqual(path.read_text(encoding="utf-8"), original_journal)
+            self.assertEqual(await store.get("scalar"), "value")
+            restored = _InMemory(str(path))
+            self.assertEqual(await restored.get("scalar"), "value")
+
+    async def test_atomic_trade_write_validates_list_target_before_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trade-wrongtype.aof"
+            store = _InMemory(str(path))
+            await store.set("active", "not-a-list")
+            original_journal = path.read_text(encoding="utf-8")
+            with self.assertRaisesRegex(TypeError, "WRONGTYPE"):
+                await store.set_and_lpush_trim(
+                    "piluitus:trade:1", "{}", "active", "order", 10,
+                )
+            with self.assertRaisesRegex(ValueError, "must differ"):
+                await store.set_and_lpush_trim(
+                    "same", "{}", "same", "order", 10,
+                )
+            self.assertEqual(path.read_text(encoding="utf-8"), original_journal)
+            self.assertIsNone(await store.get("piluitus:trade:1"))
+            self.assertEqual(await store.get("active"), "not-a-list")
+            restored = _InMemory(str(path))
+            self.assertEqual(await restored.get("active"), "not-a-list")
+            self.assertIsNone(await restored.get("piluitus:trade:1"))
+
+    async def test_invalid_list_operation_arguments_do_not_append_aof(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "invalid-input.aof"
+            store = _InMemory(str(path))
+            invalid_calls = (
+                store.set("", "value"),
+                store.set("key", object()),
+                store.lpush("list", object()),
+                store.lpush_many_trim("", ["row"], 5),
+                store.ltrim("list", 0.5, -1),
+                store.ltrim("list", True, -1),
+            )
+            for operation in invalid_calls:
+                with self.subTest(operation=operation):
+                    with self.assertRaises(ValueError):
+                        await operation
+            self.assertFalse(path.exists())
+            self.assertEqual(await store.lrange("list", 0, -1), [])
+
+    async def test_replay_rejects_wrongtype_list_events_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrongtype-replay.aof"
+            events = (
+                {"cmd": "set", "key": "scalar", "val": "value"},
+                {"cmd": "lpush", "key": "scalar", "val": "row"},
+            )
+            path.write_text(
+                "".join(__import__("json").dumps(event) + "\n" for event in events),
+                encoding="utf-8",
+            )
+            store = _InMemory(str(path))
+            with self.assertRaisesRegex(RuntimeError, "fail-closed"):
+                await store.ping()
+
 if __name__ == "__main__":
     unittest.main()
