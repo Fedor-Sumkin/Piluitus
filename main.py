@@ -4331,20 +4331,31 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
 
         raw_closed = getattr(execution_engine, "closed_trades", getattr(execution_engine, "_closed_trades", []))
         verdicts_for_client = [dict(item) for item in last_signal_verdicts_cache if isinstance(item, dict)]
-        try:
-            redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
-            if redis_inst is not None:
-                for verdict in verdicts_for_client:
-                    verdict_id = verdict.get("verdict_id")
-                    if not verdict_id:
+        redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
+        if redis_inst is not None:
+            for verdict in verdicts_for_client:
+                verdict_id = verdict.get("verdict_id")
+                if not isinstance(verdict_id, str) or not verdict_id:
+                    continue
+                try:
+                    execution_raw = await redis_inst.get(
+                        f"piluitus:verdict:execution:{verdict_id}"
+                    )
+                    if not execution_raw:
                         continue
-                    execution_raw = await redis_inst.get(f"piluitus:verdict:execution:{verdict_id}")
-                    if execution_raw:
-                        execution_update = json.loads(execution_raw)
-                        if isinstance(execution_update, dict):
-                            verdict.update(execution_update)
-        except Exception as history_exc:
-            logger.debug("Не удалось обогатить историю статусами исполнения: %s", history_exc)
+                    execution_update = json.loads(execution_raw)
+                    if (
+                        isinstance(execution_update, dict)
+                        and execution_update.get("verdict_id") == verdict_id
+                    ):
+                        update_signal_verdict_execution(
+                            [verdict], verdict_id, execution_update,
+                        )
+                except Exception as history_exc:
+                    logger.debug(
+                        "Не удалось обогатить verdict_id=%s статусом исполнения: %s",
+                        verdict_id, history_exc,
+                    )
 
         last_status_payload = build_trading_status_snapshot(
             risk_manager=risk_manager,

@@ -30,6 +30,28 @@ def test_update_execution_metadata_by_verdict_id():
     assert not update_signal_verdict_execution(history, "missing", {"x": 1})
 
 
+def test_execution_update_rejects_mismatched_identity_without_mutation():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    assert not update_signal_verdict_execution(
+        history, "v-1", {"verdict_id": "v-2", "execution_status": "OPENED"}
+    )
+    assert history == [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+
+
+def test_execution_update_cannot_overwrite_verdict_identity():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    assert update_signal_verdict_execution(
+        history, "v-1", {"verdict_id": "v-1", "execution_status": "OPENED"}
+    )
+    assert history[0] == {"verdict_id": "v-1", "execution_status": "OPENED"}
+
+
+def test_execution_update_rejects_non_mapping_payload():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    assert not update_signal_verdict_execution(history, "v-1", None)
+    assert history[0]["execution_status"] == "PENDING"
+
+
 def test_restore_filters_invalid_records_and_keeps_newest():
     restored = restore_signal_verdict_history(
         [{"verdict_id": "a"}, None, "invalid", {"verdict_id": "b"}, {"verdict_id": "c"}],
