@@ -10,16 +10,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-
-def _metric_number(metrics: Mapping[str, Any], key: str, default: float = math.nan) -> float:
-    value = metrics.get(key)
-    if isinstance(value, bool):
-        return float(value)
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return number if math.isfinite(number) else default
+from strategy.numeric_metrics import finite_number as _metric_number
 
 
 def classify_m1_evidence_state(metrics: object, candidate_direction: str) -> str:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from strategy.signal_engine import SIGNAL_ENGINE_VERSION, evaluate_stock_signal
 
@@ -34,6 +35,19 @@ class StockSignalEngineTests(unittest.TestCase):
             result["signal_block_reasons"][0]
             if result["signal_block_reasons"] else "NO_DIRECTIONAL_CANDIDATE"
         ))
+
+    def test_non_finite_and_non_numeric_scores_fail_closed(self):
+        for value in (None, "invalid", float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with patch(
+                    "strategy.signal_engine.evaluate_scalping_candidate",
+                    return_value={"strategy_eligible": True, "strategy_score": value},
+                ):
+                    result = evaluate_stock_signal("BUY", {})
+                self.assertEqual(result["signal_score"], 0.0)
+                self.assertEqual(result["signal"], "BUY")
+                self.assertEqual(result["authorization"], "SHADOW_ONLY")
+                self.assertFalse(result["execution_authorized"])
 
 
 if __name__ == "__main__":

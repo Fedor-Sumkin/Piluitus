@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,18 @@ class M1EvidenceStateTests(unittest.TestCase):
         metrics = {**self._base(), "bar_atr_age_sec": 30}
         with patch.dict("os.environ", {"PILUITUS_ATR_MAX_AGE_SEC": "20"}):
             self.assertEqual(classify_m1_evidence_state(metrics, "BUY"), "UNAVAILABLE")
+
+    def test_shared_numeric_parser_preserves_scalar_and_fail_closed_semantics(self):
+        cases = [
+            ({"bar_count": "21", "bar_atr_periods": "14", "bar_atr_age_sec": "5", "bar_trend_up": "1"}, "ALIGNED"),
+            ({"bar_count": True, "bar_atr_periods": 14, "bar_atr_age_sec": 5, "bar_trend_up": True}, "UNAVAILABLE"),
+            ({"bar_count": 30, "bar_atr_periods": 14, "bar_atr_age_sec": math.nan}, "UNAVAILABLE"),
+            ({"bar_count": 30, "bar_atr_periods": 14, "bar_atr_age_sec": math.inf}, "UNAVAILABLE"),
+            ({"bar_count": 30, "bar_atr_periods": 14, "bar_atr_age_sec": "invalid"}, "UNAVAILABLE"),
+        ]
+        for metrics, expected in cases:
+            with self.subTest(metrics=metrics):
+                self.assertEqual(classify_m1_evidence_state(metrics, "BUY"), expected)
 
 
 if __name__ == "__main__":

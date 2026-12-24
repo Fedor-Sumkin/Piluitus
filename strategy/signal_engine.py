@@ -5,10 +5,10 @@ cannot authorize order execution; the execution/risk pipeline remains separate.
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.numeric_metrics import finite_value
 from strategy.scalping_strategy import evaluate_scalping_candidate
 
 
@@ -30,12 +30,7 @@ def evaluate_stock_signal(
     eligible = bool(evaluation.get("strategy_eligible", False))
     blocks = list(evaluation.get("strategy_hard_blocks") or evaluation.get("hard_blocks") or [])
     score_value = evaluation.get("strategy_score", evaluation.get("score"))
-    try:
-        signal_score = float(score_value)
-    except (TypeError, ValueError, OverflowError):
-        signal_score = 0.0
-    if not math.isfinite(signal_score):
-        signal_score = 0.0
+    signal_score = finite_value(score_value, 0.0)
     signal_decision = side if eligible and side in {"BUY", "SELL"} else "HOLD"
     if side not in {"BUY", "SELL"}:
         signal_reason_code = "NO_DIRECTIONAL_CANDIDATE"
