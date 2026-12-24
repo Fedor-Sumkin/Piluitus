@@ -87,8 +87,11 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 sorted(item.name for item in Path(directory).iterdir()), ["fallback.aof"],
             )
+            valid_mixed_snapshot = {"stable": "value", "active": ["newest", "oldest"]}
+            store._sync_compact_aof(valid_mixed_snapshot)
             restored = _InMemory(str(path))
             self.assertEqual(await restored.get("stable"), "value")
+            self.assertEqual(await restored.lrange("active", 0, -1), ["newest", "oldest"])
 
     async def test_compaction_rejects_invalid_snapshot_without_replacing_journal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -100,7 +103,6 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
                 {"bad-scalar": 7},
                 {"bad-list": ["valid", object()]},
                 {"": "empty-key"},
-                {"bad-list": "scalar", "other": ["row"]},
             )
             for snapshot in invalid_snapshots:
                 with self.subTest(snapshot=snapshot):
