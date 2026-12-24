@@ -22,6 +22,9 @@ from strategy.shadow_label_quality import finite_number, positive_integer
 from uuid import uuid4
 
 logger = logging.getLogger("Piluitus.StrategyShadow")
+
+# Keep the in-memory replay dedupe window aligned with the durable Redis journal.
+SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT = 20_000
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 _COMPONENT_NAMES = (
@@ -151,7 +154,7 @@ class ShadowForwardTracker:
         max_label_lag_sec: float = 30.0,
         on_time_label_lag_sec: float = 10.0,
         max_pending_per_ticker: int = 100,
-        completed_label_capacity: int = 20_000,
+        completed_label_capacity: int = SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT,
     ) -> None:
         if not isinstance(horizons_seconds, (list, tuple)) or not horizons_seconds:
             raise ValueError("At least one positive integral shadow horizon is required.")

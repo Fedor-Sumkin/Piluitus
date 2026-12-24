@@ -70,7 +70,10 @@ from strategy.signal_verdict_history import (
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
-from strategy.shadow_outcomes import ShadowForwardTracker
+from strategy.shadow_outcomes import (
+    SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT,
+    ShadowForwardTracker,
+)
 from strategy.bbo_replay import (
     BBOReplayRecorder,
     BBO_REPLAY_STORAGE_KEY,
@@ -253,7 +256,7 @@ paper_bbo_replay_recorder = BBOReplayRecorder()
 execution_engine.bbo_replay_session_id = paper_bbo_replay_recorder.session_id
 execution_engine.paper_exit_event_recorder = paper_bbo_replay_recorder.record_exit_trigger
 SHADOW_OUTCOMES_STORAGE_KEY = "piluitus:strategy:shadow:outcomes"
-SHADOW_OUTCOMES_STORAGE_LIMIT = 20000
+SHADOW_OUTCOMES_STORAGE_LIMIT = SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT
 paper_shadow_labels: list[dict[str, Any]] = []
 
 

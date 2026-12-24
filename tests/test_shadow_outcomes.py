@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from config import Settings
 from shadow_outcomes import ShadowForwardTracker
+from strategy.shadow_outcomes import SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT
 from strategy.shadow_outcomes import _cost_settings
 
 
@@ -24,6 +25,7 @@ def quote_metrics(bid: float, ask: float) -> dict[str, float]:
 
 class ShadowForwardTrackerTests(unittest.TestCase):
     def test_default_paper_horizons_cover_one_three_five_and_ten_minutes(self) -> None:
+        self.assertEqual(ShadowForwardTracker().completed_label_capacity, SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT)
         tracker = ShadowForwardTracker()
         self.assertEqual(tracker.horizons_seconds, (60, 180, 300, 600))
 
