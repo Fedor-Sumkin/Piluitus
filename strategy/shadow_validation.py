@@ -12,7 +12,11 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from strategy.shadow_label_quality import deduplicate_shadow_labels, shadow_label_quality_rank
+from strategy.shadow_label_quality import (
+    deduplicate_shadow_labels,
+    positive_integer,
+    shadow_label_quality_rank,
+)
 
 
 def _finite(value: object) -> float | None:
@@ -78,11 +82,11 @@ def _metrics_by_horizon_side_dimensions(
     group_candidates: dict[str, set[str]] = defaultdict(set)
     for row in selected:
         identifier = str(row.get("candidate_id") or "")
-        horizon = _finite(row.get("horizon_sec"))
+        horizon = positive_integer(row.get("horizon_sec"))
         side = str(row.get("side") or "").upper()
         if not identifier or horizon is None or horizon <= 0.0 or side not in {"BUY", "SELL"}:
             continue
-        key = f"{int(horizon)}s|{side}"
+        key = f"{horizon}s|{side}"
         for dimension in dimensions:
             if dimension == "llm_confidence":
                 value = _confidence_band(row.get(dimension))
@@ -161,11 +165,11 @@ def _metrics_by_horizon_side(
     group_candidates: dict[str, set[str]] = defaultdict(set)
     for row in selected:
         identifier = str(row.get("candidate_id") or "")
-        horizon = _finite(row.get("horizon_sec"))
+        horizon = positive_integer(row.get("horizon_sec"))
         side = str(row.get("side") or "").upper()
         if not identifier or horizon is None or horizon <= 0.0 or side not in {"BUY", "SELL"}:
             continue
-        key = f"{int(horizon)}s|{side}"
+        key = f"{horizon}s|{side}"
         groups[key].append(row)
         group_candidates[key].add(identifier)
     return {
@@ -189,11 +193,11 @@ def _metrics_by_regime(
             continue
         value = str(row.get(dimension) or "UNKNOWN").upper()
         if include_horizon_side:
-            horizon = _finite(row.get("horizon_sec"))
+            horizon = positive_integer(row.get("horizon_sec"))
             side = str(row.get("side") or "").upper()
             if horizon is None or horizon <= 0.0 or side not in {"BUY", "SELL"}:
                 continue
-            key = f"{int(horizon)}s|{side}|{dimension}={value}"
+            key = f"{horizon}s|{side}|{dimension}={value}"
         else:
             key = f"{dimension}={value}"
         groups[key].append(row)
@@ -239,12 +243,11 @@ def build_shadow_walk_forward_validation(
             continue
         identifier = str(raw.get("candidate_id") or "").strip()
         side = str(raw.get("side") or "").upper()
-        horizon = _finite(raw.get("horizon_sec"))
+        horizon_int = positive_integer(raw.get("horizon_sec"))
         timestamp = _timestamp(raw)
-        if not identifier or side not in {"BUY", "SELL"} or horizon is None or horizon <= 0.0 or timestamp is None:
+        if not identifier or side not in {"BUY", "SELL"} or horizon_int is None or timestamp is None:
             malformed += 1
             continue
-        horizon_int = int(horizon)
         previous_time = candidate_times.get(identifier)
         if previous_time is not None and previous_time != timestamp:
             malformed += 1
@@ -443,13 +446,13 @@ def build_shadow_cost_sensitivity(
             continue
         side = str(row.get("side") or "").strip().upper()
         candidate_id = str(row.get("candidate_id") or "").strip()
-        horizon = _finite(row.get("horizon_sec"))
+        horizon = positive_integer(row.get("horizon_sec"))
         entry_raw = _finite(row.get("entry_executable_price"))
         exit_raw = _finite(row.get("exit_executable_price"))
         commission = _finite(row.get("commission_pct_per_side"))
         if (
             side not in {"BUY", "SELL"} or not candidate_id
-            or horizon is None or horizon <= 0.0
+            or horizon is None
             or entry_raw is None or exit_raw is None
             or entry_raw <= 0.0 or exit_raw <= 0.0
             or commission is None or commission < 0.0
@@ -459,7 +462,7 @@ def build_shadow_cost_sensitivity(
         valid_rows.append({
             "candidate_id": candidate_id,
             "side": side,
-            "horizon_sec": int(horizon),
+            "horizon_sec": horizon,
             "entry_raw": entry_raw,
             "exit_raw": exit_raw,
             "commission_pct_per_side": commission,
@@ -556,7 +559,10 @@ def build_shadow_cost_atr_gate_sensitivity(
     try:
         row_limit = int(limit)
         scenario_values = sorted({float(value) for value in thresholds})
-        horizons = sorted({int(value) for value in required_horizons})
+        parsed_horizons = [positive_integer(value) for value in required_horizons]
+        if not parsed_horizons or any(value is None for value in parsed_horizons):
+            return {"available": False, "reason": "INVALID_PARAMETERS"}
+        horizons = sorted(set(parsed_horizons))
     except (TypeError, ValueError, OverflowError):
         return {"available": False, "reason": "INVALID_PARAMETERS"}
     if (
@@ -572,15 +578,15 @@ def build_shadow_cost_atr_gate_sensitivity(
     missing_cost = 0
     for row in deduplicated:
         ratio = _finite(row.get("cost_to_atr_ratio"))
-        horizon = _finite(row.get("horizon_sec"))
+        horizon = positive_integer(row.get("horizon_sec"))
         side = str(row.get("side") or "").upper()
         candidate_id = str(row.get("candidate_id") or "").strip()
         if ratio is None or ratio < 0.0:
             missing_cost += 1
             continue
-        if not candidate_id or side not in {"BUY", "SELL"} or horizon is None or int(horizon) not in horizons:
+        if not candidate_id or side not in {"BUY", "SELL"} or horizon is None or horizon not in horizons:
             continue
-        valid.append(dict(row, _cost_to_atr=ratio, horizon_sec=int(horizon)))
+        valid.append(dict(row, _cost_to_atr=ratio, horizon_sec=horizon))
 
     by_threshold: dict[str, Any] = {}
     valid_candidates = {str(row.get("candidate_id")) for row in valid}
@@ -589,7 +595,7 @@ def build_shadow_cost_atr_gate_sensitivity(
         candidate_ids = {str(row.get("candidate_id")) for row in included}
         observed_by_horizon: dict[str, Any] = {}
         for horizon in horizons:
-            horizon_rows = [row for row in included if int(row["horizon_sec"]) == horizon]
+            horizon_rows = [row for row in included if row["horizon_sec"] == horizon]
             observed_by_horizon[f"{horizon}s"] = {
                 "candidate_count": len({str(row.get("candidate_id")) for row in horizon_rows}),
                 "label_rows": len(horizon_rows),

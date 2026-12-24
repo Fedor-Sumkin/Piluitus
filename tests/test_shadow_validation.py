@@ -154,5 +154,18 @@ class ShadowWalkForwardValidationTests(unittest.TestCase):
         )
 
 
+    def test_fractional_horizons_are_counted_as_malformed_not_truncated(self):
+        rows = self.labels(12)
+        fractional = dict(rows[0])
+        fractional["candidate_id"] = "fractional-horizon"
+        fractional["horizon_sec"] = 60.9
+        rows.append(fractional)
+        report = build_shadow_walk_forward_validation(rows, folds=3)
+        self.assertTrue(report["available"])
+        self.assertEqual(report["malformed_rows"], 1)
+        self.assertEqual(report["deduplicated_candidate_horizon_rows"], 24)
+        self.assertNotIn("61s|BUY", report["out_of_sample_by_horizon_side"])
+
+
 if __name__ == "__main__":
     unittest.main()

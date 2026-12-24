@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from shadow_outcomes import ShadowForwardTracker
+from strategy.shadow_label_quality import deduplicate_shadow_labels, positive_integer
 
 
 def fresh_metrics():
@@ -78,6 +79,19 @@ class ShadowLabelQualityTests(unittest.TestCase):
         self.assertEqual(labels[0]["label_quality"], "NO_FRESH_BBO")
         self.assertEqual(labels[0]["bbo_unavailable_reason"], "BID_STALE")
         self.assertEqual(labels[0]["no_fresh_bbo_observations"], 1)
+
+
+    def test_fractional_horizons_are_rejected_instead_of_truncated(self):
+        rows = [
+            {"candidate_id": "candidate-60", "horizon_sec": 60, "result": "OK"},
+            {"candidate_id": "candidate-60-fraction", "horizon_sec": 60.9, "result": "OK"},
+            {"candidate_id": "candidate-subsecond", "horizon_sec": 0.9, "result": "OK"},
+        ]
+        selected = deduplicate_shadow_labels(rows)
+        self.assertEqual([row["candidate_id"] for row in selected], ["candidate-60"])
+        self.assertIsNone(positive_integer(60.9))
+        self.assertIsNone(positive_integer(0.9))
+        self.assertEqual(positive_integer("60"), 60)
 
 
 if __name__ == "__main__":

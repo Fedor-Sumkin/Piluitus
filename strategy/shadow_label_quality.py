@@ -16,6 +16,14 @@ def finite_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def positive_integer(value: object) -> int | None:
+    """Parse a strictly positive integral numeric value without truncation."""
+    number = finite_number(value)
+    if number is None or number <= 0.0 or not number.is_integer():
+        return None
+    return int(number)
+
+
 def shadow_label_quality_rank(row: Mapping[str, Any]) -> tuple[int, int, int, float]:
     """Prefer usable on-time labels; never let an invalid duplicate hide a valid one."""
     result = str(row.get("result") or "").strip().upper()
@@ -38,11 +46,8 @@ def deduplicate_shadow_labels(labels: Iterable[object]) -> list[dict[str, Any]]:
         if not isinstance(raw, Mapping):
             continue
         candidate_id = str(raw.get("candidate_id") or "").strip()
-        horizon = finite_number(raw.get("horizon_sec"))
-        if not candidate_id or horizon is None or horizon <= 0.0:
-            continue
-        horizon_int = int(horizon)
-        if horizon_int <= 0:
+        horizon_int = positive_integer(raw.get("horizon_sec"))
+        if not candidate_id or horizon_int is None:
             continue
         key = (candidate_id, horizon_int)
         row = dict(raw)

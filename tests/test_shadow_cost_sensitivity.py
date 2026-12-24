@@ -103,5 +103,34 @@ class ShadowCostSensitivityTests(unittest.TestCase):
         self.assertIn("600s", report["thresholds"]["0.50"]["by_horizon"])
 
 
+    def test_fractional_horizons_do_not_alias_supported_horizons(self):
+        labels = [
+            {
+                "candidate_id": "fractional", "side": "BUY", "horizon_sec": 60.9,
+                "result": "OK", "label_quality": "ON_TIME",
+                "net_executable_return_pct": 0.10, "slippage_bps": 0.0,
+                "entry_executable_price": 100.0, "exit_executable_price": 100.2,
+                "commission_pct_per_side": 0.0354,
+            }
+        ]
+        repricing = build_shadow_cost_sensitivity(labels)
+        self.assertFalse(repricing["available"])
+        self.assertEqual(repricing["valid_label_rows"], 0)
+
+        gate = build_shadow_cost_atr_gate_sensitivity([
+            {"candidate_id": "fractional", "side": "BUY", "horizon_sec": 60.9,
+             "result": "OK", "label_quality": "ON_TIME",
+             "net_executable_return_pct": 0.10, "cost_to_atr_ratio": 0.30}
+        ])
+        self.assertFalse(gate["available"])
+        self.assertEqual(gate["valid_cost_labeled_rows"], 0)
+
+    def test_fractional_required_horizons_are_invalid_parameters(self):
+        report = build_shadow_cost_atr_gate_sensitivity(
+            self.labels(), required_horizons=(60.9,)
+        )
+        self.assertEqual(report["reason"], "INVALID_PARAMETERS")
+
+
 if __name__ == "__main__":
     unittest.main()
