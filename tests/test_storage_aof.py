@@ -230,5 +230,60 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(index_item["data"], trade)
 
 
+
+    async def test_corrupt_aof_event_payload_schemas_fail_closed(self) -> None:
+        invalid_events = (
+            {"cmd": "set", "key": "value", "val": {"unexpected": "object"}},
+            {"cmd": "lpush", "key": "events", "val": 7},
+            {"cmd": "del_many", "key": "__delete__", "keys": ["valid", ""]},
+            {"cmd": "ltrim", "key": "events", "start": 0.5, "end": -1},
+            {"cmd": "ltrim", "key": "events", "start": True, "end": -1},
+            {
+                "cmd": "trade_write", "key": "trade", "val": {"unexpected": "object"},
+                "list_key": "active", "list_val": "row", "max_len": 5,
+            },
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, event in enumerate(invalid_events):
+                with self.subTest(event=event):
+                    path = Path(directory) / f"invalid-schema-{index}.aof"
+                    path.write_text(
+                        __import__("json").dumps(event, allow_nan=False) + "\\n",
+                        encoding="utf-8",
+                    )
+                    store = _InMemory(str(path))
+                    with self.assertRaisesRegex(RuntimeError, "fail-closed"):
+                        await store.ping()
+
+    async def test_valid_ltrim_replay_preserves_redis_inclusive_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fallback.aof"
+            events = (
+                {"cmd": "lpush", "key": "events", "val": "old"},
+                {"cmd": "lpush", "key": "events", "val": "middle"},
+                {"cmd": "lpush", "key": "events", "val": "new"},
+                {"cmd": "ltrim", "key": "events", "start": 1, "end": -1},
+            )
+            path.write_text(
+                "".join(__import__("json").dumps(event) + "\\n" for event in events),
+                encoding="utf-8",
+            )
+            store = _InMemory(str(path))
+            self.assertEqual(await store.lrange("events", 0, -1), ["middle", "old"])
+
+    async def test_list_write_limits_reject_fractional_and_boolean_values(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = _InMemory(str(Path(directory) / "fallback.aof"))
+            for invalid_limit in (True, False, 1.5):
+                with self.subTest(max_len=invalid_limit):
+                    with self.assertRaisesRegex(ValueError, "integer"):
+                        await store.lpush_trim("events", "row", invalid_limit)
+                    with self.assertRaisesRegex(ValueError, "integer"):
+                        await store.set_and_lpush_trim(
+                            "trade", "{}", "active", "row", invalid_limit,
+                        )
+            self.assertEqual(await store.lrange("events", 0, -1), [])
+            self.assertEqual(await store.lrange("active", 0, -1), [])
+
 if __name__ == "__main__":
     unittest.main()

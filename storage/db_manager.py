@@ -86,22 +86,32 @@ class _InMemory:
                     if cmd != "clear_trades" and (not isinstance(key, str) or not key):
                         raise ValueError("AOF event has no valid key")
                     if cmd == "set":
+                        if not isinstance(val, str):
+                            raise ValueError("AOF set event has invalid value")
                         self._store[key] = val
                     elif cmd == "del":
                         self._store.pop(key, None)
                     elif cmd == "del_many":
                         keys = event.get("keys")
-                        if not isinstance(keys, list) or not all(isinstance(item, str) for item in keys):
+                        if (
+                            not isinstance(keys, list)
+                            or not all(isinstance(item, str) and item for item in keys)
+                        ):
                             raise ValueError("AOF del_many event has invalid keys")
                         for item in keys:
                             self._store.pop(item, None)
                     elif cmd == "lpush":
+                        if not isinstance(val, str):
+                            raise ValueError("AOF lpush event has invalid value")
                         self._store.setdefault(key, [])
                         self._store[key].insert(0, val)
                     elif cmd == "ltrim":
-                        start, end = event.get("start"), event.get("end")
+                        start = _strict_integer(event.get("start"))
+                        end = _strict_integer(event.get("end"))
+                        if start is None or end is None:
+                            raise ValueError("AOF ltrim event has invalid bounds")
                         lst = self._store.get(key, [])
-                        left, right = self._redis_slice_bounds(len(lst), int(start), int(end))
+                        left, right = self._redis_slice_bounds(len(lst), start, end)
                         self._store[key] = lst[left:right]
                     elif cmd == "lpush_trim":
                         list_val = event.get("list_val")
@@ -130,6 +140,7 @@ class _InMemory:
                         if (
                             not isinstance(list_key, str) or not list_key
                             or not isinstance(list_val, str)
+                            or not isinstance(val, str)
                             or limit is None or limit < 1
                         ):
                             raise ValueError("AOF trade_write event is invalid")
@@ -261,7 +272,10 @@ class _InMemory:
             return len(lst)
 
     async def lpush_trim(self, key: str, value: str, max_len: int) -> int:
-        limit = max(1, int(max_len))
+        exact_limit = _strict_integer(max_len)
+        if exact_limit is None:
+            raise ValueError("max_len must be an integer")
+        limit = max(1, exact_limit)
         async with self._lock:
             await self._append_aof_locked({
                 "cmd": "lpush_trim", "key": key, "list_val": value, "max_len": limit,
@@ -294,7 +308,10 @@ class _InMemory:
     async def set_and_lpush_trim(
         self, key: str, value: str, list_key: str, list_value: str, max_len: int
     ) -> None:
-        limit = max(1, int(max_len))
+        exact_limit = _strict_integer(max_len)
+        if exact_limit is None:
+            raise ValueError("max_len must be an integer")
+        limit = max(1, exact_limit)
         async with self._lock:
             await self._append_aof_locked({
                 "cmd": "trade_write", "key": key, "val": value,
@@ -432,7 +449,10 @@ class RedisClient:
         index_payload = json.dumps(
             {"id": order_id, "data": trade_dict}, ensure_ascii=False, allow_nan=False
         )
-        limit = max(1, int(max_len))
+        exact_limit = _strict_integer(max_len)
+        if exact_limit is None:
+            raise ValueError("max_len must be an integer")
+        limit = max(1, exact_limit)
         if isinstance(client, _InMemory):
             await client.set_and_lpush_trim(
                 trade_key, trade_payload, "piluitus:active_orders", index_payload, limit
@@ -463,7 +483,10 @@ class RedisClient:
     async def push_to_list(cls, key: str, item: Any, max_len: int = 500) -> None:
         client = await cls.get_client()
         payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
-        limit = max(1, int(max_len))
+        exact_limit = _strict_integer(max_len)
+        if exact_limit is None:
+            raise ValueError("max_len must be an integer")
+        limit = max(1, exact_limit)
         if isinstance(client, _InMemory):
             await client.lpush_trim(key, payload, limit)
         else:
@@ -1086,9 +1109,9 @@ class DBManager:
         """Append a batch to a bounded Redis list with one network round trip."""
         if not items:
             return
-        limit = int(max_len)
-        if limit < 1:
-            raise ValueError("max_len must be positive")
+        limit = _positive_integer(max_len)
+        if limit is None:
+            raise ValueError("max_len must be a positive integer")
         client = await self._get_client()
         payloads = [json.dumps(item, ensure_ascii=False, allow_nan=False) for item in items]
         if isinstance(client, _InMemory):
