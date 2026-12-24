@@ -33,6 +33,36 @@ class ShadowForwardTrackerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ShadowForwardTracker(horizons_seconds=horizons)
 
+    def test_candidate_timestamp_validation_fails_closed_without_raising(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        invalid_values = (True, float("nan"), float("inf"), -1.0, "not-a-time", object())
+        for value in invalid_values:
+            with self.subTest(value=repr(value)):
+                metrics = quote_metrics(100.0, 100.1)
+                self.assertIsNone(
+                    tracker.prepare_candidate_metrics("SBER", metrics, now_mono=value)
+                )
+                self.assertIsNone(
+                    tracker.record_candidate(
+                        "SBER", "BUY", quote_metrics(100.0, 100.1),
+                        {"score": 90.0, "eligible": True}, now_mono=value,
+                    )
+                )
+        self.assertEqual(tracker.pending_count(), 0)
+
+    def test_invalid_system_monotonic_timestamp_is_rejected(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        metrics = quote_metrics(100.0, 100.1)
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=float("nan")):
+            self.assertIsNone(tracker.prepare_candidate_metrics("SBER", metrics))
+            self.assertIsNone(
+                tracker.record_candidate(
+                    "SBER", "BUY", quote_metrics(100.0, 100.1),
+                    {"score": 90.0, "eligible": True},
+                )
+            )
+        self.assertEqual(tracker.pending_count(), 0)
+
     def test_tracker_normalizes_valid_horizons_and_rejects_lossy_limits(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(180, 60, 180))
         self.assertEqual(tracker.horizons_seconds, (60, 180))

@@ -30,6 +30,22 @@ _COMPONENT_NAMES = (
 )
 
 
+def _monotonic_stamp(value: object | None = None) -> float | None:
+    """Return a finite non-negative monotonic timestamp, or reject it safely."""
+    if value is None:
+        try:
+            value = time.monotonic()
+        except (TypeError, ValueError, OverflowError, RuntimeError):
+            return None
+    if isinstance(value, bool):
+        return None
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return stamp if math.isfinite(stamp) and stamp >= 0.0 else None
+
+
 def _component_score_bucket(value: float) -> str:
     """Map a component contribution to a bounded, interpretable score band."""
     if value < 0.0:
@@ -291,8 +307,8 @@ class ShadowForwardTracker:
         fresh, _quote = self._fresh_bbo(metrics)
         if not fresh:
             return None
-        stamp = time.monotonic() if now_mono is None else float(now_mono)
-        if not math.isfinite(stamp) or stamp < 0.0:
+        stamp = _monotonic_stamp(now_mono)
+        if stamp is None:
             return None
 
         atr_pct = _number(metrics, "bar_atr_pct", math.nan)
@@ -344,8 +360,8 @@ class ShadowForwardTracker:
         if not fresh:
             return None
 
-        stamp = time.monotonic() if now_mono is None else float(now_mono)
-        if not math.isfinite(stamp) or stamp < 0.0:
+        stamp = _monotonic_stamp(now_mono)
+        if stamp is None:
             return None
         if not market_context_prepared:
             prepared_stamp = self.prepare_candidate_metrics(
