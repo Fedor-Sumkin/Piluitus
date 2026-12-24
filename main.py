@@ -64,6 +64,7 @@ from strategy.signal_risk_block import build_risk_block_signal_verdict
 from strategy.signal_verdict_history import (
     append_signal_verdict,
     restore_signal_verdict_history,
+    restore_signal_verdict_execution_updates,
     update_signal_verdict_execution,
 )
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
@@ -3347,12 +3348,61 @@ async def lifespan(app: FastAPI):
         if redis_inst is not None:
             cached_verdicts = await redis_inst.lrange("piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1)
             if cached_verdicts:
+                parsed_verdicts: list[dict[str, Any]] = []
+                malformed_verdicts = 0
+                for raw_verdict in cached_verdicts:
+                    try:
+                        parsed = json.loads(raw_verdict)
+                    except (TypeError, ValueError, UnicodeDecodeError):
+                        malformed_verdicts += 1
+                        continue
+                    if isinstance(parsed, dict):
+                        parsed_verdicts.append(parsed)
+                    else:
+                        malformed_verdicts += 1
                 restored_verdicts = restore_signal_verdict_history(
-                    (json.loads(value) for value in cached_verdicts),
-                    max_size=MAX_CACHE_SIZE,
+                    parsed_verdicts, max_size=MAX_CACHE_SIZE,
                 )
                 last_signal_verdicts_cache = restored_verdicts[::-1]
-                logger.info(f"📚 Из Redis успешно восстановлено {len(last_signal_verdicts_cache)} вердиктов.")
+
+                # Execution results live under verdict-ID keys to avoid races
+                # with LPUSH'ed history rows. Rejoin them after restoring order.
+                execution_updates: dict[str, dict[str, Any]] = {}
+                for verdict in last_signal_verdicts_cache:
+                    verdict_id = verdict.get("verdict_id")
+                    if not isinstance(verdict_id, str) or not verdict_id:
+                        continue
+                    try:
+                        raw_update = await redis_inst.get(
+                            f"piluitus:verdict:execution:{verdict_id}"
+                        )
+                        if raw_update is None:
+                            continue
+                        parsed_update = json.loads(raw_update)
+                    except (TypeError, ValueError, UnicodeDecodeError) as update_err:
+                        logger.warning(
+                            "Некорректный execution update для verdict_id=%s: %s",
+                            verdict_id, update_err,
+                        )
+                        continue
+                    except Exception as update_err:
+                        logger.warning(
+                            "Не удалось восстановить execution update verdict_id=%s: %s",
+                            verdict_id, update_err,
+                        )
+                        continue
+                    if (
+                        isinstance(parsed_update, dict)
+                        and parsed_update.get("verdict_id") == verdict_id
+                    ):
+                        execution_updates[verdict_id] = parsed_update
+                execution_restored = restore_signal_verdict_execution_updates(
+                    last_signal_verdicts_cache, execution_updates,
+                )
+                logger.info(
+                    "📚 Из Redis восстановлено вердиктов=%d execution_updates=%d malformed=%d.",
+                    len(last_signal_verdicts_cache), execution_restored, malformed_verdicts,
+                )
     except Exception as redis_restore_err:
         logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
 

@@ -46,3 +46,28 @@ def restore_signal_verdict_history(
     restored = [deepcopy(dict(record)) for record in records if isinstance(record, Mapping)]
     limit = max(0, int(max_size))
     return restored[-limit:] if limit else []
+
+
+def restore_signal_verdict_execution_updates(
+    history: Iterable[dict[str, Any]],
+    updates_by_verdict_id: Mapping[str, Any],
+) -> int:
+    """Reattach separately persisted execution outcomes to restored verdict snapshots."""
+    if not isinstance(updates_by_verdict_id, Mapping):
+        return 0
+    restored = 0
+    for verdict in history:
+        if not isinstance(verdict, dict):
+            continue
+        verdict_id = verdict.get("verdict_id")
+        if not isinstance(verdict_id, str) or not verdict_id:
+            continue
+        update = updates_by_verdict_id.get(verdict_id)
+        if not isinstance(update, Mapping):
+            continue
+        update_verdict_id = update.get("verdict_id")
+        if update_verdict_id is not None and update_verdict_id != verdict_id:
+            continue
+        if update_signal_verdict_execution(history, verdict_id, update):
+            restored += 1
+    return restored

@@ -55,3 +55,36 @@ def test_execution_update_detaches_nested_metadata():
     assert update_signal_verdict_execution(history, "nested", update)
     update["execution"]["fills"].append({"price": 101.0})
     assert history[0]["execution"]["fills"] == [{"price": 100.0}]
+
+
+def test_restore_rejoins_separately_persisted_execution_updates():
+    history = [
+        {"verdict_id": "v-1", "execution_status": "PENDING"},
+        {"verdict_id": "v-2", "execution_status": "PENDING"},
+    ]
+    source_update = {
+        "verdict_id": "v-1",
+        "execution_status": "OPENED",
+        "execution": {"fills": [{"price": 100.0}]},
+    }
+    restored = restore_signal_verdict_execution_updates(
+        history,
+        {
+            "v-1": source_update,
+            "v-2": {"verdict_id": "other", "execution_status": "CLOSED"},
+            "unknown": {"verdict_id": "unknown", "execution_status": "OPENED"},
+        },
+    )
+    assert restored == 1
+    assert history[0]["execution_status"] == "OPENED"
+    assert history[1]["execution_status"] == "PENDING"
+    source_update["execution"]["fills"].append({"price": 101.0})
+    assert history[0]["execution"]["fills"] == [{"price": 100.0}]
+
+
+def test_restore_ignores_malformed_execution_update_payloads():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    assert restore_signal_verdict_execution_updates(
+        history, {"v-1": None, "v-2": {"execution_status": "OPENED"}}
+    ) == 0
+    assert history[0]["execution_status"] == "PENDING"
