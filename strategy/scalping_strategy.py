@@ -1,0 +1,283 @@
+"""Deterministic microstructure candidate scorer for PILUITUS.
+
+The evaluator never places orders and its score is not a calibrated probability.
+Its regime-specific eligibility is consumed only by the explicit PAPER entry
+quality gate; it must not authorize LIVE execution.
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+from collections.abc import Mapping
+from typing import Any
+
+from strategy.economic_metrics import calculate_economic_metrics
+from strategy.numeric_metrics import finite_number as _number
+from strategy.entry_confirmation import validate_m1_pullback_volume_override
+from strategy.market_context import classify_market_regime
+from strategy.market_data_readiness import assess_market_data_readiness
+from strategy.microstructure_diagnostics import build_microstructure_diagnostics
+from strategy.m1_pattern_qualification import evaluate_m1_pattern
+from strategy.queue_flow_qualification import (
+    evaluate_queue_flow_confirmation,
+    has_queue_trade_flow_conflict,
+)
+from strategy.regime_qualification import qualify_regime_candidate
+from strategy.spread_atr_qualification import evaluate_spread_atr
+from strategy.signal_result_contract import build_empty_signal_result
+from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_score
+
+
+def _minimum_atr_periods() -> int:
+    try:
+        return min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+    except (TypeError, ValueError, OverflowError):
+        return 5
+
+
+def evaluate_scalping_candidate(
+    direction: str,
+    metrics: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Score a BUY/SELL candidate without changing the active trading decision.
+
+    Components:
+      * price/VWAP directional agreement (25);
+      * M1 pattern/trend agreement (20);
+      * persistent time-weighted best-queue imbalance (12);
+      * trade-size impulse (10);
+      * spread relative to M1 ATR (15);
+      * aggressor trade-flow confirmation (8);
+      * quote freshness (10).
+
+    Queue imbalance uses a time-weighted five-second history of coherent visible
+    best Bid/Ask sizes, combined with 30-second aggressor trade-flow evidence.
+    Event-based best-quote OFI is also supplied as a separate diagnostic. OFI
+    deliberately contributes no score and creates no eligibility block until
+    its per-ticker, out-of-sample relationship with executable outcomes is validated.
+    """
+    side = str(direction or "").strip().upper()
+    empty = build_empty_signal_result(side, STRATEGY_SCORE_MINIMUM)
+    if side not in {"BUY", "SELL"}:
+        empty["hard_blocks"] = ["invalid_direction"]
+        empty["strategy_hard_blocks"] = list(empty["hard_blocks"])
+        empty["reasons"] = ["Направление не BUY/SELL."]
+        return empty
+    if not isinstance(metrics, Mapping):
+        empty["hard_blocks"] = ["missing_metrics"]
+        empty["strategy_hard_blocks"] = list(empty["hard_blocks"])
+        empty["reasons"] = ["Нет измеренных рыночных метрик."]
+        return empty
+
+    reasons: list[str] = []
+    hard_blocks: list[str] = []
+    components: dict[str, float] = {}
+
+    # The pure readiness policy owns hard market-data integrity/freshness checks.
+    readiness = assess_market_data_readiness(metrics, minimum_atr_periods=_minimum_atr_periods())
+    hard_blocks.extend(readiness["hard_blocks"])
+    bid_age = readiness["bid_age"]
+    ask_age = readiness["ask_age"]
+    max_age = readiness["max_age"]
+
+    price_change = _number(metrics, "price_change_pct")
+    price_vs_vwap = _number(metrics, "price_vs_vwap_pct")
+    direction_aligned = (
+        price_change > 0.0 and price_vs_vwap > 0.0
+        if side == "BUY"
+        else price_change < 0.0 and price_vs_vwap < 0.0
+    )
+    components["direction"] = 25.0 if direction_aligned else 0.0
+    if direction_aligned:
+        reasons.append("price_momentum_and_vwap_aligned")
+    else:
+        reasons.append("price_momentum_or_vwap_not_aligned")
+
+    try:
+        max_pattern_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+    except (TypeError, ValueError, OverflowError):
+        max_pattern_age = 15.0
+    pattern = evaluate_m1_pattern(
+        side, metrics, now_monotonic=time.monotonic(), max_age_sec=max_pattern_age,
+    )
+    pattern_name = pattern["pattern_name"]
+    pattern_confirmed = pattern["pattern_confirmed"]
+    pattern_side = pattern["pattern_side"]
+    matching_pattern = pattern["matching_pattern"]
+    trend_aligned = pattern["trend_aligned"]
+    components["m1_pattern"] = pattern["component"]
+    hard_blocks.extend(pattern["hard_blocks"])
+    reasons.extend(pattern["reasons"])
+
+    queue_flow = evaluate_queue_flow_confirmation(side, metrics, readiness)
+    queue_available = readiness["queue_available"]
+    queue_imbalance = readiness["queue_imbalance"]
+    queue_coverage = readiness["queue_coverage"]
+    flow_ready = readiness["flow_ready"]
+    flow_imbalance = readiness["flow_imbalance"]
+    components["queue_imbalance"] = queue_flow["queue_component"]
+    components["trade_flow_confirmation"] = queue_flow["flow_component"]
+    reasons.extend(queue_flow["reasons"])
+    hard_blocks.extend(queue_flow["hard_blocks"])
+
+    volume_spike = _number(metrics, "volume_spike")
+    components["volume"] = 10.0 if volume_spike >= 2.0 else 7.0 if volume_spike >= 1.5 else 0.0
+    if components["volume"]:
+        reasons.append("trade_size_impulse_confirmed")
+    else:
+        reasons.append("trade_size_impulse_weak")
+
+    spread_atr = evaluate_spread_atr(
+        spread_pct=_number(metrics, "spread_pct", math.nan),
+        atr_pct=_number(metrics, "bar_atr_pct", math.nan),
+        configured_max_ratio=os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
+    )
+    spread_atr_ratio = spread_atr["ratio"]
+    max_spread_atr_ratio = spread_atr["max_ratio"]
+    components["spread_vs_atr"] = spread_atr["component"]
+    hard_blocks.extend(spread_atr["hard_blocks"])
+    reasons.extend(spread_atr["reasons"])
+
+    max_quote_age = max(bid_age, ask_age)
+    if math.isfinite(max_quote_age) and max_quote_age <= max_age * 0.5:
+        components["freshness"] = 10.0
+    elif math.isfinite(max_quote_age) and max_quote_age <= max_age:
+        components["freshness"] = 7.0
+    else:
+        components["freshness"] = 0.0
+    reasons.append("bbo_age=%.3fs/max=%.3fs" % (max_quote_age, max_age))
+
+    if trend_aligned:
+        regime = "TREND_ALIGNED"
+    elif pattern_confirmed and pattern_side == side:
+        regime = "M1_PATTERN_TRANSITION"
+    elif pattern_confirmed and pattern_side and pattern_side != side:
+        regime = "COUNTER_PATTERN"
+    else:
+        regime = "TRANSITION_OR_RANGE"
+
+    score = round(sum(components.values()), 2)
+    eligible = not hard_blocks and score >= 85.0
+    # Regime-specific hypotheses remain SHADOW_ONLY until independently calibrated.
+    market_context = classify_market_regime(metrics)
+    market_regime = str(market_context.get("market_regime") or "INSUFFICIENT_DATA")
+    directional_regime = str(market_context.get("directional_regime") or "DIRECTION_UNAVAILABLE")
+    volume_baseline_buckets = int(max(0.0, _number(metrics, "trade_baseline_bucket_count")))
+    minimum_volume_buckets = int(max(1.0, _number(metrics, "trade_baseline_min_bucket_count", 4.0)))
+    standard_volume_impulse = bool(
+        volume_spike >= 1.5
+        and volume_baseline_buckets >= minimum_volume_buckets
+        and _number(metrics, "trade_data_ready") >= 0.5
+    )
+    pullback_volume_override, pullback_volume_reason = (
+        validate_m1_pullback_volume_override(side, metrics)
+        if not standard_volume_impulse else (False, "STANDARD_VOLUME_IMPULSE")
+    )
+    volume_impulse_confirmed = bool(standard_volume_impulse or pullback_volume_override)
+    signed_flow = (flow_imbalance if side == "BUY" else -flow_imbalance) if flow_ready and math.isfinite(flow_imbalance) else math.nan
+    signed_momentum = price_change if side == "BUY" else -price_change
+    matching_pattern = bool(pattern_confirmed and pattern_side == side)
+    signed_queue = queue_imbalance if side == "BUY" else -queue_imbalance
+    queue_history_ready = readiness["queue_history_ready"]
+    queue_support = bool(queue_history_ready and signed_queue >= 0.10)
+    queue_opposes = bool(queue_history_ready and signed_queue <= -0.10)
+    minimum_flow_support = 0.20 if market_regime in {"TREND", "HIGH_VOLATILITY"} else 0.10
+    flow_support = bool(math.isfinite(signed_flow) and signed_flow >= minimum_flow_support)
+    economic = calculate_economic_metrics(metrics)
+    net_reward_to_risk = economic["net_reward_to_risk"]
+    minimum_net_reward_to_risk = economic["minimum_net_reward_to_risk"]
+    economic_edge_available = economic["available"]
+    expected_net_edge = economic["expected_net_edge"]
+    economic_coverage = economic["coverage_ratio"]
+    net_edge_to_cost_ratio = economic["edge_to_cost_ratio"]
+    regime_blocks, strategy_variant = qualify_regime_candidate(
+        side=side,
+        market_regime=market_regime,
+        directional_regime=directional_regime,
+        matching_pattern=matching_pattern,
+        volume_impulse_confirmed=volume_impulse_confirmed,
+        flow_support=flow_support,
+        queue_support=queue_support,
+        queue_opposes=queue_opposes,
+        signed_flow=signed_flow,
+        signed_momentum=signed_momentum,
+        economic_edge_available=economic_edge_available,
+        economic_coverage=economic_coverage,
+        expected_net_edge=expected_net_edge,
+        net_reward_to_risk=net_reward_to_risk,
+        minimum_net_reward_to_risk=minimum_net_reward_to_risk,
+    )
+    strategy_hard_blocks = sorted(set(hard_blocks + regime_blocks))
+    # Keep model-v3 arithmetic in a pure, independently tested scoring contract.
+    strategy_score, economic_edge_component = calculate_strategy_score(
+        matching_pattern=matching_pattern,
+        volume_impulse_confirmed=volume_impulse_confirmed,
+        flow_support=flow_support,
+        queue_support=queue_support,
+        economic_edge_available=economic_edge_available,
+        expected_net_edge=expected_net_edge,
+        net_edge_to_cost_ratio=net_edge_to_cost_ratio,
+        net_reward_to_risk=net_reward_to_risk,
+        minimum_net_reward_to_risk=minimum_net_reward_to_risk,
+    )
+    strategy_score_min = STRATEGY_SCORE_MINIMUM
+    strategy_eligible = not strategy_hard_blocks and strategy_score >= strategy_score_min
+    strategy_variant_id = f"{side}|{strategy_variant}"
+    return {
+        "schema_version": 2,
+        "strategy_edge_model_version": 3,
+        "side": side,
+        "score": score,
+        "eligible": eligible,
+        "regime": regime,
+        "components": components,
+        "reasons": reasons,
+        "hard_blocks": hard_blocks,
+        **build_microstructure_diagnostics(
+            side=side,
+            metrics=metrics,
+            queue_available=queue_available,
+            queue_imbalance=queue_imbalance,
+            queue_coverage=queue_coverage,
+            flow_ready=flow_ready,
+            flow_imbalance=flow_imbalance,
+            spread_atr_ratio=spread_atr_ratio,
+        ),
+        "threshold": 85.0,
+        "spread_atr_limit": max_spread_atr_ratio,
+        "mode": "SHADOW_ONLY",
+        "market_regime": market_regime,
+        "directional_regime": directional_regime,
+        "strategy_variant": strategy_variant,
+        "strategy_variant_id": strategy_variant_id,
+        "strategy_edge_model_version": 3,
+        "expected_net_edge_pct": (
+            round(expected_net_edge, 6) if economic_edge_available else None
+        ),
+        "net_edge_to_cost_ratio": (
+            round(net_edge_to_cost_ratio, 4) if math.isfinite(net_edge_to_cost_ratio) else None
+        ),
+        "net_reward_to_risk": (
+            round(net_reward_to_risk, 4) if economic_edge_available else None
+        ),
+        "minimum_net_reward_to_risk": (
+            round(minimum_net_reward_to_risk, 4) if economic_edge_available else None
+        ),
+        "economic_edge_component": round(economic_edge_component, 2),
+        "strategy_score": strategy_score,
+        "strategy_score_min": strategy_score_min,
+        "strategy_flow_minimum": minimum_flow_support,
+        "strategy_queue_support": queue_support,
+        "strategy_queue_opposes": queue_opposes,
+        "strategy_eligible": strategy_eligible,
+        "strategy_hard_blocks": strategy_hard_blocks,
+        "volume_impulse_confirmed": volume_impulse_confirmed,
+        "volume_confirmation_mode": (
+            "M1_PULLBACK_CONFLUENCE" if pullback_volume_override else
+            "VOLUME_IMPULSE" if standard_volume_impulse else "UNCONFIRMED"
+        ),
+        "volume_confirmation_reason": pullback_volume_reason,
+        "planned_move_cost_coverage_ratio": round(economic_coverage, 4) if math.isfinite(economic_coverage) else None,
+        "economic_edge_available": economic_edge_available,
+    }

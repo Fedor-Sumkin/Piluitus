@@ -1,0 +1,525 @@
+[
+  {
+    "rule_id": "BUY_IMPULSE_TOP_QUOTE",
+    "category": "ScalpingRules",
+    "source": "Сводный регламент HFT-скальпинга и управления рисками Мосбиржи (адаптировано под фактически доступные метрики PILUITUS)",
+    "enabled": true,
+    "direction": "BUY",
+    "conditions": [
+      {
+        "metric": "price_change_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "ask_size_drop_pct",
+        "op": "gte",
+        "value": 50
+      },
+      {
+        "metric": "top_ask_history_samples",
+        "op": "gte",
+        "value": 3
+      },
+      {
+        "metric": "ask_size_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      },
+      {
+        "metric": "ask_size_drop_age_sec",
+        "op": "gte",
+        "value": 0
+      },
+      {
+        "metric": "ask_size_drop_age_sec",
+        "op": "lte",
+        "value": 2
+      }
+    ],
+    "rules": "СТАКАННЫЙ сетап BUY: цена_change_pct > 0 и price_vs_vwap_pct > 0; размер последней сделки / средний размер >= 1.5; размер лучшей Ask-котировки уменьшился минимум на 50% относительно медианы минимум 3 предыдущих валидных наблюдений; сокращение не старше 2 секунд, Bid/Ask свежие, спред <= 0.5%. Изменение лучшей котировки не доказывает исчезновение полного стакана."
+  },
+  {
+    "rule_id": "SELL_IMPULSE_TOP_QUOTE",
+    "category": "ScalpingRules",
+    "source": "Сводный регламент HFT-скальпинга и управления рисками Мосбиржи (адаптировано под фактически доступные метрики PILUITUS)",
+    "enabled": true,
+    "direction": "SELL",
+    "conditions": [
+      {
+        "metric": "price_change_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "bid_size_drop_pct",
+        "op": "gte",
+        "value": 50
+      },
+      {
+        "metric": "top_bid_history_samples",
+        "op": "gte",
+        "value": 3
+      },
+      {
+        "metric": "bid_size_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      },
+      {
+        "metric": "bid_size_drop_age_sec",
+        "op": "gte",
+        "value": 0
+      },
+      {
+        "metric": "bid_size_drop_age_sec",
+        "op": "lte",
+        "value": 2
+      }
+    ],
+    "rules": "СТАКАННЫЙ сетап SELL: price_change_pct < 0 и price_vs_vwap_pct < 0; размер последней сделки / средний размер >= 1.5; размер лучшей Bid-котировки уменьшился минимум на 50% относительно медианы минимум 3 предыдущих валидных наблюдений; сокращение не старше 2 секунд, Bid/Ask свежие, спред <= 0.5%. Изменение лучшей котировки не доказывает исчезновение полного стакана."
+  },
+  {
+    "rule_id": "RISK_PER_TRADE_AND_RR",
+    "category": "ScalpingRules",
+    "source": "Сводный регламент HFT-скальпинга и управления рисками Мосбиржи",
+    "enabled": true,
+    "always_include": true,
+    "direction": "RISK",
+    "rules": "Риск-правило: максимальный плановый убыток на сделку <=0.5% стартового депозита; если потенциальная прибыль меньше потенциального убытка (R:R < 1:1), вход HOLD. Размер позиции, стоп, цель, общий лимит экспозиции и дневной стоп проверяются кодом, а не обещанием LLM."
+  },
+  {
+    "rule_id": "M1_RANGE_BREAKOUT_BUY",
+    "category": "ScalpingRules",
+    "source": "Экспериментальные минутные OHLC-паттерны PILUITUS; требуют проверки с комиссиями и проскальзыванием на отдельном периоде",
+    "enabled": true,
+    "direction": "BUY",
+    "pattern_family": "range_breakout",
+    "conditions": [
+      {
+        "metric": "bar_pattern_confirmed",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_pattern_direction_code",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bar_breakout_up",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bid_ask_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "Минутный breakout BUY: полностью закрывшийся 1m-бар закрылся выше максимума 5 предыдущих последовательных закрытых баров минимум на 0.05 ATR; тело >=55% диапазона, close находится в верхних 25%; новый наблюдаемый price не ушёл дальше 0.35 ATR от сигнального close. Требуются цена выше VWAP, всплеск размера последней сделки >=1.5x, свежий BBO и спред <=0.5%. Это кандидатный паттерн, не гарантия продолжения."
+  },
+  {
+    "rule_id": "M1_RANGE_BREAKOUT_SELL",
+    "category": "ScalpingRules",
+    "source": "Экспериментальные минутные OHLC-паттерны PILUITUS; требуют проверки с комиссиями и проскальзыванием на отдельном периоде",
+    "enabled": true,
+    "direction": "SELL",
+    "pattern_family": "range_breakout",
+    "conditions": [
+      {
+        "metric": "bar_pattern_confirmed",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_pattern_direction_code",
+        "op": "eq",
+        "value": -1
+      },
+      {
+        "metric": "bar_breakout_down",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bid_ask_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "Минутный breakout SELL: полностью закрывшийся 1m-бар закрылся ниже минимума 5 предыдущих последовательных закрытых баров минимум на 0.05 ATR; тело >=55% диапазона, close находится в нижних 25%; новый наблюдаемый price не ушёл дальше 0.35 ATR от сигнального close. Требуются цена ниже VWAP, всплеск размера последней сделки >=1.5x, свежий BBO и спред <=0.5%. Это кандидатный паттерн, не гарантия продолжения."
+  },
+  {
+    "rule_id": "M1_EMA_PULLBACK_BUY",
+    "category": "ScalpingRules",
+    "source": "Экспериментальные минутные OHLC-паттерны PILUITUS; требуют проверки с комиссиями и проскальзыванием на отдельном периоде",
+    "enabled": true,
+    "direction": "BUY",
+    "pattern_family": "ema_pullback",
+    "conditions": [
+      {
+        "metric": "bar_pattern_confirmed",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_pattern_direction_code",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bar_pullback_buy",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_trend_up",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bid_ask_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "Минутный EMA-pullback BUY: EMA9 > EMA21 по закрытым 1m-барам; сигнальный бар протестировал область EMA9 (low не выше EMA9 + 0.15 ATR), закрылся выше EMA9 и открытия, close находится в верхних 40% диапазона. Требуются цена выше VWAP, всплеск размера последней сделки >=1.5x, свежий BBO и спред <=0.5%. Не входить только из-за пересечения EMA без подтверждающего закрытия."
+  },
+  {
+    "rule_id": "M1_EMA_PULLBACK_SELL",
+    "category": "ScalpingRules",
+    "source": "Экспериментальные минутные OHLC-паттерны PILUITUS; требуют проверки с комиссиями и проскальзыванием на отдельном периоде",
+    "enabled": true,
+    "direction": "SELL",
+    "pattern_family": "ema_pullback",
+    "conditions": [
+      {
+        "metric": "bar_pattern_confirmed",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_pattern_direction_code",
+        "op": "eq",
+        "value": -1
+      },
+      {
+        "metric": "bar_pullback_sell",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "bar_trend_down",
+        "op": "gte",
+        "value": 1
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bid_ask_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "Минутный EMA-pullback SELL: EMA9 < EMA21 по закрытым 1m-барам; сигнальный бар протестировал область EMA9 (high не ниже EMA9 - 0.15 ATR), закрылся ниже EMA9 и открытия, close находится в нижних 40% диапазона. Требуются цена ниже VWAP, всплеск размера последней сделки >=1.5x, свежий BBO и спред <=0.5%. Не входить только из-за пересечения EMA без подтверждающего закрытия."
+  },
+  {
+    "rule_id": "BUY_TRADE_FLOW_MOMENTUM",
+    "category": "ScalpingRules",
+    "source": "PILUITUS measured trade-flow/M1 continuation rules; PAPER validation required.",
+    "enabled": true,
+    "direction": "BUY",
+    "conditions": [
+      {
+        "metric": "trade_data_ready",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "trade_flow_imbalance_30s",
+        "op": "gte",
+        "value": 0.15
+      },
+      {
+        "metric": "price_change_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "BUY по реальному потоку сделок: INSTRUMENT_TRADES актуален; объём покупок превышает продажи минимум на 15% за 30 секунд; 15-секундный импульс положительный, цена выше rolling VWAP последних 60 секунд; объём последних 5 секунд не ниже 1.5 среднего 5-секундного объёма предыдущих 55 секунд; BBO свежий, спред <=0.5%."
+  },
+  {
+    "rule_id": "SELL_TRADE_FLOW_MOMENTUM",
+    "category": "ScalpingRules",
+    "source": "PILUITUS measured trade-flow/M1 continuation rules; PAPER validation required.",
+    "enabled": true,
+    "direction": "SELL",
+    "conditions": [
+      {
+        "metric": "trade_data_ready",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "trade_flow_imbalance_30s",
+        "op": "lte",
+        "value": -0.15
+      },
+      {
+        "metric": "price_change_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "volume_spike",
+        "op": "gte",
+        "value": 1.5
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "SELL по реальному потоку сделок: INSTRUMENT_TRADES актуален; объём продаж превышает покупки минимум на 15% за 30 секунд; 15-секундный импульс отрицательный, цена ниже rolling VWAP последних 60 секунд; объём последних 5 секунд не ниже 1.5 среднего 5-секундного объёма предыдущих 55 секунд; BBO свежий, спред <=0.5%."
+  },
+  {
+    "rule_id": "BUY_M1_TREND_CONTINUATION",
+    "category": "ScalpingRules",
+    "source": "PILUITUS measured trade-flow/M1 continuation rules; PAPER validation required.",
+    "enabled": true,
+    "direction": "BUY",
+    "conditions": [
+      {
+        "metric": "trade_data_ready",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bar_trend_up",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "price_change_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "metric": "trade_flow_imbalance_30s",
+        "op": "gte",
+        "value": 0
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "BUY продолжение минутного тренда: EMA9 выше EMA21 по закрытым M1-барам; 15-секундный импульс положительный; цена выше rolling VWAP; поток сделок не направлен против BUY; BBO свежий и спред <=0.5%. Не входить по одному пересечению EMA."
+  },
+  {
+    "rule_id": "SELL_M1_TREND_CONTINUATION",
+    "category": "ScalpingRules",
+    "source": "PILUITUS measured trade-flow/M1 continuation rules; PAPER validation required.",
+    "enabled": true,
+    "direction": "SELL",
+    "conditions": [
+      {
+        "metric": "trade_data_ready",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "bar_trend_down",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "price_change_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "price_vs_vwap_pct",
+        "op": "lt",
+        "value": 0
+      },
+      {
+        "metric": "trade_flow_imbalance_30s",
+        "op": "lte",
+        "value": 0
+      },
+      {
+        "metric": "spread_available",
+        "op": "eq",
+        "value": 1
+      },
+      {
+        "metric": "spread_pct",
+        "op": "lte",
+        "value": 0.5
+      }
+    ],
+    "rules": "SELL продолжение минутного тренда: EMA9 ниже EMA21 по закрытым M1-барам; 15-секундный импульс отрицательный; цена ниже rolling VWAP; поток сделок не направлен против SELL; BBO свежий и спред <=0.5%. Не входить по одному пересечению EMA."
+  }
+]
