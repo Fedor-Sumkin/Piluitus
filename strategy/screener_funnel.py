@@ -2079,10 +2079,9 @@ class HFTMemoryScreener:
                 key=lambda ticker: float(self._ranking[ticker].get("score", 0.0)),
                 reverse=True,
             )
-            active = [
-                ticker for ticker in self.selected_tickers
-                if ticker in self._ranking
-            ]
+            # Keep the subscribed cohort stable during brief coverage dips:
+            # the ranking can be empty while selected_tickers is intentionally retained.
+            active = list(dict.fromkeys(self.selected_tickers))
             # Keep the existing hysteresis cohort inside Qualified even if a
             # member temporarily falls below the score-ranked cutoff.
             qualified_order = list(active)
@@ -2111,7 +2110,7 @@ class HFTMemoryScreener:
                 "active_tickers": active,
                 "reserve_count": len(reserve),
                 "reserve_tickers": reserve,
-                "unqualified_count": max(0, universe_count - int(self.eligible_count)),
+                "unqualified_count": max(0, universe_count - len(qualified)),
                 "observed_count": observed_count,
                 # Backward-compatible fields consumed by existing runtime code.
                 "selected_count": len(active),

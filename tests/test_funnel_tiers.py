@@ -27,6 +27,7 @@ class FunnelTierTests(unittest.TestCase):
         screener = HFTMemoryScreener(top_n=8)
         screener.set_universe([f"T{i:02d}" for i in range(30)])
         screener.selection_ready = True
+        screener.eligible_count = 30
         screener.selected_tickers = [f"T{i:02d}" for i in range(8)]
         screener._ranking = {
             f"T{i:02d}": {"score": float(100 - i), "rank": i + 1}
@@ -42,7 +43,7 @@ class FunnelTierTests(unittest.TestCase):
             set(status["active_tickers"]) | set(status["reserve_tickers"]),
             set(status["qualified_tickers"]),
         )
-        self.assertEqual(status["unqualified_count"], 30)
+        self.assertEqual(status["unqualified_count"], 10)
 
     def test_active_cohort_is_preserved_in_qualified_during_hysteresis(self) -> None:
         screener = HFTMemoryScreener(top_n=8)
@@ -57,6 +58,20 @@ class FunnelTierTests(unittest.TestCase):
         self.assertIn("T00", status["qualified_tickers"])
         self.assertEqual(len(status["qualified_tickers"]), 20)
         self.assertEqual(status["active_count"], 8)
+
+    def test_active_cohort_survives_temporary_coverage_dip(self) -> None:
+        screener = HFTMemoryScreener(top_n=8)
+        screener.set_universe([f"T{i:02d}" for i in range(30)])
+        screener.selection_ready = False
+        screener.selected_tickers = [f"T{i:02d}" for i in range(8)]
+        screener._ranking = {}
+
+        status = screener.get_status()
+
+        self.assertEqual(status["active_tickers"], screener.selected_tickers)
+        self.assertEqual(status["selected_tickers"], screener.selected_tickers)
+        self.assertEqual(status["active_count"], 8)
+        self.assertEqual(status["selected_count"], 8)
 
 
 if __name__ == "__main__":
