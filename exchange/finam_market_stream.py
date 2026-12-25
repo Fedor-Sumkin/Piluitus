@@ -551,6 +551,8 @@ class FinamMarketStreamMixin:
                                     min_hold_sec=trade_subscription_min_hold_sec,
                                     max_overbook=trade_subscription_max_overbook,
                                 )
+                                # Retained obsolete subscriptions are the bounded rotation overlap.
+                                protected_trade = effective_trade_wanted - trade_wanted
                                 trade_sync_due = now_loop - last_trade_subscription_sync >= trade_subscription_sync_sec
                                 if effective_trade_wanted != trade_subscribed or trade_sync_due:
                                     removed_trade = trade_subscribed - effective_trade_wanted

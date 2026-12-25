@@ -42,6 +42,20 @@ class FinamSubscriptionPolicyTests(unittest.TestCase):
         )
         self.assertEqual(effective, {"NEW1@MISX", "OLD2@MISX", "OLD3@MISX"})
 
+    def test_retained_overlap_is_reported_as_protected_subscriptions(self):
+        subscribed = {"OLD1@MISX", "OLD2@MISX"}
+        desired = {"NEW@MISX"}
+        since = {"OLD1@MISX": 10.0, "OLD2@MISX": 20.0}
+
+        effective = retain_finam_subscriptions(
+            subscribed, desired, since, now=35.0, min_hold_sec=60.0, max_overbook=1
+        )
+
+        protected = effective - desired
+        self.assertEqual(effective, {"NEW@MISX", "OLD2@MISX"})
+        self.assertEqual(protected, {"OLD2@MISX"})
+        self.assertLessEqual(len(protected), 1)
+
     def test_expired_subscriptions_are_removed_after_minimum_hold(self):
         effective = retain_finam_subscriptions(
             {"OLD@MISX"}, {"NEW@MISX"}, {"OLD@MISX": 10.0},
