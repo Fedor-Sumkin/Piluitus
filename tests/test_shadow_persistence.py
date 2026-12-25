@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import AsyncMock
+
+from strategy.shadow_persistence import ShadowOutcomeArchive
+
+
+def label(candidate_id: str, horizon: int = 60) -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "ticker": "SBER",
+        "side": "BUY",
+        "horizon_sec": horizon,
+        "shadow_eligible": True,
+        "result": "OK",
+    }
+
+
+class FakeTracker:
+    def __init__(self) -> None:
+        self.pending = 3
+        self.validated: list[dict] | None = None
+        self.restored: list[dict] | None = None
+        self.newest_first: bool | None = None
+
+    def clear(self) -> int:
+        discarded = self.pending
+        self.pending = 0
+        return discarded
+
+    @staticmethod
+    def validated_completed_labels(rows):
+        if not isinstance(rows, (list, tuple)):
+            return []
+        accepted = []
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            identity = (row.get("candidate_id"), row.get("horizon_sec"))
+            if (
+                not isinstance(identity[0], str) or not identity[0]
+                or isinstance(identity[1], bool) or not isinstance(identity[1], int)
+                or identity[1] < 1 or identity in seen
+            ):
+                continue
+            seen.add(identity)
+            accepted.append(dict(row))
+        return accepted
+
+    def restore_completed_labels(self, rows, *, newest_first=False):
+        self.restored = list(rows)
+        self.newest_first = newest_first
+        return len(rows)
+
+
+class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
+    def make_archive(self, storage=None, tracker=None, capacity=3):
+        storage = storage or type("Storage", (), {})()
+        storage.push_many_to_list = AsyncMock()
+        storage.get_list = AsyncMock(return_value=[])
+        tracker = tracker or FakeTracker()
+        return ShadowOutcomeArchive(
+            storage, tracker, storage_key="shadow:outcomes",
+            capacity=capacity,
+        ), storage, tracker
+
+    async def test_persist_commits_before_bounded_mirror_update(self):
+        archive, storage, _ = self.make_archive(capacity=2)
+        rows = [label("a"), label("b"), label("c")]
+        saved = await archive.persist(rows, session_id="paper-7", source="tick")
+        self.assertEqual(saved, 3)
+        storage.push_many_to_list.assert_awaited_once_with(
+            "shadow:outcomes",
+            [{**row, "paper_session_id": "paper-7"} for row in rows],
+            max_len=2,
+        )
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["b", "c"])
+        self.assertEqual(rows[0].get("paper_session_id"), None)
+
+    async def test_failed_persist_does_not_publish_uncommitted_labels(self):
+        archive, storage, _ = self.make_archive()
+        storage.push_many_to_list.side_effect = OSError("disk unavailable")
+        saved = await archive.persist([label("a")], session_id="paper-1", source="tick")
+        self.assertEqual(saved, 0)
+        self.assertEqual(archive.labels, [])
+
+    async def test_restore_uses_canonical_validation_and_newest_first_tracker_order(self):
+        archive, storage, tracker = self.make_archive(capacity=4)
+        storage.get_list.return_value = [
+            label("new"), label("old"), label("new"), label("bad", 0), None,
+        ]
+        result = await archive.restore(mode="PAPER", active_session="paper-2")
+        self.assertEqual(result, {"loaded": 5, "restored": 2, "pending_discarded": 3})
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["new", "old"])
+        self.assertEqual([row["candidate_id"] for row in tracker.restored], ["new", "old"])
+        self.assertTrue(tracker.newest_first)
+        storage.get_list.assert_awaited_once_with(
+            "shadow:outcomes", start=0, stop=3,
+        )
+
+    async def test_restore_failure_leaves_empty_mirror_and_reports_discarded_pending(self):
+        archive, storage, _ = self.make_archive()
+        archive.labels.append(label("stale"))
+        storage.get_list.side_effect = OSError("journal unavailable")
+        result = await archive.restore(mode="PAPER", active_session="paper-3")
+        self.assertEqual(result, {"loaded": 0, "restored": 0, "pending_discarded": 3})
+        self.assertEqual(archive.labels, [])
+
+    def test_capacity_must_be_a_positive_exact_integer(self):
+        storage = object()
+        tracker = FakeTracker()
+        for capacity in (True, 0, -1, 1.5, "3"):
+            with self.subTest(capacity=capacity):
+                with self.assertRaises(ValueError):
+                    ShadowOutcomeArchive(
+                        storage, tracker, storage_key="shadow:outcomes",
+                        capacity=capacity,
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -261,34 +261,12 @@ paper_shadow_labels: list[dict[str, Any]] = []
 
 
 async def _persist_shadow_outcomes(labels: list[dict[str, Any]], *, source: str) -> None:
-    """Persist completed labels with a session marker; storage stays a research archive."""
-    if not labels:
-        return
-    session_id = str(getattr(execution_engine, "session_id", "unknown"))
-    session_labels = [
-        {**dict(label), "paper_session_id": session_id}
-        for label in labels if isinstance(label, dict)
-    ]
-    if not session_labels:
-        return
-    try:
-        await db_manager.push_many_to_list(
-            SHADOW_OUTCOMES_STORAGE_KEY,
-            session_labels,
-            max_len=SHADOW_OUTCOMES_STORAGE_LIMIT,
-        )
-        paper_shadow_labels.extend(session_labels)
-        if len(paper_shadow_labels) > SHADOW_OUTCOMES_STORAGE_LIMIT:
-            del paper_shadow_labels[:-SHADOW_OUTCOMES_STORAGE_LIMIT]
-        logger.info(
-            "[STRATEGY SHADOW PERSIST] source=%s saved=%d retained_limit=%d session_id=%s",
-            source, len(session_labels), SHADOW_OUTCOMES_STORAGE_LIMIT, session_id,
-        )
-    except Exception as exc:
-        logger.error(
-            "[STRATEGY SHADOW PERSIST ERROR] source=%s batch_size=%d error=%s",
-            source, len(session_labels), exc, exc_info=True,
-        )
+    """Persist completed labels through the bounded research-only archive."""
+    await shadow_outcome_archive.persist(
+        labels,
+        session_id=str(getattr(execution_engine, "session_id", "unknown")),
+        source=source,
+    )
 
 
 def _record_paper_bbo_replay(
@@ -370,30 +348,12 @@ def _record_paper_bbo_replay(
 
 
 async def _restore_shadow_outcomes() -> None:
-    """Restore the bounded historical outcome archive while discarding in-flight labels."""
-    paper_shadow_labels.clear()
-    discarded_pending = scalping_shadow_tracker.clear()
+    """Restore the bounded historical archive and discard in-flight labels."""
     mode = "PAPER" if getattr(execution_engine, "paper_mode", True) else "LIVE"
-    try:
-        stored = await db_manager.get_list(
-            SHADOW_OUTCOMES_STORAGE_KEY, start=0, stop=SHADOW_OUTCOMES_STORAGE_LIMIT - 1
-        )
-        accepted_labels = scalping_shadow_tracker.validated_completed_labels(stored)
-        restored = scalping_shadow_tracker.restore_completed_labels(
-            accepted_labels, newest_first=True,
-        )
-        paper_shadow_labels.extend(accepted_labels)
-        logger.info(
-            "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
-            "pending_discarded=%d storage_limit=%d",
-            mode, getattr(execution_engine, "session_id", "unknown"),
-            len(stored), restored, discarded_pending, SHADOW_OUTCOMES_STORAGE_LIMIT,
-        )
-    except Exception as exc:
-        logger.error(
-            "[STRATEGY SHADOW RESTORE ERROR] mode=%s pending_discarded=%d error=%s",
-            mode, discarded_pending, exc, exc_info=True,
-        )
+    await shadow_outcome_archive.restore(
+        mode=mode,
+        active_session=str(getattr(execution_engine, "session_id", "unknown")),
+    )
 
 
 async def _rotate_paper_bbo_replay_session() -> None:
