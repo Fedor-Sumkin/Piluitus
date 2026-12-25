@@ -112,6 +112,114 @@ def test_shadow_segments_signal_candidate_vs_final_decision_and_verdict_status()
     assert segments["signal_score_band=unavailable"]["labels"] == 1
 
 
+
+
+
+def test_shadow_signal_attribution_counts_and_excludes_untrusted_decision_segments():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    linked = completed_label("candidate-linked", "OK", net=0.12)
+    linked.update({
+        "signal_linked": True,
+        "signal_attribution_state": "LINKED",
+        "signal_verdict_id": "verdict-linked",
+        "signal_engine_version": "stock-signal-v2",
+        "signal_candidate_decision": "BUY",
+        "signal_decision": "BUY",
+        "signal_status": "APPROVED",
+        "signal_verdict_status": "APPROVED",
+        "signal_execution_status": "OPENED",
+    })
+    pending = completed_label("candidate-pending", "OK", net=-0.04)
+    pending.update({
+        "signal_linked": False,
+        "signal_attribution_state": "PENDING",
+        "signal_verdict_id": None,
+        "signal_decision": "BUY",
+    })
+    not_evaluated = completed_label("candidate-not-evaluated", "OK", net=0.03)
+    not_evaluated.update({
+        "signal_linked": False,
+        "signal_attribution_state": "NOT_EVALUATED",
+        "signal_verdict_id": None,
+        "signal_status": "NOT_EVALUATED",
+    })
+    legacy = completed_label("candidate-legacy", "OK", net=0.01)
+    legacy.update({
+        "signal_linked": True,
+        "signal_decision": "BUY",
+        "signal_status": "APPROVED",
+    })
+    invalid = completed_label("candidate-invalid", "OK", net=-0.02)
+    invalid.update({
+        "signal_linked": True,
+        "signal_attribution_state": "LINKED",
+        "signal_verdict_id": "",
+        "signal_decision": "BUY",
+        "signal_status": "APPROVED",
+    })
+
+    assert tracker.restore_completed_labels([linked, pending, not_evaluated, legacy, invalid]) == 5
+    snapshot = tracker.statistics_snapshot()
+    attribution = snapshot["signal_attribution"]
+    assert attribution["states"] == {
+        "LINKED": 1,
+        "PENDING": 1,
+        "NOT_EVALUATED": 1,
+        "LEGACY": 1,
+        "INVALID": 1,
+    }
+    assert attribution["total_labels"] == 5
+    assert attribution["linked_execution_statuses"]["OPENED"] == 1
+    assert snapshot["segments"]["signal_decision=BUY"]["labels"] == 1
+    assert snapshot["segments"]["signal_attribution_state=PENDING"]["labels"] == 1
+    assert snapshot["segments"]["signal_attribution_state=NOT_EVALUATED"]["labels"] == 1
+    assert snapshot["segments"]["signal_attribution_state=LEGACY"]["labels"] == 1
+    assert snapshot["segments"]["signal_attribution_state=INVALID"]["labels"] == 1
+    assert "signal_decision=UNAVAILABLE" not in snapshot["segments"]
+
+
+def test_invalid_linked_signal_direction_is_excluded_from_signal_cohorts():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    label = completed_label("candidate-invalid-direction", "OK", net=0.2)
+    label.update({
+        "signal_linked": True,
+        "signal_attribution_state": "LINKED",
+        "signal_verdict_id": "verdict-invalid-direction",
+        "signal_candidate_decision": "BUY",
+        "signal_decision": "SELL",
+        "signal_status": "APPROVED",
+        "signal_execution_status": "PENDING",
+    })
+
+    assert tracker.restore_completed_labels([label]) == 1
+    snapshot = tracker.statistics_snapshot()
+    assert snapshot["signal_attribution"]["states"]["INVALID"] == 1
+    assert "signal_decision=SELL" not in snapshot["segments"]
+    assert snapshot["segments"]["signal_attribution_state=INVALID"]["labels"] == 1
+
+
+def test_signal_attribution_counters_reset_with_clean_session():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    label = completed_label("candidate-attribution-reset", "OK")
+    label.update({
+        "signal_linked": True,
+        "signal_attribution_state": "LINKED",
+        "signal_verdict_id": "verdict-attribution-reset",
+        "signal_candidate_decision": "BUY",
+        "signal_decision": "BUY",
+        "signal_status": "APPROVED",
+        "signal_execution_status": "PENDING",
+    })
+    assert tracker.restore_completed_labels([label]) == 1
+    assert tracker.statistics_snapshot()["signal_attribution"]["states"]["LINKED"] == 1
+
+    tracker.clear()
+    attribution = tracker.statistics_snapshot()["signal_attribution"]
+    assert attribution["total_labels"] == 0
+    assert all(value == 0 for value in attribution["states"].values())
+    assert all(value == 0 for value in attribution["linked_execution_statuses"].values())
+
+
 def test_shadow_segment_capacity_reports_omitted_dimensions_without_unbounded_growth():
     tracker = ShadowForwardTracker(horizons_seconds=(60,))
     tracker.max_segment_groups = 2
