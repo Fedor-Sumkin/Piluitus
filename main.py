@@ -67,6 +67,7 @@ from strategy.signal_verdict_history import (
     restore_signal_verdict_execution_updates,
     update_signal_verdict_execution,
 )
+from strategy.signal_verdict_persistence import persist_signal_verdict
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -2226,13 +2227,15 @@ class MarketWorker:
             critic_opinion=critic,
         )
         append_signal_verdict(last_signal_verdicts_cache, verdict, max_size=MAX_CACHE_SIZE)
-        try:
-            redis_inst = getattr(self.db, "redis", getattr(self.db, "_redis", None))
-            if redis_inst is not None:
-                await redis_inst.lpush("piluitus:verdicts:history", json.dumps(verdict, ensure_ascii=False))
-                await redis_inst.ltrim("piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1)
-        except Exception as persist_exc:
-            logger.warning("Не удалось сохранить RiskManager-вердикт %s: %s", ticker, persist_exc)
+        persisted = await persist_signal_verdict(
+            self.db,
+            verdict,
+            storage_key="piluitus:verdicts:history",
+            max_size=MAX_CACHE_SIZE,
+            logger=logger,
+        )
+        if not persisted:
+            logger.warning("Не удалось сохранить RiskManager-вердикт %s", ticker)
         try:
             payload = {"type": "MARKET_UPDATE", **verdict, "balance": dict(_dashboard_balance_snapshot)}
             await manager.broadcast(json.dumps(payload, ensure_ascii=False))
@@ -2844,33 +2847,21 @@ class MarketWorker:
                         last_signal_verdicts_cache, verdict_data, max_size=MAX_CACHE_SIZE
                     )
 
-                    redis_inst = getattr(self.db, "redis", None) or getattr(self.db, "_redis", None)
-                    if redis_inst is None:
+                    persisted = await persist_signal_verdict(
+                        self.db,
+                        verdict_data,
+                        storage_key="piluitus:verdicts:history",
+                        max_size=MAX_CACHE_SIZE,
+                        logger=logger,
+                    )
+                    if not persisted:
                         logger.error(
-                            "[LLM VERDICT PERSIST ERROR] verdict_id=%s candidate_id=%s ticker=%s: "
-                            "Redis/Memurai client unavailable; verdict remains only in memory.",
+                            "[SIGNAL VERDICT PERSIST ERROR] verdict_id=%s candidate_id=%s ticker=%s; "
+                            "verdict remains only in memory.",
                             verdict_id,
                             str(event_payload.get("shadow_candidate_id") or "NONE"),
                             ticker,
                         )
-                    else:
-                        try:
-                            await redis_inst.lpush(
-                                "piluitus:verdicts:history",
-                                json.dumps(verdict_data, ensure_ascii=False),
-                            )
-                            await redis_inst.ltrim(
-                                "piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1
-                            )
-                        except Exception as redis_err:
-                            logger.error(
-                                "[LLM VERDICT PERSIST ERROR] verdict_id=%s candidate_id=%s ticker=%s error=%s",
-                                verdict_id,
-                                str(event_payload.get("shadow_candidate_id") or "NONE"),
-                                ticker,
-                                redis_err,
-                                exc_info=True,
-                            )
 
                     current_balance = dict(_dashboard_balance_snapshot)
                     payload_for_ws = {
