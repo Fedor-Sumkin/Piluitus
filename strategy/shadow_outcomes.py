@@ -1563,7 +1563,7 @@ class ShadowForwardTracker:
         # for every row, but exclude unlinked, legacy and malformed rows from
         # decision/score/execution cross-sections.
         signal_segment_prefixes = (
-            "signal_linked=", "signal_engine=", "signal_candidate_decision=",
+            "signal_linked=", "signal_attribution_state=", "signal_engine=", "signal_candidate_decision=",
             "signal_decision=", "signal_status=", "signal_verdict_status=",
             "signal_candidate_vs_final=", "horizon_signal_candidate_decision=",
             "horizon_signal_candidate_vs_final=", "signal_reason_code=",
