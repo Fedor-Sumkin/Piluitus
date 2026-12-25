@@ -688,7 +688,8 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "ineligible labels=%d ok=%d ok_rate=%.1f%% late=%.1f%% no_fresh_bbo=%.1f%% "
         "positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
         "MFE=%+.5f%%@%.1fs MAE=%+.5f%%@%.1fs BBO_obs=%.1f span=%.1fs; "
-        "pending=%d pending_tickers=%d",
+        "pending=%d pending_tickers=%d; segment_groups=%d/%d (%.1f%%) "
+        "segment_overflow_labels=%d omitted_segment_updates=%d",
         str(cost_model.get("status", "UNKNOWN")),
         float(cost_model.get("commission_pct_per_side", 0.0)),
         float(cost_model.get("slippage_bps", 0.0)),
@@ -708,6 +709,11 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         ineligible["average_valid_bbo_observations"], ineligible["average_bbo_observation_span_sec"],
         shadow.get("operational", {}).get("pending_candidates", 0),
         shadow.get("operational", {}).get("pending_tickers", 0),
+        shadow.get("segment_capacity", {}).get("groups_retained", 0),
+        shadow.get("segment_capacity", {}).get("groups_limit", 0),
+        shadow.get("segment_capacity", {}).get("capacity_utilization_pct", 0.0),
+        shadow.get("segment_capacity", {}).get("labels_with_omitted_segments", 0),
+        shadow.get("segment_capacity", {}).get("omitted_segment_key_updates", 0),
     )
     segments = shadow.get("segments", {})
     for side in ("BUY", "SELL"):
