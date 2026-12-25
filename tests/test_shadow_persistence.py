@@ -163,6 +163,20 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tracker.pending, 3)
         self.assertEqual(tracker.restored, [label("previous")])
 
+
+    async def test_strict_restore_propagates_storage_failure(self):
+        archive, storage, tracker = self.make_archive()
+        archive.labels.append(label("stale"))
+        storage.get_list.side_effect = OSError("journal unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "Shadow archive restore failed"):
+            await archive.restore(
+                mode="PAPER", active_session="paper-strict", strict=True,
+            )
+
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["stale"])
+        self.assertEqual(tracker.pending, 3)
+
     async def test_restore_replay_failure_does_not_publish_staged_state(self):
         class FailingTracker(FakeTracker):
             def restore_completed_labels(self, rows, *, newest_first=False):
