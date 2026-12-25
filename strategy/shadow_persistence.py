@@ -106,8 +106,11 @@ class ShadowOutcomeArchive:
             )
             return len(session_labels)
 
-    async def update_execution_result(self, candidate_id: str, *, expected_verdict_id: str, execution_status: str) -> bool:
-        """Persist a late execution status for already completed Shadow labels."""
+    async def update_execution_result(
+        self, candidate_id: str, *, expected_verdict_id: str,
+        execution_status: str, expected_ticker: str | None = None,
+    ) -> bool:
+        """Persist a late execution status for completed labels with exact identity checks."""
         candidate = str(candidate_id or "").strip()
         verdict = str(expected_verdict_id or "").strip()
         proposed = normalize_execution_status(execution_status)
@@ -116,6 +119,14 @@ class ShadowOutcomeArchive:
         async with self._lock:
             matching = [row for row in self.labels if row.get("candidate_id") == candidate and row.get("signal_verdict_id") == verdict]
             if not matching:
+                return False
+            if expected_ticker is not None and (
+                not isinstance(expected_ticker, str) or not expected_ticker.strip()
+                or any(
+                    str(row.get("ticker") or "").strip().upper() != expected_ticker.strip().upper()
+                    for row in matching
+                )
+            ):
                 return False
             current_statuses = [normalize_execution_status(row.get("signal_execution_status", "NOT_REQUESTED")) for row in matching]
             if any(current is None or not is_execution_status_transition_allowed(current, proposed) for current in current_statuses):
