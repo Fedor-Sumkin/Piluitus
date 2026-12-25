@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 
 import strategy.candidate_pipeline as candidate_pipeline
-import strategy.signal_runtime as signal_runtime
 from strategy.screener_funnel import HFTMemoryScreener
 from strategy.shadow_outcomes import ShadowForwardTracker
 from strategy.shadow_persistence import ShadowOutcomeArchive
