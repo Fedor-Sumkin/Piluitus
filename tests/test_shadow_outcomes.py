@@ -1158,6 +1158,30 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             tracker._pending["SBER"][0]["signal_execution_status"], "OPENED",
         )
 
+    def test_execution_result_rejects_mismatched_signal_verdict_identity(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="expected-verdict", engine_version="v1",
+            decision="BUY", signal_status="SHADOW_PASS", signal_score=91.0,
+            execution_status="PENDING",
+        ))
+        self.assertFalse(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+            expected_verdict_id="different-verdict",
+        ))
+        self.assertEqual(
+            tracker._pending["SBER"][0]["signal_execution_status"], "PENDING",
+        )
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+            expected_verdict_id="expected-verdict",
+        ))
+
     def test_execution_result_duplicate_is_idempotent(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):

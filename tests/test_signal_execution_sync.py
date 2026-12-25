@@ -8,8 +8,8 @@ class FakeShadowTracker:
         self.result = result
         self.calls = []
 
-    def update_execution_result(self, candidate_id, *, execution_status):
-        self.calls.append((candidate_id, execution_status))
+    def update_execution_result(self, candidate_id, *, execution_status, expected_verdict_id=None):
+        self.calls.append((candidate_id, execution_status, expected_verdict_id))
         return self.result
 
 
@@ -55,7 +55,7 @@ async def test_execution_update_synchronizes_candidate_history_and_archive():
         "persisted": True,
         "consistent": True,
     }
-    assert tracker.calls == [("c-1", "OPENED")]
+    assert tracker.calls == [("c-1", "OPENED", "v-1")]
     assert history[0]["execution_status"] == "OPENED"
     assert archive.calls == [("v-1", update())]
 

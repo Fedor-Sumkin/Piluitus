@@ -66,7 +66,9 @@ async def synchronize_signal_execution_update(
         try:
             result["shadow_updated"] = bool(
                 shadow_tracker.update_execution_result(
-                    identifier, execution_status=status,
+                    identifier,
+                    execution_status=status,
+                    expected_verdict_id=verdict_id,
                 )
             )
         except Exception:

@@ -802,10 +802,15 @@ class ShadowForwardTracker:
         candidate_id: str,
         *,
         execution_status: str,
+        expected_verdict_id: str | None = None,
     ) -> bool:
-        """Update the linked candidate with the final asynchronous execution result."""
+        """Update a linked candidate only when its optional verdict identity matches."""
         identifier = str(candidate_id or "").strip()
         if not identifier:
+            return False
+        if expected_verdict_id is not None and (
+            not isinstance(expected_verdict_id, str) or not expected_verdict_id.strip()
+        ):
             return False
         if not isinstance(execution_status, str):
             return False
@@ -822,6 +827,11 @@ class ShadowForwardTracker:
                     else None
                 )
                 if field is None:
+                    return False
+                if (
+                    expected_verdict_id is not None
+                    and row.get("signal_verdict_id") != expected_verdict_id
+                ):
                     return False
                 current = str(row.get(field) or "NOT_REQUESTED").strip().upper()
                 if not is_execution_status_transition_allowed(current, status):
