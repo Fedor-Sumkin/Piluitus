@@ -141,13 +141,13 @@ def reconcile_broker_executions(
             by_order[_text(row, "order_id")].append(row)
 
     trade_rows = list(trades)
-    order_owners: dict[str, set[int]] = defaultdict(set)
+    order_owners: dict[str, set[tuple[int, str]]] = defaultdict(set)
     for trade_index, trade in enumerate(trade_rows):
         if not isinstance(trade, Mapping):
             continue
         for leg in ("entry", "exit"):
             for broker_order_id in _order_ids(trade, leg):
-                order_owners[broker_order_id].add(trade_index)
+                order_owners[broker_order_id].add((trade_index, leg))
     reused_order_ids = {
         order_id for order_id, owners in order_owners.items() if len(owners) > 1
     }
@@ -161,7 +161,7 @@ def reconcile_broker_executions(
         exit_ids = _order_ids(trade, "exit")
         reasons: list[str] = []
         if (entry_ids | exit_ids) & reused_order_ids:
-            reasons.append("BROKER_ORDER_ID_REUSED_ACROSS_TRADES")
+            reasons.append("BROKER_ORDER_ID_REUSED")
         if not entry_ids:
             reasons.append("ENTRY_BROKER_ORDER_ID_MISSING")
         if not exit_ids:

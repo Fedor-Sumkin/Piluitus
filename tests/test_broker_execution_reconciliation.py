@@ -115,7 +115,7 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["status"], "REVIEW_REQUIRED")
         self.assertEqual(result["reused_broker_order_ids"], ["BR-ENTRY-1"])
         for row in result["trades"]:
-            self.assertIn("BROKER_ORDER_ID_REUSED_ACROSS_TRADES", row["reasons"])
+            self.assertIn("BROKER_ORDER_ID_REUSED", row["reasons"])
 
 
 if __name__ == "__main__":
