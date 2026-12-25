@@ -256,3 +256,39 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_restore_keeps_oldest_first_mirror_and_next_persist_evicts_oldest(self):
+        archive, storage, _ = self.make_archive(capacity=3)
+        storage.get_list.return_value = [label("newest"), label("middle"), label("oldest")]
+
+        restored = await archive.restore(mode="PAPER", active_session="paper-15")
+        self.assertEqual(restored["restored"], 3)
+        self.assertEqual(
+            [row["candidate_id"] for row in archive.labels],
+            ["oldest", "middle", "newest"],
+        )
+
+        await archive.persist(
+            [label("next")], session_id="paper-15", source="tick",
+        )
+        self.assertEqual(
+            [row["candidate_id"] for row in archive.labels],
+            ["middle", "newest", "next"],
+        )
+
+    async def test_persist_deduplicates_against_restored_archive_identity(self):
+        archive, storage, _ = self.make_archive(capacity=2)
+        archive.labels[:] = [label("existing")]
+        duplicate = {**label("existing"), "net_executable_return_pct": 999.0}
+
+        saved = await archive.persist(
+            [duplicate], session_id="paper-16", source="retry",
+        )
+
+        self.assertEqual(saved, 0)
+        storage.push_many_to_list.assert_not_awaited()
+        self.assertEqual(
+            [row["candidate_id"] for row in archive.labels],
+            ["existing"],
+        )
