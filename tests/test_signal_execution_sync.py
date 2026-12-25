@@ -302,7 +302,7 @@ async def test_reconciliation_rejects_duplicate_candidate_identity_before_any_mu
         def __init__(self):
             self.calls = []
         async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status, expected_ticker=None):
-            self.calls.append((candidate_id, expected_verdict_id, execution_status))
+            self.calls.append((candidate_id, expected_verdict_id, execution_status, expected_ticker))
             return True
 
     archive = ShadowArchive()
