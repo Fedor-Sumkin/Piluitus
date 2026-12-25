@@ -8,8 +8,8 @@ class Tracker:
         self.result = result
         self.calls = []
 
-    def update_execution_result(self, candidate_id, *, execution_status, expected_verdict_id):
-        self.calls.append((candidate_id, execution_status, expected_verdict_id))
+    def update_execution_result(self, candidate_id, *, execution_status, expected_verdict_id, expected_ticker=None):
+        self.calls.append((candidate_id, execution_status, expected_verdict_id, expected_ticker))
         return self.result
 
 
@@ -18,8 +18,8 @@ class Archive:
         self.result = result
         self.calls = []
 
-    async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status):
-        self.calls.append((candidate_id, expected_verdict_id, execution_status))
+    async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status, expected_ticker=None):
+        self.calls.append((candidate_id, expected_verdict_id, execution_status, expected_ticker))
         return self.result
 
 
@@ -42,8 +42,8 @@ async def test_reconcile_completed_candidate_through_durable_shadow_archive():
     )
 
     assert result == {"scanned": 1, "reconciled": 1, "missing": 0, "invalid": 0}
-    assert tracker.calls == [("candidate-1", "OPENED", "verdict-1")]
-    assert archive.calls == [("candidate-1", "verdict-1", "OPENED")]
+    assert tracker.calls == [("candidate-1", "OPENED", "verdict-1", None)]
+    assert archive.calls == [("candidate-1", "verdict-1", "OPENED", None)]
 
 
 @pytest.mark.asyncio
@@ -58,8 +58,8 @@ async def test_reconcile_pending_candidate_updates_tracker_and_archive():
     )
 
     assert result == {"scanned": 1, "reconciled": 1, "missing": 0, "invalid": 0}
-    assert tracker.calls == [("candidate-1", "PENDING", "verdict-1")]
-    assert archive.calls == [("candidate-1", "verdict-1", "PENDING")]
+    assert tracker.calls == [("candidate-1", "PENDING", "verdict-1", None)]
+    assert archive.calls == [("candidate-1", "verdict-1", "PENDING", None)]
 
 
 @pytest.mark.asyncio
