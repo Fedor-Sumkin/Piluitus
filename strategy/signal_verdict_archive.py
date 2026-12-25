@@ -1,10 +1,15 @@
 """Unified persistence boundary for deterministic Signal Verdict history and execution updates."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.execution_status import (
+    is_execution_status_transition_allowed,
+    normalize_execution_status,
+)
 from strategy.signal_verdict_history import (
     restore_signal_verdict_execution_updates,
     restore_signal_verdict_history,
@@ -38,6 +43,7 @@ class SignalVerdictArchive:
         self.execution_key_prefix = execution_key_prefix
         self.execution_ttl = execution_ttl
         self.logger = logger or logging.getLogger(__name__)
+        self._execution_lock = asyncio.Lock()
 
     async def persist_verdict(self, verdict: Mapping[str, Any]) -> bool:
         """Atomically append one identified verdict to the bounded history."""
@@ -65,7 +71,7 @@ class SignalVerdictArchive:
     async def persist_execution_update(
         self, verdict_id: str, update: Mapping[str, Any]
     ) -> bool:
-        """Persist execution metadata under the immutable verdict identity."""
+        """Persist only monotonic execution transitions for an immutable verdict identity."""
         if (
             not isinstance(verdict_id, str)
             or not verdict_id.strip()
@@ -74,22 +80,57 @@ class SignalVerdictArchive:
         ):
             self.logger.error("[SIGNAL VERDICT EXECUTION PERSIST REJECTED] invalid identity")
             return False
-        writer = getattr(self.storage, "set_json", None)
-        if not callable(writer):
-            self.logger.error("[SIGNAL VERDICT EXECUTION PERSIST ERROR] JSON writer unavailable")
-            return False
-        try:
-            await writer(
-                f"{self.execution_key_prefix}{verdict_id}",
-                dict(update),
-                ttl=self.execution_ttl,
-            )
-        except Exception as exc:
+        proposed_status = normalize_execution_status(update.get("execution_status"))
+        if proposed_status is None:
             self.logger.error(
-                "[SIGNAL VERDICT EXECUTION PERSIST ERROR] verdict_id=%s error=%s",
-                verdict_id, exc, exc_info=True,
+                "[SIGNAL VERDICT EXECUTION PERSIST REJECTED] invalid status verdict_id=%s",
+                verdict_id,
             )
             return False
+        writer = getattr(self.storage, "set_json", None)
+        reader = getattr(self.storage, "get_json", None)
+        if not callable(writer) or not callable(reader):
+            self.logger.error(
+                "[SIGNAL VERDICT EXECUTION PERSIST ERROR] JSON reader/writer unavailable"
+            )
+            return False
+        async with self._execution_lock:
+            try:
+                existing = await reader(f"{self.execution_key_prefix}{verdict_id}")
+                if existing is not None:
+                    if (
+                        not isinstance(existing, Mapping)
+                        or existing.get("verdict_id") != verdict_id
+                    ):
+                        self.logger.error(
+                            "[SIGNAL VERDICT EXECUTION PERSIST REJECTED] stored identity conflict verdict_id=%s",
+                            verdict_id,
+                        )
+                        return False
+                    current_status = normalize_execution_status(
+                        existing.get("execution_status", "NOT_REQUESTED")
+                    )
+                    if current_status is None or not is_execution_status_transition_allowed(
+                        current_status, proposed_status,
+                    ):
+                        self.logger.warning(
+                            "[SIGNAL VERDICT EXECUTION STALE] verdict_id=%s current=%s proposed=%s",
+                            verdict_id, existing.get("execution_status"), proposed_status,
+                        )
+                        return False
+                    if current_status == proposed_status:
+                        return True
+                await writer(
+                    f"{self.execution_key_prefix}{verdict_id}",
+                    {**dict(update), "execution_status": proposed_status},
+                    ttl=self.execution_ttl,
+                )
+            except Exception as exc:
+                self.logger.error(
+                    "[SIGNAL VERDICT EXECUTION PERSIST ERROR] verdict_id=%s error=%s",
+                    verdict_id, exc, exc_info=True,
+                )
+                return False
         return True
 
     async def restore(self, target_history: list[dict[str, Any]]) -> dict[str, int]:

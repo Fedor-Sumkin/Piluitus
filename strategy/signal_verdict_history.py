@@ -5,6 +5,11 @@ from collections.abc import Iterable, MutableSequence, Mapping
 from copy import deepcopy
 from typing import Any
 
+from strategy.execution_status import (
+    is_execution_status_transition_allowed,
+    normalize_execution_status,
+)
+
 
 _EXECUTION_UPDATE_FIELDS = frozenset({
     "execution_status",
@@ -51,6 +56,11 @@ def update_signal_verdict_execution(
     }
     if not detached_update:
         return False
+    if "execution_status" in detached_update:
+        proposed_status = normalize_execution_status(detached_update["execution_status"])
+        if proposed_status is None:
+            return False
+        detached_update["execution_status"] = proposed_status
     for cached in history:
         if not isinstance(cached, dict) or cached.get("verdict_id") != verdict_id:
             continue
@@ -62,6 +72,12 @@ def update_signal_verdict_execution(
             and update_ticker.strip().upper() != cached_ticker.strip().upper()
         ):
             return False
+        if "execution_status" in detached_update:
+            current_status = cached.get("execution_status", "NOT_REQUESTED")
+            if not is_execution_status_transition_allowed(
+                current_status, detached_update["execution_status"],
+            ):
+                return False
         cached.update(detached_update)
         return True
     return False

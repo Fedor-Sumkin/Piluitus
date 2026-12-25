@@ -109,3 +109,43 @@ async def test_archive_persistence_failures_are_reported_without_false_success()
 def test_archive_rejects_invalid_capacity(max_size):
     with pytest.raises(ValueError):
         build_archive(MemoryStorage(), max_size=max_size)
+
+
+@pytest.mark.asyncio
+async def test_archive_rejects_stale_execution_status_without_overwriting_terminal_state():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    assert await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "OPENED", "order_id": "paper-1"}
+    )
+    assert not await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "PENDING", "order_id": "paper-2"}
+    )
+    assert storage.values["execution:v-1"]["execution_status"] == "OPENED"
+    assert storage.values["execution:v-1"]["order_id"] == "paper-1"
+
+
+@pytest.mark.asyncio
+async def test_archive_allows_acceptance_to_be_confirmed_as_opened():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    assert await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "ACCEPTED"}
+    )
+    assert await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "OPENED"}
+    )
+    assert storage.values["execution:v-1"]["execution_status"] == "OPENED"
+
+
+@pytest.mark.asyncio
+async def test_archive_rejects_corrupt_existing_execution_state_fail_closed():
+    storage = MemoryStorage()
+    storage.values["execution:v-1"] = {
+        "verdict_id": "v-1", "execution_status": "UNKNOWN"
+    }
+    archive = build_archive(storage)
+    assert not await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "OPENED"}
+    )
+    assert storage.values["execution:v-1"]["execution_status"] == "UNKNOWN"

@@ -19,6 +19,7 @@ from typing import Any
 from config import Settings
 from strategy.market_context import classify_market_regime, estimate_entry_economics
 from strategy.shadow_label_quality import finite_number, positive_integer
+from strategy.execution_status import is_execution_status_transition_allowed
 from uuid import uuid4
 
 logger = logging.getLogger("Piluitus.StrategyShadow")
@@ -809,15 +810,6 @@ class ShadowForwardTracker:
         if not isinstance(execution_status, str):
             return False
         status = execution_status.strip().upper()
-        allowed_transitions = {
-            "NOT_REQUESTED": {"PENDING", "OPENED", "ACCEPTED", "BLOCKED", "FAILED"},
-            "PENDING": {"OPENED", "ACCEPTED", "BLOCKED", "FAILED"},
-            # Broker acceptance is not a fill; it may later be confirmed or rejected.
-            "ACCEPTED": {"OPENED", "FAILED"},
-            "OPENED": set(),
-            "BLOCKED": set(),
-            "FAILED": set(),
-        }
         if status not in {"PENDING", "OPENED", "ACCEPTED", "BLOCKED", "FAILED"}:
             return False
         for rows in self._pending.values():
@@ -832,9 +824,7 @@ class ShadowForwardTracker:
                 if field is None:
                     return False
                 current = str(row.get(field) or "NOT_REQUESTED").strip().upper()
-                if status == current:
-                    return True
-                if status not in allowed_transitions.get(current, set()):
+                if not is_execution_status_transition_allowed(current, status):
                     return False
                 row[field] = status
                 return True

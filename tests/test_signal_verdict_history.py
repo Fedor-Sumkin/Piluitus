@@ -158,8 +158,8 @@ def test_restore_execution_updates_materializes_one_shot_history_iterators():
             "v-2": {"verdict_id": "v-2", "execution_status": "CLOSED"},
         },
     )
-    assert restored == 2
-    assert [row["execution_status"] for row in history] == ["OPENED", "CLOSED"]
+    assert restored == 1
+    assert [row["execution_status"] for row in history] == ["OPENED", "PENDING"]
 
 
 def test_restore_ignores_malformed_execution_update_payloads():
@@ -168,3 +168,20 @@ def test_restore_ignores_malformed_execution_update_payloads():
         history, {"v-1": None, "v-2": {"execution_status": "OPENED"}}
     ) == 0
     assert history[0]["execution_status"] == "PENDING"
+
+
+def test_execution_status_updates_are_monotonic_and_idempotent():
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "OPENED"}]
+    stale = {"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}
+    assert not update_signal_verdict_execution(history, "v-1", stale)
+    assert history[0]["execution_status"] == "OPENED"
+    duplicate = {"verdict_id": "v-1", "ticker": "SBER", "execution_status": "OPENED"}
+    assert update_signal_verdict_execution(history, "v-1", duplicate)
+    assert history[0]["execution_status"] == "OPENED"
+
+
+def test_execution_status_update_rejects_terminal_conflicts():
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "FAILED"}]
+    update = {"verdict_id": "v-1", "ticker": "SBER", "execution_status": "OPENED"}
+    assert not update_signal_verdict_execution(history, "v-1", update)
+    assert history[0]["execution_status"] == "FAILED"
