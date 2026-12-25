@@ -173,10 +173,16 @@ async def test_refresh_fault_becomes_persisted_blocked_verdict_and_survives_rest
             "shadow_eligible": False,
             "result": "OK",
             "signal_linked": True,
+            "signal_attribution_state": "LINKED",
             "signal_verdict_id": verdict["verdict_id"],
+            "signal_engine_version": "stock-signal-v1",
+            "signal_candidate_decision": "BUY",
             "signal_execution_status": "NOT_REQUESTED",
             "signal_decision": "HOLD",
             "signal_status": "BLOCKED",
+            "signal_verdict_status": "BLOCKED",
+            "signal_score": 91.0,
+            "signal_reason_code": "SIGNAL_EVIDENCE_REFRESH_FAILED",
             "signal_block_reasons": ["SIGNAL_EVIDENCE_REFRESH_FAILED"],
         }],
         session_id="paper-session-fault-1",
@@ -219,3 +225,13 @@ async def test_refresh_fault_becomes_persisted_blocked_verdict_and_survives_rest
     assert restored_label["signal_block_reasons"] == [
         "SIGNAL_EVIDENCE_REFRESH_FAILED"
     ]
+
+    # Fail-closed outcomes must remain visible as blocked/ineligible research
+    # samples after restart, never as successful directional Signal outcomes.
+    scorecard = restored_tracker.statistics_snapshot()
+    assert scorecard["ineligible"]["labels"] == 1
+    assert scorecard["signal_attribution"]["states"]["LINKED"] == 1
+    assert scorecard["signal_attribution"]["linked_execution_statuses"]["NOT_REQUESTED"] == 1
+    assert scorecard["segments"]["signal_decision=HOLD"]["labels"] == 1
+    assert scorecard["segments"]["signal_status=BLOCKED"]["labels"] == 1
+    assert scorecard["segments"]["signal_reason_code=SIGNAL_EVIDENCE_REFRESH_FAILED"]["labels"] == 1
