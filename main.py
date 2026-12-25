@@ -2283,7 +2283,7 @@ class MarketWorker:
             try:
                 queue_wait_sec = 0.0
                 candidate_created_at = None
-                                                priority, _sequence_id, _timestamp_id, event_type, event_payload = await anomaly_queue.get()
+                priority, _sequence_id, _timestamp_id, event_type, event_payload = await anomaly_queue.get()
                 queue_item_acquired = True
                 if event_type == "MARKET_TICK" and isinstance(event_payload, dict):
                     pending_ticker = str(event_payload.get("ticker", "")).strip().upper()
