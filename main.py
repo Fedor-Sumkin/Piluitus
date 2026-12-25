@@ -105,7 +105,7 @@ from strategy.paper_performance import (
     paper_performance_tracker,
 )
 from monitoring.trading_status import build_trading_status_snapshot
-from ai.dashboard_verdicts import (
+from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
     finite_float,
     nonnegative_int,
@@ -117,7 +117,7 @@ from strategy.decision_diagnostics import (
 )
 from strategy.signal_diagnostics import classify_guard_reason
 from interface import tg_bot
-from ai.news_parser import MarketNewsParser
+from market.news_parser import MarketNewsParser
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION

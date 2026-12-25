@@ -1,4 +1,5 @@
-"""Compatibility alias for ai.news_parser; preserves one shared module instance."""
+"""Compatibility alias for market.news_parser."""
 import sys
-from ai.news_parser import *  # noqa: F401,F403
-sys.modules[__name__] = sys.modules["ai.news_parser"]
+from market import news_parser as _canonical_module
+
+sys.modules[__name__] = _canonical_module

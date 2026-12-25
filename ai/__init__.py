@@ -1,1 +1,1 @@
-"""Compatibility namespace for deterministic dashboard and news adapters only."""
+"""Legacy compatibility namespace; active runtime code lives in domain packages."""

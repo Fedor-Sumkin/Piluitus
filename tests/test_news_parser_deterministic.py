@@ -1,5 +1,5 @@
 import unittest
-from ai.news_parser import MarketNewsParser
+from market.news_parser import MarketNewsParser
 
 
 class DeterministicNewsFilterTests(unittest.TestCase):

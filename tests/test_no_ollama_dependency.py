@@ -23,6 +23,9 @@ class NoOllamaDependencyTests(unittest.TestCase):
         config_source = (ROOT / "config.py").read_text(encoding="utf-8")
         self.assertIn("from strategy.signal_runtime import build_signal_runtime_result", main_source)
         self.assertIn("from strategy.signal_engine import evaluate_stock_signal", main_source)
+        self.assertIn("from monitoring.dashboard_verdicts import", main_source)
+        self.assertIn("from market.news_parser import MarketNewsParser", main_source)
+        self.assertNotIn("from ai.", main_source)
         self.assertNotIn("AIEngine", main_source)
         self.assertNotIn("VLLM", main_source.upper())
         self.assertNotIn("VLLM", config_source.upper())
@@ -140,6 +143,47 @@ class NoOllamaDependencyTests(unittest.TestCase):
             0,
             msg=f"Runtime import failed without model server:\\n{result.stdout}\\n{result.stderr}",
         )
+
+    def test_runtime_uses_domain_modules_and_legacy_ai_paths_are_aliases(self):
+        script = textwrap.dedent(
+            """
+            import importlib
+
+            canonical_news = importlib.import_module("market.news_parser")
+            legacy_news = importlib.import_module("ai.news_parser")
+            root_news = importlib.import_module("news_parser")
+            assert canonical_news is legacy_news is root_news
+
+            canonical_dashboard = importlib.import_module("monitoring.dashboard_verdicts")
+            legacy_dashboard = importlib.import_module("ai.dashboard_verdicts")
+            root_dashboard = importlib.import_module("dashboard_verdicts")
+            assert canonical_dashboard is legacy_dashboard is root_dashboard
+
+            import main
+            assert main.MarketNewsParser is canonical_news.MarketNewsParser
+            assert main.build_verdict_explanation is canonical_dashboard.build_verdict_explanation
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            msg=f"Runtime namespace compatibility failed:\\n{result.stdout}\\n{result.stderr}",
+        )
+
+    def test_dashboard_explanations_use_signal_engine_terminology(self):
+        from monitoring.dashboard_verdicts import build_verdict_explanation
+
+        tactic, critic = build_verdict_explanation("HOLD", "BUY", {})
+        self.assertIn("Signal Engine", tactic)
+        self.assertNotIn("ИИ", tactic)
+        self.assertNotIn("Модель", critic)
 
 
 if __name__ == "__main__":

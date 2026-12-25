@@ -1,4 +1,5 @@
-"""Compatibility alias for ai.dashboard_verdicts; preserves one shared module instance."""
+"""Compatibility alias for monitoring.dashboard_verdicts."""
 import sys
-from ai.dashboard_verdicts import *  # noqa: F401,F403
-sys.modules[__name__] = sys.modules["ai.dashboard_verdicts"]
+from monitoring import dashboard_verdicts as _canonical_module
+
+sys.modules[__name__] = _canonical_module
