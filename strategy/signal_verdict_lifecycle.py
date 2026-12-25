@@ -20,17 +20,23 @@ def link_signal_verdict_to_shadow(
         verdict["shadow_linked"] = False
         return False
 
-    linked = bool(shadow_tracker.attach_signal_verdict(
-        identifier,
-        verdict_id=verdict.get("verdict_id"),
-        engine_version=str(verdict.get("signal_engine_version") or "stock-signal-v1"),
-        decision=str(verdict.get("signal_decision") or verdict.get("decision") or "HOLD"),
-        signal_status=str(verdict.get("signal_status") or "SHADOW_BLOCKED"),
-        signal_score=verdict.get("signal_score"),
-        block_reasons=verdict.get("signal_block_reasons", []),
-        reason_code=str(verdict.get("signal_reason_code") or "NOT_PROVIDED"),
-        execution_status=str(verdict.get("execution_status") or "NOT_REQUESTED"),
-    ))
+    try:
+        linked = bool(shadow_tracker.attach_signal_verdict(
+            identifier,
+            verdict_id=verdict.get("verdict_id"),
+            engine_version=str(verdict.get("signal_engine_version") or "stock-signal-v1"),
+            decision=str(verdict.get("signal_decision") or verdict.get("decision") or "HOLD"),
+            signal_status=str(verdict.get("signal_status") or "SHADOW_BLOCKED"),
+            signal_score=verdict.get("signal_score"),
+            block_reasons=verdict.get("signal_block_reasons", []),
+            reason_code=str(verdict.get("signal_reason_code") or "NOT_PROVIDED"),
+            execution_status=str(verdict.get("execution_status") or "NOT_REQUESTED"),
+        ))
+    except Exception as exc:
+        # Shadow attribution is diagnostic. A tracker fault must not discard the
+        # canonical verdict or abort the downstream durable-publication path.
+        verdict["shadow_link_error"] = type(exc).__name__
+        linked = False
     verdict["shadow_linked"] = linked
     return linked
 
@@ -49,5 +55,10 @@ async def persist_signal_verdict_lifecycle(
     """
     snapshot = deepcopy(dict(verdict))
     append_signal_verdict(history, snapshot, max_size=max_size)
-    persisted = bool(await archive.persist_verdict(snapshot))
+    try:
+        persisted = bool(await archive.persist_verdict(snapshot))
+    except Exception:
+        # Keep the established degraded mode: history remains available in
+        # memory and the caller receives an explicit non-durable result.
+        persisted = False
     return {"history_appended": bool(max_size > 0), "persisted": persisted}
