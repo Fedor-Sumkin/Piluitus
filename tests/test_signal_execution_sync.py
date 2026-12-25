@@ -105,7 +105,7 @@ async def test_missing_shadow_candidate_does_not_block_verdict_persistence():
 
 @pytest.mark.asyncio
 async def test_shadow_miss_is_reported_but_verdict_is_still_persisted():
-    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "shadow_candidate_id": "expired-candidate", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker(result=False)
     archive = FakeVerdictArchive()
 
@@ -134,7 +134,7 @@ async def test_completed_shadow_candidate_falls_back_to_durable_shadow_archive()
             self.calls.append((candidate_id, expected_verdict_id, execution_status))
             return True
 
-    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "completed-candidate", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker(result=False)
     archive = FakeVerdictArchive()
     shadow_archive = CompletedShadowArchive()
@@ -150,7 +150,7 @@ async def test_completed_shadow_candidate_falls_back_to_durable_shadow_archive()
 
 @pytest.mark.asyncio
 async def test_archive_failure_does_not_publish_unpersisted_execution_state():
-    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "shadow_candidate_id": "c-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
     archive = FakeVerdictArchive(result=False)
 
@@ -183,7 +183,7 @@ async def test_archive_exception_does_not_publish_unpersisted_execution_state():
             self.calls.append((verdict_id, dict(update_payload)))
             raise RuntimeError("storage unavailable")
 
-    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "shadow_candidate_id": "c-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
     archive = RaisingArchive()
 
