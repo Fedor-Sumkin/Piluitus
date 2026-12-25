@@ -64,6 +64,13 @@ async def synchronize_signal_execution_update(
             and update_ticker.strip().upper() != verdict_ticker.strip().upper()
         ):
             return result
+        expected_ticker = (
+            update_ticker.strip() if isinstance(update_ticker, str) and update_ticker.strip()
+            else verdict_ticker.strip() if isinstance(verdict_ticker, str) and verdict_ticker.strip()
+            else None
+        )
+    else:
+        expected_ticker = None
     result["identity_valid"] = True
 
     # Durable verdict state is authoritative. Never publish an uncommitted state.
@@ -86,6 +93,7 @@ async def synchronize_signal_execution_update(
                     identifier,
                     execution_status=status,
                     expected_verdict_id=verdict_id,
+                    expected_ticker=expected_ticker,
                 )
             )
         except Exception:
@@ -99,6 +107,7 @@ async def synchronize_signal_execution_update(
             try:
                 archive_updated = bool(await shadow_archive.update_execution_result(
                     identifier, expected_verdict_id=verdict_id, execution_status=status,
+                    expected_ticker=expected_ticker,
                 ))
             except Exception:
                 archive_updated = False
@@ -137,7 +146,7 @@ async def reconcile_signal_execution_updates(
     # Preflight the complete restored history before mutating either Shadow
     # surface. Duplicate candidate or verdict identities make attribution
     # ambiguous; reject every row in the conflicting identity group.
-    prepared: list[tuple[str, str, str]] = []
+    prepared: list[tuple[str, str, str, str | None]] = []
     candidate_counts: dict[str, int] = {}
     verdict_counts: dict[str, int] = {}
     for verdict in verdict_history:
@@ -172,9 +181,10 @@ async def reconcile_signal_execution_updates(
             continue
         candidate = candidate_id.strip()
         identifier = verdict_id.strip()
-        prepared.append((candidate, identifier, status))
+        expected_ticker = ticker.strip() if isinstance(ticker, str) and ticker.strip() else None
+        prepared.append((candidate, identifier, status, expected_ticker))
 
-    for candidate_id, verdict_id, status in prepared:
+    for candidate_id, verdict_id, status, expected_ticker in prepared:
         if candidate_counts[candidate_id] != 1 or verdict_counts[verdict_id] != 1:
             stats["invalid"] += 1
             continue
@@ -185,6 +195,7 @@ async def reconcile_signal_execution_updates(
                 candidate_id,
                 execution_status=status,
                 expected_verdict_id=verdict_id,
+                expected_ticker=expected_ticker,
             ))
         except Exception:
             tracker_updated = False
@@ -193,6 +204,7 @@ async def reconcile_signal_execution_updates(
                 candidate_id,
                 expected_verdict_id=verdict_id,
                 execution_status=status,
+                expected_ticker=expected_ticker,
             ))
         except Exception:
             archive_updated = False
