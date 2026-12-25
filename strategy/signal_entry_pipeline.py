@@ -28,6 +28,10 @@ def _validated_runtime(
     evaluation = runtime.get("evaluation")
     decision = runtime.get("decision")
     blocks = runtime.get("block_reasons")
+    evaluation_blocks = (
+        evaluation.get("signal_block_reasons")
+        if isinstance(evaluation, Mapping) else None
+    )
     score = runtime.get("score")
     try:
         score_is_finite = (
@@ -49,6 +53,8 @@ def _validated_runtime(
         and evaluation.get("execution_authorized") is False
         and runtime.get("reason_code") not in (None, "")
         and isinstance(blocks, (list, tuple))
+        and isinstance(evaluation_blocks, (list, tuple))
+        and list(evaluation_blocks) == list(blocks)
         and score_is_finite
     )
     if decision in {"BUY", "SELL"}:
