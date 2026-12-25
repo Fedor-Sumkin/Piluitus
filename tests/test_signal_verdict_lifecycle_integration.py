@@ -222,3 +222,18 @@ def test_blocked_signal_verdict_preserves_candidate_direction_and_final_hold():
     assert row["signal_verdict_status"] == "BLOCKED"
     assert row["signal_reason_code"] == "SPREAD_TOO_WIDE"
     assert row["signal_block_reasons"] == ["SPREAD_TOO_WIDE"]
+
+def test_verdict_cannot_be_linked_to_a_different_shadow_candidate():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    candidate_id = make_candidate(tracker)
+    verdict = make_verdict("different-candidate")
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id=candidate_id, shadow_tracker=tracker,
+    ) is False
+    assert verdict["shadow_linked"] is False
+    assert verdict["shadow_link_error"] == "CANDIDATE_IDENTITY_MISMATCH"
+    row = tracker._pending["SBER"][0]
+    assert row["signal_attribution_state"] != "LINKED"
+    assert row.get("signal_verdict_id") is None
+
