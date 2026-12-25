@@ -19,9 +19,12 @@ async def restore_signal_shadow_lifecycle(
     verdict execution updates are replayed. A failed verdict restore propagates
     and prevents reconciliation against a partial history snapshot.
     """
+    # A failed Shadow restore must abort startup reconciliation. The archive's
+    # default non-strict mode remains available to diagnostic/manual callers.
     shadow_restore = await shadow_archive.restore(
         mode=mode,
         active_session=active_session,
+        strict=True,
     )
     verdict_restore = await verdict_archive.restore(verdict_history)
     reconciliation = await reconcile_signal_execution_updates(
