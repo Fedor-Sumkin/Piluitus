@@ -292,3 +292,34 @@ async def test_archive_rejects_corrupt_existing_execution_state_fail_closed():
         "v-1", {"verdict_id": "v-1", "execution_status": "OPENED"}
     )
     assert storage.values["execution:v-1"]["execution_status"] == "UNKNOWN"
+
+@pytest.mark.asyncio
+async def test_archive_duplicate_verdict_retry_does_not_consume_history_capacity():
+    storage = MemoryStorage()
+    archive = build_archive(storage, max_size=2)
+    first = {"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "c-1", "decision": "BUY"}
+    second = {"verdict_id": "v-2", "ticker": "GAZP", "shadow_candidate_id": "c-2", "decision": "SELL"}
+    assert await archive.persist_verdict(first)
+    assert await archive.persist_verdict(second)
+
+    # A callback retry must not push v-1 to the head and evict v-2.
+    assert await archive.persist_verdict(dict(first))
+    assert [row["verdict_id"] for row in storage.rows] == ["v-2", "v-1"]
+
+
+@pytest.mark.asyncio
+async def test_archive_rejects_reused_verdict_id_with_conflicting_candidate_identity():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    original = {
+        "verdict_id": "v-1", "ticker": "SBER",
+        "shadow_candidate_id": "candidate-1", "decision": "BUY",
+    }
+    conflicting = {
+        "verdict_id": "v-1", "ticker": "GAZP",
+        "shadow_candidate_id": "candidate-2", "decision": "BUY",
+    }
+    assert await archive.persist_verdict(original)
+    assert not await archive.persist_verdict(conflicting)
+    assert storage.rows == [original]
+
