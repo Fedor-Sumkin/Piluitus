@@ -79,3 +79,30 @@ def test_shadow_label_quality_rates_are_zero_safe_for_empty_tracker():
     assert stats["eligible"]["late_rate_pct"] == 0.0
     assert stats["eligible"]["no_fresh_bbo_rate_pct"] == 0.0
     assert stats["operational"]["pending_candidates"] == 0
+
+
+
+def test_shadow_segments_signal_candidate_vs_final_decision_and_verdict_status():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    label = completed_label("candidate-signal-hold", "OK", net=-0.08)
+    label.update({
+        "signal_linked": True,
+        "signal_attribution_state": "LINKED",
+        "signal_verdict_id": "verdict-signal-hold",
+        "signal_engine_version": "stock-signal-v2",
+        "signal_candidate_decision": "BUY",
+        "signal_decision": "HOLD",
+        "signal_status": "BLOCKED",
+        "signal_verdict_status": "BLOCKED",
+        "signal_reason_code": "SPREAD_TOO_WIDE",
+        "signal_block_reasons": ["SPREAD_TOO_WIDE"],
+    })
+
+    assert tracker.restore_completed_labels([label]) == 1
+    segments = tracker.statistics_snapshot()["segments"]
+    assert segments["signal_candidate_decision=BUY"]["labels"] == 1
+    assert segments["signal_decision=HOLD"]["labels"] == 1
+    assert segments["signal_verdict_status=BLOCKED"]["labels"] == 1
+    assert segments["signal_candidate_vs_final=BUY|HOLD"]["average_net_return_pct"] == -0.08
+    assert segments["horizon_signal_candidate_vs_final=60s|BUY|HOLD"]["labels"] == 1
+    assert segments["signal_block=SPREAD_TOO_WIDE"]["labels"] == 1
