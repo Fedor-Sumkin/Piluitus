@@ -1497,6 +1497,19 @@ class ShadowForwardTracker:
         def summarize(values: Mapping[str, float | int]) -> dict[str, float | int | str | None]:
             row = dict(values)
             count = int(row["ok"])
+            total_labels = int(row.get("labels", 0))
+            ok_labels = int(row.get("ok", 0))
+            late_labels = int(row.get("late", 0))
+            no_fresh_labels = int(row.get("no_fresh_bbo", 0))
+            row["ok_rate_pct"] = (
+                round(ok_labels / total_labels * 100.0, 2) if total_labels else 0.0
+            )
+            row["late_rate_pct"] = (
+                round(late_labels / total_labels * 100.0, 2) if total_labels else 0.0
+            )
+            row["no_fresh_bbo_rate_pct"] = (
+                round(no_fresh_labels / total_labels * 100.0, 2) if total_labels else 0.0
+            )
             row["positive_rate_pct"] = (
                 round(int(row["positive"]) / count * 100.0, 2) if count else 0.0
             )
@@ -1543,6 +1556,18 @@ class ShadowForwardTracker:
             key.split("=", 1)[1]: summarize(values)
             for key, values in self._segment_stats.items()
             if key.startswith("horizon=")
+        }
+        pending_by_ticker = {
+            ticker: len(rows)
+            for ticker, rows in sorted(self._pending.items())
+            if rows
+        }
+        snapshot["operational"] = {
+            "pending_candidates": sum(pending_by_ticker.values()),
+            "pending_tickers": len(pending_by_ticker),
+            "pending_by_ticker": pending_by_ticker,
+            "completed_label_identities_retained": len(self._completed_label_keys),
+            "completed_label_identity_capacity": self.completed_label_capacity,
         }
         commission_pct, slippage_bps = _cost_settings()
         costs_configured = commission_pct > 0.0 and slippage_bps > 0.0
