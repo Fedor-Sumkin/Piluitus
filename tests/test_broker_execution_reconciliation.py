@@ -101,10 +101,6 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["unmatched_order_ids"], ["UNLINKED-ORDER"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_broker_order_id_reused_by_multiple_trades_requires_review(self):
         first = closed_trade()
         second = closed_trade(
@@ -120,3 +116,7 @@ if __name__ == "__main__":
         self.assertEqual(result["reused_broker_order_ids"], ["BR-ENTRY-1"])
         for row in result["trades"]:
             self.assertIn("BROKER_ORDER_ID_REUSED_ACROSS_TRADES", row["reasons"])
+
+
+if __name__ == "__main__":
+    unittest.main()
