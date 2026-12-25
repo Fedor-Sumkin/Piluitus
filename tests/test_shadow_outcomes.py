@@ -1221,5 +1221,30 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
 
 
+    def test_execution_update_rejects_mismatched_ticker(self) -> None:
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+            candidate_id = tracker.record_candidate(
+                "SBER", "BUY", quote_metrics(100.0, 100.1),
+                {"score": 91.0, "eligible": True},
+            )
+        self.assertTrue(tracker.attach_signal_verdict(
+            candidate_id, verdict_id="ticker-bound", engine_version="v1",
+            decision="BUY", signal_status="APPROVED", signal_score=91.0,
+            execution_status="PENDING",
+        ))
+        self.assertFalse(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+            expected_verdict_id="ticker-bound", expected_ticker="GAZP",
+        ))
+        self.assertEqual(
+            tracker._pending["SBER"][0]["signal_execution_status"], "PENDING",
+        )
+        self.assertTrue(tracker.update_execution_result(
+            candidate_id, execution_status="OPENED",
+            expected_verdict_id="ticker-bound", expected_ticker="SBER",
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
