@@ -74,6 +74,7 @@ from strategy.shadow_outcomes import (
     SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT,
     ShadowForwardTracker,
 )
+from strategy.shadow_persistence import ShadowOutcomeArchive
 from strategy.bbo_replay import (
     BBOReplayRecorder,
     BBO_REPLAY_STORAGE_KEY,
@@ -257,7 +258,13 @@ execution_engine.bbo_replay_session_id = paper_bbo_replay_recorder.session_id
 execution_engine.paper_exit_event_recorder = paper_bbo_replay_recorder.record_exit_trigger
 SHADOW_OUTCOMES_STORAGE_KEY = "piluitus:strategy:shadow:outcomes"
 SHADOW_OUTCOMES_STORAGE_LIMIT = SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT
-paper_shadow_labels: list[dict[str, Any]] = []
+shadow_outcome_archive = ShadowOutcomeArchive(
+    db_manager, scalping_shadow_tracker,
+    storage_key=SHADOW_OUTCOMES_STORAGE_KEY,
+    capacity=SHADOW_OUTCOMES_STORAGE_LIMIT,
+    logger=logger,
+)
+paper_shadow_labels = shadow_outcome_archive.labels
 
 
 async def _persist_shadow_outcomes(labels: list[dict[str, Any]], *, source: str) -> None:
