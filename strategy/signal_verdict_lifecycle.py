@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import MutableMapping, MutableSequence
+from copy import deepcopy
 from typing import Any
 
 from strategy.signal_verdict_history import append_signal_verdict
@@ -46,6 +47,7 @@ async def persist_signal_verdict_lifecycle(
     History remains available in memory if the durable archive reports failure,
     matching the runtime's existing degraded-mode behavior.
     """
-    append_signal_verdict(history, verdict, max_size=max_size)
-    persisted = bool(await archive.persist_verdict(verdict))
+    snapshot = deepcopy(dict(verdict))
+    append_signal_verdict(history, snapshot, max_size=max_size)
+    persisted = bool(await archive.persist_verdict(snapshot))
     return {"history_appended": bool(max_size > 0), "persisted": persisted}

@@ -127,3 +127,37 @@ def test_missing_candidate_is_explicitly_unlinked():
         verdict, candidate_id=None, shadow_tracker=object(),
     ) is False
     assert verdict["shadow_linked"] is False
+
+
+
+@pytest.mark.asyncio
+async def test_verdict_persistence_uses_detached_snapshot_for_history_and_archive():
+    class CapturingArchive:
+        def __init__(self):
+            self.saved = None
+
+        async def persist_verdict(self, verdict):
+            self.saved = dict(verdict)
+            return True
+
+    source = {
+        "verdict_id": "verdict-snapshot-1",
+        "ticker": "SBER",
+        "diagnostics": {"spread": 0.02},
+    }
+    history = []
+    archive = CapturingArchive()
+
+    result = await persist_signal_verdict_lifecycle(
+        source, history=history, max_size=10, archive=archive,
+    )
+
+    assert result == {"history_appended": True, "persisted": True}
+    assert history[0] is not source
+    assert history[0]["diagnostics"] is not source["diagnostics"]
+    assert archive.saved is not source
+    assert archive.saved["diagnostics"] is not source["diagnostics"]
+
+    source["diagnostics"]["spread"] = 9.0
+    assert history[0]["diagnostics"]["spread"] == 0.02
+    assert archive.saved["diagnostics"]["spread"] == 0.02

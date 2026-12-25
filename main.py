@@ -70,6 +70,7 @@ from strategy.signal_verdict_lifecycle import (
     link_signal_verdict_to_shadow,
     persist_signal_verdict_lifecycle,
 )
+from strategy.signal_verdict_contract import build_signal_verdict_contract
 from strategy.signal_verdict_archive import SignalVerdictArchive
 from strategy.signal_execution_sync import synchronize_signal_execution_update
 from strategy.signal_shadow_recovery import restore_signal_shadow_lifecycle
@@ -2756,6 +2757,7 @@ class MarketWorker:
                         legacy_prompt_fingerprint=ai_analysis.get("prompt_fingerprint"),
                     ),
                 }
+                verdict_data = build_signal_verdict_contract(verdict_data)
                 shadow_candidate_id = str(event_payload.get("shadow_candidate_id") or "")
                 linked = link_signal_verdict_to_shadow(
                     verdict_data,
