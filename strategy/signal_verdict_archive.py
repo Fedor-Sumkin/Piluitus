@@ -96,7 +96,8 @@ class SignalVerdictArchive:
             return False
         async with self._execution_lock:
             try:
-                existing = await reader(f"{self.execution_key_prefix}{verdict_id}")
+                key = f"{self.execution_key_prefix}{verdict_id}"
+                existing = await reader(key)
                 if existing is not None:
                     if (
                         not isinstance(existing, Mapping)
@@ -104,6 +105,18 @@ class SignalVerdictArchive:
                     ):
                         self.logger.error(
                             "[SIGNAL VERDICT EXECUTION PERSIST REJECTED] stored identity conflict verdict_id=%s",
+                            verdict_id,
+                        )
+                        return False
+                    existing_ticker = existing.get("ticker")
+                    update_ticker = update.get("ticker")
+                    if (
+                        isinstance(existing_ticker, str)
+                        and isinstance(update_ticker, str)
+                        and existing_ticker.strip().upper() != update_ticker.strip().upper()
+                    ):
+                        self.logger.error(
+                            "[SIGNAL VERDICT EXECUTION PERSIST REJECTED] ticker conflict verdict_id=%s",
                             verdict_id,
                         )
                         return False
@@ -118,13 +131,30 @@ class SignalVerdictArchive:
                             verdict_id, existing.get("execution_status"), proposed_status,
                         )
                         return False
-                    if current_status == proposed_status:
-                        return True
-                await writer(
-                    f"{self.execution_key_prefix}{verdict_id}",
-                    {**dict(update), "execution_status": proposed_status},
-                    ttl=self.execution_ttl,
-                )
+                    merged = dict(existing)
+                else:
+                    merged = {"verdict_id": verdict_id}
+
+                # Execution updates are partial snapshots. Preserve metadata
+                # already observed (e.g. order_id on ACCEPTED) when a later
+                # status update omits it, and allow same-status enrichment.
+                allowed_fields = {
+                    "ticker",
+                    "execution_status",
+                    "execution_message",
+                    "order_id",
+                    "executed_lots",
+                    "executed_shares",
+                    "actual_notional_rub",
+                    "execution_timestamp",
+                }
+                for field in allowed_fields:
+                    if field in update:
+                        merged[field] = update[field]
+                merged["execution_status"] = proposed_status
+                if merged == (dict(existing) if isinstance(existing, Mapping) else {"verdict_id": verdict_id}):
+                    return True
+                await writer(key, merged, ttl=self.execution_ttl)
             except Exception as exc:
                 self.logger.error(
                     "[SIGNAL VERDICT EXECUTION PERSIST ERROR] verdict_id=%s error=%s",

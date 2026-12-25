@@ -124,6 +124,81 @@ async def test_archive_restore_history_read_failure_preserves_published_snapshot
     }]
 
 
+@pytest.mark.asyncio
+async def test_archive_status_transition_preserves_previously_observed_execution_metadata():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    assert await archive.persist_execution_update(
+        "v-1",
+        {
+            "verdict_id": "v-1",
+            "ticker": "SBER",
+            "execution_status": "ACCEPTED",
+            "order_id": "paper-order-7",
+            "execution_message": "Broker accepted",
+        },
+    )
+    assert await archive.persist_execution_update(
+        "v-1",
+        {
+            "verdict_id": "v-1",
+            "ticker": "SBER",
+            "execution_status": "OPENED",
+            "executed_lots": 1,
+        },
+    )
+    saved = storage.values["execution:v-1"]
+    assert saved["execution_status"] == "OPENED"
+    assert saved["order_id"] == "paper-order-7"
+    assert saved["execution_message"] == "Broker accepted"
+    assert saved["executed_lots"] == 1
+
+
+@pytest.mark.asyncio
+async def test_archive_duplicate_status_can_enrich_metadata_without_replacing_snapshot():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    assert await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "ACCEPTED"}
+    )
+    assert await archive.persist_execution_update(
+        "v-1",
+        {
+            "verdict_id": "v-1",
+            "execution_status": "ACCEPTED",
+            "order_id": "paper-order-8",
+            "untrusted_field": "must-not-persist",
+        },
+    )
+    saved = storage.values["execution:v-1"]
+    assert saved["execution_status"] == "ACCEPTED"
+    assert saved["order_id"] == "paper-order-8"
+    assert "untrusted_field" not in saved
+
+
+@pytest.mark.asyncio
+async def test_archive_execution_update_rejects_ticker_conflict_without_mutation():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    original = {
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "execution_status": "ACCEPTED",
+        "order_id": "paper-order-9",
+    }
+    storage.values["execution:v-1"] = dict(original)
+    assert not await archive.persist_execution_update(
+        "v-1",
+        {
+            "verdict_id": "v-1",
+            "ticker": "GAZP",
+            "execution_status": "OPENED",
+            "order_id": "forged-order",
+        },
+    )
+    assert storage.values["execution:v-1"] == original
+
+
 @pytest.mark.parametrize("max_size", [True, 0, -1, 1.5])
 def test_archive_rejects_invalid_capacity(max_size):
     with pytest.raises(ValueError):
