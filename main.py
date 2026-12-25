@@ -2315,8 +2315,17 @@ class MarketWorker:
                         )
                         continue
 
+                    try:
+                        funnel_status = screener.get_status()
+                    except Exception:
+                        funnel_status = None
+                        logger.exception(
+                            "[CANDIDATE COHORT] Screener status unavailable for %s; "
+                            "queued candidate will fail closed.",
+                            pending_ticker,
+                        )
                     cohort_admission = validate_queued_candidate_cohort(
-                        pending_ticker, screener.get_status()
+                        pending_ticker, funnel_status
                     )
                     if not cohort_admission["eligible"]:
                         admission_reason = str(cohort_admission["reason"])
