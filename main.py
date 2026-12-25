@@ -63,11 +63,9 @@ from strategy.signal_verdict_diagnostics import build_signal_verdict_diagnostics
 from strategy.signal_risk_block import build_risk_block_signal_verdict
 from strategy.signal_verdict_history import (
     append_signal_verdict,
-    restore_signal_verdict_history,
-    restore_signal_verdict_execution_updates,
     update_signal_verdict_execution,
 )
-from strategy.signal_verdict_persistence import persist_signal_verdict
+from strategy.signal_verdict_archive import SignalVerdictArchive
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -232,6 +230,14 @@ if execution_engine.paper_mode:
 # Глобальные кэши и лимиты ОЗУ под High-Load тики
 last_signal_verdicts_cache: list[dict[str, Any]] = []
 MAX_CACHE_SIZE = 100  # Защита ОЗУ от утечек памяти
+signal_verdict_archive = SignalVerdictArchive(
+    db_manager,
+    storage_key="piluitus:verdicts:history",
+    max_size=MAX_CACHE_SIZE,
+    execution_key_prefix="piluitus:verdict:execution:",
+    execution_ttl=7 * 24 * 60 * 60,
+    logger=logger,
+)
 tick_counter = 0
 spinner_frames = ["|", "/", "-", "\\"]
 
@@ -2148,18 +2154,8 @@ class MarketWorker:
         # Update in-memory history so a browser refresh shows the final outcome.
         update_signal_verdict_execution(last_signal_verdicts_cache, verdict_id, update)
 
-        # Persist execution outcome separately. This avoids list-index races when
-        # several asynchronous orders finish while newer verdicts are LPUSH'ed.
-        try:
-            redis_inst = getattr(self.db, "redis", getattr(self.db, "_redis", None))
-            if redis_inst is not None:
-                await redis_inst.set(
-                    f"piluitus:verdict:execution:{verdict_id}",
-                    json.dumps(update, ensure_ascii=False),
-                    ex=7 * 24 * 60 * 60,
-                )
-        except Exception as persist_exc:
-            logger.warning("Не удалось сохранить статус исполнения вердикта %s: %s", verdict_id, persist_exc)
+        # Persist the execution outcome independently of the bounded history list.
+        await signal_verdict_archive.persist_execution_update(verdict_id, update)
 
         try:
             positions = await _get_dashboard_open_positions()
@@ -2227,13 +2223,7 @@ class MarketWorker:
             critic_opinion=critic,
         )
         append_signal_verdict(last_signal_verdicts_cache, verdict, max_size=MAX_CACHE_SIZE)
-        persisted = await persist_signal_verdict(
-            self.db,
-            verdict,
-            storage_key="piluitus:verdicts:history",
-            max_size=MAX_CACHE_SIZE,
-            logger=logger,
-        )
+        persisted = await signal_verdict_archive.persist_verdict(verdict)
         if not persisted:
             logger.warning("Не удалось сохранить RiskManager-вердикт %s", ticker)
         try:
@@ -2847,13 +2837,7 @@ class MarketWorker:
                         last_signal_verdicts_cache, verdict_data, max_size=MAX_CACHE_SIZE
                     )
 
-                    persisted = await persist_signal_verdict(
-                        self.db,
-                        verdict_data,
-                        storage_key="piluitus:verdicts:history",
-                        max_size=MAX_CACHE_SIZE,
-                        logger=logger,
-                    )
+                    persisted = await signal_verdict_archive.persist_verdict(verdict_data)
                     if not persisted:
                         logger.error(
                             "[SIGNAL VERDICT PERSIST ERROR] verdict_id=%s candidate_id=%s ticker=%s; "
@@ -3304,67 +3288,16 @@ async def lifespan(app: FastAPI):
         logger.error("Не удалось проверить старые PAPER-позиции: %s", stale_paper_err, exc_info=True)
 
     try:
-        redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
-        if redis_inst is not None:
-            cached_verdicts = await redis_inst.lrange("piluitus:verdicts:history", 0, MAX_CACHE_SIZE - 1)
-            if cached_verdicts:
-                parsed_verdicts: list[dict[str, Any]] = []
-                malformed_verdicts = 0
-                for raw_verdict in cached_verdicts:
-                    try:
-                        parsed = json.loads(raw_verdict)
-                    except (TypeError, ValueError, UnicodeDecodeError):
-                        malformed_verdicts += 1
-                        continue
-                    if isinstance(parsed, dict):
-                        parsed_verdicts.append(parsed)
-                    else:
-                        malformed_verdicts += 1
-                restored_verdicts = restore_signal_verdict_history(
-                    parsed_verdicts, max_size=MAX_CACHE_SIZE,
-                )
-                last_signal_verdicts_cache = restored_verdicts[::-1]
-
-                # Execution results live under verdict-ID keys to avoid races
-                # with LPUSH'ed history rows. Rejoin them after restoring order.
-                execution_updates: dict[str, dict[str, Any]] = {}
-                for verdict in last_signal_verdicts_cache:
-                    verdict_id = verdict.get("verdict_id")
-                    if not isinstance(verdict_id, str) or not verdict_id:
-                        continue
-                    try:
-                        raw_update = await redis_inst.get(
-                            f"piluitus:verdict:execution:{verdict_id}"
-                        )
-                        if raw_update is None:
-                            continue
-                        parsed_update = json.loads(raw_update)
-                    except (TypeError, ValueError, UnicodeDecodeError) as update_err:
-                        logger.warning(
-                            "Некорректный execution update для verdict_id=%s: %s",
-                            verdict_id, update_err,
-                        )
-                        continue
-                    except Exception as update_err:
-                        logger.warning(
-                            "Не удалось восстановить execution update verdict_id=%s: %s",
-                            verdict_id, update_err,
-                        )
-                        continue
-                    if (
-                        isinstance(parsed_update, dict)
-                        and parsed_update.get("verdict_id") == verdict_id
-                    ):
-                        execution_updates[verdict_id] = parsed_update
-                execution_restored = restore_signal_verdict_execution_updates(
-                    last_signal_verdicts_cache, execution_updates,
-                )
-                logger.info(
-                    "📚 Из Redis восстановлено вердиктов=%d execution_updates=%d malformed=%d.",
-                    len(last_signal_verdicts_cache), execution_restored, malformed_verdicts,
-                )
-    except Exception as redis_restore_err:
-        logger.error(f"⚠️ Не удалось восстановить историю вердиктов из Redis: {redis_restore_err}")
+        restore_stats = await signal_verdict_archive.restore(last_signal_verdicts_cache)
+        logger.info(
+            "📚 Восстановление Signal Verdict завершено: verdicts=%d execution_updates=%d malformed=%d.",
+            restore_stats["verdicts"], restore_stats["execution_updates"], restore_stats["malformed"],
+        )
+    except Exception as verdict_restore_err:
+        logger.error(
+            "⚠️ Не удалось восстановить историю Signal Verdict: %s",
+            verdict_restore_err, exc_info=True,
+        )
 
     worker_count = effective_market_worker_count(
         os.getenv("PILUITUS_MARKET_WORKERS", "3")

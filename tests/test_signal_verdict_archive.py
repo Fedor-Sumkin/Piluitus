@@ -1,0 +1,111 @@
+import pytest
+
+from strategy.signal_verdict_archive import SignalVerdictArchive
+
+
+class MemoryStorage:
+    def __init__(self):
+        self.rows = []
+        self.values = {}
+        self.fail_history = False
+        self.fail_execution = False
+
+    async def push_many_to_list(self, key, items, *, max_len):
+        if self.fail_history:
+            raise OSError("history unavailable")
+        self.rows = list(reversed(items)) + self.rows
+        del self.rows[max_len:]
+
+    async def set_json(self, key, value, ttl=None):
+        if self.fail_execution:
+            raise OSError("execution unavailable")
+        self.values[key] = value
+
+    async def get_list(self, key, start=0, stop=-1):
+        return self.rows[start:stop + 1 if stop >= 0 else None]
+
+    async def get_json(self, key):
+        return self.values.get(key)
+
+
+def build_archive(storage, **overrides):
+    options = {
+        "storage_key": "verdicts",
+        "max_size": 3,
+        "execution_key_prefix": "execution:",
+        "execution_ttl": 3600,
+    }
+    options.update(overrides)
+    return SignalVerdictArchive(storage, **options)
+
+
+@pytest.mark.asyncio
+async def test_archive_persists_verdict_and_identity_bound_execution_update():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    verdict = {"verdict_id": "v-1", "ticker": "SBER", "decision": "BUY"}
+    update = {"verdict_id": "v-1", "ticker": "SBER", "execution_status": "OPENED"}
+
+    assert await archive.persist_verdict(verdict)
+    assert await archive.persist_execution_update("v-1", update)
+    assert storage.rows == [verdict]
+    assert storage.values["execution:v-1"] == update
+
+
+@pytest.mark.asyncio
+async def test_archive_restore_rejoins_execution_updates_and_keeps_history_order():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    old = {"verdict_id": "v-old", "ticker": "SBER", "decision": "HOLD"}
+    new = {"verdict_id": "v-new", "ticker": "GAZP", "decision": "BUY"}
+    await archive.persist_verdict(old)
+    await archive.persist_verdict(new)
+    await archive.persist_execution_update(
+        "v-new", {"verdict_id": "v-new", "ticker": "GAZP", "execution_status": "OPENED"}
+    )
+    restored = []
+    stats = await archive.restore(restored)
+
+    assert [row["verdict_id"] for row in restored] == ["v-old", "v-new"]
+    assert restored[-1]["execution_status"] == "OPENED"
+    assert stats == {"verdicts": 2, "execution_updates": 1, "malformed": 0}
+
+
+@pytest.mark.asyncio
+async def test_archive_restore_skips_malformed_rows_and_mismatched_updates():
+    storage = MemoryStorage()
+    storage.rows = [
+        {"verdict_id": "v-1", "ticker": "SBER"},
+        {"ticker": "GAZP"},
+        None,
+    ]
+    storage.values["execution:v-1"] = {
+        "verdict_id": "other", "execution_status": "OPENED"
+    }
+    restored = []
+    stats = await build_archive(storage).restore(restored)
+
+    assert [row["verdict_id"] for row in restored] == ["v-1"]
+    assert "execution_status" not in restored[0]
+    assert stats == {"verdicts": 1, "execution_updates": 0, "malformed": 2}
+
+
+@pytest.mark.asyncio
+async def test_archive_persistence_failures_are_reported_without_false_success():
+    storage = MemoryStorage()
+    archive = build_archive(storage)
+    storage.fail_history = True
+    assert not await archive.persist_verdict({"verdict_id": "v-1"})
+    storage.fail_history = False
+    storage.fail_execution = True
+    assert not await archive.persist_execution_update(
+        "v-1", {"verdict_id": "v-1", "execution_status": "FAILED"}
+    )
+    assert storage.rows == []
+    assert storage.values == {}
+
+
+@pytest.mark.parametrize("max_size", [True, 0, -1, 1.5])
+def test_archive_rejects_invalid_capacity(max_size):
+    with pytest.raises(ValueError):
+        build_archive(MemoryStorage(), max_size=max_size)
