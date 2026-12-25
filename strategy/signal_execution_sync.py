@@ -56,8 +56,10 @@ async def synchronize_signal_execution_update(
     identifier = str(candidate_id or "").strip()
     if identifier:
         result["shadow_attempted"] = True
+        tracker_updated = False
+        archive_updated = False
         try:
-            result["shadow_updated"] = bool(
+            tracker_updated = bool(
                 shadow_tracker.update_execution_result(
                     identifier,
                     execution_status=status,
@@ -65,14 +67,20 @@ async def synchronize_signal_execution_update(
                 )
             )
         except Exception:
-            result["shadow_updated"] = False
-        if not result["shadow_updated"] and shadow_archive is not None:
+            tracker_updated = False
+
+        # The tracker owns in-flight candidates, while the archive owns already
+        # completed labels. Both can contain the same candidate during the
+        # transition from live observation to persisted outcome, so update both
+        # independently rather than treating a tracker hit as an archive hit.
+        if shadow_archive is not None:
             try:
-                result["shadow_updated"] = bool(await shadow_archive.update_execution_result(
+                archive_updated = bool(await shadow_archive.update_execution_result(
                     identifier, expected_verdict_id=verdict_id, execution_status=status,
                 ))
             except Exception:
-                result["shadow_updated"] = False
+                archive_updated = False
+        result["shadow_updated"] = tracker_updated or archive_updated
 
     try:
         result["history_updated"] = bool(
@@ -120,24 +128,25 @@ async def reconcile_signal_execution_updates(
         ):
             stats["invalid"] += 1
             continue
-        updated = False
+        tracker_updated = False
+        archive_updated = False
         try:
-            updated = bool(shadow_tracker.update_execution_result(
+            tracker_updated = bool(shadow_tracker.update_execution_result(
                 candidate_id,
                 execution_status=status,
                 expected_verdict_id=verdict_id,
             ))
         except Exception:
-            updated = False
-        if not updated:
-            try:
-                updated = bool(await shadow_archive.update_execution_result(
-                    candidate_id,
-                    expected_verdict_id=verdict_id,
-                    execution_status=status,
-                ))
-            except Exception:
-                updated = False
+            tracker_updated = False
+        try:
+            archive_updated = bool(await shadow_archive.update_execution_result(
+                candidate_id,
+                expected_verdict_id=verdict_id,
+                execution_status=status,
+            ))
+        except Exception:
+            archive_updated = False
+        updated = tracker_updated or archive_updated
         if updated:
             stats["reconciled"] += 1
         else:
