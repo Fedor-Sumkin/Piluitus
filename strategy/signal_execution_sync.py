@@ -134,20 +134,39 @@ async def reconcile_signal_execution_updates(
     guessed or attached to another label.
     """
     stats = {"scanned": 0, "reconciled": 0, "missing": 0, "invalid": 0}
+    # Preflight the complete restored history before mutating either Shadow
+    # surface. Duplicate candidate or verdict identities make attribution
+    # ambiguous; reject every row in the conflicting identity group.
+    prepared: list[tuple[str, str, str]] = []
+    candidate_counts: dict[str, int] = {}
+    verdict_counts: dict[str, int] = {}
     for verdict in verdict_history:
         if not isinstance(verdict, Mapping):
             stats["invalid"] += 1
             continue
         candidate_id = verdict.get("shadow_candidate_id")
-        verdict_id = verdict.get("verdict_id")
-        status = normalize_execution_status(verdict.get("execution_status"))
-        if not isinstance(candidate_id, str) or not candidate_id.strip():
+        if candidate_id is None:
             continue
         stats["scanned"] += 1
+        verdict_id = verdict.get("verdict_id")
+        status = normalize_execution_status(verdict.get("execution_status"))
+        ticker = verdict.get("ticker")
         if (
-            not isinstance(verdict_id, str) or not verdict_id.strip()
+            not isinstance(candidate_id, str) or not candidate_id.strip()
+            or not isinstance(verdict_id, str) or not verdict_id.strip()
             or status not in _ALLOWED_EXECUTION_STATUSES
+            or not isinstance(ticker, str) or not ticker.strip()
         ):
+            stats["invalid"] += 1
+            continue
+        candidate = candidate_id.strip()
+        identifier = verdict_id.strip()
+        prepared.append((candidate, identifier, status))
+        candidate_counts[candidate] = candidate_counts.get(candidate, 0) + 1
+        verdict_counts[identifier] = verdict_counts.get(identifier, 0) + 1
+
+    for candidate_id, verdict_id, status in prepared:
+        if candidate_counts[candidate_id] != 1 or verdict_counts[verdict_id] != 1:
             stats["invalid"] += 1
             continue
         tracker_updated = False
@@ -168,8 +187,7 @@ async def reconcile_signal_execution_updates(
             ))
         except Exception:
             archive_updated = False
-        updated = tracker_updated or archive_updated
-        if updated:
+        if tracker_updated or archive_updated:
             stats["reconciled"] += 1
         else:
             stats["missing"] += 1
