@@ -105,6 +105,25 @@ async def test_archive_persistence_failures_are_reported_without_false_success()
     assert storage.values == {}
 
 
+@pytest.mark.asyncio
+async def test_archive_restore_history_read_failure_preserves_published_snapshot():
+    storage = MemoryStorage()
+    storage.rows = [{"verdict_id": "v-new", "ticker": "GAZP"}]
+    async def fail_read(*args, **kwargs):
+        raise OSError("history journal unavailable")
+    storage.get_list = fail_read
+    existing = [{"verdict_id": "v-existing", "ticker": "SBER", "execution_status": "OPENED"}]
+
+    with pytest.raises(OSError, match="history journal unavailable"):
+        await build_archive(storage).restore(existing)
+
+    assert existing == [{
+        "verdict_id": "v-existing",
+        "ticker": "SBER",
+        "execution_status": "OPENED",
+    }]
+
+
 @pytest.mark.parametrize("max_size", [True, 0, -1, 1.5])
 def test_archive_rejects_invalid_capacity(max_size):
     with pytest.raises(ValueError):

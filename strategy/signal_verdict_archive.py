@@ -135,11 +135,13 @@ class SignalVerdictArchive:
 
     async def restore(self, target_history: list[dict[str, Any]]) -> dict[str, int]:
         """Restore newest-first bounded history and reattach matching execution updates."""
-        target_history.clear()
         reader = getattr(self.storage, "get_list", None)
         json_reader = getattr(self.storage, "get_json", None)
         if not callable(reader) or not callable(json_reader):
             raise RuntimeError("Signal Verdict archive readers are unavailable")
+        # Build the complete recovery snapshot off to the side. A failed
+        # journal read must never erase the currently published in-memory
+        # history; execution metadata is attached before the single publish.
         stored = await reader(self.storage_key, start=0, stop=self.max_size - 1)
         valid_rows = [
             row for row in stored
@@ -149,10 +151,10 @@ class SignalVerdictArchive:
         ]
         malformed = len(stored) - len(valid_rows)
         restored = restore_signal_verdict_history(valid_rows, max_size=self.max_size)
-        target_history.extend(restored[::-1])
+        staged_history = restored[::-1]
 
         updates: dict[str, Mapping[str, Any]] = {}
-        for verdict in target_history:
+        for verdict in staged_history:
             verdict_id = verdict["verdict_id"]
             try:
                 update = await json_reader(f"{self.execution_key_prefix}{verdict_id}")
@@ -166,13 +168,14 @@ class SignalVerdictArchive:
                 updates[verdict_id] = update
             elif update is not None:
                 malformed += 1
-        execution_restored = restore_signal_verdict_execution_updates(target_history, updates)
+        execution_restored = restore_signal_verdict_execution_updates(staged_history, updates)
+        target_history[:] = staged_history
         self.logger.info(
             "[SIGNAL VERDICT RESTORE] verdicts=%d execution_updates=%d malformed=%d",
-            len(target_history), execution_restored, malformed,
+            len(staged_history), execution_restored, malformed,
         )
         return {
-            "verdicts": len(target_history),
+            "verdicts": len(staged_history),
             "execution_updates": execution_restored,
             "malformed": malformed,
         }
