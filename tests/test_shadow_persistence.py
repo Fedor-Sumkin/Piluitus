@@ -88,13 +88,31 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
             "shadow:outcomes", start=0, stop=3,
         )
 
-    async def test_restore_failure_leaves_empty_mirror_and_reports_discarded_pending(self):
-        archive, storage, _ = self.make_archive()
+    async def test_restore_storage_failure_preserves_live_state(self):
+        archive, storage, tracker = self.make_archive()
         archive.labels.append(label("stale"))
+        tracker.restored = [label("previous")]
         storage.get_list.side_effect = OSError("journal unavailable")
         result = await archive.restore(mode="PAPER", active_session="paper-3")
-        self.assertEqual(result, {"loaded": 0, "restored": 0, "pending_discarded": 3})
-        self.assertEqual(archive.labels, [])
+        self.assertEqual(result, {"loaded": 0, "restored": 0, "pending_discarded": 0})
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["stale"])
+        self.assertEqual(tracker.pending, 3)
+        self.assertEqual(tracker.restored, [label("previous")])
+
+    async def test_restore_replay_failure_does_not_publish_staged_state(self):
+        class FailingTracker(FakeTracker):
+            def restore_completed_labels(self, rows, *, newest_first=False):
+                super().restore_completed_labels(rows, newest_first=newest_first)
+                raise RuntimeError("replay failed")
+
+        archive, storage, tracker = self.make_archive(tracker=FailingTracker())
+        archive.labels.append(label("existing"))
+        storage.get_list.return_value = [label("incoming")]
+        result = await archive.restore(mode="PAPER", active_session="paper-4")
+        self.assertEqual(result, {"loaded": 0, "restored": 0, "pending_discarded": 0})
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["existing"])
+        self.assertEqual(tracker.pending, 3)
+        self.assertIsNone(tracker.restored)
 
 
 
