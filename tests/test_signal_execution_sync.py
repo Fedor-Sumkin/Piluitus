@@ -301,7 +301,7 @@ async def test_reconciliation_rejects_duplicate_candidate_identity_before_any_mu
     class ShadowArchive:
         def __init__(self):
             self.calls = []
-        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status):
+        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status, expected_ticker=None):
             self.calls.append((candidate_id, expected_verdict_id, execution_status))
             return True
 
@@ -311,8 +311,8 @@ async def test_reconciliation_rejects_duplicate_candidate_identity_before_any_mu
     )
 
     assert result == {"scanned": 3, "reconciled": 1, "missing": 0, "invalid": 2}
-    assert tracker.calls == [("c-3", "OPENED", "v-3")]
-    assert archive.calls == [("c-3", "v-3", "OPENED")]
+    assert tracker.calls == [("c-3", "OPENED", "v-3", "GAZP")]
+    assert archive.calls == [("c-3", "v-3", "OPENED", "GAZP")]
 
 
 @pytest.mark.asyncio
@@ -344,7 +344,7 @@ async def test_reconciliation_rejects_malformed_candidate_identity():
     tracker = FakeShadowTracker()
 
     class ShadowArchive:
-        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status):
+        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status, expected_ticker=None):
             return True
 
     result = await reconcile_signal_execution_updates(
@@ -352,7 +352,7 @@ async def test_reconciliation_rejects_malformed_candidate_identity():
     )
 
     assert result == {"scanned": 2, "reconciled": 1, "missing": 0, "invalid": 1}
-    assert tracker.calls == [("c-2", "OPENED", "v-2")]
+    assert tracker.calls == [("c-2", "OPENED", "v-2", "GAZP")]
 
 
 @pytest.mark.asyncio
@@ -373,3 +373,33 @@ async def test_malformed_duplicate_still_blocks_valid_candidate_reconciliation()
 
     assert result == {"scanned": 2, "reconciled": 0, "missing": 0, "invalid": 2}
     assert tracker.calls == []
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_passes_ticker_identity_to_both_shadow_surfaces():
+    history = [{
+        "verdict_id": "v-1", "shadow_candidate_id": "c-1",
+        "ticker": "SBER", "execution_status": "OPENED",
+    }]
+    tracker = FakeShadowTracker()
+
+    class ShadowArchive:
+        def __init__(self):
+            self.calls = []
+        async def update_execution_result(
+            self, candidate_id, *, expected_verdict_id,
+            execution_status, expected_ticker=None,
+        ):
+            self.calls.append((candidate_id, expected_verdict_id, execution_status, expected_ticker))
+            return True
+
+    archive = ShadowArchive()
+    result = await reconcile_signal_execution_updates(
+        verdict_history=history, shadow_tracker=tracker, shadow_archive=archive,
+    )
+
+    assert result == {"scanned": 1, "reconciled": 1, "missing": 0, "invalid": 0}
+    assert tracker.calls == [("c-1", "OPENED", "v-1", "SBER")]
+    assert archive.calls == [("c-1", "v-1", "OPENED", "SBER")]
+
+
