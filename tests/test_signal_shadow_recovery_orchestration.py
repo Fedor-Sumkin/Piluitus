@@ -99,7 +99,7 @@ async def test_startup_orchestrator_does_not_reconcile_after_verdict_restore_fai
     class ShadowArchive:
         tracker = object()
 
-        async def restore(self, *, mode, active_session):
+        async def restore(self, *, mode, active_session, strict=False):
             return {"loaded": 0, "restored": 0, "pending_discarded": 0}
 
     class BrokenVerdictArchive:
@@ -113,4 +113,29 @@ async def test_startup_orchestrator_does_not_reconcile_after_verdict_restore_fai
             verdict_history=[],
             mode="PAPER",
             active_session="session-2",
+        )
+
+
+@pytest.mark.asyncio
+async def test_startup_orchestrator_aborts_when_shadow_restore_fails():
+    class BrokenShadowArchive:
+        tracker = object()
+
+        async def restore(self, *, mode, active_session, strict=False):
+            assert strict is True
+            if strict:
+                raise RuntimeError("Shadow archive restore failed")
+            return {"loaded": 0, "restored": 0, "pending_discarded": 0}
+
+    class MustNotRestoreVerdicts:
+        async def restore(self, history):
+            raise AssertionError("verdict restore must not run after Shadow failure")
+
+    with pytest.raises(RuntimeError, match="Shadow archive restore failed"):
+        await restore_signal_shadow_lifecycle(
+            verdict_archive=MustNotRestoreVerdicts(),
+            shadow_archive=BrokenShadowArchive(),
+            verdict_history=[],
+            mode="PAPER",
+            active_session="session-3",
         )
