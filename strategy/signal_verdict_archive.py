@@ -72,17 +72,27 @@ class SignalVerdictArchive:
                         continue
                     # Verdict identity is immutable. A retry is idempotent only
                     # when all shared identity-bearing fields still agree.
-                    for field in ("ticker", "shadow_candidate_id", "decision",
-                                  "candidate_decision", "signal_decision"):
+                    for field in (
+                        "ticker", "shadow_candidate_id", "decision",
+                        "candidate_decision", "signal_decision",
+                    ):
                         old_value = existing.get(field)
                         new_value = verdict.get(field)
-                        if old_value is not None and new_value is not None:
-                            if str(old_value).strip().upper() != str(new_value).strip().upper():
-                                self.logger.error(
-                                    "[SIGNAL VERDICT PERSIST REJECTED] identity collision verdict_id=%s field=%s",
-                                    verdict_id, field,
-                                )
-                                return False
+                        if old_value is None and new_value is None:
+                            continue
+                        if field in {"ticker", "decision", "candidate_decision", "signal_decision"}:
+                            old_identity = str(old_value or "").strip().upper()
+                            new_identity = str(new_value or "").strip().upper()
+                        else:
+                            # Candidate IDs are opaque, case-sensitive identities.
+                            old_identity = str(old_value or "").strip()
+                            new_identity = str(new_value or "").strip()
+                        if old_identity != new_identity:
+                            self.logger.error(
+                                "[SIGNAL VERDICT PERSIST REJECTED] identity collision verdict_id=%s field=%s",
+                                verdict_id, field,
+                            )
+                            return False
                     return True
                 await writer(self.storage_key, [dict(verdict)], max_len=self.max_size)
             except Exception as exc:
