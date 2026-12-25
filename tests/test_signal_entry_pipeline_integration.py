@@ -249,3 +249,29 @@ def test_malformed_precomputed_runtime_fails_closed_before_entry_guard(monkeypat
     assert result["entry_eligible"] is False
     assert result["execution_authorized"] is False
     assert guard_calls == []
+
+def test_non_mapping_precomputed_runtime_fails_closed_without_reevaluation(monkeypatch):
+    def unexpected_evaluation(*args, **kwargs):
+        raise AssertionError("invalid supplied runtime must not trigger a second evaluation")
+
+    monkeypatch.setattr(signal_runtime, "evaluate_stock_signal", unexpected_evaluation)
+    guard_calls = []
+    monkeypatch.setattr(
+        candidate_pipeline, "validate_entry_evidence",
+        lambda *args, **kwargs: guard_calls.append(True) or (True, ""),
+    )
+
+    result = evaluate_signal_entry_pipeline(
+        "BUY",
+        {"current_price": 250.0},
+        paper_mode=True,
+        require_strategy_quality=True,
+        signal_runtime_result=["malformed"],
+    )
+
+    assert result["signal_runtime"]["decision"] == "HOLD"
+    assert result["signal_runtime"]["reason_code"] == "INVALID_PRECOMPUTED_SIGNAL_RUNTIME"
+    assert result["entry_eligible"] is False
+    assert result["execution_authorized"] is False
+    assert guard_calls == []
+
