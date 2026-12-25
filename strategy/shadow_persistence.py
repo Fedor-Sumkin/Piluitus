@@ -11,6 +11,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from strategy.execution_status import is_execution_status_transition_allowed, normalize_execution_status
+
 
 class ShadowOutcomeArchive:
     """Persist and restore one bounded, validated Shadow outcome archive."""
@@ -34,6 +36,8 @@ class ShadowOutcomeArchive:
         self.capacity = capacity
         self.logger = logger or logging.getLogger(__name__)
         self.labels: list[dict[str, Any]] = []
+        self.execution_updates_key = f"{storage_key}:execution_updates"
+        self.execution_updates: dict[str, dict[str, str]] = {}
         self._lock = asyncio.Lock()
 
     async def persist(
@@ -70,11 +74,54 @@ class ShadowOutcomeArchive:
             self.labels.extend(session_labels)
             if len(self.labels) > self.capacity:
                 del self.labels[:-self.capacity]
+            retained_candidates = {str(row.get("candidate_id") or "") for row in self.labels}
+            pruned_updates = {key: value for key, value in self.execution_updates.items() if key in retained_candidates}
+            if pruned_updates != self.execution_updates:
+                self.execution_updates = pruned_updates
+                try:
+                    await self.storage.set_json(self.execution_updates_key, pruned_updates)
+                except Exception as exc:
+                    self.logger.warning("[STRATEGY SHADOW EXECUTION PRUNE ERROR] error=%s", exc, exc_info=True)
             self.logger.info(
                 "[STRATEGY SHADOW PERSIST] source=%s saved=%d retained_limit=%d session_id=%s",
                 source, len(session_labels), self.capacity, session_id,
             )
             return len(session_labels)
+
+    async def update_execution_result(self, candidate_id: str, *, expected_verdict_id: str, execution_status: str) -> bool:
+        """Persist a late execution status for already completed Shadow labels."""
+        candidate = str(candidate_id or "").strip()
+        verdict = str(expected_verdict_id or "").strip()
+        proposed = normalize_execution_status(execution_status)
+        if not candidate or not verdict or proposed is None:
+            return False
+        async with self._lock:
+            matching = [row for row in self.labels if row.get("candidate_id") == candidate and row.get("signal_verdict_id") == verdict]
+            if not matching:
+                return False
+            current_statuses = [normalize_execution_status(row.get("signal_execution_status", "NOT_REQUESTED")) for row in matching]
+            if any(current is None or not is_execution_status_transition_allowed(current, proposed) for current in current_statuses):
+                return False
+            existing = self.execution_updates.get(candidate)
+            if existing is not None and existing.get("verdict_id") != verdict:
+                return False
+            current = normalize_execution_status(existing.get("execution_status")) if isinstance(existing, Mapping) else current_statuses[0]
+            if current is None or not is_execution_status_transition_allowed(current, proposed):
+                return False
+            updates = dict(self.execution_updates)
+            updates[candidate] = {"verdict_id": verdict, "execution_status": proposed}
+            retained = {str(row.get("candidate_id") or "") for row in self.labels}
+            updates = {key: value for key, value in updates.items() if key in retained}
+            try:
+                await self.storage.set_json(self.execution_updates_key, updates)
+            except Exception as exc:
+                self.logger.error("[STRATEGY SHADOW EXECUTION UPDATE ERROR] candidate_id=%s verdict_id=%s error=%s", candidate, verdict, exc, exc_info=True)
+                return False
+            self.execution_updates = updates
+            for row in matching:
+                row["signal_execution_status"] = proposed
+            self.logger.info("[STRATEGY SHADOW EXECUTION UPDATE] candidate_id=%s verdict_id=%s status=%s labels=%d", candidate, verdict, proposed, len(matching))
+            return True
 
     async def restore(
         self,
@@ -92,6 +139,24 @@ class ShadowOutcomeArchive:
                     self.storage_key, start=0, stop=self.capacity - 1,
                 )
                 accepted = self.tracker.validated_completed_labels(stored)
+                raw_updates = await self.storage.get_json(self.execution_updates_key)
+                recovered_updates: dict[str, dict[str, str]] = {}
+                if isinstance(raw_updates, Mapping):
+                    for candidate_id, update in raw_updates.items():
+                        if (isinstance(candidate_id, str) and candidate_id.strip()
+                            and isinstance(update, Mapping)
+                            and isinstance(update.get("verdict_id"), str) and update.get("verdict_id")
+                            and normalize_execution_status(update.get("execution_status")) is not None):
+                            recovered_updates[candidate_id] = {"verdict_id": update["verdict_id"], "execution_status": normalize_execution_status(update["execution_status"])}
+                for row in accepted:
+                    update = recovered_updates.get(str(row.get("candidate_id") or ""))
+                    if update is not None and update["verdict_id"] == row.get("signal_verdict_id"):
+                        current = normalize_execution_status(row.get("signal_execution_status", "NOT_REQUESTED"))
+                        proposed = update["execution_status"]
+                        if current is not None and is_execution_status_transition_allowed(current, proposed):
+                            row["signal_execution_status"] = proposed
+                retained = {str(row.get("candidate_id") or "") for row in accepted}
+                recovered_updates = {key: value for key, value in recovered_updates.items() if key in retained}
                 staged_tracker = copy.deepcopy(self.tracker)
                 discarded_pending = staged_tracker.clear()
                 restored = staged_tracker.restore_completed_labels(
@@ -104,6 +169,7 @@ class ShadowOutcomeArchive:
                 live_state.clear()
                 live_state.update(staged_tracker.__dict__)
                 self.labels[:] = accepted[-self.capacity:]
+                self.execution_updates = recovered_updates
                 self.logger.info(
                     "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
                     "pending_discarded=%d storage_limit=%d",

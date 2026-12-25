@@ -2157,6 +2157,7 @@ class MarketWorker:
             verdict_history=last_signal_verdicts_cache,
             shadow_tracker=scalping_shadow_tracker,
             verdict_archive=signal_verdict_archive,
+            shadow_archive=shadow_outcome_archive,
         )
         if not sync_result["consistent"]:
             logger.warning(

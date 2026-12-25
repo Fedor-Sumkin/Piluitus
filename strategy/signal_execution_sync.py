@@ -19,12 +19,13 @@ async def synchronize_signal_execution_update(
     verdict_history: MutableSequence[dict[str, Any]],
     shadow_tracker: Any,
     verdict_archive: Any,
+    shadow_archive: Any = None,
 ) -> dict[str, bool]:
     """Apply a validated execution update to shadow, memory and durable history.
 
-    The durable archive is written first and acts as the authority. Volatile
-    projections are updated only after persistence succeeds; a missing/expired
-    Shadow candidate does not prevent the verdict history from being updated.
+    The durable verdict archive is written first. A pending Shadow candidate is
+    updated in place; if its horizons have completed, the durable Shadow archive
+    records the late attribution against the same candidate/verdict identity.
     Identity errors are rejected before any mutation.
     """
     result = {
@@ -73,6 +74,13 @@ async def synchronize_signal_execution_update(
             )
         except Exception:
             result["shadow_updated"] = False
+        if not result["shadow_updated"] and shadow_archive is not None:
+            try:
+                result["shadow_updated"] = bool(await shadow_archive.update_execution_result(
+                    identifier, expected_verdict_id=verdict_id, execution_status=status,
+                ))
+            except Exception:
+                result["shadow_updated"] = False
 
     try:
         result["history_updated"] = bool(

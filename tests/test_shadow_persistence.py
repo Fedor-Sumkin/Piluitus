@@ -48,6 +48,8 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         storage = storage or type("Storage", (), {})()
         storage.push_many_to_list = AsyncMock()
         storage.get_list = AsyncMock(return_value=[])
+        storage.set_json = AsyncMock()
+        storage.get_json = AsyncMock(return_value={})
         tracker = tracker or FakeTracker()
         return ShadowOutcomeArchive(
             storage, tracker, storage_key="shadow:outcomes",
@@ -147,6 +149,37 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved, 0)
         storage.push_many_to_list.assert_not_awaited()
         self.assertEqual(archive.labels, [])
+
+    async def test_late_execution_update_persists_and_updates_all_completed_horizons(self):
+        archive, storage, _ = self.make_archive()
+        first = {**label("candidate-1", 60), "signal_verdict_id": "verdict-1", "signal_execution_status": "NOT_REQUESTED"}
+        second = {**label("candidate-1", 180), "signal_verdict_id": "verdict-1", "signal_execution_status": "NOT_REQUESTED"}
+        archive.labels[:] = [first, second]
+        updated = await archive.update_execution_result("candidate-1", expected_verdict_id="verdict-1", execution_status="OPENED")
+        self.assertTrue(updated)
+        self.assertEqual(first["signal_execution_status"], "OPENED")
+        self.assertEqual(second["signal_execution_status"], "OPENED")
+        storage.set_json.assert_awaited_once_with("shadow:outcomes:execution_updates", {"candidate-1": {"verdict_id": "verdict-1", "execution_status": "OPENED"}})
+
+    async def test_late_execution_update_rejects_identity_conflict_and_stale_transition(self):
+        archive, storage, _ = self.make_archive()
+        row = {**label("candidate-1"), "signal_verdict_id": "verdict-1", "signal_execution_status": "OPENED"}
+        archive.labels.append(row)
+        self.assertFalse(await archive.update_execution_result("candidate-1", expected_verdict_id="other-verdict", execution_status="FAILED"))
+        self.assertFalse(await archive.update_execution_result("candidate-1", expected_verdict_id="verdict-1", execution_status="PENDING"))
+        storage.set_json.assert_not_awaited()
+        self.assertEqual(row["signal_execution_status"], "OPENED")
+
+    async def test_restore_reapplies_late_execution_metadata_by_candidate_and_verdict_identity(self):
+        archive, storage, tracker = self.make_archive()
+        stored = {**label("candidate-1"), "signal_verdict_id": "verdict-1", "signal_execution_status": "NOT_REQUESTED"}
+        storage.get_list.return_value = [stored]
+        storage.get_json.return_value = {"candidate-1": {"verdict_id": "verdict-1", "execution_status": "OPENED"}, "candidate-2": {"verdict_id": "wrong", "execution_status": "FAILED"}}
+        result = await archive.restore(mode="PAPER", active_session="paper-11")
+        self.assertEqual(result["restored"], 1)
+        self.assertEqual(archive.labels[0]["signal_execution_status"], "OPENED")
+        self.assertEqual(tracker.restored[0]["signal_execution_status"], "OPENED")
+        self.assertEqual(set(archive.execution_updates), {"candidate-1"})
 
     def test_capacity_must_be_a_positive_exact_integer(self):
         storage = object()

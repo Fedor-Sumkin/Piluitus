@@ -126,6 +126,29 @@ async def test_shadow_miss_is_reported_but_verdict_is_still_persisted():
 
 
 @pytest.mark.asyncio
+async def test_completed_shadow_candidate_falls_back_to_durable_shadow_archive():
+    class CompletedShadowArchive:
+        def __init__(self):
+            self.calls = []
+        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status):
+            self.calls.append((candidate_id, expected_verdict_id, execution_status))
+            return True
+
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker(result=False)
+    archive = FakeVerdictArchive()
+    shadow_archive = CompletedShadowArchive()
+    result = await synchronize_signal_execution_update(
+        candidate_id="completed-candidate", verdict_id="v-1", update=update(),
+        verdict_history=history, shadow_tracker=tracker, verdict_archive=archive,
+        shadow_archive=shadow_archive,
+    )
+    assert result["shadow_updated"] is True
+    assert result["consistent"] is True
+    assert shadow_archive.calls == [("completed-candidate", "v-1", "OPENED")]
+
+
+@pytest.mark.asyncio
 async def test_archive_failure_does_not_publish_unpersisted_execution_state():
     history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
