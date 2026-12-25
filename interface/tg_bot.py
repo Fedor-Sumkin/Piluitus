@@ -73,7 +73,7 @@ async def get_service_statuses() -> dict:
 
     return {
         "puller": "🟢 АКТИВЕН (WebSockets)" if global_broker_ref and getattr(global_broker_ref, "is_ws_running", False) else "🔴 РЕЖИМ SANDBOX",
-        "signal_engine": "🟢 АКТИВЕН (детерминированный; локальная LLM не требуется)",
+        "signal_engine": "🟢 АКТИВЕН (детерминированный; внешняя модель не требуется)",
         "news_parser": "🟢 МОНИТОРИНГ (RSS)",
         "learning": learning_status
     }
@@ -358,8 +358,8 @@ async def process_panic_callback(callback_query: types.CallbackQuery):
     await callback_query.answer(text="Результат отправлен в чат.", show_alert=True)
 
 
-# --- ВЕЩАНИЕ КАРТОЧЕК СИГНАЛОВ ИИ С РАССУЖДЕНИЯМИ DEEPSEEK-R1 ---
-async def send_ai_signal_to_tg(ticker: str, price: float, volume_spike: float, reason: str, ai_analysis: dict):
+# --- ВЕЩАНИЕ КАРТОЧЕК ДЕТЕРМИНИРОВАННЫХ СИГНАЛОВ ---
+async def send_signal_to_tg(ticker: str, price: float, volume_spike: float, reason: str, ai_analysis: dict):
     """Отправляет совместимую карточку сигнала на экран оператора."""
     if not bot or not USER_ID: return
     decision = ai_analysis.get("final_decision", "HOLD")
@@ -391,3 +391,7 @@ async def send_ai_signal_to_tg(ticker: str, price: float, volume_spike: float, r
         await bot.send_message(chat_id=USER_ID, text=message_text, parse_mode=ParseMode.HTML)
     except Exception as e:
         logger.error(f"Не удалось отправить карточку сигнала в Telegram: {e}")
+
+
+# Backward-compatible alias for integrations using the historical function name.
+send_ai_signal_to_tg = send_signal_to_tg

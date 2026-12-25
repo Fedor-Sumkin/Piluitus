@@ -430,7 +430,7 @@ async def _restore_paper_performance() -> None:
 
 
 # One outstanding signal event per ticker prevents repeated nearly identical
-# anomaly events from filling the queue while inference is still running.
+# anomaly events from filling the queue while signal evaluation is still running.
 _m1_history_warmup_pending: set[str] = set()
 _m1_history_warmed: set[str] = set()
 _m1_history_last_attempt: dict[str, float] = {}
@@ -834,7 +834,7 @@ def _paper_strategy_edge_calibration_gate_enabled() -> bool:
 
 def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -> dict[str, Any]:
     """Log a research-only strategy score; it never changes the baseline order path."""
-    # PRE-LLM validation can stop early on a missing/invalid M1 trigger.
+    # PRE-SIGNAL validation can stop early on a missing/invalid M1 trigger.
     # Run the same pure economics calculation for the research record anyway,
     # without using its return value to alter the already-decided entry path.
     try:
@@ -1081,13 +1081,13 @@ def _store_pending_bbo_candidate(
         _trade_flow_inc("bbo_expired")
     elif status == "coalesced":
         _trade_flow_inc("bbo_coalesced")
-        logger.debug("♻️ [PRE-LLM COALESCE] %s: повторный сигнал обновил существующее ожидание.", key)
+        logger.debug("♻️ [PRE-SIGNAL COALESCE] %s: повторный сигнал обновил существующее ожидание.", key)
         return
     elif status == "superseded":
         _trade_flow_inc("bbo_superseded")
     _trade_flow_inc("bbo_deferred")
     logger.info(
-        "⏳ [PRE-LLM WAIT] %s: кандидат ожидает целостный свежий ORDER_BOOK (TTL=%.2fs; status=%s).",
+        "⏳ [PRE-SIGNAL WAIT] %s: кандидат ожидает целостный свежий ORDER_BOOK (TTL=%.2fs; status=%s).",
         key, _PENDING_BBO_CANDIDATE_TTL_SEC, status,
     )
 
@@ -1168,7 +1168,7 @@ async def _resume_pending_bbo_candidate(
     if not book_ready:
         _trade_flow_inc("bbo_resume_" + _bbo_resume_reason_bucket(book_reason))
         logger.debug(
-            "[PRE-LLM BBO RESUME WAIT] %s trigger=%s: %s",
+            "[PRE-SIGNAL BBO RESUME WAIT] %s trigger=%s: %s",
             key, normalized_trigger, book_reason,
         )
         return
@@ -1186,17 +1186,17 @@ async def _resume_pending_bbo_candidate(
     evidence_ok, evidence_reason = validate_entry_evidence(
         direction, metrics,
         paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
-        # Do not suppress the LLM verdict because a slippage estimate is uncalibrated.
-        # The post-LLM guard and ExecutionLayer still require a complete cost model.
+        # Do not suppress the signal verdict because a slippage estimate is uncalibrated.
+        # The post-signal guard and ExecutionLayer still require a complete cost model.
         require_complete_cost_model=False,
         pre_llm_evaluation=True,
-        # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
+        # Strategy score remains a strict post-signal gate; PRE-SIGNAL is analytical only.
         require_strategy_quality=False,
     )
     if queue_flow_reason:
         evidence_ok, evidence_reason = False, queue_flow_reason
 
-    # A resumed candidate is scored only after fresh BBO and PRE-LLM economics
+    # A resumed candidate is scored only after fresh BBO and PRE-SIGNAL economics
     # have been attached to its metrics. Reuse an existing shadow ID when present.
     if not payload.get("shadow_candidate_id"):
         shadow_result = _log_scalping_shadow(key, direction, metrics)
@@ -1253,8 +1253,8 @@ async def _resume_pending_bbo_candidate(
         _trade_flow_inc("anomalies_queued")
         _trade_flow_inc("prefilter_pass_buy" if direction == "BUY" else "prefilter_pass_sell")
         logger.info(
-            "✅ [PRE-LLM RESUME] %s: свежий BBO и ORDER_BOOK подтверждены; "
-            "кандидат %s передан в LLM-очередь (trigger=%s).",
+            "✅ [PRE-SIGNAL RESUME] %s: свежий BBO и ORDER_BOOK подтверждены; "
+            "кандидат %s передан в очередь Signal Engine (trigger=%s).",
             key, direction, normalized_trigger,
         )
         update_numpy_impulse_status(key)
@@ -1423,7 +1423,7 @@ def _make_priority_item(priority: int, event_type: str, payload: dict[str, Any])
 
 
 # Все 88 инструментов остаются подписанными для сбора сравнимой статистики.
-# В LLM разрешается передавать только события от выбранного локальным рейтингом top-N.
+# В Signal Engine допускаются только события от выбранного локальным рейтингом top-N.
 screener.set_universe(TICKERS_TO_TRADE)
 
 # --------------------------------------------------------------
@@ -1549,7 +1549,7 @@ manager = ConnectionManager()
 #  4️⃣  ПОЛИМОРФНЫЙ ТИКЕРНЫЙ ОБРАБОТЧИК С АВТО-ЗАВЕРШЕНИЕМ ПОЗИЦИЙ
 # --------------------------------------------------------------
 async def process_market_event(event: Any):
-    """Обновляет локальную воронку по каждой котировке и направляет в LLM только top-N."""
+    """Обновляет локальную воронку по каждой котировке и направляет в Signal Engine только top-N."""
     global tick_counter, _last_funnel_log_at, _last_funnel_log_key, _last_funnel_ready
     event_session_generation = _paper_session_generation
     if getattr(execution_engine, "_maintenance_active", False):
@@ -1775,7 +1775,7 @@ async def process_market_event(event: Any):
             cooldown_elapsed = _last_funnel_log_at == 0.0 or now_mono - _last_funnel_log_at >= 30.0
             if first_ready or (selection_changed and cooldown_elapsed):
                 logger.info(
-                    "🎯 ВОРОНКА ГОТОВА: %d → %d тикеров для LLM: %s",
+                    "🎯 ВОРОНКА ГОТОВА: %d → %d тикеров для Signal Engine: %s",
                     funnel_status["universe_count"], len(selected_snapshot), ", ".join(selected_snapshot),
                 )
                 _last_funnel_log_at = now_mono
@@ -1812,7 +1812,7 @@ async def process_market_event(event: Any):
                 _trade_flow_inc("m1_pattern_trigger_ticks")
 
             # Existing positions are monitored independently on every market event.
-            # Do not spend another LLM call proposing a second entry in the same ticker.
+            # Do not spend another Signal Engine evaluation proposing a second entry in the same ticker.
             active_tickers = execution_engine.get_open_position_tickers()
             ticker_opening = ticker in getattr(execution_engine, "_opening_tickers", set())
             if ticker in active_tickers or ticker_opening:
@@ -1842,13 +1842,13 @@ async def process_market_event(event: Any):
                         # Cost calibration is an execution gate, not a reason to hide an AI verdict.
                         require_complete_cost_model=False,
                         pre_llm_evaluation=True,
-                        # Strategy score remains a strict post-LLM gate; PRE-LLM is analytical only.
+                        # Strategy score remains a strict post-signal gate; PRE-SIGNAL is analytical only.
                         require_strategy_quality=False,
                     )
                     if queue_flow_reason:
                         evidence_ok, evidence_reason = False, queue_flow_reason
                     # The shadow scorer must see the same point-in-time regime and
-                    # full PRE-LLM cost/target metrics as the subsequent entry gate.
+                    # full PRE-SIGNAL cost/target metrics as the subsequent entry gate.
                     shadow_result = _log_scalping_shadow(ticker, candidate_direction, metrics_payload)
                     shadow_candidate_id = shadow_result.get("candidate_id")
                     if not evidence_ok:
@@ -1882,8 +1882,8 @@ async def process_market_event(event: Any):
                         atr_ready, atr_reason = validate_atr_readiness(metrics_payload)
                         if not atr_ready:
                             _mark_shadow_signal_not_evaluated(shadow_candidate_id, "ATR_NOT_READY")
-                            # ATR is a hard pre-LLM prerequisite. Re-evaluate on a
-                            # later fresh tick instead of spending inference only to
+                            # ATR is a hard pre-signal prerequisite. Re-evaluate on a
+                            # later fresh tick instead of spending signal evaluation only to
                             # reject an APPROVE after the model has answered.
                             _trade_flow_inc("atr_unready_candidates")
                             _log_prefilter_blocked(ticker, atr_reason, interval_sec=60.0)
@@ -1905,7 +1905,7 @@ async def process_market_event(event: Any):
                             if preflight_stop <= 0.0 or preflight_target <= 0.0:
                                 preflight_reason = (
                                     "ATR_STOP_UNAVAILABLE: не удалось построить положительные SL/TP "
-                                    f"до LLM (M1 periods={preflight_atr_periods})."
+                                    f"до Signal Engine (M1 periods={preflight_atr_periods})."
                                 )
                                 _mark_shadow_signal_not_evaluated(shadow_candidate_id, "ATR_STOP_UNAVAILABLE")
                                 _trade_flow_inc("atr_stop_unavailable_prefilter")
@@ -1936,7 +1936,7 @@ async def process_market_event(event: Any):
                                     _trade_flow_inc("candidate_deduplicated")
                                 else:
                                     logger.debug(
-                                        "[PRE-LLM POSITION SIZE] %s %s lots=%d; %s",
+                                        "[PRE-SIGNAL POSITION SIZE] %s %s lots=%d; %s",
                                         candidate_direction, ticker, preflight_lots, preflight_size_reason,
                                     )
                                     event_payload = {
@@ -2032,7 +2032,7 @@ class MarketWorker:
     ) -> None:
         """Execute only a fresh, risk-approved candidate and publish its final result."""
         try:
-            # The pre-LLM TTL check cannot protect against a slow inference call.
+            # The pre-signal TTL check cannot protect against a slow signal evaluation.
             # Recheck the original market-evidence age immediately before execution.
             if _candidate_runtime.is_expired(
                 candidate_created_monotonic,
@@ -2048,7 +2048,7 @@ class MarketWorker:
                 result = {
                     "status": "BLOCKED",
                     "message": (
-                        "SIGNAL_EXPIRED: рыночные данные кандидата устарели во время LLM/очереди; "
+                        "SIGNAL_EXPIRED: рыночные данные кандидата устарели во время Signal Engine/очереди; "
                         "вход отменён без исполнения."
                     ),
                 }
@@ -2224,7 +2224,7 @@ class MarketWorker:
                 side, ticker, execution_status, update["execution_message"],
             )
 
-    async def _publish_pre_llm_risk_block(self, event_payload: dict, session_generation: int) -> None:
+    async def _publish_pre_signal_risk_block(self, event_payload: dict, session_generation: int) -> None:
         """Publish a local candidate rejected by RiskManager if its PAPER session is still current."""
         async with _paper_session_lock:
             if (
@@ -2232,10 +2232,10 @@ class MarketWorker:
                 or session_generation != _paper_session_generation
             ):
                 return
-            await self._publish_pre_llm_risk_block_locked(event_payload)
+            await self._publish_pre_signal_risk_block_locked(event_payload)
 
-    async def _publish_pre_llm_risk_block_locked(self, event_payload: dict) -> None:
-        """Persist and broadcast the pre-LLM risk block."""
+    async def _publish_pre_signal_risk_block_locked(self, event_payload: dict) -> None:
+        """Persist and broadcast the pre-signal risk block."""
         now_mono = time_module.monotonic()
         # RiskManager is a global gate. Avoid filling the verdict panel with one
         # identical card per ticker while the same global stop remains active.
@@ -2275,7 +2275,7 @@ class MarketWorker:
 
     async def start_processing(self, *, worker_id: int = 1):
         global last_signal_verdicts_cache
-        logger.info("🤖 ИИ‑конвейер Piluitus v35.2 запущен: worker=%d.", worker_id)
+        logger.info("🤖 Детерминированный Signal Engine Piluitus v35.2 запущен: worker=%d.", worker_id)
 
         while True:
             queue_item_acquired = False
@@ -2283,9 +2283,7 @@ class MarketWorker:
             try:
                 queue_wait_sec = 0.0
                 candidate_created_at = None
-                rag_elapsed_ms = 0.0
-                llm_started_at = 0.0
-                priority, _sequence_id, _timestamp_id, event_type, event_payload = await anomaly_queue.get()
+                                                priority, _sequence_id, _timestamp_id, event_type, event_payload = await anomaly_queue.get()
                 queue_item_acquired = True
                 if event_type == "MARKET_TICK" and isinstance(event_payload, dict):
                     pending_ticker = str(event_payload.get("ticker", "")).strip().upper()
@@ -2303,7 +2301,7 @@ class MarketWorker:
                         except (TypeError, ValueError, OverflowError):
                             queue_wait_sec = 0.0
                         logger.info(
-                            "[AI QUEUE] worker=%d ticker=%s side=%s queue_wait_ms=%.1f "
+                            "[SIGNAL QUEUE] worker=%d ticker=%s side=%s queue_wait_ms=%.1f "
                             "depth_after_dequeue=%d ttl_sec=%.1f",
                             worker_id, pending_ticker,
                             event_payload.get("candidate_direction", "NONE"),
@@ -2318,8 +2316,8 @@ class MarketWorker:
                             event_payload.get("shadow_candidate_id"), "CANDIDATE_EXPIRED_QUEUE"
                         )
                         logger.info(
-                            "[CANDIDATE TTL] %s side=%s expired in AI queue; "
-                            "queue_wait_ms=%.1f ttl_sec=%.1f; inference skipped.",
+                            "[CANDIDATE TTL] %s side=%s expired in signal queue; "
+                            "queue_wait_ms=%.1f ttl_sec=%.1f; signal evaluation skipped.",
                             pending_ticker,
                             event_payload.get("candidate_direction", "NONE"),
                             queue_wait_sec * 1000.0, _SIGNAL_CANDIDATE_TTL_SEC,
@@ -2337,7 +2335,7 @@ class MarketWorker:
                         _trade_flow_inc("candidate_not_active_before_signal")
                         logger.info(
                             "[CANDIDATE COHORT] %s rejected before Signal Engine: "
-                            "reason=%s active_count=%d; inference skipped.",
+                            "reason=%s active_count=%d; signal evaluation skipped.",
                             pending_ticker,
                             admission_reason,
                             int(cohort_admission.get("active_count", 0)),
@@ -2434,7 +2432,7 @@ class MarketWorker:
                         ),
                         name=f"trading-log-risk-block:{ticker}",
                     )
-                    await self._publish_pre_llm_risk_block(
+                    await self._publish_pre_signal_risk_block(
                         event_payload, int(event_payload.get("paper_session_generation", -1))
                     )
                     continue
@@ -2663,7 +2661,7 @@ class MarketWorker:
                             execution_status = "PENDING"
                             execution_message = "Заявка передана в контур исполнения; ожидается результат."
 
-                # Do not expose free-form LLM reasoning as evidence. User-facing text
+                # Do not expose free-form generated reasoning as evidence. User-facing text
                 # is generated only from locally measured values and guard outcomes.
                 if decision == "HOLD" and not signal_reason:
                     if candidate_decision in {"BUY", "SELL"}:
@@ -2702,7 +2700,7 @@ class MarketWorker:
                 else:
                     local_evidence_diagnostic = "DETERMINISTIC_SIGNAL_VALIDATED"
                 logger.info(
-                    "[SIGNAL DECISION] %s candidate=%s candidate_id=%s verdict_id=%s model=%s final=%s "
+                    "[SIGNAL DECISION] %s candidate=%s candidate_id=%s verdict_id=%s engine_decision=%s final=%s "
                     "signal_score=%s "
                     "legacy_contract_flag=%s signal_reason_code=%s legacy_reason_raw=%s "
                     "legacy_reason_validation=%s m1=%s direction_gate=%s legacy_prompt_chars=%s legacy_prompt_fingerprint=%s "
@@ -3179,10 +3177,10 @@ async def lifespan(app: FastAPI):
     )
     logger.info(
         "[ENTRY COST POLICY] commission=%s%%/side slippage=%s bps/side "
-        "execution_cost_ATR_limit=%s pre_LLM_analytical_cost_ATR_limit=%s "
-        "execution_spread_ATR_limit=%s pre_LLM_analytical_spread_ATR_limit=%s "
-        "pre_LLM_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
-        "strategy_gate=POST_LLM; pre-LLM limits only request an LLM verdict and never authorize execution.",
+        "execution_cost_ATR_limit=%s pre_signal_analytical_cost_ATR_limit=%s "
+        "execution_spread_ATR_limit=%s pre_signal_analytical_spread_ATR_limit=%s "
+        "pre_signal_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
+        "strategy_gate=POST_SIGNAL; pre-signal limits qualify candidates and never authorize execution.",
         os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
         os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
         os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
@@ -3283,7 +3281,7 @@ async def lifespan(app: FastAPI):
 
     # Prime the risk gate before market candidates arrive. The dashboard reads
     # _cached_trading_allowed; without this preflight it can remain CHECKING forever
-    # when pre-LLM filters reject every candidate before the normal risk gate.
+    # when pre-signal filters reject every candidate before the normal risk gate.
     risk_preflight_started = time_module.monotonic()
     logger.info("[INITIAL RISK PREFLIGHT] Проверяем риск-ограничения независимо от торговых сигналов.")
     try:
