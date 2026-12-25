@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import pytest
+
+from strategy.signal_verdict_lifecycle import (
+    link_signal_verdict_to_shadow,
+    persist_signal_verdict_lifecycle,
+)
+from strategy.shadow_outcomes import ShadowForwardTracker
+
+
+class MemoryStorage:
+    def __init__(self):
+        self.rows = []
+
+    async def push_many_to_list(self, key, items, *, max_len):
+        self.rows = (list(reversed(items)) + self.rows)[:max_len]
+
+
+class VerdictArchive:
+    def __init__(self, storage, *, persist_result=True):
+        self.storage = storage
+        self.persist_result = persist_result
+
+    async def persist_verdict(self, verdict):
+        if not self.persist_result:
+            return False
+        await self.storage.push_many_to_list(
+            "signal:verdicts", [dict(verdict)], max_len=100,
+        )
+        return True
+
+
+def make_candidate(tracker):
+    metrics = {
+        "bid": 99.9,
+        "ask": 100.1,
+        "bid_quote_age_sec": 0.1,
+        "ask_quote_age_sec": 0.1,
+        "bid_ask_available": 1,
+        "spread_available": 1,
+        "bar_pattern_confirmed": 1,
+        "bar_atr_pct": 0.4,
+        "bar_atr_age_sec": 0.1,
+    }
+    candidate_id = tracker.record_candidate(
+        "SBER",
+        "BUY",
+        metrics,
+        {"eligible": True, "score": 90.0, "components": {}},
+        now_mono=100.0,
+    )
+    assert candidate_id
+    return candidate_id
+
+
+def make_verdict(candidate_id):
+    return {
+        "verdict_id": "verdict-lifecycle-1",
+        "shadow_candidate_id": candidate_id,
+        "ticker": "SBER",
+        "decision": "BUY",
+        "signal_decision": "BUY",
+        "signal_status": "APPROVED",
+        "signal_engine_version": "stock-signal-v1",
+        "signal_score": 91.0,
+        "signal_block_reasons": [],
+        "signal_reason_code": "SIGNAL_ELIGIBLE",
+        "execution_status": "PENDING",
+    }
+
+
+@pytest.mark.asyncio
+async def test_shadow_attribution_history_and_archive_share_one_verdict_identity():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    candidate_id = make_candidate(tracker)
+    verdict = make_verdict(candidate_id)
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id=candidate_id, shadow_tracker=tracker,
+    ) is True
+    assert verdict["shadow_linked"] is True
+
+    storage = MemoryStorage()
+    history = []
+    result = await persist_signal_verdict_lifecycle(
+        verdict,
+        history=history,
+        max_size=100,
+        archive=VerdictArchive(storage),
+    )
+
+    assert result == {"history_appended": True, "persisted": True}
+    assert history[0]["verdict_id"] == verdict["verdict_id"]
+    assert storage.rows[0]["verdict_id"] == verdict["verdict_id"]
+    assert tracker._pending["SBER"][0]["signal_verdict_id"] == verdict["verdict_id"]
+    assert tracker._pending["SBER"][0]["signal_attribution_state"] == "LINKED"
+
+
+@pytest.mark.asyncio
+async def test_archive_failure_keeps_memory_history_and_shadow_link_for_diagnostics():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    candidate_id = make_candidate(tracker)
+    verdict = make_verdict(candidate_id)
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id=candidate_id, shadow_tracker=tracker,
+    ) is True
+
+    history = []
+    result = await persist_signal_verdict_lifecycle(
+        verdict,
+        history=history,
+        max_size=100,
+        archive=VerdictArchive(MemoryStorage(), persist_result=False),
+    )
+
+    assert result == {"history_appended": True, "persisted": False}
+    assert history[0]["verdict_id"] == verdict["verdict_id"]
+    assert tracker._pending["SBER"][0]["signal_verdict_id"] == verdict["verdict_id"]
+
+
+def test_missing_candidate_is_explicitly_unlinked():
+    verdict = make_verdict("")
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id=None, shadow_tracker=object(),
+    ) is False
+    assert verdict["shadow_linked"] is False

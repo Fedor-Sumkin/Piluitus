@@ -65,6 +65,10 @@ from strategy.signal_verdict_history import (
     append_signal_verdict,
     update_signal_verdict_execution,
 )
+from strategy.signal_verdict_lifecycle import (
+    link_signal_verdict_to_shadow,
+    persist_signal_verdict_lifecycle,
+)
 from strategy.signal_verdict_archive import SignalVerdictArchive
 from strategy.signal_execution_sync import (
     reconcile_signal_execution_updates,
@@ -2772,26 +2776,16 @@ class MarketWorker:
                     ),
                 }
                 shadow_candidate_id = str(event_payload.get("shadow_candidate_id") or "")
-                if shadow_candidate_id:
-                    linked = scalping_shadow_tracker.attach_signal_verdict(
-                        shadow_candidate_id,
-                        verdict_id=verdict_id,
-                        engine_version=str(ai_analysis.get("signal_engine_version") or "stock-signal-v1"),
-                        decision=decision,
-                        signal_status=str(ai_analysis.get("signal_status") or "SHADOW_BLOCKED"),
-                        signal_score=signal_score,
-                        block_reasons=signal_block_reasons,
-                        reason_code=signal_reason_code,
-                        execution_status=execution_status,
+                linked = link_signal_verdict_to_shadow(
+                    verdict_data,
+                    candidate_id=shadow_candidate_id or None,
+                    shadow_tracker=scalping_shadow_tracker,
+                )
+                if shadow_candidate_id and not linked:
+                    logger.warning(
+                        "[STRATEGY SHADOW LINK MISS] candidate_id=%s verdict_id=%s ticker=%s",
+                        shadow_candidate_id, verdict_id, ticker,
                     )
-                    verdict_data["shadow_linked"] = bool(linked)
-                    if not linked:
-                        logger.warning(
-                            "[STRATEGY SHADOW LINK MISS] candidate_id=%s verdict_id=%s ticker=%s",
-                            shadow_candidate_id, verdict_id, ticker,
-                        )
-                else:
-                    verdict_data["shadow_linked"] = False
 
                 ai_analysis["final_decision"] = decision
                 ai_analysis["confidence_score"] = (confidence / 100.0) if confidence_valid else 0.0
@@ -2859,11 +2853,13 @@ class MarketWorker:
                         or event_payload.get("paper_session_generation") != _paper_session_generation
                     ):
                         continue
-                    append_signal_verdict(
-                        last_signal_verdicts_cache, verdict_data, max_size=MAX_CACHE_SIZE
+                    persistence_result = await persist_signal_verdict_lifecycle(
+                        verdict_data,
+                        history=last_signal_verdicts_cache,
+                        max_size=MAX_CACHE_SIZE,
+                        archive=signal_verdict_archive,
                     )
-
-                    persisted = await signal_verdict_archive.persist_verdict(verdict_data)
+                    persisted = persistence_result["persisted"]
                     if not persisted:
                         logger.error(
                             "[SIGNAL VERDICT PERSIST ERROR] verdict_id=%s candidate_id=%s ticker=%s; "
