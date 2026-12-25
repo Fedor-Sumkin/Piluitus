@@ -7,14 +7,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 LEGACY_SHIMS = {
     "candidate_recovery.py": "strategy.candidate_recovery",
-    "dashboard_verdicts.py": "ai.dashboard_verdicts",
+    "dashboard_verdicts.py": "monitoring.dashboard_verdicts",
     "db_manager.py": "storage.db_manager",
     "execution_layer.py": "execution.execution_layer",
     "evolution_agent.py": "execution.legacy_evolution_agent",
     "finam_client.py": "exchange.finam_client",
     "market_logger.py": "monitoring.market_logger",
     "minute_bar_patterns.py": "strategy.minute_bar_patterns",
-    "news_parser.py": "ai.news_parser",
+    "news_parser.py": "market.news_parser",
     "pnl_exporter.py": "portfolio.pnl_exporter",
     "portfolio_metrics.py": "portfolio.portfolio_metrics",
     "risk_limits.py": "risk.risk_limits",
@@ -31,6 +31,13 @@ LEGACY_SHIMS = {
 def test_all_legacy_root_shims_target_the_expected_package_module() -> None:
     for root_file, target_module in LEGACY_SHIMS.items():
         source = (PROJECT_ROOT / root_file).read_text(encoding="utf-8")
+        if root_file in {"dashboard_verdicts.py", "news_parser.py"}:
+            package, module = target_module.rsplit(".", 1)
+            canonical_import = f"from {package} import {module} as _canonical_module"
+            assert canonical_import in source, root_file
+            assert "sys.modules[__name__] = _canonical_module" in source, root_file
+            continue
+
         assert f"from {target_module} import *" in source, root_file
 
         direct_alias = f'sys.modules[__name__] = sys.modules["{target_module}"]'
