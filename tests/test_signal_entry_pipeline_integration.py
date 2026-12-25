@@ -227,6 +227,17 @@ def test_precomputed_signal_runtime_is_not_evaluated_twice(monkeypatch):
             "reason_code": "SIGNAL_ELIGIBLE", "score": float("inf"),
             "block_reasons": [],
         },
+        {
+            "decision": "BUY",
+            "evaluation": {
+                "signal_decision": "BUY", "signal_status": "SHADOW_PASS",
+                "signal_block_reasons": ["HIDDEN_BLOCK"],
+                "strategy_eligible": True, "authorization": "SHADOW_ONLY",
+                "execution_authorized": False,
+            },
+            "reason_code": "SIGNAL_ELIGIBLE", "score": 91.0,
+            "block_reasons": [],
+        },
     ],
 )
 def test_malformed_precomputed_runtime_fails_closed_before_entry_guard(monkeypatch, runtime):
