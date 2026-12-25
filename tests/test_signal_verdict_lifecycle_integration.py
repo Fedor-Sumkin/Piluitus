@@ -161,3 +161,34 @@ async def test_verdict_persistence_uses_detached_snapshot_for_history_and_archiv
     source["diagnostics"]["spread"] = 9.0
     assert history[0]["diagnostics"]["spread"] == 0.02
     assert archive.saved["diagnostics"]["spread"] == 0.02
+
+
+def test_shadow_tracker_failure_is_recorded_without_aborting_verdict_lifecycle():
+    class BrokenTracker:
+        def attach_signal_verdict(self, *args, **kwargs):
+            raise RuntimeError("tracker unavailable")
+
+    verdict = make_verdict("candidate-1")
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id="candidate-1", shadow_tracker=BrokenTracker(),
+    ) is False
+    assert verdict["shadow_linked"] is False
+    assert verdict["shadow_link_error"] == "RuntimeError"
+
+
+@pytest.mark.asyncio
+async def test_archive_exception_keeps_memory_history_and_returns_non_durable_status():
+    class BrokenArchive:
+        async def persist_verdict(self, verdict):
+            raise OSError("storage unavailable")
+
+    verdict = make_verdict("candidate-1")
+    history = []
+
+    result = await persist_signal_verdict_lifecycle(
+        verdict, history=history, max_size=100, archive=BrokenArchive(),
+    )
+
+    assert result == {"history_appended": True, "persisted": False}
+    assert history[0]["verdict_id"] == verdict["verdict_id"]
