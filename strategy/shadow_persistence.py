@@ -162,6 +162,19 @@ class ShadowOutcomeArchive:
                             row["signal_execution_status"] = proposed
                 retained = {str(row.get("candidate_id") or "") for row in accepted}
                 recovered_updates = {key: value for key, value in recovered_updates.items() if key in retained}
+                # Remove orphaned, malformed, and identity-unmatched metadata
+                # from durable storage as well as the recovered mirror. If the
+                # cleanup write fails, keep the validated snapshot and retry
+                # cleanup on the next restore; orphan entries are never applied.
+                durable_updates = dict(raw_updates) if isinstance(raw_updates, Mapping) else {}
+                if durable_updates != recovered_updates:
+                    try:
+                        await self.storage.set_json(self.execution_updates_key, recovered_updates)
+                    except Exception as exc:
+                        self.logger.warning(
+                            "[STRATEGY SHADOW EXECUTION RESTORE PRUNE ERROR] error=%s",
+                            exc, exc_info=True,
+                        )
                 staged_tracker = copy.deepcopy(self.tracker)
                 discarded_pending = staged_tracker.clear()
                 restored = staged_tracker.restore_completed_labels(

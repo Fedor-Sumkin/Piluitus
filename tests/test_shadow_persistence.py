@@ -112,6 +112,45 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
             "shadow:outcomes", start=0, stop=3,
         )
 
+    async def test_restore_prunes_orphaned_execution_metadata_from_durable_storage(self):
+        archive, storage, _ = self.make_archive()
+        storage.get_list.return_value = [
+            {**label("retained"), "signal_verdict_id": "verdict-1", "signal_execution_status": "NOT_REQUESTED"},
+        ]
+        storage.get_json.return_value = {
+            "retained": {"verdict_id": "verdict-1", "execution_status": "OPENED"},
+            "orphan": {"verdict_id": "verdict-orphan", "execution_status": "FAILED"},
+            "malformed": {"verdict_id": "verdict-bad", "execution_status": "UNKNOWN"},
+        }
+
+        result = await archive.restore(mode="PAPER", active_session="paper-13")
+
+        self.assertEqual(result["restored"], 1)
+        self.assertEqual(
+            archive.execution_updates,
+            {"retained": {"verdict_id": "verdict-1", "execution_status": "OPENED"}},
+        )
+        storage.set_json.assert_awaited_once_with(
+            "shadow:outcomes:execution_updates",
+            {"retained": {"verdict_id": "verdict-1", "execution_status": "OPENED"}},
+        )
+
+    async def test_restore_prune_write_failure_keeps_validated_snapshot(self):
+        archive, storage, _ = self.make_archive()
+        storage.get_list.return_value = [label("retained")]
+        storage.get_json.return_value = {
+            "orphan": {"verdict_id": "verdict-orphan", "execution_status": "FAILED"},
+        }
+        storage.set_json.side_effect = OSError("metadata store unavailable")
+
+        result = await archive.restore(mode="PAPER", active_session="paper-14")
+
+        self.assertEqual(result["restored"], 1)
+        self.assertEqual(archive.execution_updates, {})
+        storage.set_json.assert_awaited_once_with(
+            "shadow:outcomes:execution_updates", {},
+        )
+
     async def test_restore_storage_failure_preserves_live_state(self):
         archive, storage, tracker = self.make_archive()
         archive.labels.append(label("stale"))
