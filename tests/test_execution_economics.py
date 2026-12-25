@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import unittest
 
+from execution.economics_audit import audit_closed_trade_economics, audit_partial_fill_economics
 from execution.economics import (
     apply_adverse_slippage,
     calculate_paper_round_trip_pnl,
@@ -61,6 +62,47 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
             slippage_bps=100.0,
         )
         self.assertEqual(result, 10.0)
+
+    def test_closed_trade_economics_reconciles_gross_fees_and_net(self) -> None:
+        result = audit_closed_trade_economics({
+            "status": "CLOSED", "gross_pnl": 100.0, "entry_commission_rub": 1.0,
+            "exit_commission_rub": 1.1, "total_commission_rub": 2.1, "pnl": 97.9,
+        })
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["status"], "VERIFIED")
+
+    def test_closed_trade_economics_flags_component_mismatch(self) -> None:
+        result = audit_closed_trade_economics({
+            "status": "CLOSED", "gross_pnl": 100.0, "entry_commission_rub": 1.0,
+            "exit_commission_rub": 1.1, "total_commission_rub": 2.0, "pnl": 98.0,
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn("CLOSED_TRADE_COMMISSION_COMPONENTS_MISMATCH", result["reasons"])
+
+    def test_partial_fill_economics_reconciles_all_fee_components(self) -> None:
+        result = audit_partial_fill_economics({
+            "exit_partial_fill_summary": {
+                "complete": True, "gross_pnl_rub": 100.0,
+                "allocated_entry_commission_rub": 1.0,
+                "exit_commission_rub": 1.1, "net_pnl_rub": 97.9,
+            },
+            "realized_gross_pnl_rub": 100.0,
+            "realized_entry_commission_rub": 1.0,
+            "realized_exit_commission_rub": 1.1,
+            "realized_net_pnl_rub": 97.9,
+        })
+        self.assertTrue(result["valid"])
+
+    def test_partial_fill_economics_flags_net_pnl_mismatch(self) -> None:
+        result = audit_partial_fill_economics({
+            "exit_partial_fill_summary": {
+                "complete": True, "gross_pnl_rub": 100.0,
+                "allocated_entry_commission_rub": 1.0,
+                "exit_commission_rub": 1.1, "net_pnl_rub": 99.0,
+            }
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn("PARTIAL_FILL_SUMMARY_GROSS_FEES_NET_MISMATCH", result["reasons"])
 
     def test_invalid_stop_geometry_fails_closed(self) -> None:
         result = calculate_stop_risk_with_costs(

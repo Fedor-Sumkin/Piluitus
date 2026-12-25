@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+
+from execution.economics_audit import audit_partial_fill_economics
 from typing import Any
 
 
@@ -142,6 +144,10 @@ def audit_open_paper_position(
         ):
             reasons.append("PARTIAL_FILL_LEDGER_MISSING_FOR_REDUCED_POSITION")
 
+    partial_economics = audit_partial_fill_economics(trade)
+    if partial_economics["status"] == "REVIEW_REQUIRED":
+        reasons.extend(partial_economics["reasons"])
+
     entry = _number(trade.get("entry_price"))
     stop = _number(trade.get("stop_loss"))
     initial_stop = _number(trade.get("initial_stop_loss", trade.get("stop_loss")))
@@ -169,5 +175,6 @@ def audit_open_paper_position(
             or (summary is None and not ledger_truncated)
         ),
         "partial_ledger_truncated": ledger_truncated,
+        "partial_fill_economics": partial_economics,
         "reasons": reasons,
     }

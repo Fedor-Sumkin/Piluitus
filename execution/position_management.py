@@ -32,6 +32,7 @@ from strategy.paper_mfe import build_paper_mfe_reconciliation
 from strategy.paper_exit_adaptation import calculate_adaptive_trailing_gap
 from strategy.paper_position_reconciliation import audit_open_paper_position
 
+from execution.economics_audit import audit_closed_trade_economics
 from execution.helpers import (
     _MOSCOW_TZ, _as_string_mapping, _decision_attribution_fields,
     _extract_order_id, _finite_or_default, _parse_schedule_datetime,
@@ -1262,6 +1263,13 @@ class ExecutionPositionManagementMixin:
             else "NOT_ARMED"
         )
         closed_trade.update(build_paper_mfe_reconciliation(closed_trade, net_pnl))
+        economics_audit = audit_closed_trade_economics(closed_trade)
+        closed_trade["economics_reconciliation"] = economics_audit
+        if not economics_audit["valid"]:
+            logger.critical(
+                "[PAPER ECONOMICS RECONCILIATION] %s требует проверки: %s",
+                order_id, ", ".join(economics_audit["reasons"]),
+            )
 
         await db.set_json(f"piluitus:trade:{order_id}", closed_trade)
         trade.update(closed_trade)
