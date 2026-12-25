@@ -254,10 +254,6 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
                     )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     async def test_restore_keeps_oldest_first_mirror_and_next_persist_evicts_oldest(self):
         archive, storage, _ = self.make_archive(capacity=3)
         storage.get_list.return_value = [label("newest"), label("middle"), label("oldest")]
@@ -292,3 +288,7 @@ if __name__ == "__main__":
             [row["candidate_id"] for row in archive.labels],
             ["existing"],
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
