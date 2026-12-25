@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from unittest.mock import AsyncMock
 
@@ -292,3 +293,18 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    async def test_concurrent_duplicate_persist_is_serialized_before_durable_append(self):
+        archive, storage, _ = self.make_archive(capacity=3)
+        row = label("same-candidate")
+        results = await asyncio.gather(
+            archive.persist([row], session_id="paper-17", source="callback-a"),
+            archive.persist([row], session_id="paper-17", source="callback-b"),
+        )
+        self.assertEqual(sorted(results), [0, 1])
+        storage.push_many_to_list.assert_awaited_once()
+        self.assertEqual(
+            [item["candidate_id"] for item in archive.labels],
+            ["same-candidate"],
+        )
+
