@@ -166,8 +166,17 @@ def test_precomputed_signal_runtime_is_not_evaluated_twice(monkeypatch):
     )
     runtime = {
         "decision": "BUY",
-        "evaluation": {"authorization": "SHADOW_ONLY"},
-        "analysis": {},
+        "evaluation": {
+            "signal_decision": "BUY",
+            "signal_status": "SHADOW_PASS",
+            "signal_score": 91.0,
+            "signal_block_reasons": [],
+            "signal_reason_code": "SIGNAL_ELIGIBLE",
+            "strategy_eligible": True,
+            "authorization": "SHADOW_ONLY",
+            "execution_authorized": False,
+        },
+        "analysis": {"execution_authorized": False},
         "reason_code": "SIGNAL_ELIGIBLE",
         "score": 91.0,
         "block_reasons": [],
@@ -183,3 +192,60 @@ def test_precomputed_signal_runtime_is_not_evaluated_twice(monkeypatch):
 
     assert result["signal_runtime"] == runtime
     assert result["entry_eligible"] is True
+
+
+@pytest.mark.parametrize(
+    "runtime",
+    [
+        {
+            "decision": "BUY",
+            "evaluation": {
+                "signal_decision": "BUY", "signal_status": "SHADOW_PASS",
+                "strategy_eligible": True, "authorization": "SHADOW_ONLY",
+                "execution_authorized": True,
+            },
+            "reason_code": "SIGNAL_ELIGIBLE", "score": 91.0,
+            "block_reasons": [],
+        },
+        {
+            "decision": "BUY",
+            "evaluation": {
+                "signal_decision": "SELL", "signal_status": "SHADOW_PASS",
+                "strategy_eligible": True, "authorization": "SHADOW_ONLY",
+                "execution_authorized": False,
+            },
+            "reason_code": "SIGNAL_ELIGIBLE", "score": 91.0,
+            "block_reasons": [],
+        },
+        {
+            "decision": "BUY",
+            "evaluation": {
+                "signal_decision": "BUY", "signal_status": "SHADOW_PASS",
+                "strategy_eligible": True, "authorization": "SHADOW_ONLY",
+                "execution_authorized": False,
+            },
+            "reason_code": "SIGNAL_ELIGIBLE", "score": float("inf"),
+            "block_reasons": [],
+        },
+    ],
+)
+def test_malformed_precomputed_runtime_fails_closed_before_entry_guard(monkeypatch, runtime):
+    guard_calls = []
+    monkeypatch.setattr(
+        candidate_pipeline, "validate_entry_evidence",
+        lambda *args, **kwargs: guard_calls.append(True) or (True, ""),
+    )
+
+    result = evaluate_signal_entry_pipeline(
+        "BUY",
+        {"current_price": 250.0},
+        paper_mode=True,
+        require_strategy_quality=True,
+        signal_runtime_result=runtime,
+    )
+
+    assert result["signal_runtime"]["decision"] == "HOLD"
+    assert result["signal_runtime"]["reason_code"] == "INVALID_PRECOMPUTED_SIGNAL_RUNTIME"
+    assert result["entry_eligible"] is False
+    assert result["execution_authorized"] is False
+    assert guard_calls == []
