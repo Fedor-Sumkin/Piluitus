@@ -43,7 +43,7 @@ from strategy.signal_guard import (
 )
 from strategy.candidate_runtime import CandidateRuntime
 from strategy.signal_candidate_evaluation import refresh_and_validate_signal_candidate
-from strategy.signal_candidate_admission import validate_queued_candidate_cohort
+from strategy.signal_candidate_admission import read_and_validate_queued_candidate_cohort
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
@@ -2315,17 +2315,8 @@ class MarketWorker:
                         )
                         continue
 
-                    try:
-                        funnel_status = screener.get_status()
-                    except Exception:
-                        funnel_status = None
-                        logger.exception(
-                            "[CANDIDATE COHORT] Screener status unavailable for %s; "
-                            "queued candidate will fail closed.",
-                            pending_ticker,
-                        )
-                    cohort_admission = validate_queued_candidate_cohort(
-                        pending_ticker, funnel_status
+                    cohort_admission = read_and_validate_queued_candidate_cohort(
+                        pending_ticker, screener.get_status
                     )
                     if not cohort_admission["eligible"]:
                         admission_reason = str(cohort_admission["reason"])
