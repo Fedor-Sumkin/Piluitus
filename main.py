@@ -689,7 +689,9 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
         "MFE=%+.5f%%@%.1fs MAE=%+.5f%%@%.1fs BBO_obs=%.1f span=%.1fs; "
         "pending=%d pending_tickers=%d; segment_groups=%d/%d (%.1f%%) "
-        "segment_overflow_labels=%d omitted_segment_updates=%d",
+        "segment_overflow_labels=%d omitted_segment_updates=%d; "
+        "signal_attribution linked=%d pending=%d not_evaluated=%d legacy=%d invalid=%d "
+        "execution_opened=%d accepted=%d blocked=%d failed=%d",
         str(cost_model.get("status", "UNKNOWN")),
         float(cost_model.get("commission_pct_per_side", 0.0)),
         float(cost_model.get("slippage_bps", 0.0)),
@@ -714,6 +716,15 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         shadow.get("segment_capacity", {}).get("capacity_utilization_pct", 0.0),
         shadow.get("segment_capacity", {}).get("labels_with_omitted_segments", 0),
         shadow.get("segment_capacity", {}).get("omitted_segment_key_updates", 0),
+        shadow.get("signal_attribution", {}).get("states", {}).get("LINKED", 0),
+        shadow.get("signal_attribution", {}).get("states", {}).get("PENDING", 0),
+        shadow.get("signal_attribution", {}).get("states", {}).get("NOT_EVALUATED", 0),
+        shadow.get("signal_attribution", {}).get("states", {}).get("LEGACY", 0),
+        shadow.get("signal_attribution", {}).get("states", {}).get("INVALID", 0),
+        shadow.get("signal_attribution", {}).get("linked_execution_statuses", {}).get("OPENED", 0),
+        shadow.get("signal_attribution", {}).get("linked_execution_statuses", {}).get("ACCEPTED", 0),
+        shadow.get("signal_attribution", {}).get("linked_execution_statuses", {}).get("BLOCKED", 0),
+        shadow.get("signal_attribution", {}).get("linked_execution_statuses", {}).get("FAILED", 0),
     )
     segments = shadow.get("segments", {})
     for side in ("BUY", "SELL"):
