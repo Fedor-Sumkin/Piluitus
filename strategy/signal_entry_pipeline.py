@@ -27,6 +27,14 @@ def _validated_runtime(
     decision = runtime.get("decision")
     blocks = runtime.get("block_reasons")
     score = runtime.get("score")
+    try:
+        score_is_finite = (
+            isinstance(score, (int, float))
+            and not isinstance(score, bool)
+            and math.isfinite(float(score))
+        )
+    except (TypeError, ValueError, OverflowError):
+        score_is_finite = False
     valid = (
         isinstance(evaluation, Mapping)
         and isinstance(decision, str)
@@ -39,9 +47,7 @@ def _validated_runtime(
         and evaluation.get("execution_authorized") is False
         and runtime.get("reason_code") not in (None, "")
         and isinstance(blocks, (list, tuple))
-        and isinstance(score, (int, float))
-        and not isinstance(score, bool)
-        and math.isfinite(float(score))
+        and score_is_finite
     )
     if decision in {"BUY", "SELL"}:
         valid = (
