@@ -148,3 +148,86 @@ async def test_execution_update_survives_restart_and_reconciles_to_completed_sha
     )
     assert repeated["reconciled"] == 1
     assert restored_shadow_archive.labels[0]["signal_execution_status"] == "OPENED"
+
+@pytest.mark.asyncio
+async def test_shadow_capacity_eviction_prunes_execution_metadata_without_cross_candidate_reconciliation():
+    storage = MemoryStorage()
+    old_candidate = "candidate-old"
+    old_verdict = "verdict-old"
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    shadow_archive = ShadowOutcomeArchive(
+        storage, tracker, storage_key="shadow:bounded",
+        capacity=1,
+    )
+    verdict_archive = make_verdict_archive(storage)
+
+    old_label = {
+        "candidate_id": old_candidate, "ticker": "SBER", "side": "BUY",
+        "horizon_sec": 60, "shadow_eligible": True, "result": "OK",
+        "signal_linked": True, "signal_verdict_id": old_verdict,
+        "signal_execution_status": "NOT_REQUESTED",
+    }
+    assert await shadow_archive.persist(
+        [old_label], session_id="paper-1", source="integration-test",
+    ) == 1
+    old_signal_verdict = {
+        "verdict_id": old_verdict, "ticker": "SBER",
+        "shadow_candidate_id": old_candidate, "decision": "BUY",
+        "execution_status": "PENDING",
+    }
+    assert await verdict_archive.persist_verdict(old_signal_verdict)
+    history = [dict(old_signal_verdict)]
+    update = {
+        "verdict_id": old_verdict, "ticker": "SBER",
+        "execution_status": "OPENED", "order_id": "paper-old",
+    }
+    synced = await synchronize_signal_execution_update(
+        candidate_id=old_candidate, verdict_id=old_verdict, update=update,
+        verdict_history=history, shadow_tracker=tracker,
+        verdict_archive=verdict_archive, shadow_archive=shadow_archive,
+    )
+    assert synced["consistent"] is True
+    assert shadow_archive.execution_updates[old_candidate]["verdict_id"] == old_verdict
+
+    # A newer completed candidate evicts the old Shadow label. Its separately
+    # stored execution metadata must be pruned, not attached to the new row.
+    new_label = {
+        "candidate_id": "candidate-new", "ticker": "GAZP", "side": "SELL",
+        "horizon_sec": 60, "shadow_eligible": True, "result": "OK",
+        "signal_linked": True, "signal_verdict_id": "verdict-new",
+        "signal_execution_status": "NOT_REQUESTED",
+    }
+    assert await shadow_archive.persist(
+        [new_label], session_id="paper-1", source="integration-test",
+    ) == 1
+    assert [row["candidate_id"] for row in shadow_archive.labels] == ["candidate-new"]
+    assert shadow_archive.execution_updates == {}
+    assert storage.values["shadow:bounded:execution_updates"] == {}
+
+    # Restart: old Signal Verdict remains in its own bounded journal, but its
+    # candidate is no longer in Shadow retention. Reconciliation must report
+    # it missing and must never mutate the newer candidate's label.
+    restored_tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    restored_shadow = ShadowOutcomeArchive(
+        storage, restored_tracker, storage_key="shadow:bounded", capacity=1,
+    )
+    assert (await restored_shadow.restore(
+        mode="PAPER", active_session="paper-2",
+    ))["restored"] == 1
+    restored_history = []
+    assert (await make_verdict_archive(storage).restore(
+        restored_history,
+    ))["verdicts"] == 1
+    assert restored_history[0]["execution_status"] == "OPENED"
+
+    reconciliation = await reconcile_signal_execution_updates(
+        verdict_history=restored_history,
+        shadow_tracker=restored_tracker,
+        shadow_archive=restored_shadow,
+    )
+    assert reconciliation == {
+        "scanned": 1, "reconciled": 0, "missing": 1, "invalid": 0,
+    }
+    assert restored_shadow.labels[0]["candidate_id"] == "candidate-new"
+    assert restored_shadow.labels[0]["signal_execution_status"] == "NOT_REQUESTED"
+
