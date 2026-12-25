@@ -333,7 +333,12 @@ class HFTMemoryScreener:
         bbo_max_age_sec: float | None = None,
     ):
         self.window_size = max(8, int(window_size))
-        self.top_n = max(1, int(top_n if top_n is not None else _env_int("PILUITUS_FUNNEL_TOP_N", 15)))
+        # Active execution-analysis cohort is intentionally bounded to 5–10
+        # symbols in production; small explicit values remain available to tests.
+        configured_top_n = int(top_n if top_n is not None else _env_int("PILUITUS_FUNNEL_TOP_N", 8))
+        self.top_n = min(10, max(1, configured_top_n))
+        configured_qualified_limit = _env_int("PILUITUS_FUNNEL_QUALIFIED_LIMIT", 20)
+        self.qualified_limit = max(self.top_n, min(20, configured_qualified_limit))
         # This calibration phase deliberately caps score-only churn at one
         # replacement per refresh, even if an older .env still says 3 or more.
         self.max_replacements_per_refresh = max(
@@ -2069,22 +2074,60 @@ class HFTMemoryScreener:
 
     def get_status(self) -> dict[str, Any]:
         with self._lock:
+            ranked = sorted(
+                self._ranking,
+                key=lambda ticker: float(self._ranking[ticker].get("score", 0.0)),
+                reverse=True,
+            )
+            active = [
+                ticker for ticker in self.selected_tickers
+                if ticker in self._ranking
+            ]
+            # Keep the existing hysteresis cohort inside Qualified even if a
+            # member temporarily falls below the score-ranked cutoff.
+            qualified_order = list(active)
+            for ticker in ranked:
+                if ticker not in qualified_order:
+                    qualified_order.append(ticker)
+                if len(qualified_order) >= self.qualified_limit:
+                    break
+            qualified = qualified_order[:self.qualified_limit]
+            active_set = set(active)
+            reserve = [ticker for ticker in qualified if ticker not in active_set]
+            universe_count = len(self.universe) if self.universe else len(self.history)
+            observed_count = sum(
+                1 for ticker in self.universe
+                if int(self.history.get(ticker, {}).get("count", 0)) > 0
+            )
             return {
                 "ready": bool(self.selection_ready),
-                "universe_count": len(self.universe) if self.universe else len(self.history),
+                "universe_count": universe_count,
                 "eligible_count": int(self.eligible_count),
-                "observed_count": sum(1 for ticker in self.universe if int(self.history.get(ticker, {}).get("count", 0)) > 0),
-                "selected_count": len(self.selected_tickers),
-                "selected_tickers": list(self.selected_tickers),
+                "qualified_count": len(qualified),
+                "qualified_limit": self.qualified_limit,
+                "qualified_tickers": qualified,
+                "active_count": len(active),
+                "active_limit": self.top_n,
+                "active_tickers": active,
+                "reserve_count": len(reserve),
+                "reserve_tickers": reserve,
+                "unqualified_count": max(0, universe_count - int(self.eligible_count)),
+                "observed_count": observed_count,
+                # Backward-compatible fields consumed by existing runtime code.
+                "selected_count": len(active),
+                "selected_tickers": active,
                 "top_n": self.top_n,
             }
 
     def get_status_text(self) -> str:
         status = self.get_status()
-        if status["ready"] and status["selected_count"]:
-            names = "/".join(status["selected_tickers"][:3])
-            return f"🎯 Funnel {status['universe_count']}→{status['selected_count']} {names}"
+        if status["ready"] and status["active_count"]:
+            names = "/".join(status["active_tickers"][:3])
+            return (
+                f"🎯 Funnel {status['universe_count']}→{status['qualified_count']}"
+                f"→{status['active_count']} {names}"
+            )
         return (
             f"🎯 Funnel warmup {status['eligible_count']}/{status['universe_count']} "
-            f"→{status['top_n']}"
+            f"→{status['qualified_limit']}→{status['active_limit']}"
         )
