@@ -110,3 +110,39 @@ def test_shadow_segments_signal_candidate_vs_final_decision_and_verdict_status()
     assert segments["signal_reason_code=SPREAD_TOO_WIDE"]["labels"] == 1
     assert segments["signal_execution_status=NOT_REQUESTED"]["labels"] == 1
     assert segments["signal_score_band=unavailable"]["labels"] == 1
+
+
+def test_shadow_segment_capacity_reports_omitted_dimensions_without_unbounded_growth():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    tracker.max_segment_groups = 2
+    labels = [
+        completed_label("candidate-capacity-1", "OK", net=0.1),
+        completed_label("candidate-capacity-2", "OK", net=-0.1),
+    ]
+
+    assert tracker.restore_completed_labels(labels) == 2
+    snapshot = tracker.statistics_snapshot()
+    capacity = snapshot["segment_capacity"]
+
+    assert capacity["groups_retained"] == 2
+    assert capacity["groups_limit"] == 2
+    assert capacity["capacity_utilization_pct"] == 100.0
+    assert capacity["labels_with_omitted_segments"] == 2
+    assert capacity["omitted_segment_key_updates"] > 0
+    assert len(snapshot["segments"]) == 2
+    assert snapshot["eligible"]["labels"] == 2
+
+
+def test_shadow_segment_capacity_counters_reset_with_clean_session():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    tracker.max_segment_groups = 1
+    assert tracker.restore_completed_labels([
+        completed_label("candidate-capacity-reset", "OK", net=0.1),
+    ]) == 1
+    assert tracker.statistics_snapshot()["segment_capacity"]["labels_with_omitted_segments"] == 1
+
+    tracker.clear()
+    capacity = tracker.statistics_snapshot()["segment_capacity"]
+    assert capacity["groups_retained"] == 0
+    assert capacity["labels_with_omitted_segments"] == 0
+    assert capacity["omitted_segment_key_updates"] == 0
