@@ -755,7 +755,7 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "spread_atr_bucket=", "trade_count_bucket=", "flow_alignment=", "side_flow_alignment=",
         "market_regime_queue_alignment_5s=", "market_regime_flow_alignment_30s=",
         "market_regime_ofi_alignment_5s=", "market_regime_signal_confluence=",
-        "signal_engine=", "signal_candidate_decision=", "signal_candidate_vs_final=",
+        "signal_attribution_state=", "signal_engine=", "signal_candidate_decision=", "signal_candidate_vs_final=",
         "signal_verdict_status=", "signal_reason_code=", "signal_execution_status=",
         "signal_score_band=", "signal_block=", "horizon_signal_candidate_vs_final=",
         "horizon_signal_decision=", "horizon_signal_status=",
