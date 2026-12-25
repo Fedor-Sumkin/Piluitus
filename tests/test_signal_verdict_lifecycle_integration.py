@@ -60,6 +60,7 @@ def make_verdict(candidate_id):
         "shadow_candidate_id": candidate_id,
         "ticker": "SBER",
         "decision": "BUY",
+        "candidate_decision": "BUY",
         "signal_decision": "BUY",
         "signal_status": "APPROVED",
         "signal_engine_version": "stock-signal-v1",
@@ -95,6 +96,9 @@ async def test_shadow_attribution_history_and_archive_share_one_verdict_identity
     assert storage.rows[0]["verdict_id"] == verdict["verdict_id"]
     assert tracker._pending["SBER"][0]["signal_verdict_id"] == verdict["verdict_id"]
     assert tracker._pending["SBER"][0]["signal_attribution_state"] == "LINKED"
+    assert tracker._pending["SBER"][0]["signal_candidate_decision"] == "BUY"
+    assert tracker._pending["SBER"][0]["signal_decision"] == "BUY"
+    assert tracker._pending["SBER"][0]["signal_verdict_status"] == "APPROVED"
 
 
 @pytest.mark.asyncio
