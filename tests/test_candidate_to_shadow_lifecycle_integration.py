@@ -287,7 +287,7 @@ async def test_active_candidate_refresh_signal_verdict_shadow_and_restart_are_co
     assert scorecard["eligible"]["ok"] == 1
     assert scorecard["eligible"]["positive"] == 1
     assert scorecard["eligible"]["average_net_return_pct"] == 0.12
-    assert scorecard["by_horizon"]["60"]["labels"] == 1
+    assert scorecard["by_horizon"]["60s"]["labels"] == 1
     assert scorecard["signal_attribution"]["states"]["LINKED"] == 1
     assert scorecard["signal_attribution"]["linked_execution_statuses"]["OPENED"] == 1
     assert scorecard["segments"]["signal_decision=BUY"]["labels"] == 1
