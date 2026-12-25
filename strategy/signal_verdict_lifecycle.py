@@ -31,6 +31,8 @@ def link_signal_verdict_to_shadow(
             block_reasons=verdict.get("signal_block_reasons", []),
             reason_code=str(verdict.get("signal_reason_code") or "NOT_PROVIDED"),
             execution_status=str(verdict.get("execution_status") or "NOT_REQUESTED"),
+            candidate_decision=verdict.get("candidate_decision"),
+            verdict_status=verdict.get("signal_status"),
         ))
     except Exception as exc:
         # Shadow attribution is diagnostic. A tracker fault must not discard the
