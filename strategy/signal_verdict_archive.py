@@ -44,9 +44,10 @@ class SignalVerdictArchive:
         self.execution_ttl = execution_ttl
         self.logger = logger or logging.getLogger(__name__)
         self._execution_lock = asyncio.Lock()
+        self._history_lock = asyncio.Lock()
 
     async def persist_verdict(self, verdict: Mapping[str, Any]) -> bool:
-        """Atomically append one identified verdict to the bounded history."""
+        """Append one verdict once; reject reuse of an ID for another identity."""
         if (
             not isinstance(verdict, Mapping)
             or not isinstance(verdict.get("verdict_id"), str)
@@ -55,17 +56,41 @@ class SignalVerdictArchive:
             self.logger.error("[SIGNAL VERDICT PERSIST REJECTED] missing verdict identity")
             return False
         writer = getattr(self.storage, "push_many_to_list", None)
-        if not callable(writer):
-            self.logger.error("[SIGNAL VERDICT PERSIST ERROR] atomic bounded-list writer unavailable")
+        reader = getattr(self.storage, "get_list", None)
+        if not callable(writer) or not callable(reader):
+            self.logger.error("[SIGNAL VERDICT PERSIST ERROR] bounded-list reader/writer unavailable")
             return False
-        try:
-            await writer(self.storage_key, [dict(verdict)], max_len=self.max_size)
-        except Exception as exc:
-            self.logger.error(
-                "[SIGNAL VERDICT PERSIST ERROR] verdict_id=%s error=%s",
-                verdict["verdict_id"], exc, exc_info=True,
-            )
-            return False
+
+        verdict_id = verdict["verdict_id"].strip()
+        async with self._history_lock:
+            try:
+                retained = await reader(
+                    self.storage_key, start=0, stop=self.max_size - 1,
+                )
+                for existing in retained:
+                    if not isinstance(existing, Mapping) or existing.get("verdict_id") != verdict_id:
+                        continue
+                    # Verdict identity is immutable. A retry is idempotent only
+                    # when all shared identity-bearing fields still agree.
+                    for field in ("ticker", "shadow_candidate_id", "decision",
+                                  "candidate_decision", "signal_decision"):
+                        old_value = existing.get(field)
+                        new_value = verdict.get(field)
+                        if old_value is not None and new_value is not None:
+                            if str(old_value).strip().upper() != str(new_value).strip().upper():
+                                self.logger.error(
+                                    "[SIGNAL VERDICT PERSIST REJECTED] identity collision verdict_id=%s field=%s",
+                                    verdict_id, field,
+                                )
+                                return False
+                    return True
+                await writer(self.storage_key, [dict(verdict)], max_len=self.max_size)
+            except Exception as exc:
+                self.logger.error(
+                    "[SIGNAL VERDICT PERSIST ERROR] verdict_id=%s error=%s",
+                    verdict_id, exc, exc_info=True,
+                )
+                return False
         return True
 
     async def persist_execution_update(
