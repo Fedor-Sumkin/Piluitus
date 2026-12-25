@@ -22,9 +22,10 @@ async def synchronize_signal_execution_update(
 ) -> dict[str, bool]:
     """Apply a validated execution update to shadow, memory and durable history.
 
-    Each destination is attempted independently: a missing/expired shadow
-    candidate must not prevent the authoritative verdict update from being
-    retained or persisted. Identity errors are rejected before any mutation.
+    The durable archive is written first and acts as the authority. Volatile
+    projections are updated only after persistence succeeds; a missing/expired
+    Shadow candidate does not prevent the verdict history from being updated.
+    Identity errors are rejected before any mutation.
     """
     result = {
         "identity_valid": False,
@@ -46,6 +47,19 @@ async def synchronize_signal_execution_update(
         return result
     result["identity_valid"] = True
 
+    # The durable archive is the authority for execution state. Do not publish
+    # a newer in-memory/Shadow status when the durable write has failed: doing
+    # so would make the current process disagree with the state recovered after
+    # restart. Once the archive accepts the transition, update the projections.
+    try:
+        result["persisted"] = bool(
+            await verdict_archive.persist_execution_update(verdict_id, update)
+        )
+    except Exception:
+        result["persisted"] = False
+    if not result["persisted"]:
+        return result
+
     identifier = str(candidate_id or "").strip()
     if identifier:
         result["shadow_attempted"] = True
@@ -64,13 +78,6 @@ async def synchronize_signal_execution_update(
         )
     except Exception:
         result["history_updated"] = False
-
-    try:
-        result["persisted"] = bool(
-            await verdict_archive.persist_execution_update(verdict_id, update)
-        )
-    except Exception:
-        result["persisted"] = False
 
     result["consistent"] = (
         result["history_updated"]

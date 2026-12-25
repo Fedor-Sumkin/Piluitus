@@ -126,7 +126,7 @@ async def test_shadow_miss_is_reported_but_verdict_is_still_persisted():
 
 
 @pytest.mark.asyncio
-async def test_archive_failure_is_reported_without_reverting_memory_or_shadow():
+async def test_archive_failure_does_not_publish_unpersisted_execution_state():
     history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
     archive = FakeVerdictArchive(result=False)
@@ -140,11 +140,45 @@ async def test_archive_failure_is_reported_without_reverting_memory_or_shadow():
         verdict_archive=archive,
     )
 
-    assert result["shadow_updated"] is True
-    assert result["history_updated"] is True
+    assert result == {
+        "identity_valid": True,
+        "shadow_attempted": False,
+        "shadow_updated": False,
+        "history_updated": False,
+        "persisted": False,
+        "consistent": False,
+    }
+    assert tracker.calls == []
+    assert history[0]["execution_status"] == "PENDING"
+    assert archive.calls == [("v-1", update())]
+
+
+@pytest.mark.asyncio
+async def test_archive_exception_does_not_publish_unpersisted_execution_state():
+    class RaisingArchive(FakeVerdictArchive):
+        async def persist_execution_update(self, verdict_id, update_payload):
+            self.calls.append((verdict_id, dict(update_payload)))
+            raise RuntimeError("storage unavailable")
+
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = RaisingArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1",
+        verdict_id="v-1",
+        update=update(),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is True
     assert result["persisted"] is False
-    assert result["consistent"] is False
-    assert history[0]["execution_status"] == "OPENED"
+    assert result["shadow_attempted"] is False
+    assert result["history_updated"] is False
+    assert tracker.calls == []
+    assert history[0]["execution_status"] == "PENDING"
 
 
 @pytest.mark.asyncio
