@@ -263,3 +263,24 @@ async def test_duplicate_verdict_identity_is_rejected_before_durable_update():
     assert result["identity_valid"] is False
     assert archive.calls == []
     assert tracker.calls == []
+
+
+@pytest.mark.asyncio
+async def test_candidate_ticker_mismatch_is_rejected_before_durable_update():
+    history = [{
+        "verdict_id": "v-1", "ticker": "SBER",
+        "shadow_candidate_id": "c-1", "execution_status": "PENDING",
+    }]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1", verdict_id="v-1",
+        update={**update(), "ticker": "GAZP"},
+        verdict_history=history, shadow_tracker=tracker, verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert archive.calls == []
+    assert tracker.calls == []
+    assert history[0]["execution_status"] == "PENDING"
