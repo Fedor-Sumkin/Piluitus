@@ -403,3 +403,25 @@ async def test_reconciliation_passes_ticker_identity_to_both_shadow_surfaces():
     assert archive.calls == [("c-1", "v-1", "OPENED", "SBER")]
 
 
+
+@pytest.mark.asyncio
+async def test_live_execution_sync_rejects_malformed_ticker_without_side_effects():
+    history = [{
+        "verdict_id": "v-1", "ticker": "SBER",
+        "shadow_candidate_id": "c-1", "execution_status": "PENDING",
+    }]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1", verdict_id="v-1",
+        update={**update(), "ticker": ""},
+        verdict_history=history, shadow_tracker=tracker, verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert archive.calls == []
+    assert tracker.calls == []
+    assert history[0]["execution_status"] == "PENDING"
+
+
