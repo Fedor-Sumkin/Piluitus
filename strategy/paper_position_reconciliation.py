@@ -63,17 +63,18 @@ def audit_open_paper_position(
 
     fills_raw = trade.get("exit_partial_fills")
     fill_count = _number(trade.get("exit_partial_fill_count", 0))
+    summary_raw = trade.get("exit_partial_fill_summary")
+    summary = summary_raw if isinstance(summary_raw, Mapping) else None
     ledger_truncated = bool(
         fill_count is not None and fill_count > 100.0
         and isinstance(fills_raw, list) and len(fills_raw) >= 100
     )
-    if ledger_truncated:
-        reasons.append("PARTIAL_FILL_LEDGER_TRUNCATED_REQUIRES_REVIEW")
     if fills_raw is not None and not isinstance(fills_raw, list):
         reasons.append("PARTIAL_FILL_LEDGER_INVALID")
-    elif isinstance(fills_raw, list) and not ledger_truncated:
-        filled = 0
-        partial_net = 0.0
+    elif isinstance(fills_raw, list):
+        # Validate every retained detail row. For long-running positions the
+        # summary is the complete cumulative ledger; the detail list is a
+        # bounded recent-history window and must not be summed twice.
         for index, row in enumerate(fills_raw):
             if not isinstance(row, Mapping):
                 reasons.append(f"PARTIAL_FILL_{index}_INVALID")
@@ -89,8 +90,42 @@ def audit_open_paper_position(
                 continue
             if lot_size and int(qty) % int(lot_size):
                 reasons.append(f"PARTIAL_FILL_{index}_NOT_LOT_ALIGNED")
-            filled += int(qty)
-            partial_net += net
+
+    if summary is not None:
+        summary_count = _number(summary.get("fill_count"))
+        summary_qty = _number(summary.get("quantity_shares"))
+        summary_net = _number(summary.get("net_pnl_rub"))
+        if summary.get("version") != 1 or summary.get("complete") is not True:
+            reasons.append("PARTIAL_FILL_SUMMARY_INCOMPLETE_OR_UNSUPPORTED")
+        if (
+            summary_count is None or fill_count is None
+            or int(summary_count) != int(fill_count)
+        ):
+            reasons.append("PARTIAL_FILL_SUMMARY_COUNT_MISMATCH")
+        if (
+            summary_qty is None or original is None or remaining is None
+            or int(summary_qty) != int(original - remaining)
+        ):
+            reasons.append("PARTIAL_FILL_SUMMARY_QUANTITY_DOES_NOT_RECONCILE")
+        recorded_realized = _number(trade.get("realized_net_pnl_rub"))
+        if (
+            summary_net is None or recorded_realized is None
+            or abs(summary_net - recorded_realized) > 0.02
+        ):
+            reasons.append("PARTIAL_FILL_SUMMARY_NET_PNL_DOES_NOT_RECONCILE")
+        if ledger_truncated and summary.get("complete") is not True:
+            reasons.append("PARTIAL_FILL_LEDGER_TRUNCATED_REQUIRES_REVIEW")
+    elif ledger_truncated:
+        reasons.append("PARTIAL_FILL_LEDGER_TRUNCATED_REQUIRES_REVIEW")
+    elif isinstance(fills_raw, list):
+        filled = sum(
+            int(_number(row.get("quantity_shares")) or 0)
+            for row in fills_raw if isinstance(row, Mapping)
+        )
+        partial_net = sum(
+            float(_number(row.get("net_pnl_rub")) or 0.0)
+            for row in fills_raw if isinstance(row, Mapping)
+        )
         if original is not None and remaining is not None and filled != int(original - remaining):
             reasons.append("PARTIAL_FILL_QUANTITY_DOES_NOT_RECONCILE")
         recorded_realized = _number(trade.get("realized_net_pnl_rub"))
@@ -129,7 +164,7 @@ def audit_open_paper_position(
         "ticker": ticker or None,
         "remaining_shares": int(remaining) if remaining is not None and remaining > 0 else None,
         "original_shares": int(original) if original is not None and original > 0 else None,
-        "partial_fills_verified": isinstance(fills_raw, list) and not ledger_truncated,
+        "partial_fills_verified": isinstance(fills_raw, list) and (summary is not None or not ledger_truncated),
         "partial_ledger_truncated": ledger_truncated,
         "reasons": reasons,
     }

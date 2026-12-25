@@ -805,6 +805,10 @@ class ExecutionPositionManagementMixin:
         previous_fills = updated.get("exit_partial_fills", [])
         fills = list(previous_fills) if isinstance(previous_fills, list) else []
         fills.append(fill_record)
+        from execution.paper_fill_ledger import extend_partial_fill_summary
+        updated["exit_partial_fill_summary"] = extend_partial_fill_summary(
+            updated, fill_record, previous_fills=fills[:-1]
+        )
         updated["original_volume"] = int(_finite_or_default(
             updated.get("original_volume"), current_shares
         ))

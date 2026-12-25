@@ -94,3 +94,58 @@ def test_legacy_journal_uses_verified_instrument_lot_size_when_field_is_absent()
     result = audit_open_paper_position(trade, fallback_lot_size=10)
     assert result["valid"] is True
     assert result["remaining_shares"] == 10
+
+
+def test_truncated_detail_window_uses_complete_cumulative_summary():
+    fills = [{
+        "quantity_shares": 1,
+        "fill_price_after_slippage": 101.0,
+        "gross_pnl_rub": 1.0,
+        "allocated_entry_commission_rub": 0.01,
+        "exit_commission_rub": 0.01,
+        "net_pnl_rub": 0.98,
+    }] * 100
+    trade = _trade(
+        original_volume=200, volume=100, original_lots=4, lots=2,
+        exit_partial_fills=fills, exit_partial_fill_count=101,
+        realized_net_pnl_rub=98.98,
+        exit_partial_fill_summary={
+            "version": 1, "complete": True, "fill_count": 101,
+            "quantity_shares": 100, "gross_pnl_rub": 101.0,
+            "allocated_entry_commission_rub": 1.01,
+            "exit_commission_rub": 1.01, "net_pnl_rub": 98.98,
+        },
+    )
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is True
+    assert result["partial_fills_verified"] is True
+    assert result["partial_ledger_truncated"] is True
+
+
+def test_truncated_detail_window_without_complete_summary_requires_review():
+    fills = [{
+        "quantity_shares": 1,
+        "fill_price_after_slippage": 101.0,
+        "net_pnl_rub": 1.0,
+    }] * 100
+    trade = _trade(
+        original_volume=200, volume=100, original_lots=4, lots=2,
+        exit_partial_fills=fills, exit_partial_fill_count=101,
+        realized_net_pnl_rub=100.0,
+    )
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert "PARTIAL_FILL_LEDGER_TRUNCATED_REQUIRES_REVIEW" in result["reasons"]
+
+
+def test_summary_count_and_quantity_mismatch_requires_review():
+    trade = _trade(exit_partial_fill_summary={
+        "version": 1, "complete": True, "fill_count": 2,
+        "quantity_shares": 25, "gross_pnl_rub": 50.0,
+        "allocated_entry_commission_rub": 0.0,
+        "exit_commission_rub": 0.0, "net_pnl_rub": 50.0,
+    })
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert "PARTIAL_FILL_SUMMARY_COUNT_MISMATCH" in result["reasons"]
+    assert "PARTIAL_FILL_SUMMARY_QUANTITY_DOES_NOT_RECONCILE" in result["reasons"]
