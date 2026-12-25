@@ -146,6 +146,7 @@ class ShadowOutcomeArchive:
         *,
         mode: str,
         active_session: str,
+        strict: bool = False,
     ) -> dict[str, int]:
         """Restore only canonical completed labels; in-flight labels are discarded."""
         async with self._lock:
@@ -220,6 +221,8 @@ class ShadowOutcomeArchive:
                     "[STRATEGY SHADOW RESTORE ERROR] mode=%s error=%s",
                     mode, exc, exc_info=True,
                 )
+                if strict:
+                    raise RuntimeError("Shadow archive restore failed") from exc
                 return {
                     "loaded": 0,
                     "restored": 0,
