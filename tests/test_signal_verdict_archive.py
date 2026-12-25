@@ -231,6 +231,23 @@ async def test_archive_restore_execution_read_failure_preserves_published_snapsh
     ]
 
 
+@pytest.mark.asyncio
+async def test_archive_restore_rejects_execution_updates_with_unknown_status():
+    storage = MemoryStorage()
+    storage.rows = [{"verdict_id": "v-1", "ticker": "SBER"}]
+    storage.values["execution:v-1"] = {
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "execution_status": "IN_FLIGHT_UNKNOWN",
+        "order_id": "paper-order-corrupt",
+    }
+    restored = []
+    stats = await build_archive(storage).restore(restored)
+
+    assert restored == [{"verdict_id": "v-1", "ticker": "SBER"}]
+    assert stats == {"verdicts": 1, "execution_updates": 0, "malformed": 1}
+
+
 @pytest.mark.parametrize("max_size", [True, 0, -1, 1.5])
 def test_archive_rejects_invalid_capacity(max_size):
     with pytest.raises(ValueError):

@@ -198,9 +198,16 @@ class SignalVerdictArchive:
                 raise RuntimeError(
                     f"failed to restore execution update for verdict_id={verdict_id}"
                 ) from exc
-            if isinstance(update, Mapping) and update.get("verdict_id") == verdict_id:
+            if (
+                isinstance(update, Mapping)
+                and update.get("verdict_id") == verdict_id
+                and normalize_execution_status(update.get("execution_status")) is not None
+            ):
                 updates[verdict_id] = update
             elif update is not None:
+                # A matching identity is not sufficient: persisted execution
+                # snapshots must carry a recognized state before they can be
+                # considered part of the recovered history.
                 malformed += 1
         execution_restored = restore_signal_verdict_execution_updates(staged_history, updates)
         target_history[:] = staged_history
