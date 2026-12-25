@@ -106,3 +106,7 @@ def test_shadow_segments_signal_candidate_vs_final_decision_and_verdict_status()
     assert segments["signal_candidate_vs_final=BUY|HOLD"]["average_net_return_pct"] == -0.08
     assert segments["horizon_signal_candidate_vs_final=60s|BUY|HOLD"]["labels"] == 1
     assert segments["signal_block=SPREAD_TOO_WIDE"]["labels"] == 1
+    assert segments["signal_engine=stock-signal-v2"]["labels"] == 1
+    assert segments["signal_reason_code=SPREAD_TOO_WIDE"]["labels"] == 1
+    assert segments["signal_execution_status=NOT_REQUESTED"]["labels"] == 1
+    assert segments["signal_score_band=unavailable"]["labels"] == 1
