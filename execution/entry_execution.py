@@ -32,6 +32,8 @@ from strategy.paper_mfe import build_paper_mfe_reconciliation
 from strategy.paper_exit_adaptation import calculate_adaptive_trailing_gap
 from strategy.paper_position_reconciliation import audit_open_paper_position
 
+from execution.economics import calculate_paper_round_trip_pnl, apply_adverse_slippage
+
 from execution.helpers import (
     _MOSCOW_TZ, _as_string_mapping, _decision_attribution_fields,
     _extract_order_id, _finite_or_default, _parse_schedule_datetime,
@@ -171,27 +173,18 @@ class ExecutionEntryMixin:
         entry_price: float, exit_price: float, share_qty: int, side: str,
         commission_pct_per_side: float, entry_commission: float = 0.0,
     ) -> tuple[float, float, float, float]:
-        """Return gross PnL, exit fee, total fees and net PnL after both sides."""
-        values = (entry_price, exit_price, commission_pct_per_side, entry_commission)
-        if side not in {"BUY", "SELL"} or share_qty <= 0:
-            raise ValueError("Для PAPER PnL нужны BUY/SELL и положительное количество акций.")
-        if not all(math.isfinite(float(value)) for value in values):
-            raise ValueError("Параметры PAPER PnL должны быть конечными числами.")
-        if entry_price <= 0.0 or exit_price <= 0.0 or commission_pct_per_side < 0.0 or entry_commission < 0.0:
-            raise ValueError("Цена должна быть положительной, комиссия — неотрицательной.")
-        sign = 1 if side == "BUY" else -1
-        gross_pnl = (exit_price - entry_price) * share_qty * sign
-        exit_commission = exit_price * share_qty * commission_pct_per_side / 100.0
-        total_commission = entry_commission + exit_commission
-        return gross_pnl, exit_commission, total_commission, gross_pnl - total_commission
+        """Compatibility wrapper around the shared PAPER economics kernel."""
+        return calculate_paper_round_trip_pnl(
+            entry_price, exit_price, share_qty, side,
+            commission_pct_per_side, entry_commission,
+        )
 
     def _apply_paper_slippage(self, price: float, transaction_side: str) -> float:
-        """Apply optional adverse slippage after selecting the executable BBO side."""
-        if not self.paper_mode or self.paper_slippage_bps <= 0.0:
-            return price
-        factor = self.paper_slippage_bps / 10_000.0
-        adjusted = price * (1.0 + factor if transaction_side == "BUY" else 1.0 - factor)
-        return adjusted if math.isfinite(adjusted) and adjusted > 0.0 else price
+        """Apply optional adverse slippage through the shared PAPER economics kernel."""
+        return apply_adverse_slippage(
+            price, transaction_side, self.paper_slippage_bps,
+            enabled=bool(self.paper_mode),
+        )
 
     @staticmethod
     def _calculate_shadow_be_raw_trigger_price(

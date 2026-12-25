@@ -12,6 +12,7 @@ import numpy as np
 from db_manager import DBManager
 from config import FINAM_TRADE_LOT_SIZES
 from execution.helpers import _as_string_mapping, _finite_or_default
+from execution.economics import calculate_stop_risk_with_costs
 
 logger = logging.getLogger("Piluitus.ExecutionLayer")
 
@@ -145,42 +146,16 @@ class ExecutionPortfolioRiskMixin:
         LIVE sizing keeps the existing gross stop-distance model because broker
         fees are not inferred from the PAPER tariff settings.
         """
-        entry = _finite_or_default(entry_price, 0.0)
-        stop = _finite_or_default(stop_price, 0.0)
-        qty = max(0, int(quantity))
-        direction = str(side or "").strip().upper()
-        if entry <= 0.0 or stop <= 0.0 or qty <= 0 or direction not in {"BUY", "SELL"}:
-            return math.inf
-
-        exit_price = stop
-        fee_pct = 0.0
-        if self.paper_mode:
-            slippage_bps = min(100.0, max(0.0, _finite_or_default(
-                getattr(self, "paper_slippage_bps", 0.0), 0.0
-            )))
-            slippage_rate = slippage_bps / 10_000.0
-            exit_price = stop * (1.0 - slippage_rate if direction == "BUY" else 1.0 + slippage_rate)
-            fee_pct = min(1.0, max(0.0, _finite_or_default(
-                getattr(self, "paper_commission_pct", 0.0), 0.0
-            )))
-
-        gross_loss = (
-            (entry - exit_price) * qty
-            if direction == "BUY"
-            else (exit_price - entry) * qty
+        return calculate_stop_risk_with_costs(
+            entry_price=entry_price,
+            stop_price=stop_price,
+            quantity=quantity,
+            side=side,
+            paper_mode=bool(self.paper_mode),
+            commission_pct_per_side=getattr(self, "paper_commission_pct", 0.0),
+            slippage_bps=getattr(self, "paper_slippage_bps", 0.0),
+            entry_commission_rub=entry_commission_rub,
         )
-        if not math.isfinite(gross_loss) or gross_loss < 0.0:
-            return math.inf
-        if not self.paper_mode:
-            return gross_loss
-
-        if entry_commission_rub is None:
-            entry_fee = entry * qty * fee_pct / 100.0
-        else:
-            entry_fee = max(0.0, _finite_or_default(entry_commission_rub, 0.0))
-        exit_fee = exit_price * qty * fee_pct / 100.0
-        total = gross_loss + entry_fee + exit_fee
-        return total if math.isfinite(total) else math.inf
 
     def _open_stop_risk(self, positions: object) -> float:
         """Sum downside from entry to stop for every OPEN position; fail closed on unknown data."""

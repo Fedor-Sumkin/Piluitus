@@ -1602,14 +1602,19 @@ class ExecutionPositionManagementMixin:
                         )
                 exit_transaction_side = "SELL" if side == "BUY" else "BUY"
                 estimated_exit_price = self._apply_paper_slippage(observed_last_price, exit_transaction_side)
-                estimated_gross_pnl = (estimated_exit_price - entry_price) * share_qty * sign
-                estimated_exit_commission = (
-                    estimated_exit_price * share_qty
-                    * _finite_or_default(trade.get("commission_pct_per_side"), self.paper_commission_pct) / 100.0
+                (
+                    estimated_gross_pnl,
+                    estimated_exit_commission,
+                    _estimated_total_commission,
+                    estimated_net_pnl,
+                ) = self._calculate_paper_pnl(
+                    entry_price,
+                    estimated_exit_price,
+                    share_qty,
+                    side,
+                    _finite_or_default(trade.get("commission_pct_per_side"), self.paper_commission_pct),
+                    _finite_or_default(trade.get("entry_commission_rub"), 0.0),
                 )
-                estimated_net_pnl = estimated_gross_pnl - _finite_or_default(
-                    trade.get("entry_commission_rub"), 0.0
-                ) - estimated_exit_commission
                 entry_notional = _finite_or_default(trade.get("notional_entry_rub"), entry_price * share_qty)
                 trade["current_price"] = observed_last_price
                 trade["pnl"] = round(
