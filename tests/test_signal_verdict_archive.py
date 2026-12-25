@@ -87,7 +87,7 @@ async def test_archive_restore_skips_malformed_rows_and_mismatched_updates():
 
     assert [row["verdict_id"] for row in restored] == ["v-1"]
     assert "execution_status" not in restored[0]
-    assert stats == {"verdicts": 1, "execution_updates": 0, "malformed": 2}
+    assert stats == {"verdicts": 1, "execution_updates": 0, "malformed": 3}
 
 
 @pytest.mark.asyncio
