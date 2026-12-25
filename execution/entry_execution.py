@@ -1279,6 +1279,12 @@ class ExecutionEntryMixin:
                 "id": order_id,
                 "status": "OPEN",
                 "mode": "PAPER" if self.paper_mode else "LIVE",
+                # Keep the broker's exact accepted entry order identity in the
+                # durable trade record. PAPER IDs are synthetic and must never
+                # be mistaken for broker identifiers during report reconciliation.
+                "broker_identity_version": 1,
+                "entry_broker_order_id": order_id if not self.paper_mode else None,
+                "entry_broker_client_id": client_id if not self.paper_mode else None,
                 "paper_execution_model": (
                     "BBO_DEPTH_PARTIAL_ENTRY_V1"
                     if self.paper_mode and self.paper_book_size_unit in {"shares", "lots"}
