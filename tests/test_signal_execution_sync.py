@@ -11,8 +11,8 @@ class FakeShadowTracker:
         self.result = result
         self.calls = []
 
-    def update_execution_result(self, candidate_id, *, execution_status, expected_verdict_id=None):
-        self.calls.append((candidate_id, execution_status, expected_verdict_id))
+    def update_execution_result(self, candidate_id, *, execution_status, expected_verdict_id=None, expected_ticker=None):
+        self.calls.append((candidate_id, execution_status, expected_verdict_id, expected_ticker))
         return self.result
 
 
@@ -58,7 +58,7 @@ async def test_execution_update_synchronizes_candidate_history_and_archive():
         "persisted": True,
         "consistent": True,
     }
-    assert tracker.calls == [("c-1", "OPENED", "v-1")]
+    assert tracker.calls == [("c-1", "OPENED", "v-1", "SBER")]
     assert history[0]["execution_status"] == "OPENED"
     assert archive.calls == [("v-1", update())]
 
@@ -133,8 +133,8 @@ async def test_completed_shadow_candidate_falls_back_to_durable_shadow_archive()
     class CompletedShadowArchive:
         def __init__(self):
             self.calls = []
-        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status):
-            self.calls.append((candidate_id, expected_verdict_id, execution_status))
+        async def update_execution_result(self, candidate_id, *, expected_verdict_id, execution_status, expected_ticker=None):
+            self.calls.append((candidate_id, expected_verdict_id, execution_status, expected_ticker))
             return True
 
     history = [{"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "completed-candidate", "execution_status": "PENDING"}]
@@ -148,7 +148,7 @@ async def test_completed_shadow_candidate_falls_back_to_durable_shadow_archive()
     )
     assert result["shadow_updated"] is True
     assert result["consistent"] is True
-    assert shadow_archive.calls == [("completed-candidate", "v-1", "OPENED")]
+    assert shadow_archive.calls == [("completed-candidate", "v-1", "OPENED", "SBER")]
 
 
 @pytest.mark.asyncio
