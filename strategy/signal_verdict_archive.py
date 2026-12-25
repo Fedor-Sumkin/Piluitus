@@ -189,11 +189,15 @@ class SignalVerdictArchive:
             try:
                 update = await json_reader(f"{self.execution_key_prefix}{verdict_id}")
             except Exception as exc:
-                self.logger.warning(
-                    "[SIGNAL VERDICT RESTORE] execution update read failed verdict_id=%s error=%s",
-                    verdict_id, exc,
+                self.logger.error(
+                    "[SIGNAL VERDICT RESTORE ABORTED] execution update read failed verdict_id=%s error=%s",
+                    verdict_id, exc, exc_info=True,
                 )
-                continue
+                # Do not publish a history snapshot with an unknown execution
+                # state. The caller retains the previously published history.
+                raise RuntimeError(
+                    f"failed to restore execution update for verdict_id={verdict_id}"
+                ) from exc
             if isinstance(update, Mapping) and update.get("verdict_id") == verdict_id:
                 updates[verdict_id] = update
             elif update is not None:

@@ -199,6 +199,38 @@ async def test_archive_execution_update_rejects_ticker_conflict_without_mutation
     assert storage.values["execution:v-1"] == original
 
 
+@pytest.mark.asyncio
+async def test_archive_restore_execution_read_failure_preserves_published_snapshot():
+    storage = MemoryStorage()
+    storage.rows = [
+        {"verdict_id": "v-2", "ticker": "GAZP"},
+        {"verdict_id": "v-1", "ticker": "SBER"},
+    ]
+    storage.values["execution:v-1"] = {
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "execution_status": "OPENED",
+        "order_id": "paper-order-1",
+    }
+
+    async def fail_second_execution_read(key):
+        if key == "execution:v-2":
+            raise OSError("execution journal unavailable")
+        return storage.values.get(key)
+
+    storage.get_json = fail_second_execution_read
+    existing = [
+        {"verdict_id": "v-existing", "ticker": "LKOH", "execution_status": "FAILED"}
+    ]
+
+    with pytest.raises(RuntimeError, match="failed to restore execution update"):
+        await build_archive(storage).restore(existing)
+
+    assert existing == [
+        {"verdict_id": "v-existing", "ticker": "LKOH", "execution_status": "FAILED"}
+    ]
+
+
 @pytest.mark.parametrize("max_size", [True, 0, -1, 1.5])
 def test_archive_rejects_invalid_capacity(max_size):
     with pytest.raises(ValueError):
