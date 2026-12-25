@@ -1,0 +1,168 @@
+import pytest
+
+from strategy.signal_execution_sync import synchronize_signal_execution_update
+
+
+class FakeShadowTracker:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    def update_execution_result(self, candidate_id, *, execution_status):
+        self.calls.append((candidate_id, execution_status))
+        return self.result
+
+
+class FakeVerdictArchive:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    async def persist_execution_update(self, verdict_id, update):
+        self.calls.append((verdict_id, dict(update)))
+        return self.result
+
+
+def update(verdict_id="v-1", status="OPENED"):
+    return {
+        "verdict_id": verdict_id,
+        "ticker": "SBER",
+        "execution_status": status,
+        "order_id": "paper-1",
+    }
+
+
+@pytest.mark.asyncio
+async def test_execution_update_synchronizes_candidate_history_and_archive():
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1",
+        verdict_id="v-1",
+        update=update(),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result == {
+        "identity_valid": True,
+        "shadow_attempted": True,
+        "shadow_updated": True,
+        "history_updated": True,
+        "persisted": True,
+        "consistent": True,
+    }
+    assert tracker.calls == [("c-1", "OPENED")]
+    assert history[0]["execution_status"] == "OPENED"
+    assert archive.calls == [("v-1", update())]
+
+
+@pytest.mark.asyncio
+async def test_mismatched_verdict_identity_is_rejected_without_side_effects():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1",
+        verdict_id="v-1",
+        update=update(verdict_id="other"),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert tracker.calls == []
+    assert archive.calls == []
+    assert history[0]["execution_status"] == "PENDING"
+
+
+@pytest.mark.asyncio
+async def test_missing_shadow_candidate_does_not_block_verdict_persistence():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id=None,
+        verdict_id="v-1",
+        update=update(),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["shadow_attempted"] is False
+    assert result["history_updated"] is True
+    assert result["persisted"] is True
+    assert result["consistent"] is True
+    assert tracker.calls == []
+
+
+@pytest.mark.asyncio
+async def test_shadow_miss_is_reported_but_verdict_is_still_persisted():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker(result=False)
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="expired-candidate",
+        verdict_id="v-1",
+        update=update(),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["shadow_attempted"] is True
+    assert result["shadow_updated"] is False
+    assert result["history_updated"] is True
+    assert result["persisted"] is True
+    assert result["consistent"] is False
+
+
+@pytest.mark.asyncio
+async def test_archive_failure_is_reported_without_reverting_memory_or_shadow():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive(result=False)
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1",
+        verdict_id="v-1",
+        update=update(),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["shadow_updated"] is True
+    assert result["history_updated"] is True
+    assert result["persisted"] is False
+    assert result["consistent"] is False
+    assert history[0]["execution_status"] == "OPENED"
+
+
+@pytest.mark.asyncio
+async def test_unknown_execution_status_is_rejected_before_mutation():
+    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1",
+        verdict_id="v-1",
+        update=update(status="UNKNOWN"),
+        verdict_history=history,
+        shadow_tracker=tracker,
+        verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert tracker.calls == []
+    assert archive.calls == []
+    assert history[0]["execution_status"] == "PENDING"

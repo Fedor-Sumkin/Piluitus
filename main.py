@@ -66,6 +66,7 @@ from strategy.signal_verdict_history import (
     update_signal_verdict_execution,
 )
 from strategy.signal_verdict_archive import SignalVerdictArchive
+from strategy.signal_execution_sync import synchronize_signal_execution_update
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -2064,10 +2065,6 @@ class MarketWorker:
         raw_status = str(result.get("status", "FAILED")).upper()
         result_mode = str(result.get("mode") or ("PAPER" if getattr(execution_engine, "paper_mode", True) else "LIVE")).upper()
         execution_status = normalise_execution_status(raw_status, result_mode)
-        if shadow_candidate_id:
-            scalping_shadow_tracker.update_execution_result(
-                shadow_candidate_id, execution_status=execution_status
-            )
         result_message = str(result.get("message", ""))
         outcome_requested_lots = nonnegative_int(result.get("requested_lots"))
         if outcome_requested_lots is None or outcome_requested_lots <= 0:
@@ -2151,11 +2148,26 @@ class MarketWorker:
             "execution_timestamp": datetime.now().astimezone().isoformat(timespec="milliseconds"),
         }
 
-        # Update in-memory history so a browser refresh shows the final outcome.
-        update_signal_verdict_execution(last_signal_verdicts_cache, verdict_id, update)
-
-        # Persist the execution outcome independently of the bounded history list.
-        await signal_verdict_archive.persist_execution_update(verdict_id, update)
+        # Synchronize one immutable execution outcome across the candidate,
+        # retained verdict history and durable verdict archive.
+        sync_result = await synchronize_signal_execution_update(
+            candidate_id=shadow_candidate_id or None,
+            verdict_id=verdict_id,
+            update=update,
+            verdict_history=last_signal_verdicts_cache,
+            shadow_tracker=scalping_shadow_tracker,
+            verdict_archive=signal_verdict_archive,
+        )
+        if not sync_result["consistent"]:
+            logger.warning(
+                "[SIGNAL EXECUTION SYNC PARTIAL] candidate_id=%s verdict_id=%s "
+                "shadow=%s history=%s persisted=%s",
+                shadow_candidate_id or "NONE",
+                verdict_id,
+                sync_result["shadow_updated"],
+                sync_result["history_updated"],
+                sync_result["persisted"],
+            )
 
         try:
             positions = await _get_dashboard_open_positions()
