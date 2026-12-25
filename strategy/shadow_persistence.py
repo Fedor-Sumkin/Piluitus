@@ -77,11 +77,16 @@ class ShadowOutcomeArchive:
             retained_candidates = {str(row.get("candidate_id") or "") for row in self.labels}
             pruned_updates = {key: value for key, value in self.execution_updates.items() if key in retained_candidates}
             if pruned_updates != self.execution_updates:
-                self.execution_updates = pruned_updates
                 try:
+                    # Keep the in-memory metadata mirror aligned with durable
+                    # storage. If pruning fails, retain the previous map and
+                    # retry on a later persist instead of publishing a state
+                    # that was never committed.
                     await self.storage.set_json(self.execution_updates_key, pruned_updates)
                 except Exception as exc:
                     self.logger.warning("[STRATEGY SHADOW EXECUTION PRUNE ERROR] error=%s", exc, exc_info=True)
+                else:
+                    self.execution_updates = pruned_updates
             self.logger.info(
                 "[STRATEGY SHADOW PERSIST] source=%s saved=%d retained_limit=%d session_id=%s",
                 source, len(session_labels), self.capacity, session_id,

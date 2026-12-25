@@ -69,6 +69,28 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["candidate_id"] for row in archive.labels], ["b", "c"])
         self.assertEqual(rows[0].get("paper_session_id"), None)
 
+    async def test_failed_execution_metadata_prune_keeps_durable_mirror_for_retry(self):
+        archive, storage, _ = self.make_archive(capacity=1)
+        archive.labels[:] = [label("old")]
+        archive.execution_updates = {
+            "old": {"verdict_id": "verdict-old", "execution_status": "OPENED"},
+        }
+        storage.set_json.side_effect = OSError("metadata store unavailable")
+
+        saved = await archive.persist(
+            [label("new")], session_id="paper-12", source="tick",
+        )
+
+        self.assertEqual(saved, 1)
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["new"])
+        self.assertEqual(
+            archive.execution_updates,
+            {"old": {"verdict_id": "verdict-old", "execution_status": "OPENED"}},
+        )
+        storage.set_json.assert_awaited_once_with(
+            "shadow:outcomes:execution_updates", {},
+        )
+
     async def test_failed_persist_does_not_publish_uncommitted_labels(self):
         archive, storage, _ = self.make_archive()
         storage.push_many_to_list.side_effect = OSError("disk unavailable")
