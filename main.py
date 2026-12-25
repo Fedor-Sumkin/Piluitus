@@ -682,24 +682,32 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
     cost_model = shadow.get("cost_model", {})
     logger.info(
         "[STRATEGY SHADOW SCORECARD] cost_status=%s costs=commission %.4f%%/side slippage %.2fbps; "
-        "eligible labels=%d ok=%d positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
+        "eligible labels=%d ok=%d ok_rate=%.1f%% late=%.1f%% no_fresh_bbo=%.1f%% "
+        "positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
         "MFE=%+.5f%%@%.1fs MAE=%+.5f%%@%.1fs BBO_obs=%.1f span=%.1fs; "
-        "ineligible labels=%d ok=%d positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
-        "MFE=%+.5f%%@%.1fs MAE=%+.5f%%@%.1fs BBO_obs=%.1f span=%.1fs; pending=%d",
+        "ineligible labels=%d ok=%d ok_rate=%.1f%% late=%.1f%% no_fresh_bbo=%.1f%% "
+        "positive=%.1f%% avg_gross=%+.5f%% avg_net=%+.5f%% "
+        "MFE=%+.5f%%@%.1fs MAE=%+.5f%%@%.1fs BBO_obs=%.1f span=%.1fs; "
+        "pending=%d pending_tickers=%d",
         str(cost_model.get("status", "UNKNOWN")),
         float(cost_model.get("commission_pct_per_side", 0.0)),
         float(cost_model.get("slippage_bps", 0.0)),
-        eligible["labels"], eligible["ok"], eligible["positive_rate_pct"],
+        eligible["labels"], eligible["ok"], eligible["ok_rate_pct"],
+        eligible["late_rate_pct"], eligible["no_fresh_bbo_rate_pct"],
+        eligible["positive_rate_pct"],
         eligible["average_gross_return_pct"], eligible["average_net_return_pct"],
         eligible["average_mfe_pct"], eligible["average_time_to_mfe_sec"],
         eligible["average_mae_pct"], eligible["average_time_to_mae_sec"],
         eligible["average_valid_bbo_observations"], eligible["average_bbo_observation_span_sec"],
-        ineligible["labels"], ineligible["ok"], ineligible["positive_rate_pct"],
+        ineligible["labels"], ineligible["ok"], ineligible["ok_rate_pct"],
+        ineligible["late_rate_pct"], ineligible["no_fresh_bbo_rate_pct"],
+        ineligible["positive_rate_pct"],
         ineligible["average_gross_return_pct"], ineligible["average_net_return_pct"],
         ineligible["average_mfe_pct"], ineligible["average_time_to_mfe_sec"],
         ineligible["average_mae_pct"], ineligible["average_time_to_mae_sec"],
         ineligible["average_valid_bbo_observations"], ineligible["average_bbo_observation_span_sec"],
-        scalping_shadow_tracker.pending_count(),
+        shadow.get("operational", {}).get("pending_candidates", 0),
+        shadow.get("operational", {}).get("pending_tickers", 0),
     )
     segments = shadow.get("segments", {})
     for side in ("BUY", "SELL"):
