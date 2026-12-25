@@ -231,3 +231,49 @@ async def test_shadow_capacity_eviction_prunes_execution_metadata_without_cross_
     assert restored_shadow.labels[0]["candidate_id"] == "candidate-new"
     assert restored_shadow.labels[0]["signal_execution_status"] == "NOT_REQUESTED"
 
+
+@pytest.mark.asyncio
+async def test_recovery_rejects_candidate_verdict_ticker_mismatch_without_mutation():
+    storage = MemoryStorage()
+    candidate_id = "candidate-ticker-bound"
+    verdict_id = "verdict-ticker-bound"
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    shadow_archive = make_shadow_archive(storage, tracker)
+
+    completed_label = {
+        "candidate_id": candidate_id,
+        "ticker": "SBER",
+        "side": "BUY",
+        "horizon_sec": 60,
+        "shadow_eligible": True,
+        "result": "OK",
+        "signal_linked": True,
+        "signal_verdict_id": verdict_id,
+        "signal_execution_status": "NOT_REQUESTED",
+    }
+    assert await shadow_archive.persist(
+        [completed_label], session_id="paper-session", source="integration-test",
+    ) == 1
+
+    # The restored verdict claims the same opaque IDs but a different ticker.
+    # Candidate/verdict identity alone must not authorize cross-instrument mutation.
+    history = [{
+        "verdict_id": verdict_id,
+        "ticker": "GAZP",
+        "shadow_candidate_id": candidate_id,
+        "decision": "BUY",
+        "execution_status": "OPENED",
+    }]
+    result = await reconcile_signal_execution_updates(
+        verdict_history=history,
+        shadow_tracker=tracker,
+        shadow_archive=shadow_archive,
+    )
+
+    assert result == {
+        "scanned": 1, "reconciled": 0, "missing": 1, "invalid": 0,
+    }
+    assert shadow_archive.labels[0]["ticker"] == "SBER"
+    assert shadow_archive.labels[0]["signal_execution_status"] == "NOT_REQUESTED"
+    assert shadow_archive.execution_updates == {}
+
