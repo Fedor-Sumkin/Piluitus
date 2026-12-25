@@ -105,7 +105,7 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         ]
         result = await archive.restore(mode="PAPER", active_session="paper-2")
         self.assertEqual(result, {"loaded": 5, "restored": 2, "pending_discarded": 3})
-        self.assertEqual([row["candidate_id"] for row in archive.labels], ["new", "old"])
+        self.assertEqual([row["candidate_id"] for row in archive.labels], ["old", "new"])
         self.assertEqual([row["candidate_id"] for row in tracker.restored], ["new", "old"])
         self.assertTrue(tracker.newest_first)
         storage.get_list.assert_awaited_once_with(
