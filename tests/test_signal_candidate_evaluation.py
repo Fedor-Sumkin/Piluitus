@@ -143,3 +143,127 @@ def test_failed_or_nonpositive_refreshed_price_does_not_replace_original(monkeyp
     assert result["signal_runtime"]["decision"] == "HOLD"
     assert result["entry_validation"]["valid"] is False
     assert result["execution_authorized"] is False
+
+
+
+def test_refresh_exception_becomes_explicit_hold_and_preserves_original_evidence(monkeypatch):
+    captured = {}
+
+    def entry_pipeline(side, evidence, **kwargs):
+        runtime = kwargs["signal_runtime_result"]
+        captured["decision"] = runtime["decision"]
+        captured["reason"] = runtime["reason_code"]
+        return {
+            "signal_runtime": runtime,
+            "entry_validation": {"valid": False, "reason": runtime["reason_code"], "status": "BLOCKED"},
+            "entry_eligible": False,
+            "execution_authorized": False,
+        }
+
+    monkeypatch.setattr(candidate_evaluation, "evaluate_signal_entry_pipeline", entry_pipeline)
+
+    original = {"current_price": 100.0}
+    result = candidate_evaluation.refresh_and_validate_signal_candidate(
+        ticker="SBER",
+        candidate_direction="BUY",
+        evidence=original,
+        price=100.0,
+        signal_runtime={
+            "decision": "BUY", "reason_code": "SIGNAL_ELIGIBLE",
+            "score": 90.0, "block_reasons": [],
+            "evaluation": {"signal_decision": "BUY"},
+            "analysis": {"final_decision": "BUY"},
+        },
+        paper_mode=True,
+        require_strategy_quality=True,
+        queue_flow_conflict_reason=None,
+        refresh_evidence=lambda *_: (_ for _ in ()).throw(TimeoutError()),
+        classify_m1=lambda *_: "unused",
+        classify_direction=lambda *_: "unused",
+    )
+
+    assert captured == {
+        "decision": "HOLD",
+        "reason": "SIGNAL_EVIDENCE_REFRESH_FAILED",
+    }
+    assert result["evidence"] == {"current_price": 100.0}
+    assert result["price"] == 100.0
+    assert result["entry_eligible"] is False
+    assert result["execution_authorized"] is False
+    assert result["signal_runtime"]["analysis"]["execution_authorized"] is False
+
+
+def test_classification_exception_blocks_candidate_before_signal_evaluation(monkeypatch):
+    signal_calls = []
+    monkeypatch.setattr(
+        candidate_evaluation, "build_signal_runtime_result",
+        lambda *args: signal_calls.append(args) or {"decision": "BUY"},
+    )
+    monkeypatch.setattr(
+        candidate_evaluation, "evaluate_signal_entry_pipeline",
+        lambda side, evidence, **kwargs: {
+            "signal_runtime": kwargs["signal_runtime_result"],
+            "entry_validation": {"valid": False, "reason": "blocked", "status": "BLOCKED"},
+            "entry_eligible": False,
+            "execution_authorized": False,
+        },
+    )
+
+    result = candidate_evaluation.refresh_and_validate_signal_candidate(
+        ticker="SBER",
+        candidate_direction="SELL",
+        evidence={"current_price": 100.0},
+        price=100.0,
+        signal_runtime={"decision": "SELL", "block_reasons": []},
+        paper_mode=True,
+        require_strategy_quality=True,
+        queue_flow_conflict_reason=None,
+        refresh_evidence=lambda *_: (
+            {"current_price": 100.0}, {"trade_refresh_status": "PASS"},
+        ),
+        classify_m1=lambda *_: (_ for _ in ()).throw(RuntimeError()),
+        classify_direction=lambda *_: "unused",
+    )
+
+    assert result["signal_runtime"]["decision"] == "HOLD"
+    assert result["signal_runtime"]["reason_code"] == "SIGNAL_EVIDENCE_CLASSIFICATION_FAILED"
+    assert signal_calls == []
+    assert result["entry_eligible"] is False
+    assert result["execution_authorized"] is False
+
+
+def test_signal_evaluator_exception_is_fail_closed(monkeypatch):
+    monkeypatch.setattr(
+        candidate_evaluation, "build_signal_runtime_result",
+        lambda *_: (_ for _ in ()).throw(RuntimeError()),
+    )
+    monkeypatch.setattr(
+        candidate_evaluation, "evaluate_signal_entry_pipeline",
+        lambda side, evidence, **kwargs: {
+            "signal_runtime": kwargs["signal_runtime_result"],
+            "entry_validation": {"valid": False, "reason": "blocked", "status": "BLOCKED"},
+            "entry_eligible": False,
+            "execution_authorized": False,
+        },
+    )
+
+    result = candidate_evaluation.refresh_and_validate_signal_candidate(
+        ticker="SBER",
+        candidate_direction="BUY",
+        evidence={"current_price": 100.0},
+        price=100.0,
+        signal_runtime={"decision": "BUY", "block_reasons": []},
+        paper_mode=True,
+        require_strategy_quality=True,
+        queue_flow_conflict_reason=None,
+        refresh_evidence=lambda *_: (
+            {"current_price": 100.0}, {"trade_refresh_status": "PASS"},
+        ),
+        classify_m1=lambda *_: "M1_READY",
+        classify_direction=lambda *_: "DIRECTION_READY",
+    )
+
+    assert result["signal_runtime"]["decision"] == "HOLD"
+    assert result["signal_runtime"]["reason_code"] == "SIGNAL_EVALUATION_FAILED"
+    assert result["entry_eligible"] is False
+    assert result["execution_authorized"] is False
