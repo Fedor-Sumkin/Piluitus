@@ -106,7 +106,7 @@ def test_truncated_detail_window_uses_complete_cumulative_summary():
         "net_pnl_rub": 0.98,
     }] * 100
     trade = _trade(
-        original_volume=200, volume=100, original_lots=4, lots=2,
+        original_volume=200, volume=100, original_lots=200, lots=100, lot_size=1,
         exit_partial_fills=fills, exit_partial_fill_count=101,
         realized_net_pnl_rub=98.98,
         exit_partial_fill_summary={
