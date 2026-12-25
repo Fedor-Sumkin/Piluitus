@@ -353,3 +353,23 @@ async def test_reconciliation_rejects_malformed_candidate_identity():
 
     assert result == {"scanned": 2, "reconciled": 1, "missing": 0, "invalid": 1}
     assert tracker.calls == [("c-2", "OPENED", "v-2")]
+
+
+@pytest.mark.asyncio
+async def test_malformed_duplicate_still_blocks_valid_candidate_reconciliation():
+    history = [
+        {"verdict_id": "v-1", "shadow_candidate_id": "c-1", "ticker": "SBER", "execution_status": "OPENED"},
+        {"verdict_id": "v-2", "shadow_candidate_id": "c-1", "ticker": "SBER", "execution_status": "UNKNOWN"},
+    ]
+    tracker = FakeShadowTracker()
+
+    class ShadowArchive:
+        async def update_execution_result(self, *args, **kwargs):
+            raise AssertionError("candidate identity is ambiguous")
+
+    result = await reconcile_signal_execution_updates(
+        verdict_history=history, shadow_tracker=tracker, shadow_archive=ShadowArchive(),
+    )
+
+    assert result == {"scanned": 2, "reconciled": 0, "missing": 0, "invalid": 2}
+    assert tracker.calls == []
