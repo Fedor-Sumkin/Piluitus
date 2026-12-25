@@ -31,9 +31,9 @@ def test_directional_candidate_refreshes_evidence_before_signal_and_entry_valida
         }
 
     def entry_pipeline(side, evidence, **kwargs):
-        calls.append(("entry", side, evidence["current_price"], kwargs["signal_runtime"]["decision"]))
+        calls.append(("entry", side, evidence["current_price"], kwargs["signal_runtime_result"]["decision"]))
         return {
-            "signal_runtime": kwargs["signal_runtime"],
+            "signal_runtime": kwargs["signal_runtime_result"],
             "entry_validation": {"valid": True, "reason": "", "status": "PASS"},
             "entry_eligible": True,
             "execution_authorized": False,
@@ -72,9 +72,9 @@ def test_non_directional_candidate_skips_market_refresh_and_preserves_hold(monke
         raise AssertionError("non-directional candidate must not refresh")
 
     def entry_pipeline(side, evidence, **kwargs):
-        calls.append((side, dict(evidence), kwargs["signal_runtime"]["decision"]))
+        calls.append((side, dict(evidence), kwargs["signal_runtime_result"]["decision"]))
         return {
-            "signal_runtime": kwargs["signal_runtime"],
+            "signal_runtime": kwargs["signal_runtime_result"],
             "entry_validation": {"valid": True, "reason": "", "status": "NOT_APPLICABLE"},
             "entry_eligible": False,
             "execution_authorized": False,
@@ -115,7 +115,7 @@ def test_failed_or_nonpositive_refreshed_price_does_not_replace_original(monkeyp
     monkeypatch.setattr(
         candidate_evaluation, "evaluate_signal_entry_pipeline",
         lambda side, evidence, **kwargs: {
-            "signal_runtime": kwargs["signal_runtime"],
+            "signal_runtime": kwargs["signal_runtime_result"],
             "entry_validation": {"valid": False, "reason": "blocked", "status": "BLOCKED"},
             "entry_eligible": False,
             "execution_authorized": False,
