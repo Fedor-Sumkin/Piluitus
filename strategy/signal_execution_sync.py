@@ -149,6 +149,14 @@ async def reconcile_signal_execution_updates(
             continue
         stats["scanned"] += 1
         verdict_id = verdict.get("verdict_id")
+        # Count every syntactically usable identity before validating the rest
+        # of its row, so a malformed duplicate cannot leave a valid twin eligible.
+        if isinstance(candidate_id, str) and candidate_id.strip():
+            candidate_key = candidate_id.strip()
+            candidate_counts[candidate_key] = candidate_counts.get(candidate_key, 0) + 1
+        if isinstance(verdict_id, str) and verdict_id.strip():
+            verdict_key = verdict_id.strip()
+            verdict_counts[verdict_key] = verdict_counts.get(verdict_key, 0) + 1
         status = normalize_execution_status(verdict.get("execution_status"))
         ticker = verdict.get("ticker")
         if (
@@ -162,8 +170,6 @@ async def reconcile_signal_execution_updates(
         candidate = candidate_id.strip()
         identifier = verdict_id.strip()
         prepared.append((candidate, identifier, status))
-        candidate_counts[candidate] = candidate_counts.get(candidate, 0) + 1
-        verdict_counts[identifier] = verdict_counts.get(identifier, 0) + 1
 
     for candidate_id, verdict_id, status in prepared:
         if candidate_counts[candidate_id] != 1 or verdict_counts[verdict_id] != 1:
