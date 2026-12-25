@@ -47,7 +47,7 @@ async def test_reconcile_completed_candidate_through_durable_shadow_archive():
 
 
 @pytest.mark.asyncio
-async def test_reconcile_pending_candidate_in_memory_without_archive_fallback():
+async def test_reconcile_pending_candidate_updates_tracker_and_archive():
     tracker = Tracker(result=True)
     archive = Archive(result=True)
 
@@ -57,8 +57,9 @@ async def test_reconcile_pending_candidate_in_memory_without_archive_fallback():
         shadow_archive=archive,
     )
 
-    assert result["reconciled"] == 1
-    assert archive.calls == []
+    assert result == {"scanned": 1, "reconciled": 1, "missing": 0, "invalid": 0}
+    assert tracker.calls == [("candidate-1", "PENDING", "verdict-1")]
+    assert archive.calls == [("candidate-1", "verdict-1", "PENDING")]
 
 
 @pytest.mark.asyncio
