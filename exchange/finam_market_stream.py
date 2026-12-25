@@ -14,6 +14,11 @@ import time
 import websockets
 import httpx
 
+from exchange.finam_subscription_policy import (
+    build_finam_subscription_targets,
+    retain_finam_subscriptions,
+)
+
 logger = logging.getLogger("Piluitus.FinamGateway")
 # Finam event timestamps occasionally step backwards by a few milliseconds
 # across sequential WebSocket DATA frames. Material reversals remain rejected.
@@ -505,37 +510,29 @@ class FinamMarketStreamMixin:
                                 # is requested (the timer is only a safety resync).
                                 # Top-N remains the only screener/LLM candidate set.
                                 # ORDER_BOOK additionally retains every open position for exit monitoring.
-                                normalized_selected: list[str] = []
-                                seen_selected: set[str] = set()
-                                for raw_ticker in selected:
-                                    ticker = str(raw_ticker).strip().upper().split("@")[0]
-                                    if not ticker or ticker in seen_selected:
-                                        continue
-                                    seen_selected.add(ticker)
-                                    normalized_selected.append(f"{ticker}@MISX")
-                                    if len(normalized_selected) >= order_book_limit:
-                                        break
-                                # The screener/LLM universe remains strictly Top-N.
-                                # Position monitoring has a separate technical requirement:
-                                # every open position must keep receiving BBO after it leaves Top-N.
-                                wanted = set(normalized_selected)
-                                position_symbols: set[str] = set()
+                                # The screener/LLM universe remains strictly Active Top-N.
+                                # Open positions retain independent market-data subscriptions.
+                                raw_positions: Iterable[str] = ()
                                 if self.open_positions_provider is not None:
                                     try:
-                                        raw_positions = self.open_positions_provider()
-                                        seen_positions: set[str] = set()
-                                        for raw_ticker in raw_positions:
-                                            ticker = str(raw_ticker).strip().upper().split("@")[0]
-                                            if not ticker or ticker in seen_positions:
-                                                continue
-                                            seen_positions.add(ticker)
-                                            position_symbols.add(f"{ticker}@MISX")
+                                        raw_positions = self.open_positions_provider() or ()
                                     except Exception as position_exc:
                                         logger.warning(
                                             "Finam ORDER_BOOK: не удалось получить тикеры открытых позиций; "
                                             "подписки Top-%d сохраняются: %s",
                                             order_book_limit, position_exc,
                                         )
+                                (
+                                    normalized_selected,
+                                    position_symbols,
+                                    wanted,
+                                    trade_wanted,
+                                ) = build_finam_subscription_targets(
+                                    selected,
+                                    raw_positions,
+                                    order_book_limit=order_book_limit,
+                                    trade_subscription_top_n=trade_subscription_top_n,
+                                )
                                 # Position diagnostics use bare tickers because parser statistics
                                 # are keyed by normalized ticker (for example, "LSRG", not "LSRG@MISX").
                                 last_open_position_symbols = {
@@ -545,21 +542,15 @@ class FinamMarketStreamMixin:
                                 position_only_symbols = position_symbols - wanted
                                 wanted.update(position_symbols)
 
-                                # Trade flow is required only for active Top-15 and open
-                                # positions. Keep a bounded overlap while symbols rotate.
-                                trade_wanted = set(normalized_selected[:trade_subscription_top_n]) | position_symbols
-                                obsolete_trade = trade_subscribed - trade_wanted
-                                protected_trade = {
-                                    symbol for symbol in obsolete_trade
-                                    if now_loop - trade_subscribed_since.get(symbol, 0.0) < trade_subscription_min_hold_sec
-                                }
-                                if len(protected_trade) > trade_subscription_max_overbook:
-                                    protected_trade = set(sorted(
-                                        protected_trade,
-                                        key=lambda item: trade_subscribed_since.get(item, 0.0),
-                                        reverse=True,
-                                    )[:trade_subscription_max_overbook])
-                                effective_trade_wanted = trade_wanted | protected_trade
+                                # Trade flow follows Active and open positions, with bounded rotation overlap.
+                                effective_trade_wanted = retain_finam_subscriptions(
+                                    trade_subscribed,
+                                    trade_wanted,
+                                    trade_subscribed_since,
+                                    now=now_loop,
+                                    min_hold_sec=trade_subscription_min_hold_sec,
+                                    max_overbook=trade_subscription_max_overbook,
+                                )
                                 trade_sync_due = now_loop - last_trade_subscription_sync >= trade_subscription_sync_sec
                                 if effective_trade_wanted != trade_subscribed or trade_sync_due:
                                     removed_trade = trade_subscribed - effective_trade_wanted
@@ -691,18 +682,14 @@ class FinamMarketStreamMixin:
                                 # Keep a small subscription overlap during Top-N rotation.
                                 # It avoids tearing down a recently warmed book because of a
                                 # marginal score change while still bounding provider load.
-                                obsolete = order_book_subscribed - wanted
-                                protected = {
-                                    symbol for symbol in obsolete
-                                    if now_loop - order_book_subscribed_since.get(symbol, 0.0) < order_book_min_hold_sec
-                                }
-                                if len(protected) > order_book_max_overbook:
-                                    protected = set(sorted(
-                                        protected,
-                                        key=lambda item: order_book_subscribed_since.get(item, 0.0),
-                                        reverse=True,
-                                    )[:order_book_max_overbook])
-                                effective_wanted = wanted | protected
+                                effective_wanted = retain_finam_subscriptions(
+                                    order_book_subscribed,
+                                    wanted,
+                                    order_book_subscribed_since,
+                                    now=now_loop,
+                                    min_hold_sec=order_book_min_hold_sec,
+                                    max_overbook=order_book_max_overbook,
+                                )
                                 sync_due = now_loop - last_order_book_sync >= order_book_refresh_sec
                                 selection_changed = effective_wanted != order_book_subscribed
                                 if selection_changed or sync_due:
