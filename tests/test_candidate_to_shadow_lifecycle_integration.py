@@ -212,8 +212,21 @@ async def test_active_candidate_refresh_signal_verdict_shadow_and_restart_are_co
             "shadow_eligible": True,
             "result": "OK",
             "signal_linked": True,
+            "signal_attribution_state": "LINKED",
             "signal_verdict_id": verdict["verdict_id"],
+            "signal_engine_version": "stock-signal-v1",
+            "signal_candidate_decision": "BUY",
+            "signal_decision": "BUY",
+            "signal_status": "APPROVED",
+            "signal_verdict_status": "APPROVED",
+            "signal_score": runtime["score"],
+            "signal_reason_code": "SIGNAL_ELIGIBLE",
+            "signal_block_reasons": [],
             "signal_execution_status": "PENDING",
+            "net_executable_return_pct": 0.12,
+            "gross_executable_return_pct": 0.15,
+            "mfe_executable_pct": 0.20,
+            "mae_executable_pct": -0.05,
         }],
         session_id="paper-session-1",
         source="candidate-lifecycle-integration",
@@ -266,6 +279,19 @@ async def test_active_candidate_refresh_signal_verdict_shadow_and_restart_are_co
     assert restored_label["candidate_id"] == candidate_id
     assert restored_label["signal_verdict_id"] == verdict["verdict_id"]
     assert restored_label["signal_execution_status"] == "OPENED"
+
+    # The restored tracker must rebuild the same research scorecard dimensions
+    # from durable labels, including the late PAPER execution attribution.
+    scorecard = restored_tracker.statistics_snapshot()
+    assert scorecard["eligible"]["labels"] == 1
+    assert scorecard["eligible"]["ok"] == 1
+    assert scorecard["eligible"]["positive"] == 1
+    assert scorecard["eligible"]["average_net_return_pct"] == 0.12
+    assert scorecard["by_horizon"]["60"]["labels"] == 1
+    assert scorecard["signal_attribution"]["states"]["LINKED"] == 1
+    assert scorecard["signal_attribution"]["linked_execution_statuses"]["OPENED"] == 1
+    assert scorecard["segments"]["signal_decision=BUY"]["labels"] == 1
+    assert scorecard["segments"]["signal_execution_status=OPENED"]["labels"] == 1
 
     first_reconciliation = await reconcile_signal_execution_updates(
         verdict_history=restored_history,
