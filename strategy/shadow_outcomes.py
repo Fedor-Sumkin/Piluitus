@@ -192,6 +192,8 @@ class ShadowForwardTracker:
         self._completed_label_keys: set[tuple[str, int]] = set()
         self._completed_label_order: deque[tuple[str, int]] = deque()
         self.max_segment_groups = 1800
+        self._segment_overflow_labels = 0
+        self._segment_overflow_key_updates = 0
         self._label_stats: dict[str, dict[str, float | int]] = {
             "eligible": self._new_stats_bucket(),
             "ineligible": self._new_stats_bucket(),
@@ -220,6 +222,8 @@ class ShadowForwardTracker:
             "ineligible": self._new_stats_bucket(),
         }
         self._segment_stats.clear()
+        self._segment_overflow_labels = 0
+        self._segment_overflow_key_updates = 0
         self._atr_history.clear()
         self._atr_history_last_bucket.clear()
         self._no_pattern_candidate_ids.clear()
@@ -1504,12 +1508,17 @@ class ShadowForwardTracker:
             f"horizon_llm_execution={horizon}s|{str(label.get('llm_execution_status') or 'NOT_LINKED')}",
             *(f"hard_block={reason}" for reason in label.get("hard_blocks", [])),
         )
+        label_overflowed = False
         for key in segment_keys:
             if key not in self._segment_stats:
                 if len(self._segment_stats) >= self.max_segment_groups:
+                    label_overflowed = True
+                    self._segment_overflow_key_updates += 1
                     continue
                 self._segment_stats[key] = self._new_stats_bucket()
             self._accumulate_stats(self._segment_stats[key], label)
+        if label_overflowed:
+            self._segment_overflow_labels += 1
 
     def statistics_snapshot(self) -> dict[str, Any]:
         """Cumulative outcomes by eligibility and bounded research cross-sections."""
@@ -1580,6 +1589,15 @@ class ShadowForwardTracker:
             ticker: len(rows)
             for ticker, rows in sorted(self._pending.items())
             if rows
+        }
+        snapshot["segment_capacity"] = {
+            "groups_retained": len(self._segment_stats),
+            "groups_limit": self.max_segment_groups,
+            "capacity_utilization_pct": round(
+                len(self._segment_stats) / self.max_segment_groups * 100.0, 2
+            ) if self.max_segment_groups > 0 else 0.0,
+            "labels_with_omitted_segments": self._segment_overflow_labels,
+            "omitted_segment_key_updates": self._segment_overflow_key_updates,
         }
         snapshot["operational"] = {
             "pending_candidates": sum(pending_by_ticker.values()),
