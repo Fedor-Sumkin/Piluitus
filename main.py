@@ -66,7 +66,10 @@ from strategy.signal_verdict_history import (
     update_signal_verdict_execution,
 )
 from strategy.signal_verdict_archive import SignalVerdictArchive
-from strategy.signal_execution_sync import (\n    reconcile_signal_execution_updates,\n    synchronize_signal_execution_update,\n)
+from strategy.signal_execution_sync import (
+    reconcile_signal_execution_updates,
+    synchronize_signal_execution_update,
+)
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
