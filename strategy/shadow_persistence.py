@@ -6,6 +6,7 @@ mirror. It never authorizes or changes trading execution.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -83,19 +84,26 @@ class ShadowOutcomeArchive:
     ) -> dict[str, int]:
         """Restore only canonical completed labels; in-flight labels are discarded."""
         async with self._lock:
-            self.labels.clear()
-            discarded_pending = self.tracker.clear()
             try:
+                # Read and validate into an isolated tracker copy. A storage or
+                # replay failure must not clear the live mirror, pending queue,
+                # dedupe identities, or accumulated analytics.
                 stored = await self.storage.get_list(
                     self.storage_key, start=0, stop=self.capacity - 1,
                 )
                 accepted = self.tracker.validated_completed_labels(stored)
-                restored = self.tracker.restore_completed_labels(
+                staged_tracker = copy.deepcopy(self.tracker)
+                discarded_pending = staged_tracker.clear()
+                restored = staged_tracker.restore_completed_labels(
                     accepted, newest_first=True,
                 )
-                self.labels.extend(accepted)
-                if len(self.labels) > self.capacity:
-                    del self.labels[:-self.capacity]
+
+                # Publish both in-memory surfaces only after the staged restore
+                # completed successfully.
+                live_state = self.tracker.__dict__
+                live_state.clear()
+                live_state.update(staged_tracker.__dict__)
+                self.labels[:] = accepted[-self.capacity:]
                 self.logger.info(
                     "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
                     "pending_discarded=%d storage_limit=%d",
@@ -109,11 +117,11 @@ class ShadowOutcomeArchive:
                 }
             except Exception as exc:
                 self.logger.error(
-                    "[STRATEGY SHADOW RESTORE ERROR] mode=%s pending_discarded=%d error=%s",
-                    mode, discarded_pending, exc, exc_info=True,
+                    "[STRATEGY SHADOW RESTORE ERROR] mode=%s error=%s",
+                    mode, exc, exc_info=True,
                 )
                 return {
                     "loaded": 0,
                     "restored": 0,
-                    "pending_discarded": discarded_pending,
+                    "pending_discarded": 0,
                 }
