@@ -103,5 +103,70 @@ class FinamFunnelIntegrationTests(unittest.TestCase):
         self.assertTrue({"D@MISX", "E@MISX"}.issubset(effective_trades))
 
 
+    def test_coverage_dip_then_active_rotation_preserves_position_and_bounds_churn(self):
+        screener = self._ready_screener()
+        position = "YNDX@MISX"
+
+        # A temporary loss of ranking coverage must not empty the Active cohort.
+        screener._ranking = {}
+        screener.selection_ready = False
+        dip_status = screener.get_status()
+        self.assertEqual(dip_status["active_tickers"], ["SBER", "GAZP", "LKOH"])
+
+        dip_active, dip_positions, dip_book, dip_trades = build_finam_subscription_targets(
+            dip_status["selected_tickers"],
+            [position],
+            order_book_limit=3,
+            trade_subscription_top_n=2,
+        )
+        self.assertEqual(dip_active, ["SBER@MISX", "GAZP@MISX", "LKOH@MISX"])
+        self.assertEqual(dip_positions, {position})
+        self.assertIn(position, dip_book)
+        self.assertIn(position, dip_trades)
+
+        # A later ranking update rotates Active; the external open position remains protected.
+        next_active = ["ROSN", "NVTK", "TATN"]
+        screener.selected_tickers = next_active
+        screener._ranking = {
+            ticker: {"score": float(100 - index), "rank": index + 1}
+            for index, ticker in enumerate(next_active)
+        }
+        screener.selection_ready = True
+        rotated_status = screener.get_status()
+        active, positions, desired_book, desired_trades = build_finam_subscription_targets(
+            rotated_status["selected_tickers"],
+            [position],
+            order_book_limit=3,
+            trade_subscription_top_n=2,
+        )
+
+        subscribed = {"SBER@MISX", "GAZP@MISX", "LKOH@MISX", position}
+        subscribed_since = {
+            "SBER@MISX": 80.0,
+            "GAZP@MISX": 90.0,
+            "LKOH@MISX": 95.0,
+            position: 70.0,
+        }
+        effective_book = retain_finam_subscriptions(
+            subscribed, desired_book, subscribed_since,
+            now=100.0, min_hold_sec=60.0, max_overbook=1,
+        )
+        effective_trades = retain_finam_subscriptions(
+            subscribed, desired_trades, subscribed_since,
+            now=100.0, min_hold_sec=60.0, max_overbook=1,
+        )
+
+        self.assertEqual(active, [f"{ticker}@MISX" for ticker in next_active])
+        self.assertEqual(positions, {position})
+        self.assertIn(position, effective_book)
+        self.assertIn(position, effective_trades)
+        self.assertEqual(effective_book - desired_book, {"LKOH@MISX"})
+        self.assertEqual(effective_trades - desired_trades, {"LKOH@MISX"})
+        self.assertLessEqual(len(effective_book - desired_book), 1)
+        self.assertLessEqual(len(effective_trades - desired_trades), 1)
+        self.assertTrue({"ROSN@MISX", "NVTK@MISX", "TATN@MISX"}.issubset(effective_book))
+        self.assertTrue({"ROSN@MISX", "NVTK@MISX"}.issubset(effective_trades))
+
+
 if __name__ == "__main__":
     unittest.main()
