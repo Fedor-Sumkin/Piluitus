@@ -661,7 +661,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
                 verdict_id="signal-segment-1",
                 engine_version="stock-signal-v1",
                 decision="BUY",
-                signal_status="SHADOW_PASS",
+                signal_status="APPROVED",
                 signal_score=73.5,
                 block_reasons=(),
                 reason_code="LOCAL_CANDIDATE_ACCEPTED",
@@ -678,7 +678,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         self.assertEqual(segments["signal_reason_code=LOCAL_CANDIDATE_ACCEPTED"]["ok"], 1)
         self.assertEqual(segments["signal_execution_status=OPENED"]["ok"], 1)
         self.assertEqual(segments["horizon_signal_decision=60s|BUY"]["ok"], 1)
-        self.assertEqual(segments["horizon_signal_status=60s|SHADOW_PASS"]["ok"], 1)
+        self.assertEqual(segments["horizon_signal_status=60s|APPROVED"]["ok"], 1)
         self.assertEqual(segments["horizon_signal_execution=60s|OPENED"]["ok"], 1)
 
     def test_signal_verdict_duplicate_is_idempotent_and_conflict_cannot_overwrite(self) -> None:
