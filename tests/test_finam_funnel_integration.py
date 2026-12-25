@@ -48,9 +48,14 @@ class FinamFunnelIntegrationTests(unittest.TestCase):
         self.assertEqual(trades, {"SBER@MISX", "GAZP@MISX", "YNDX@MISX"})
 
         reserve_symbols = {f"{ticker}@MISX" for ticker in status["reserve_tickers"]}
+        unprotected_reserve_symbols = reserve_symbols - positions
         self.assertTrue(reserve_symbols)
-        self.assertTrue(reserve_symbols.isdisjoint(order_book))
-        self.assertTrue(reserve_symbols.isdisjoint(trades))
+        # Reserve symbols are excluded unless an open position explicitly protects them.
+        self.assertEqual(reserve_symbols & positions, {"YNDX@MISX"})
+        self.assertTrue(unprotected_reserve_symbols.isdisjoint(order_book))
+        self.assertTrue(unprotected_reserve_symbols.isdisjoint(trades))
+        self.assertTrue((reserve_symbols & positions).issubset(order_book))
+        self.assertTrue((reserve_symbols & positions).issubset(trades))
 
     def test_active_rotation_bounds_overlap_and_keeps_open_position_in_both_streams(self):
         previous_active = {"A@MISX", "B@MISX", "C@MISX"}
