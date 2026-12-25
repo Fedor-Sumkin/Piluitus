@@ -59,3 +59,17 @@ def validate_queued_candidate_cohort(
         "ticker": symbol,
         "active_count": len(active),
     }
+
+def read_and_validate_queued_candidate_cohort(
+    ticker: Any,
+    get_funnel_status: Any,
+) -> dict[str, Any]:
+    """Read the live cohort safely; provider/status faults fail closed."""
+    if not callable(get_funnel_status):
+        return validate_queued_candidate_cohort(ticker, None)
+    try:
+        status = get_funnel_status()
+    except Exception:
+        status = None
+    return validate_queued_candidate_cohort(ticker, status)
+
