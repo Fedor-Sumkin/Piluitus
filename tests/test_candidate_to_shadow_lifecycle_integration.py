@@ -93,18 +93,17 @@ async def test_active_candidate_refresh_signal_verdict_shadow_and_restart_are_co
 
     # 2. Refresh executable evidence, evaluate the real runtime adapter, and
     #    apply the existing entry guard. Only external strategy/guard I/O is faked.
+    # Exercise the production Signal Engine and runtime adapter. Only the
+    # low-level strategy evaluator is controlled so the integration scenario
+    # has deterministic evidence while retaining the real result contracts.
     monkeypatch.setattr(
-        signal_runtime,
-        "evaluate_stock_signal",
+        "strategy.signal_engine.evaluate_scalping_candidate",
         lambda direction, evidence: {
-            "signal_decision": "BUY",
-            "signal_status": "SHADOW_PASS",
-            "signal_score": 91.0,
-            "signal_block_reasons": [],
-            "signal_reason_code": "SIGNAL_ELIGIBLE",
             "strategy_eligible": True,
-            "authorization": "SHADOW_ONLY",
-            "execution_authorized": False,
+            "strategy_score": 91.0,
+            "strategy_score_min": 80.0,
+            "strategy_hard_blocks": [],
+            "hard_blocks": [],
         },
     )
     monkeypatch.setattr(
