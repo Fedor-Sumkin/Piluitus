@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 import unittest
 
 from exchange.finam_subscription_policy import (
@@ -9,6 +11,30 @@ from exchange.finam_subscription_policy import (
 
 
 class FinamSubscriptionPolicyTests(unittest.TestCase):
+class FinamSubscriptionPolicyTests(unittest.TestCase):
+    def test_stream_rotation_diagnostics_define_both_protected_cohorts(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "exchange"
+            / "finam_market_stream.py"
+        )
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        assigned_names = {
+            node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        }
+        loaded_names = {
+            node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+
+        self.assertIn("protected", assigned_names)
+        self.assertIn("protected", loaded_names)
+        self.assertIn("protected_trade", assigned_names)
+        self.assertIn("protected_trade", loaded_names)
+
     def test_active_rotation_excludes_reserve_but_keeps_open_positions(self):
         active, positions, order_book, trades = build_finam_subscription_targets(
             ["SBER", "GAZP", "LKOH", "ROSN"],

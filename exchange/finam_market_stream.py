@@ -692,6 +692,8 @@ class FinamMarketStreamMixin:
                                     min_hold_sec=order_book_min_hold_sec,
                                     max_overbook=order_book_max_overbook,
                                 )
+                                # Retained obsolete books are the bounded rotation overlap.
+                                protected = effective_wanted - wanted
                                 sync_due = now_loop - last_order_book_sync >= order_book_refresh_sec
                                 selection_changed = effective_wanted != order_book_subscribed
                                 if selection_changed or sync_due:
