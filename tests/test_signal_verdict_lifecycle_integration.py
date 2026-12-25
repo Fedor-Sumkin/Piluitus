@@ -196,3 +196,29 @@ async def test_archive_exception_keeps_memory_history_and_returns_non_durable_st
 
     assert result == {"history_appended": True, "persisted": False}
     assert history[0]["verdict_id"] == verdict["verdict_id"]
+
+
+
+def test_blocked_signal_verdict_preserves_candidate_direction_and_final_hold():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    candidate_id = make_candidate(tracker)
+    verdict = make_verdict(candidate_id)
+    verdict.update({
+        "decision": "HOLD",
+        "signal_decision": "HOLD",
+        "signal_status": "BLOCKED",
+        "candidate_decision": "BUY",
+        "signal_block_reasons": ["SPREAD_TOO_WIDE"],
+        "signal_reason_code": "SPREAD_TOO_WIDE",
+    })
+
+    assert link_signal_verdict_to_shadow(
+        verdict, candidate_id=candidate_id, shadow_tracker=tracker,
+    ) is True
+    row = tracker._pending["SBER"][0]
+    assert row["signal_candidate_decision"] == "BUY"
+    assert row["signal_decision"] == "HOLD"
+    assert row["signal_status"] == "BLOCKED"
+    assert row["signal_verdict_status"] == "BLOCKED"
+    assert row["signal_reason_code"] == "SPREAD_TOO_WIDE"
+    assert row["signal_block_reasons"] == ["SPREAD_TOO_WIDE"]
