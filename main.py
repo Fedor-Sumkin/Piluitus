@@ -42,7 +42,7 @@ from strategy.signal_guard import (
     is_entry_candidate_trigger,
 )
 from strategy.candidate_runtime import CandidateRuntime
-from strategy.candidate_pipeline import validate_candidate_entry
+from strategy.signal_entry_pipeline import evaluate_signal_entry_pipeline
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
@@ -2480,14 +2480,24 @@ class MarketWorker:
                         if decision == "HOLD" else ""
                     )
 
-                entry_validation = validate_candidate_entry(
-                    decision,
+                signal_entry_pipeline = evaluate_signal_entry_pipeline(
                     candidate_direction,
                     evidence,
                     paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
                     require_strategy_quality=_paper_strategy_quality_gate_enabled(),
                     queue_flow_conflict_reason=_paper_queue_flow_conflict_reason,
+                    signal_runtime_result=signal_runtime,
                 )
+                signal_runtime = signal_entry_pipeline["signal_runtime"]
+                signal_evaluation = signal_runtime["evaluation"]
+                decision = signal_runtime["decision"]
+                signal_reason_code = signal_runtime["reason_code"]
+                signal_score = signal_runtime["score"]
+                signal_block_reasons = signal_runtime["block_reasons"]
+                model_decision = decision
+                model_reason_code = signal_reason_code
+                ai_analysis.update(signal_runtime["analysis"])
+                entry_validation = signal_entry_pipeline["entry_validation"]
                 valid_evidence = entry_validation["valid"]
                 block_reason = entry_validation["reason"]
                 if (
