@@ -43,6 +43,7 @@ from strategy.signal_guard import (
 )
 from strategy.candidate_runtime import CandidateRuntime
 from strategy.signal_candidate_evaluation import refresh_and_validate_signal_candidate
+from strategy.signal_candidate_admission import validate_queued_candidate_cohort
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
@@ -2291,6 +2292,24 @@ class MarketWorker:
                             pending_ticker,
                             event_payload.get("candidate_direction", "NONE"),
                             queue_wait_sec * 1000.0, _SIGNAL_CANDIDATE_TTL_SEC,
+                        )
+                        continue
+
+                    cohort_admission = validate_queued_candidate_cohort(
+                        pending_ticker, screener.get_status()
+                    )
+                    if not cohort_admission["eligible"]:
+                        admission_reason = str(cohort_admission["reason"])
+                        _mark_shadow_signal_not_evaluated(
+                            event_payload.get("shadow_candidate_id"), admission_reason
+                        )
+                        _trade_flow_inc("candidate_not_active_before_signal")
+                        logger.info(
+                            "[CANDIDATE COHORT] %s rejected before Signal Engine: "
+                            "reason=%s active_count=%d; inference skipped.",
+                            pending_ticker,
+                            admission_reason,
+                            int(cohort_admission.get("active_count", 0)),
                         )
                         continue
 
