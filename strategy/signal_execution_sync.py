@@ -41,6 +41,29 @@ async def synchronize_signal_execution_update(
     status = normalize_execution_status(update.get("execution_status"))
     if status not in _ALLOWED_EXECUTION_STATUSES:
         return result
+    identifier = str(candidate_id or "").strip()
+    if identifier:
+        matching_verdicts = [
+            row for row in verdict_history
+            if isinstance(row, Mapping) and row.get("verdict_id") == verdict_id
+        ]
+        # A candidate-bound execution update must resolve to exactly one
+        # retained verdict with the same immutable Shadow candidate identity.
+        # Reject before durable publication so a mismatched update cannot
+        # poison the verdict archive and later be replayed after restart.
+        if (
+            len(matching_verdicts) != 1
+            or matching_verdicts[0].get("shadow_candidate_id") != identifier
+        ):
+            return result
+        update_ticker = update.get("ticker")
+        verdict_ticker = matching_verdicts[0].get("ticker")
+        if (
+            isinstance(update_ticker, str)
+            and isinstance(verdict_ticker, str)
+            and update_ticker.strip().upper() != verdict_ticker.strip().upper()
+        ):
+            return result
     result["identity_valid"] = True
 
     # Durable verdict state is authoritative. Never publish an uncommitted state.
@@ -53,7 +76,6 @@ async def synchronize_signal_execution_update(
     if not result["persisted"]:
         return result
 
-    identifier = str(candidate_id or "").strip()
     if identifier:
         result["shadow_attempted"] = True
         tracker_updated = False
