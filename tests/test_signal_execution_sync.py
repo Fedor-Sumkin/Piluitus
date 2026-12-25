@@ -34,7 +34,7 @@ def update(verdict_id="v-1", status="OPENED"):
 
 @pytest.mark.asyncio
 async def test_execution_update_synchronizes_candidate_history_and_archive():
-    history = [{"verdict_id": "v-1", "ticker": "SBER", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "c-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
     archive = FakeVerdictArchive()
 
@@ -62,7 +62,7 @@ async def test_execution_update_synchronizes_candidate_history_and_archive():
 
 @pytest.mark.asyncio
 async def test_mismatched_verdict_identity_is_rejected_without_side_effects():
-    history = [{"verdict_id": "v-1", "execution_status": "PENDING"}]
+    history = [{"verdict_id": "v-1", "shadow_candidate_id": "c-1", "execution_status": "PENDING"}]
     tracker = FakeShadowTracker()
     archive = FakeVerdictArchive()
 
@@ -223,3 +223,43 @@ async def test_unknown_execution_status_is_rejected_before_mutation():
     assert tracker.calls == []
     assert archive.calls == []
     assert history[0]["execution_status"] == "PENDING"
+
+
+@pytest.mark.asyncio
+async def test_candidate_identity_mismatch_is_rejected_before_durable_update():
+    history = [{
+        "verdict_id": "v-1", "ticker": "SBER",
+        "shadow_candidate_id": "different-candidate",
+        "execution_status": "PENDING",
+    }]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1", verdict_id="v-1", update=update(),
+        verdict_history=history, shadow_tracker=tracker, verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert archive.calls == []
+    assert tracker.calls == []
+    assert history[0]["execution_status"] == "PENDING"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_verdict_identity_is_rejected_before_durable_update():
+    history = [
+        {"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "c-1", "execution_status": "PENDING"},
+        {"verdict_id": "v-1", "ticker": "SBER", "shadow_candidate_id": "c-1", "execution_status": "PENDING"},
+    ]
+    tracker = FakeShadowTracker()
+    archive = FakeVerdictArchive()
+
+    result = await synchronize_signal_execution_update(
+        candidate_id="c-1", verdict_id="v-1", update=update(),
+        verdict_history=history, shadow_tracker=tracker, verdict_archive=archive,
+    )
+
+    assert result["identity_valid"] is False
+    assert archive.calls == []
+    assert tracker.calls == []
