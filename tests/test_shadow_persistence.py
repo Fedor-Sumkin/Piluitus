@@ -291,9 +291,6 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     async def test_concurrent_duplicate_persist_is_serialized_before_durable_append(self):
         archive, storage, _ = self.make_archive(capacity=3)
         row = label("same-candidate")
@@ -308,3 +305,6 @@ if __name__ == "__main__":
             ["same-candidate"],
         )
 
+
+if __name__ == "__main__":
+    unittest.main()
