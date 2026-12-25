@@ -66,7 +66,7 @@ from strategy.signal_verdict_history import (
     update_signal_verdict_execution,
 )
 from strategy.signal_verdict_archive import SignalVerdictArchive
-from strategy.signal_execution_sync import synchronize_signal_execution_update
+from strategy.signal_execution_sync import (\n    reconcile_signal_execution_updates,\n    synchronize_signal_execution_update,\n)
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -3305,6 +3305,16 @@ async def lifespan(app: FastAPI):
         logger.info(
             "📚 Восстановление Signal Verdict завершено: verdicts=%d execution_updates=%d malformed=%d.",
             restore_stats["verdicts"], restore_stats["execution_updates"], restore_stats["malformed"],
+        )
+        shadow_reconcile = await reconcile_signal_execution_updates(
+            verdict_history=last_signal_verdicts_cache,
+            shadow_tracker=scalping_shadow_tracker,
+            shadow_archive=shadow_outcome_archive,
+        )
+        logger.info(
+            "[SHADOW EXECUTION RECONCILIATION] scanned=%d reconciled=%d missing=%d invalid=%d",
+            shadow_reconcile["scanned"], shadow_reconcile["reconciled"],
+            shadow_reconcile["missing"], shadow_reconcile["invalid"],
         )
     except Exception as verdict_restore_err:
         logger.error(
