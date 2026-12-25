@@ -42,7 +42,7 @@ from strategy.signal_guard import (
     is_entry_candidate_trigger,
 )
 from strategy.candidate_runtime import CandidateRuntime
-from strategy.signal_entry_pipeline import evaluate_signal_entry_pipeline
+from strategy.signal_candidate_evaluation import refresh_and_validate_signal_candidate
 from strategy.market_evidence import classify_m1_evidence_state
 from strategy.paper_queue_flow_policy import build_paper_queue_flow_conflict_reason
 from strategy.bbo_resume_diagnostics import classify_bbo_resume_reason
@@ -2435,53 +2435,25 @@ class MarketWorker:
                     + (", ".join(signal_block_reasons) or signal_reason_code)
                     if decision == "HOLD" and candidate_decision in {"BUY", "SELL"} else ""
                 )
-                # Refresh executable market evidence before final signal evaluation.
-                # The signal must never authorize an entry from stale pre-refresh metrics.
-                evidence = metrics if isinstance(metrics, dict) else {}
-                post_signal_refresh: dict[str, Any] = {}
-                if candidate_direction in {"BUY", "SELL"}:
-                    evidence, post_signal_refresh = refresh_post_signal_evidence(
-                        screener, ticker, evidence
-                    )
-                    evidence["m1_evidence_state"] = classify_m1_evidence_state(
-                        evidence, candidate_direction
-                    )
-                    evidence["direction_evidence_state"] = classify_direction_evidence(
-                        candidate_direction, evidence
-                    )
-                    if (
-                        post_signal_refresh.get("trade_refresh_status") == "PASS"
-                        and post_signal_refresh.get("price_refreshed")
-                    ):
-                        refreshed_price = _parse_finite_float(evidence.get("current_price"))
-                        if refreshed_price is not None and refreshed_price > 0.0:
-                            price = refreshed_price
-                    if isinstance(metrics, dict):
-                        metrics.update(evidence)
-                    signal_runtime = build_signal_runtime_result(candidate_direction, evidence)
-                    signal_evaluation = signal_runtime["evaluation"]
-                    decision = signal_runtime["decision"]
-                    signal_reason_code = signal_runtime["reason_code"]
-                    signal_score = signal_runtime["score"]
-                    signal_block_reasons = signal_runtime["block_reasons"]
-                    model_decision = decision
-                    model_reason_code = signal_reason_code
-                    ai_analysis.update(signal_runtime["analysis"])
-                    signal_reason = (
-                        "Детерминированная стратегия не подтвердила сигнал на обновлённых данных: "
-                        + (", ".join(signal_block_reasons) or signal_reason_code)
-                        if decision == "HOLD" else ""
-                    )
-
-                signal_entry_pipeline = evaluate_signal_entry_pipeline(
-                    candidate_direction,
-                    evidence,
+                candidate_evaluation = refresh_and_validate_signal_candidate(
+                    ticker=ticker,
+                    candidate_direction=candidate_direction,
+                    evidence=metrics,
+                    price=price,
+                    signal_runtime=signal_runtime,
                     paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
                     require_strategy_quality=_paper_strategy_quality_gate_enabled(),
                     queue_flow_conflict_reason=_paper_queue_flow_conflict_reason,
-                    signal_runtime_result=signal_runtime,
+                    refresh_evidence=lambda current_ticker, current_evidence: (
+                        refresh_post_signal_evidence(screener, current_ticker, current_evidence)
+                    ),
+                    classify_m1=classify_m1_evidence_state,
+                    classify_direction=classify_direction_evidence,
                 )
-                signal_runtime = signal_entry_pipeline["signal_runtime"]
+                evidence = candidate_evaluation["evidence"]
+                post_signal_refresh = candidate_evaluation["post_signal_refresh"]
+                price = candidate_evaluation["price"]
+                signal_runtime = candidate_evaluation["signal_runtime"]
                 signal_evaluation = signal_runtime["evaluation"]
                 decision = signal_runtime["decision"]
                 signal_reason_code = signal_runtime["reason_code"]
@@ -2490,9 +2462,10 @@ class MarketWorker:
                 model_decision = decision
                 model_reason_code = signal_reason_code
                 ai_analysis.update(signal_runtime["analysis"])
-                entry_validation = signal_entry_pipeline["entry_validation"]
+                entry_validation = candidate_evaluation["entry_validation"]
                 valid_evidence = entry_validation["valid"]
                 block_reason = entry_validation["reason"]
+                signal_reason = candidate_evaluation["signal_reason"]
                 if (
                     valid_evidence
                     and decision in {"BUY", "SELL"}
