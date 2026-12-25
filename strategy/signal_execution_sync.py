@@ -145,7 +145,10 @@ async def reconcile_signal_execution_updates(
             stats["invalid"] += 1
             continue
         candidate_id = verdict.get("shadow_candidate_id")
-        if candidate_id is None:
+        # Empty candidate IDs represent verdicts that were never linked to
+        # Shadow; they are outside this reconciliation stream. Non-string,
+        # non-empty values remain candidate-bound but malformed.
+        if candidate_id is None or candidate_id == "":
             continue
         stats["scanned"] += 1
         verdict_id = verdict.get("verdict_id")
@@ -163,7 +166,7 @@ async def reconcile_signal_execution_updates(
             not isinstance(candidate_id, str) or not candidate_id.strip()
             or not isinstance(verdict_id, str) or not verdict_id.strip()
             or status not in _ALLOWED_EXECUTION_STATUSES
-            or not isinstance(ticker, str) or not ticker.strip()
+            or (ticker is not None and (not isinstance(ticker, str) or not ticker.strip()))
         ):
             stats["invalid"] += 1
             continue
