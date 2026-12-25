@@ -360,7 +360,7 @@ async def process_panic_callback(callback_query: types.CallbackQuery):
 
 # --- ВЕЩАНИЕ КАРТОЧЕК СИГНАЛОВ ИИ С РАССУЖДЕНИЯМИ DEEPSEEK-R1 ---
 async def send_ai_signal_to_tg(ticker: str, price: float, volume_spike: float, reason: str, ai_analysis: dict):
-    """Пушит сигналы с логами мыслей DeepSeek-R1 на экран оператора"""
+    """Отправляет совместимую карточку сигнала на экран оператора."""
     if not bot or not USER_ID: return
     decision = ai_analysis.get("final_decision", "HOLD")
     confidence_raw = ai_analysis.get("confidence_score", 0)
@@ -384,7 +384,7 @@ async def send_ai_signal_to_tg(ticker: str, price: float, volume_spike: float, r
         f"📋 Триггер: <i>{html.escape(reason)}</i>\n\n"
         f"⚔️ <b>Тактический маневр:</b>\n<i>{tactic}</i>\n\n"
         f"🛡️ <b>Контр-аргументы Критика:</b>\n<i>{critic}</i>\n\n"
-        f"🦅 <i>Piluitus Core v3.0 (vLLM Контур)</i>"
+        f"🦅 <i>Piluitus Core v3.0 (Signal Engine)</i>"
     )
     
     try: 

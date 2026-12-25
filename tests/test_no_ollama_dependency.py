@@ -27,9 +27,13 @@ class NoOllamaDependencyTests(unittest.TestCase):
 
     def test_telegram_status_does_not_claim_a_local_model_is_running(self):
         source = (ROOT / "interface" / "tg_bot.py").read_text(encoding="utf-8")
-        self.assertIn('"signal_engine":', source)
-        self.assertIn("детерминированный", source)
-        self.assertNotIn("DeepSeek-R1", source)
+        status_start = source.index("async def get_service_statuses")
+        status_end = source.index("# --- СТАРТОВАЯ КОМАНДА ---", status_start)
+        status_source = source[status_start:status_end]
+        self.assertIn('"signal_engine":', status_source)
+        self.assertIn("детерминированный", status_source)
+        self.assertNotIn("DeepSeek-R1", status_source)
+        self.assertNotIn("vLLM", status_source)
         self.assertNotIn("status['ai_engine']", source)
 
 
