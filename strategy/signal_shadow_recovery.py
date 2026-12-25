@@ -16,8 +16,8 @@ async def restore_signal_shadow_lifecycle(
     """Restore Shadow outcomes, then verdict metadata, then reconcile both stores.
 
     Ordering is deliberate: completed Shadow labels must be available before
-    verdict execution updates are replayed. A failed verdict restore propagates
-    and prevents reconciliation against a partial history snapshot.
+    verdict execution updates are replayed. Either archive restore failure
+    propagates and prevents reconciliation against a partial startup snapshot.
     """
     # A failed Shadow restore must abort startup reconciliation. The archive's
     # default non-strict mode remains available to diagnostic/manual callers.
