@@ -70,10 +70,8 @@ from strategy.signal_verdict_lifecycle import (
     persist_signal_verdict_lifecycle,
 )
 from strategy.signal_verdict_archive import SignalVerdictArchive
-from strategy.signal_execution_sync import (
-    reconcile_signal_execution_updates,
-    synchronize_signal_execution_update,
-)
+from strategy.signal_execution_sync import synchronize_signal_execution_update
+from strategy.signal_shadow_recovery import restore_signal_shadow_lifecycle
 from strategy.market_data_bridge_runtime import MarketDataBridgeRuntime
 from strategy.market_event_queue import PriorityItem
 from strategy.worker_pool import effective_market_worker_count
@@ -367,15 +365,6 @@ def _record_paper_bbo_replay(
         "max_age_sec": getattr(screener, "bbo_max_age_sec", 2.0),
     }
     paper_bbo_replay_recorder.record(symbol, snapshot, event)
-
-
-async def _restore_shadow_outcomes() -> None:
-    """Restore the bounded historical archive and discard in-flight labels."""
-    mode = "PAPER" if getattr(execution_engine, "paper_mode", True) else "LIVE"
-    await shadow_outcome_archive.restore(
-        mode=mode,
-        active_session=str(getattr(execution_engine, "session_id", "unknown")),
-    )
 
 
 async def _rotate_paper_bbo_replay_session() -> None:
@@ -3258,7 +3247,6 @@ async def lifespan(app: FastAPI):
             paper_bbo_replay_recorder.batch_size,
             paper_bbo_replay_recorder.storage_limit,
         )
-        await _restore_shadow_outcomes()
         if not getattr(execution_engine, "paper_mode", True):
             await _restore_paper_performance()
         maintenance_state = await db_manager.get_json("piluitus:paper:maintenance")
@@ -3310,15 +3298,22 @@ async def lifespan(app: FastAPI):
         logger.error("Не удалось проверить старые PAPER-позиции: %s", stale_paper_err, exc_info=True)
 
     try:
-        restore_stats = await signal_verdict_archive.restore(last_signal_verdicts_cache)
-        logger.info(
-            "📚 Восстановление Signal Verdict завершено: verdicts=%d execution_updates=%d malformed=%d.",
-            restore_stats["verdicts"], restore_stats["execution_updates"], restore_stats["malformed"],
-        )
-        shadow_reconcile = await reconcile_signal_execution_updates(
-            verdict_history=last_signal_verdicts_cache,
-            shadow_tracker=scalping_shadow_tracker,
+        recovery = await restore_signal_shadow_lifecycle(
+            verdict_archive=signal_verdict_archive,
             shadow_archive=shadow_outcome_archive,
+            verdict_history=last_signal_verdicts_cache,
+            mode="PAPER" if getattr(execution_engine, "paper_mode", True) else "LIVE",
+            active_session=str(getattr(execution_engine, "session_id", "unknown")),
+        )
+        shadow_stats = recovery["shadow_restore"]
+        verdict_stats = recovery["verdict_restore"]
+        shadow_reconcile = recovery["reconciliation"]
+        logger.info(
+            "[SIGNAL/SHADOW STARTUP RESTORE] shadow_loaded=%d shadow_restored=%d "
+            "pending_discarded=%d verdicts=%d execution_updates=%d malformed=%d",
+            shadow_stats["loaded"], shadow_stats["restored"],
+            shadow_stats["pending_discarded"], verdict_stats["verdicts"],
+            verdict_stats["execution_updates"], verdict_stats["malformed"],
         )
         logger.info(
             "[SHADOW EXECUTION RECONCILIATION] scanned=%d reconciled=%d missing=%d invalid=%d",
@@ -3327,7 +3322,7 @@ async def lifespan(app: FastAPI):
         )
     except Exception as verdict_restore_err:
         logger.error(
-            "⚠️ Не удалось восстановить историю Signal Verdict: %s",
+            "⚠️ Не удалось восстановить согласованное состояние Signal/Shadow: %s",
             verdict_restore_err, exc_info=True,
         )
 
