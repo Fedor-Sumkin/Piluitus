@@ -54,26 +54,26 @@ class ShadowOutcomeArchive:
         # restore before touching the bounded durable journal. Invalid rows must
         # never consume capacity and evict valid historical outcomes.
         accepted = self.tracker.validated_completed_labels(labels)
-        # The in-memory mirror is maintained oldest-to-newest. Filter against
-        # retained identities as well as within-batch duplicates so retries or
-        # repeated callbacks cannot consume durable journal capacity twice.
-        retained_identities = {
-            (str(row.get("candidate_id") or "").strip(), int(row.get("horizon_sec") or 0))
-            for row in self.labels
-        }
-        session_labels = []
-        for label in accepted:
-            identity = (
-                str(label.get("candidate_id") or "").strip(),
-                int(label.get("horizon_sec") or 0),
-            )
-            if identity in retained_identities:
-                continue
-            retained_identities.add(identity)
-            session_labels.append({**label, "paper_session_id": str(session_id)})
-        if not session_labels:
-            return 0
         async with self._lock:
+            # The in-memory mirror is maintained oldest-to-newest. Perform
+            # identity filtering under the same lock as the durable append so
+            # concurrent retries cannot both pass a stale dedupe snapshot.
+            retained_identities = {
+                (str(row.get("candidate_id") or "").strip(), int(row.get("horizon_sec") or 0))
+                for row in self.labels
+            }
+            session_labels = []
+            for label in accepted:
+                identity = (
+                    str(label.get("candidate_id") or "").strip(),
+                    int(label.get("horizon_sec") or 0),
+                )
+                if identity in retained_identities:
+                    continue
+                retained_identities.add(identity)
+                session_labels.append({**label, "paper_session_id": str(session_id)})
+            if not session_labels:
+                return 0
             try:
                 await self.storage.push_many_to_list(
                     self.storage_key, session_labels, max_len=self.capacity,
