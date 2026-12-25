@@ -257,6 +257,45 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tracker.restored[0]["signal_execution_status"], "OPENED")
         self.assertEqual(set(archive.execution_updates), {"candidate-1"})
 
+
+
+    async def test_restore_rebuilds_signal_attribution_quality_from_durable_labels(self):
+        tracker = ShadowForwardTracker(horizons_seconds=(60,))
+        archive, storage, _ = self.make_archive(tracker=tracker, capacity=4)
+        linked = {
+            **label("linked"),
+            "signal_linked": True,
+            "signal_attribution_state": "LINKED",
+            "signal_verdict_id": "verdict-linked",
+            "signal_candidate_decision": "BUY",
+            "signal_decision": "BUY",
+            "signal_status": "APPROVED",
+            "signal_execution_status": "OPENED",
+        }
+        pending = {
+            **label("pending"),
+            "signal_linked": False,
+            "signal_attribution_state": "PENDING",
+            "signal_verdict_id": None,
+        }
+        legacy = label("legacy")
+        storage.get_list.return_value = [linked, pending, legacy]
+
+        restored = await archive.restore(
+            mode="PAPER", active_session="paper-attribution",
+        )
+
+        self.assertEqual(restored["restored"], 3)
+        attribution = tracker.statistics_snapshot()["signal_attribution"]
+        self.assertEqual(attribution["states"]["LINKED"], 1)
+        self.assertEqual(attribution["states"]["PENDING"], 1)
+        self.assertEqual(attribution["states"]["LEGACY"], 1)
+        self.assertEqual(attribution["linked_execution_statuses"]["OPENED"], 1)
+        self.assertEqual(
+            [row["candidate_id"] for row in archive.labels],
+            ["legacy", "pending", "linked"],
+        )
+
     def test_capacity_must_be_a_positive_exact_integer(self):
         storage = object()
         tracker = FakeTracker()
