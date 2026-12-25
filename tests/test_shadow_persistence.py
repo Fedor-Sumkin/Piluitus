@@ -359,5 +359,32 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+    async def test_completed_execution_update_rejects_mismatched_ticker(self):
+        archive, storage, _ = self.make_archive()
+        completed = {
+            **label("candidate-1"),
+            "signal_linked": True,
+            "signal_verdict_id": "verdict-1",
+            "signal_execution_status": "PENDING",
+        }
+        archive.labels[:] = [completed]
+
+        updated = await archive.update_execution_result(
+            "candidate-1", expected_verdict_id="verdict-1",
+            execution_status="OPENED", expected_ticker="GAZP",
+        )
+
+        self.assertFalse(updated)
+        self.assertEqual(completed["signal_execution_status"], "PENDING")
+        storage.set_json.assert_not_awaited()
+
+        updated = await archive.update_execution_result(
+            "candidate-1", expected_verdict_id="verdict-1",
+            execution_status="OPENED", expected_ticker="SBER",
+        )
+        self.assertTrue(updated)
+        self.assertEqual(completed["signal_execution_status"], "OPENED")
+
+
 if __name__ == "__main__":
     unittest.main()
