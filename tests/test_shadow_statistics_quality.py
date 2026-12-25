@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from strategy.shadow_outcomes import ShadowForwardTracker
+
+
+def completed_label(candidate_id: str, result: str, *, net: float = 0.0) -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "ticker": "SBER",
+        "side": "BUY",
+        "horizon_sec": 60,
+        "shadow_eligible": True,
+        "result": result,
+        "net_executable_return_pct": net,
+        "gross_executable_return_pct": net + 0.05 if result == "OK" else 0.0,
+    }
+
+
+def fresh_quote() -> dict:
+    return {
+        "bid": 99.9,
+        "ask": 100.1,
+        "bid_ask_available": 1.0,
+        "spread_available": 1.0,
+        "bid_quote_age_sec": 0.1,
+        "ask_quote_age_sec": 0.1,
+        "bbo_max_age_sec": 2.0,
+        "spread_pct": 0.2,
+    }
+
+
+def test_shadow_statistics_report_label_quality_rates_without_mixing_return_denominator():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    restored = tracker.restore_completed_labels([
+        completed_label("candidate-ok-win", "OK", net=0.2),
+        completed_label("candidate-ok-loss", "OK", net=-0.1),
+        completed_label("candidate-late", "LABEL_LATE"),
+        completed_label("candidate-no-bbo", "NO_FRESH_BBO"),
+    ])
+
+    assert restored == 4
+    stats = tracker.statistics_snapshot()["eligible"]
+    assert stats["labels"] == 4
+    assert stats["ok"] == 2
+    assert stats["late"] == 1
+    assert stats["no_fresh_bbo"] == 1
+    assert stats["ok_rate_pct"] == 50.0
+    assert stats["late_rate_pct"] == 25.0
+    assert stats["no_fresh_bbo_rate_pct"] == 25.0
+    # Return quality remains calculated only from executable OK labels.
+    assert stats["positive_rate_pct"] == 50.0
+    assert stats["average_net_return_pct"] == 0.05
+
+
+def test_shadow_operational_snapshot_exposes_pending_backlog_by_ticker():
+    tracker = ShadowForwardTracker(horizons_seconds=(60,))
+    with patch("strategy.shadow_outcomes.time.monotonic", return_value=100.0):
+        first = tracker.record_candidate(
+            "SBER", "BUY", fresh_quote(), {"score": 90.0, "eligible": True}
+        )
+        second = tracker.record_candidate(
+            "GAZP", "SELL", fresh_quote(), {"score": 85.0, "eligible": False}
+        )
+
+    assert first and second
+    operational = tracker.statistics_snapshot()["operational"]
+    assert operational["pending_candidates"] == 2
+    assert operational["pending_tickers"] == 2
+    assert operational["pending_by_ticker"] == {"GAZP": 1, "SBER": 1}
+    assert operational["completed_label_identities_retained"] == 0
+    assert operational["completed_label_identity_capacity"] == tracker.completed_label_capacity
+
+
+def test_shadow_label_quality_rates_are_zero_safe_for_empty_tracker():
+    stats = ShadowForwardTracker().statistics_snapshot()
+    assert stats["eligible"]["ok_rate_pct"] == 0.0
+    assert stats["eligible"]["late_rate_pct"] == 0.0
+    assert stats["eligible"]["no_fresh_bbo_rate_pct"] == 0.0
+    assert stats["operational"]["pending_candidates"] == 0
