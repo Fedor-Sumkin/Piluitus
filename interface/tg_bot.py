@@ -73,7 +73,7 @@ async def get_service_statuses() -> dict:
 
     return {
         "puller": "🟢 АКТИВЕН (WebSockets)" if global_broker_ref and getattr(global_broker_ref, "is_ws_running", False) else "🔴 РЕЖИМ SANDBOX",
-        "ai_engine": "🟢 В ГОТОВНОСТИ (DeepSeek-R1 8B)",
+        "signal_engine": "🟢 АКТИВЕН (детерминированный; локальная LLM не требуется)",
         "news_parser": "🟢 МОНИТОРИНГ (RSS)",
         "learning": learning_status
     }
@@ -263,7 +263,7 @@ async def cmd_services(message: types.Message):
     msg_text = (
         f"<b>⚙️ МОНИТОР ЖИЗНЕДЕЯТЕЛЬНОСТИ РОБОТА v3.0:</b>\n\n"
         f"📡 Поток котировок Финам: <code>{status['puller']}</code>\n"
-        f"🧠 Ядро инференса vLLM: <code>{status['ai_engine']}</code>\n"
+        f"🧠 Детерминированное ядро Signal Engine: <code>{status['signal_engine']}</code>\n"
         f"📰 Пайплайн новостей: <code>{status['news_parser']}</code>\n"
         f"💾 База знаний RAG в ОЗУ: <code>{status['learning']}</code>"
     )

@@ -52,15 +52,16 @@ _THEMATIC_RULES = {
             "[SHADOW BE ARMED]", "[SHADOW BE TRIGGERED]",
         ),
     },
-    "vllm": {
-        "prefixes": ("Piluitus.AIEngine", "Piluitus.VLLM",
-                     "ai.vllm_client"),
+    "signal": {
+        "prefixes": ("Piluitus.SignalEngine",),
         "markers": (
-            "[vLLM", "[AIEngine", "[LLM REQUEST]", "[LLM RESPONSE]",
-            "[LLM DECISION]", "[LLM REASON MISMATCH]", "[LLM CONTRACT",
+            "[SIGNAL ENGINE]", "[SIGNAL RUNTIME]", "[SIGNAL DECISION]",
+            "[SIGNAL VERDICT]", "[SIGNAL CANDIDATE]",
+            # Legacy message markers remain routed while the file is renamed.
+            "[LLM REQUEST]", "[LLM RESPONSE]", "[LLM DECISION]",
+            "[LLM REASON MISMATCH]", "[LLM CONTRACT",
             "[PRE-LLM FILTER]", "[PRE-LLM WAIT]",
             "[LLM INPUT]", "[LLM CONTEXT]", "[AI PIPELINE TIMING]",
-            "[VLLM CANDIDATE AUDIT]",
         ),
     },
     "market": {

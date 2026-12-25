@@ -99,7 +99,7 @@ from monitoring.log_routing import (
 
 
 _RUN_LOG_MAX_BYTES = 15 * 1024 * 1024
-_THEMATIC_LOG_KINDS = ("shadow", "vllm", "market", "execution")
+_THEMATIC_LOG_KINDS = ("shadow", "signal", "market", "execution")
 
 
 def _log_fsync_interval_seconds() -> float:
@@ -157,7 +157,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
         "diagnostic": f"diagnostic_{filename_stamp}",
         "errors": f"errors_log_{filename_stamp}",
         "shadow": f"shadow_{filename_stamp}",
-        "vllm": f"vllm_{filename_stamp}",
+        "signal": f"signal_{filename_stamp}",
         "market": f"market_{filename_stamp}",
         "execution": f"execution_{filename_stamp}",
         "verdicts": f"verdicts_{filename_stamp}_{run_id}",
@@ -238,8 +238,7 @@ logging.getLogger("Piluitus.Verdicts").setLevel(logging.INFO)
 # enabling DEBUG-level market noise.
 for _thematic_logger_name in (
     "Piluitus.StrategyShadow",
-    "Piluitus.AIEngine",
-    "Piluitus.VLLM",
+    "Piluitus.SignalEngine",
     "Piluitus.FinamGateway",
     "Piluitus.Screener",
     "Piluitus.Market",
@@ -252,7 +251,7 @@ for _thematic_logger_name in (
     logging.getLogger(_thematic_logger_name).setLevel(logging.INFO)
 _LOG_KINDS_FOR_STARTUP = (
     "session", "diagnostic", "errors", "shadow",
-    "vllm", "market", "execution", "verdicts",
+    "signal", "market", "execution", "verdicts",
 )
 logger.info(
     "[RUN START] id=%s; " + "; ".join(f"{kind}=%s" for kind in _LOG_KINDS_FOR_STARTUP),

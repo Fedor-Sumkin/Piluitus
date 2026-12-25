@@ -47,7 +47,7 @@ def test_session_log_rotates_before_record_exceeds_limit(tmp_path):
 
 
 def test_rotation_uses_utf8_byte_size_not_character_count(tmp_path):
-    path = tmp_path / "vllm_unicode.log"
+    path = tmp_path / "signal_unicode.log"
     expected_size = len("абвг".encode("utf-8")) + len(os.linesep.encode("utf-8"))
     logger, handler = _make_logger(path, max_bytes=expected_size)
     try:
@@ -56,7 +56,7 @@ def test_rotation_uses_utf8_byte_size_not_character_count(tmp_path):
     finally:
         _close_logger(logger, handler)
 
-    part_two = tmp_path / "vllm_unicode_part02.log"
+    part_two = tmp_path / "signal_unicode_part02.log"
     assert path.read_text(encoding="utf-8") == "абвг\n"
     assert part_two.read_text(encoding="utf-8") == "д\n"
     assert path.stat().st_size == expected_size

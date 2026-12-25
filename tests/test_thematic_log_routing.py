@@ -20,19 +20,19 @@ def _record(name: str, message: str, level: int = logging.INFO) -> logging.LogRe
 def test_diagnostic_records_stay_in_diagnostic_and_not_thematic_files():
     diagnostic = DiagnosticLogFilter()
     shadow = ThematicLogFilter("shadow", diagnostic)
-    vllm = ThematicLogFilter("vllm", diagnostic)
-    record = _record("Piluitus.Main", "[LLM DECISION] ticker=SBER decision=HOLD")
+    signal = ThematicLogFilter("signal", diagnostic)
+    record = _record("Piluitus.Main", "[SIGNAL DECISION] ticker=SBER decision=HOLD")
 
     assert not diagnostic.filter(record)
     assert not shadow.filter(record)
-    assert vllm.filter(record)
+    assert signal.filter(record)
 
 
 def test_log_message_is_formatted_once_across_thematic_filters():
     class CountingRecord(logging.LogRecord):
         def __init__(self):
             super().__init__("Piluitus.Main", logging.INFO, __file__, 1,
-                             "[LLM DECISION] ticker=SBER decision=HOLD", (), None)
+                             "[SIGNAL DECISION] ticker=SBER decision=HOLD", (), None)
             self.get_message_calls = 0
 
         def getMessage(self):
@@ -44,7 +44,7 @@ def test_log_message_is_formatted_once_across_thematic_filters():
     filters = (
         diagnostic,
         ThematicLogFilter("shadow", diagnostic),
-        ThematicLogFilter("vllm", diagnostic),
+        ThematicLogFilter("signal", diagnostic),
         ThematicLogFilter("market", diagnostic),
         ThematicLogFilter("execution", diagnostic),
     )
@@ -65,12 +65,12 @@ def test_quality_diagnostics_remain_in_diagnostic_only():
 def test_subsystem_logger_names_route_to_expected_theme():
     diagnostic = DiagnosticLogFilter()
     shadow = ThematicLogFilter("shadow", diagnostic)
-    vllm = ThematicLogFilter("vllm", diagnostic)
+    signal = ThematicLogFilter("signal", diagnostic)
     market = ThematicLogFilter("market", diagnostic)
     execution = ThematicLogFilter("execution", diagnostic)
 
     assert shadow.filter(_record("Piluitus.StrategyShadow", "outcome recorded"))
-    assert vllm.filter(_record("Piluitus.AIEngine", "request completed"))
+    assert signal.filter(_record("Piluitus.SignalEngine", "signal evaluation completed"))
     assert market.filter(_record("Piluitus.FinamGateway", "websocket reconnect"))
     assert execution.filter(_record("Piluitus.ExecutionLayer", "position updated"))
     assert execution.filter(_record("Piluitus.Main", "[PAPER FILL] ticker=SBER"))
@@ -84,12 +84,12 @@ def test_general_session_excludes_diagnostic_and_thematic_records():
     diagnostic = DiagnosticLogFilter()
     themes = tuple(
         ThematicLogFilter(kind, diagnostic)
-        for kind in ("shadow", "vllm", "market", "execution")
+        for kind in ("shadow", "signal", "market", "execution")
     )
     session = SessionLogFilter(diagnostic, themes)
 
     assert session.filter(_record("Piluitus.Main", "PILUITUS startup complete"))
-    assert not session.filter(_record("Piluitus.AIEngine", "request completed"))
+    assert not session.filter(_record("Piluitus.SignalEngine", "signal evaluation completed"))
     assert not session.filter(_record("Piluitus.Main", "[TRADE FLOW 60s] trades=10"))
     assert not session.filter(_record("Piluitus.Main", "[PAPER FILL] ticker=SBER"))
 
@@ -100,7 +100,7 @@ def test_verdict_and_error_streams_are_independent():
 
     assert verdicts.filter(_record("Piluitus.Verdicts", "verdict block"))
     assert not verdicts.filter(_record("Piluitus.Main", "ordinary message"))
-    assert errors.filter(_record("Piluitus.AIEngine", "request failed", logging.ERROR))
+    assert errors.filter(_record("Piluitus.SignalEngine", "request failed", logging.ERROR))
     assert not errors.filter(_record("Piluitus.Main", "warning", logging.WARNING))
 
 def test_every_run_log_uses_the_shared_15_mib_rotation_limit():
@@ -109,6 +109,6 @@ def test_every_run_log_uses_the_shared_15_mib_rotation_limit():
     assert "_RUN_LOG_MAX_BYTES = 15 * 1024 * 1024" in source
     assert "max_bytes=_RUN_LOG_MAX_BYTES" in source
     assert "PILUITUS_SESSION_LOG_MAX_BYTES" not in source
-    for kind in ("session", "diagnostic", "errors", "shadow", "vllm",
+    for kind in ("session", "diagnostic", "errors", "shadow", "signal",
                  "market", "execution", "verdicts"):
         assert f'"{kind}"' in source
