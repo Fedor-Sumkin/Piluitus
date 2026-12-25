@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from strategy.screener_funnel import HFTMemoryScreener
-from strategy.signal_candidate_admission import validate_queued_candidate_cohort
+from strategy.signal_candidate_admission import (
+    read_and_validate_queued_candidate_cohort,
+    validate_queued_candidate_cohort,
+)
 
 
 def _ready_screener() -> HFTMemoryScreener:
@@ -81,3 +84,24 @@ def test_legacy_selected_tickers_field_remains_supported():
     )
     assert result["eligible"] is True
     assert result["ticker"] == "SBER"
+
+def test_screener_status_exception_fails_closed_without_aborting_candidate_worker():
+    def broken_status():
+        raise RuntimeError("screener unavailable")
+
+    result = read_and_validate_queued_candidate_cohort("SBER", broken_status)
+
+    assert result == {
+        "eligible": False,
+        "reason": "FUNNEL_STATUS_UNAVAILABLE",
+        "ticker": "SBER",
+        "active_count": 0,
+    }
+
+
+def test_invalid_status_reader_fails_closed():
+    result = read_and_validate_queued_candidate_cohort("SBER", None)
+
+    assert result["eligible"] is False
+    assert result["reason"] == "FUNNEL_STATUS_UNAVAILABLE"
+
