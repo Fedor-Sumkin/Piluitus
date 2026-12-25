@@ -21,6 +21,8 @@ def _validated_runtime(
     """Accept only a complete, internally consistent precomputed runtime result."""
     if supplied is None:
         return build_signal_runtime_result(direction, evidence)
+    if not isinstance(supplied, Mapping):
+        supplied = {}
 
     runtime = dict(supplied)
     evaluation = runtime.get("evaluation")
