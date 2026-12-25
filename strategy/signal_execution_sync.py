@@ -59,6 +59,15 @@ async def synchronize_signal_execution_update(
         update_ticker = update.get("ticker")
         verdict_ticker = matching_verdicts[0].get("ticker")
         if (
+            ("ticker" in update and (
+                not isinstance(update_ticker, str) or not update_ticker.strip()
+            ))
+            or (verdict_ticker is not None and (
+                not isinstance(verdict_ticker, str) or not verdict_ticker.strip()
+            ))
+        ):
+            return result
+        if (
             isinstance(update_ticker, str)
             and isinstance(verdict_ticker, str)
             and update_ticker.strip().upper() != verdict_ticker.strip().upper()
