@@ -103,3 +103,20 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_broker_order_id_reused_by_multiple_trades_requires_review(self):
+        first = closed_trade()
+        second = closed_trade(
+            id="LIVE_2",
+            entry_broker_order_id="BR-ENTRY-1",
+            exit_broker_order_ids=["BR-EXIT-OTHER"],
+        )
+        result = reconcile_broker_executions(
+            [first, second],
+            self.report(),
+        )
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertEqual(result["reused_broker_order_ids"], ["BR-ENTRY-1"])
+        for row in result["trades"]:
+            self.assertIn("BROKER_ORDER_ID_REUSED_ACROSS_TRADES", row["reasons"])

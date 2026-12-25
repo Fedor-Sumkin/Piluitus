@@ -140,14 +140,28 @@ def reconcile_broker_executions(
         if isinstance(row, Mapping) and _text(row, "order_id"):
             by_order[_text(row, "order_id")].append(row)
 
+    trade_rows = list(trades)
+    order_owners: dict[str, set[int]] = defaultdict(set)
+    for trade_index, trade in enumerate(trade_rows):
+        if not isinstance(trade, Mapping):
+            continue
+        for leg in ("entry", "exit"):
+            for broker_order_id in _order_ids(trade, leg):
+                order_owners[broker_order_id].add(trade_index)
+    reused_order_ids = {
+        order_id for order_id, owners in order_owners.items() if len(owners) > 1
+    }
+
     output: list[dict[str, Any]] = []
     used_orders: set[str] = set()
-    for trade in trades:
+    for trade_index, trade in enumerate(trade_rows):
         if not isinstance(trade, Mapping):
             continue
         entry_ids = _order_ids(trade, "entry")
         exit_ids = _order_ids(trade, "exit")
         reasons: list[str] = []
+        if (entry_ids | exit_ids) & reused_order_ids:
+            reasons.append("BROKER_ORDER_ID_REUSED_ACROSS_TRADES")
         if not entry_ids:
             reasons.append("ENTRY_BROKER_ORDER_ID_MISSING")
         if not exit_ids:
@@ -234,6 +248,7 @@ def reconcile_broker_executions(
         "unmatched_trades": sum(row["status"] != "VERIFIED" for row in output),
         "unmatched_report_orders": len(unmatched_orders),
         "unmatched_order_ids": unmatched_orders,
+        "reused_broker_order_ids": sorted(reused_order_ids),
         "trades": output,
         "reasons": (
             (["UNMATCHED_BROKER_REPORT_ORDERS"] if unmatched_orders else [])
