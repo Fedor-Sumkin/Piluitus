@@ -539,8 +539,10 @@ class FinamMarketStreamMixin:
                                     symbol.split("@", 1)[0].strip().upper()
                                     for symbol in position_symbols
                                 }
-                                position_only_symbols = position_symbols - wanted
-                                wanted.update(position_symbols)
+                                # `normalized_selected` is the active ORDER_BOOK cohort;
+                                # `wanted` already includes positions, so comparing against it
+                                # would make this diagnostic permanently empty.
+                                position_only_symbols = position_symbols - set(normalized_selected)
 
                                 # Trade flow follows Active and open positions, with bounded rotation overlap.
                                 effective_trade_wanted = retain_finam_subscriptions(

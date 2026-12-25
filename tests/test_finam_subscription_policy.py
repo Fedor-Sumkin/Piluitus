@@ -11,7 +11,6 @@ from exchange.finam_subscription_policy import (
 
 
 class FinamSubscriptionPolicyTests(unittest.TestCase):
-class FinamSubscriptionPolicyTests(unittest.TestCase):
     def test_stream_rotation_diagnostics_define_both_protected_cohorts(self):
         source = (
             Path(__file__).resolve().parents[1]
