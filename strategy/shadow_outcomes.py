@@ -587,6 +587,8 @@ class ShadowForwardTracker:
             "signal_linked": False,
             "signal_attribution_state": "PENDING",
             "signal_verdict_id": None,
+            "signal_candidate_decision": side,
+            "signal_verdict_status": "UNAVAILABLE",
             "signal_reason_code": "PENDING",
             "signal_execution_status": "NOT_REQUESTED",
         }
@@ -632,6 +634,8 @@ class ShadowForwardTracker:
         block_reasons: list[str] | tuple[str, ...] = (),
         reason_code: str = "",
         execution_status: str = "PENDING",
+        candidate_decision: str | None = None,
+        verdict_status: str | None = None,
     ) -> bool:
         """Attach a deterministic signal decision without probability semantics."""
         identifier = str(candidate_id or "").strip()
@@ -682,13 +686,23 @@ class ShadowForwardTracker:
                     normalized_status = "SHADOW_BLOCKED"
                     normalized_reason = "SIGNAL_DIRECTION_CONFLICT"
                     reasons = list(dict.fromkeys([*reasons, normalized_reason]))[:30]
+                normalized_candidate_decision = str(
+                    candidate_decision or side
+                ).strip().upper()
+                if normalized_candidate_decision not in {"BUY", "SELL", "HOLD"}:
+                    normalized_candidate_decision = side
+                normalized_verdict_status = str(
+                    verdict_status or normalized_status
+                ).strip().upper()[:40] or "UNKNOWN"
                 row.update({
                     "signal_linked": True,
                     "signal_attribution_state": "LINKED",
                     "signal_verdict_id": verdict_identifier,
                     "signal_engine_version": str(engine_version or "UNAVAILABLE")[:80],
+                    "signal_candidate_decision": normalized_candidate_decision,
                     "signal_decision": normalized_decision,
                     "signal_status": normalized_status,
+                    "signal_verdict_status": normalized_verdict_status,
                     "signal_score": score_value,
                     "signal_block_reasons": reasons,
                     "signal_reason_code": normalized_reason,
@@ -1457,8 +1471,13 @@ class ShadowForwardTracker:
             f"signal_linked={bool(label.get('signal_linked', False))}",
             f"signal_attribution_state={str(label.get('signal_attribution_state') or 'PENDING')}",
             f"signal_engine={str(label.get('signal_engine_version') or 'UNAVAILABLE')}",
+            f"signal_candidate_decision={str(label.get('signal_candidate_decision') or side)}",
             f"signal_decision={str(label.get('signal_decision') or 'UNAVAILABLE')}",
             f"signal_status={str(label.get('signal_status') or 'UNAVAILABLE')}",
+            f"signal_verdict_status={str(label.get('signal_verdict_status') or label.get('signal_status') or 'UNAVAILABLE')}",
+            f"signal_candidate_vs_final={str(label.get('signal_candidate_decision') or side)}|{str(label.get('signal_decision') or 'UNAVAILABLE')}",
+            f"horizon_signal_candidate_decision={horizon}s|{str(label.get('signal_candidate_decision') or side)}",
+            f"horizon_signal_candidate_vs_final={horizon}s|{str(label.get('signal_candidate_decision') or side)}|{str(label.get('signal_decision') or 'UNAVAILABLE')}",
             f"signal_reason_code={str(label.get('signal_reason_code') or 'PENDING')}",
             f"signal_execution_status={str(label.get('signal_execution_status') or 'NOT_REQUESTED')}",
             f"signal_score_band={self._score_band(_number(label, 'signal_score', math.nan)) if math.isfinite(_number(label, 'signal_score', math.nan)) else 'unavailable'}",
