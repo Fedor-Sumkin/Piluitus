@@ -54,10 +54,23 @@ class ShadowOutcomeArchive:
         # restore before touching the bounded durable journal. Invalid rows must
         # never consume capacity and evict valid historical outcomes.
         accepted = self.tracker.validated_completed_labels(labels)
-        session_labels = [
-            {**label, "paper_session_id": str(session_id)}
-            for label in accepted
-        ]
+        # The in-memory mirror is maintained oldest-to-newest. Filter against
+        # retained identities as well as within-batch duplicates so retries or
+        # repeated callbacks cannot consume durable journal capacity twice.
+        retained_identities = {
+            (str(row.get("candidate_id") or "").strip(), int(row.get("horizon_sec") or 0))
+            for row in self.labels
+        }
+        session_labels = []
+        for label in accepted:
+            identity = (
+                str(label.get("candidate_id") or "").strip(),
+                int(label.get("horizon_sec") or 0),
+            )
+            if identity in retained_identities:
+                continue
+            retained_identities.add(identity)
+            session_labels.append({**label, "paper_session_id": str(session_id)})
         if not session_labels:
             return 0
         async with self._lock:
@@ -186,7 +199,10 @@ class ShadowOutcomeArchive:
                 live_state = self.tracker.__dict__
                 live_state.clear()
                 live_state.update(staged_tracker.__dict__)
-                self.labels[:] = accepted[-self.capacity:]
+                # The durable list is newest-first; keep the in-memory
+                # append mirror oldest-first so subsequent persist() calls
+                # preserve the same ordering and evict the oldest rows.
+                self.labels[:] = list(reversed(accepted[:self.capacity]))
                 self.execution_updates = recovered_updates
                 self.logger.info(
                     "[STRATEGY SHADOW RESTORE] mode=%s active_session=%s loaded=%d restored=%d "
