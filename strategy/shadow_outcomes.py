@@ -65,6 +65,34 @@ def _component_score_bucket(value: float) -> str:
     return "gt_20"
 
 
+def _signal_attribution_state(label: Mapping[str, Any]) -> str:
+    """Classify whether a completed Shadow row has trustworthy Signal attribution."""
+    if "signal_attribution_state" not in label:
+        return "LEGACY"
+    state = str(label.get("signal_attribution_state") or "").strip().upper()
+    linked = label.get("signal_linked") is True
+    verdict_id = label.get("signal_verdict_id")
+    has_verdict_id = isinstance(verdict_id, str) and bool(verdict_id.strip())
+    if state == "PENDING":
+        return "PENDING" if not linked and not has_verdict_id else "INVALID"
+    if state == "NOT_EVALUATED":
+        return "NOT_EVALUATED" if not linked and not has_verdict_id else "INVALID"
+    if state != "LINKED" or not linked or not has_verdict_id:
+        return "INVALID"
+    decision = str(label.get("signal_decision") or "").strip().upper()
+    candidate_decision = str(label.get("signal_candidate_decision") or "").strip().upper()
+    status = str(label.get("signal_status") or "").strip().upper()
+    if decision not in {"BUY", "SELL", "HOLD"}:
+        return "INVALID"
+    if candidate_decision and candidate_decision not in {"BUY", "SELL", "HOLD"}:
+        return "INVALID"
+    if status and status not in {"APPROVED", "BLOCKED", "NO_ENTRY"}:
+        return "INVALID"
+    if decision in {"BUY", "SELL"} and candidate_decision and candidate_decision != decision:
+        return "INVALID"
+    return "LINKED"
+
+
 def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float:
     value = metrics.get(key, default)
     if isinstance(value, bool):
@@ -201,6 +229,13 @@ class ShadowForwardTracker:
         # Bounded cross-sections let PAPER research compare direction, ticker,
         # market regime, score band, horizon and Moscow trading hour.
         self._segment_stats: dict[str, dict[str, float | int]] = {}
+        self._signal_attribution_counts = {
+            "LINKED": 0, "PENDING": 0, "NOT_EVALUATED": 0, "LEGACY": 0, "INVALID": 0,
+        }
+        self._signal_execution_counts = {
+            "NOT_REQUESTED": 0, "PENDING": 0, "OPENED": 0,
+            "ACCEPTED": 0, "BLOCKED": 0, "FAILED": 0, "INVALID": 0,
+        }
         # Per-ticker ATR reference uses only earlier, distinct closed-M1 buckets.
         self._atr_history: dict[str, deque[float]] = {}
         self._atr_history_last_bucket: dict[str, int] = {}
@@ -222,6 +257,13 @@ class ShadowForwardTracker:
             "ineligible": self._new_stats_bucket(),
         }
         self._segment_stats.clear()
+        self._signal_attribution_counts = {
+            "LINKED": 0, "PENDING": 0, "NOT_EVALUATED": 0, "LEGACY": 0, "INVALID": 0,
+        }
+        self._signal_execution_counts = {
+            "NOT_REQUESTED": 0, "PENDING": 0, "OPENED": 0,
+            "ACCEPTED": 0, "BLOCKED": 0, "FAILED": 0, "INVALID": 0,
+        }
         self._segment_overflow_labels = 0
         self._segment_overflow_key_updates = 0
         self._atr_history.clear()
@@ -1273,6 +1315,14 @@ class ShadowForwardTracker:
             self._completed_label_keys.discard(expired)
 
     def _accumulate_completed_label(self, label: Mapping[str, Any]) -> None:
+        attribution_state = _signal_attribution_state(label)
+        self._signal_attribution_counts[attribution_state] += 1
+        if attribution_state == "LINKED":
+            execution_status = str(label.get("signal_execution_status") or "NOT_REQUESTED").strip().upper()
+            if execution_status in self._signal_execution_counts:
+                self._signal_execution_counts[execution_status] += 1
+            else:
+                self._signal_execution_counts["INVALID"] += 1
         eligible = bool(label.get("shadow_eligible"))
         self._accumulate_stats(
             self._label_stats["eligible" if eligible else "ineligible"], label
@@ -1508,6 +1558,43 @@ class ShadowForwardTracker:
             f"horizon_llm_execution={horizon}s|{str(label.get('llm_execution_status') or 'NOT_LINKED')}",
             *(f"hard_block={reason}" for reason in label.get("hard_blocks", [])),
         )
+        # Signal decision cohorts are meaningful only when the verdict-to-
+        # candidate identity is validated. Keep the attribution-state segment
+        # for every row, but exclude unlinked, legacy and malformed rows from
+        # decision/score/execution cross-sections.
+        signal_segment_prefixes = (
+            "signal_linked=", "signal_engine=", "signal_candidate_decision=",
+            "signal_decision=", "signal_status=", "signal_verdict_status=",
+            "signal_candidate_vs_final=", "horizon_signal_candidate_decision=",
+            "horizon_signal_candidate_vs_final=", "signal_reason_code=",
+            "signal_execution_status=", "signal_score_band=",
+            "horizon_signal_decision=", "horizon_signal_status=",
+            "horizon_signal_execution=", "signal_block=",
+        )
+        segment_keys = tuple(
+            key for key in segment_keys
+            if not key.startswith(signal_segment_prefixes)
+        ) + (f"signal_attribution_state={attribution_state}",)
+        if attribution_state == "LINKED":
+            linked_keys = (
+                f"signal_linked=True",
+                f"signal_engine={str(label.get('signal_engine_version') or 'UNAVAILABLE')}",
+                f"signal_candidate_decision={str(label.get('signal_candidate_decision') or side)}",
+                f"signal_decision={str(label.get('signal_decision') or 'UNAVAILABLE')}",
+                f"signal_status={str(label.get('signal_status') or 'UNAVAILABLE')}",
+                f"signal_verdict_status={str(label.get('signal_verdict_status') or label.get('signal_status') or 'UNAVAILABLE')}",
+                f"signal_candidate_vs_final={str(label.get('signal_candidate_decision') or side)}|{str(label.get('signal_decision') or 'UNAVAILABLE')}",
+                f"horizon_signal_candidate_decision={horizon}s|{str(label.get('signal_candidate_decision') or side)}",
+                f"horizon_signal_candidate_vs_final={horizon}s|{str(label.get('signal_candidate_decision') or side)}|{str(label.get('signal_decision') or 'UNAVAILABLE')}",
+                f"signal_reason_code={str(label.get('signal_reason_code') or 'PENDING')}",
+                f"signal_execution_status={str(label.get('signal_execution_status') or 'NOT_REQUESTED')}",
+                f"signal_score_band={self._score_band(_number(label, 'signal_score', math.nan)) if math.isfinite(_number(label, 'signal_score', math.nan)) else 'unavailable'}",
+                f"horizon_signal_decision={horizon}s|{str(label.get('signal_decision') or 'UNAVAILABLE')}",
+                f"horizon_signal_status={horizon}s|{str(label.get('signal_status') or 'UNAVAILABLE')}",
+                f"horizon_signal_execution={horizon}s|{str(label.get('signal_execution_status') or 'NOT_REQUESTED')}",
+                *(f"signal_block={str(reason)[:120]}" for reason in label.get("signal_block_reasons", [])),
+            )
+            segment_keys += linked_keys
         label_overflowed = False
         for key in segment_keys:
             if key not in self._segment_stats:
@@ -1598,6 +1685,11 @@ class ShadowForwardTracker:
             ) if self.max_segment_groups > 0 else 0.0,
             "labels_with_omitted_segments": self._segment_overflow_labels,
             "omitted_segment_key_updates": self._segment_overflow_key_updates,
+        }
+        snapshot["signal_attribution"] = {
+            "states": dict(self._signal_attribution_counts),
+            "total_labels": sum(self._signal_attribution_counts.values()),
+            "linked_execution_statuses": dict(self._signal_execution_counts),
         }
         snapshot["operational"] = {
             "pending_candidates": sum(pending_by_ticker.values()),
