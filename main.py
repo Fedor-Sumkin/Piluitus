@@ -738,6 +738,10 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         "spread_atr_bucket=", "trade_count_bucket=", "flow_alignment=", "side_flow_alignment=",
         "market_regime_queue_alignment_5s=", "market_regime_flow_alignment_30s=",
         "market_regime_ofi_alignment_5s=", "market_regime_signal_confluence=",
+        "signal_engine=", "signal_candidate_decision=", "signal_candidate_vs_final=",
+        "signal_verdict_status=", "signal_reason_code=", "signal_execution_status=",
+        "signal_score_band=", "signal_block=", "horizon_signal_candidate_vs_final=",
+        "horizon_signal_decision=", "horizon_signal_status=",
         "llm_model_decision=", "llm_final_decision=", "llm_signal_status=",
         "llm_execution_status=", "llm_confidence_bucket=",
     ):
@@ -748,10 +752,11 @@ def _trade_flow_maybe_log(force: bool = False) -> None:
         for key, row in sorted(grouped, key=lambda item: int(item[1].get("labels", 0)), reverse=True)[:3]:
             logger.info(
                 "[STRATEGY SHADOW SEGMENT] %s labels=%d ok=%d positive=%.1f%% "
-                "avg_gross=%+.5f%% avg_net=%+.5f%% PF=%s",
+                "avg_gross=%+.5f%% avg_net=%+.5f%% PF=%s sample=%s",
                 key, row["labels"], row["ok"], row["positive_rate_pct"],
                 row["average_gross_return_pct"], row["average_net_return_pct"],
                 f'{row["profit_factor"]:.3f}' if row.get("profit_factor") is not None else "N/A",
+                row.get("sample_quality", "UNKNOWN"),
             )
     _log_open_position_bbo_diagnostics()
 
