@@ -25,11 +25,8 @@ def link_signal_verdict_to_shadow(
     # drift during orchestration or a retry.
     verdict_candidate_id = verdict.get("shadow_candidate_id")
     if (
-        verdict_candidate_id is not None
-        and (
-            not isinstance(verdict_candidate_id, str)
-            or verdict_candidate_id.strip() != identifier
-        )
+        not isinstance(verdict_candidate_id, str)
+        or verdict_candidate_id.strip() != identifier
     ):
         verdict["shadow_linked"] = False
         verdict["shadow_link_error"] = "CANDIDATE_IDENTITY_MISMATCH"
