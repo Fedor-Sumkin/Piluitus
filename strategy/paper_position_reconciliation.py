@@ -164,7 +164,10 @@ def audit_open_paper_position(
         "ticker": ticker or None,
         "remaining_shares": int(remaining) if remaining is not None and remaining > 0 else None,
         "original_shares": int(original) if original is not None and original > 0 else None,
-        "partial_fills_verified": isinstance(fills_raw, list) and (summary is not None or not ledger_truncated),
+        "partial_fills_verified": isinstance(fills_raw, list) and (
+            (summary is not None and summary.get("complete") is True)
+            or (summary is None and not ledger_truncated)
+        ),
         "partial_ledger_truncated": ledger_truncated,
         "reasons": reasons,
     }

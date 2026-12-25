@@ -67,7 +67,7 @@ def test_truncated_partial_fill_ledger_requires_manual_review():
         "net_pnl_rub": 1.0,
     }] * 100
     trade = _trade(
-        original_volume=200, volume=100, original_lots=4, lots=2,
+        original_volume=200, volume=100, original_lots=200, lots=100, lot_size=1,
         exit_partial_fills=fills, exit_partial_fill_count=101,
         realized_net_pnl_rub=100.0,
     )
@@ -149,3 +149,24 @@ def test_summary_count_and_quantity_mismatch_requires_review():
     assert result["valid"] is False
     assert "PARTIAL_FILL_SUMMARY_COUNT_MISMATCH" in result["reasons"]
     assert "PARTIAL_FILL_SUMMARY_QUANTITY_DOES_NOT_RECONCILE" in result["reasons"]
+
+
+def test_incomplete_cumulative_summary_is_not_reported_as_verified():
+    fills = [{
+        "quantity_shares": 1,
+        "fill_price_after_slippage": 101.0,
+        "net_pnl_rub": 1.0,
+    }] * 100
+    trade = _trade(
+        original_volume=200, volume=100, original_lots=200, lots=100, lot_size=1,
+        exit_partial_fills=fills, exit_partial_fill_count=101,
+        realized_net_pnl_rub=100.0,
+        exit_partial_fill_summary={
+            "version": 1, "complete": False, "fill_count": 101,
+            "quantity_shares": 100, "net_pnl_rub": 100.0,
+        },
+    )
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert result["partial_fills_verified"] is False
+    assert "PARTIAL_FILL_SUMMARY_INCOMPLETE_OR_UNSUPPORTED" in result["reasons"]
