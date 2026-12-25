@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import AsyncMock
 
 from strategy.shadow_persistence import ShadowOutcomeArchive
+from strategy.shadow_outcomes import ShadowForwardTracker
 
 
 def label(candidate_id: str, horizon: int = 60) -> dict:
@@ -31,23 +32,10 @@ class FakeTracker:
 
     @staticmethod
     def validated_completed_labels(rows):
-        if not isinstance(rows, (list, tuple)):
-            return []
-        accepted = []
-        seen = set()
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            identity = (row.get("candidate_id"), row.get("horizon_sec"))
-            if (
-                not isinstance(identity[0], str) or not identity[0]
-                or isinstance(identity[1], bool) or not isinstance(identity[1], int)
-                or identity[1] < 1 or identity in seen
-            ):
-                continue
-            seen.add(identity)
-            accepted.append(dict(row))
-        return accepted
+        # Keep the fake aligned with the production tracker's canonical
+        # persisted-label contract instead of implementing a weaker test-only
+        # approximation.
+        return ShadowForwardTracker.validated_completed_labels(rows)
 
     def restore_completed_labels(self, rows, *, newest_first=False):
         self.restored = list(rows)
