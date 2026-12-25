@@ -45,10 +45,13 @@ class ShadowOutcomeArchive:
         """Durably append a batch before publishing it to the analytics mirror."""
         if not labels:
             return 0
+        # Apply the same canonical schema and identity deduplication used on
+        # restore before touching the bounded durable journal. Invalid rows must
+        # never consume capacity and evict valid historical outcomes.
+        accepted = self.tracker.validated_completed_labels(labels)
         session_labels = [
-            {**dict(label), "paper_session_id": str(session_id)}
-            for label in labels
-            if isinstance(label, Mapping)
+            {**label, "paper_session_id": str(session_id)}
+            for label in accepted
         ]
         if not session_labels:
             return 0

@@ -108,6 +108,40 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"loaded": 0, "restored": 0, "pending_discarded": 3})
         self.assertEqual(archive.labels, [])
 
+
+
+    async def test_persist_canonically_validates_and_deduplicates_before_storage(self):
+        archive, storage, _ = self.make_archive(capacity=3)
+        valid = label("valid")
+        invalid_result = {**label("bad-result"), "result": "UNKNOWN"}
+        invalid_horizon = label("bad-horizon", 0)
+        duplicate = {**valid, "pnl_pct": 999}
+        saved = await archive.persist(
+            [valid, invalid_result, invalid_horizon, duplicate],
+            session_id="paper-9",
+            source="tick",
+        )
+        self.assertEqual(saved, 1)
+        storage.push_many_to_list.assert_awaited_once_with(
+            "shadow:outcomes",
+            [{**valid, "paper_session_id": "paper-9"}],
+            max_len=3,
+        )
+        self.assertEqual(len(archive.labels), 1)
+        self.assertEqual(archive.labels[0]["candidate_id"], "valid")
+        self.assertNotIn("pnl_pct", archive.labels[0])
+
+    async def test_persist_all_invalid_batch_does_not_touch_storage_or_mirror(self):
+        archive, storage, _ = self.make_archive()
+        saved = await archive.persist(
+            [{**label("bad"), "shadow_eligible": "yes"}],
+            session_id="paper-10",
+            source="tick",
+        )
+        self.assertEqual(saved, 0)
+        storage.push_many_to_list.assert_not_awaited()
+        self.assertEqual(archive.labels, [])
+
     def test_capacity_must_be_a_positive_exact_integer(self):
         storage = object()
         tracker = FakeTracker()
