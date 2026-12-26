@@ -206,6 +206,68 @@ class PaperExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["actual_closed_paper_trades"], 0)
         self.assertEqual(result["matched_exact_identity"], 0)
 
+    def test_exact_identity_with_wrong_ticker_or_side_is_not_economically_compared(self):
+        for replay in (
+            replay_trade(ticker="GAZP"),
+            replay_trade(side="SELL"),
+            replay_trade(ticker="", side="BUY"),
+        ):
+            with self.subTest(replay=replay):
+                result = build_actual_vs_replay_reconciliation(
+                    [actual_trade()], {"trades": [replay]}
+                )
+                self.assertEqual(result["matched_exact_identity"], 1)
+                self.assertEqual(
+                    result["counts_by_status"]["REPLAY_CONTRACT_MISMATCH"], 1
+                )
+                self.assertEqual(result["pnl_delta"]["observations"], 0)
+                self.assertEqual(
+                    result["trades"][0]["status"], "REPLAY_CONTRACT_MISMATCH"
+                )
+
+    def test_exchange_qualified_actual_ticker_matches_replay_root_symbol(self):
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade(ticker="SBER@MISX")],
+            {"trades": [replay_trade(ticker="SBER")]},
+        )
+        self.assertEqual(result["matched_exact_identity"], 1)
+        self.assertEqual(result["counts_by_status"]["MATCHED_EXACT_ID_AND_SESSION"], 1)
+        self.assertEqual(result["pnl_delta"]["observations"], 1)
+
+    def test_duplicate_rejected_identity_is_not_resolved_by_last_row_wins(self):
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade()],
+            {"trades": [], "rejected_positions": [
+                {"position_id": "PAPER-1", "session_id": "REPLAY-SESSION-1", "reason": "A"},
+                {"position_id": "PAPER-1", "session_id": "REPLAY-SESSION-1", "reason": "B"},
+            ]},
+        )
+        self.assertEqual(
+            result["counts_by_status"]["DUPLICATE_REPLAY_REJECTION_IDENTITY"], 1
+        )
+        self.assertEqual(result["trades"][0]["status"], "DUPLICATE_REPLAY_REJECTION_IDENTITY")
+        self.assertEqual(result["pnl_delta"]["observations"], 0)
+
+    def test_malformed_replay_and_rejection_rows_are_counted(self):
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade(), None],
+            {"trades": [replay_trade(), None], "rejected_positions": [None]},
+        )
+        self.assertEqual(result["malformed_actual_rows"], 1)
+        self.assertEqual(result["malformed_replay_rows"], 1)
+        self.assertEqual(result["malformed_rejected_position_rows"], 1)
+
+    def test_reconciliation_rejects_invalid_limit_and_batch(self):
+        for invalid_limit in (True, -1, 1.5, "10", None):
+            with self.subTest(limit=invalid_limit):
+                with self.assertRaises(ValueError):
+                    build_actual_vs_replay_reconciliation(
+                        [actual_trade()], {"trades": [replay_trade()]},
+                        limit=invalid_limit,
+                    )
+        with self.assertRaises(ValueError):
+            build_actual_vs_replay_reconciliation([actual_trade()], [])
+
 
 if __name__ == "__main__":
     unittest.main()

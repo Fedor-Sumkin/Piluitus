@@ -82,10 +82,16 @@ def build_actual_vs_replay_reconciliation(
     limit: int = 100,
 ) -> dict[str, Any]:
     """Compare actual PAPER results to replay only on exact (session, trade) identity."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        raise ValueError("PAPER reconciliation limit must be a non-negative integer")
+    if not isinstance(replay_batch, Mapping):
+        raise ValueError("PAPER replay batch must be a mapping")
     scenario = str(scenario_name or "BASELINE_SL_TP").strip() or "BASELINE_SL_TP"
     actual_rows = []
+    malformed_actual_rows = 0
     for raw in actual_trades:
         if not isinstance(raw, Mapping):
+            malformed_actual_rows += 1
             continue
         row = dict(raw)
         mode = str(row.get("mode") or "").strip().upper()
@@ -96,10 +102,16 @@ def build_actual_vs_replay_reconciliation(
         if str(row.get("status") or "").strip().upper() == "CLOSED" and is_paper:
             actual_rows.append(row)
     replay_rows_raw = replay_batch.get("trades", [])
-    replay_rows = [
-        dict(row) for row in replay_rows_raw
-        if isinstance(row, Mapping)
-    ] if isinstance(replay_rows_raw, list) else []
+    replay_rows = []
+    malformed_replay_rows = 0
+    if isinstance(replay_rows_raw, list):
+        for raw in replay_rows_raw:
+            if isinstance(raw, Mapping):
+                replay_rows.append(dict(raw))
+            else:
+                malformed_replay_rows += 1
+    elif replay_rows_raw is not None:
+        malformed_replay_rows += 1
 
     actual_keys = [_identity(row, replay=False) for row in actual_rows]
     replay_keys = [_identity(row, replay=True) for row in replay_rows]
@@ -117,18 +129,32 @@ def build_actual_vs_replay_reconciliation(
         if key is not None and replay_counts[key] == 1
     }
     matched_keys = set(actual_by_key) & set(replay_by_key)
-    rejected_by_key: dict[tuple[str, str], str] = {}
+    rejected_by_key_rows: dict[tuple[str, str], list[str]] = {}
     rejected_rows = replay_batch.get("rejected_positions", [])
+    malformed_rejected_rows = 0
     if isinstance(rejected_rows, list):
         for rejected in rejected_rows:
             if not isinstance(rejected, Mapping):
+                malformed_rejected_rows += 1
                 continue
             rejected_id = str(rejected.get("position_id") or "").strip()
             rejected_session = str(rejected.get("session_id") or "").strip()
             if rejected_id and rejected_session:
-                rejected_by_key[(rejected_session, rejected_id)] = str(
+                key = (rejected_session, rejected_id)
+                rejected_by_key_rows.setdefault(key, []).append(str(
                     rejected.get("reason") or "REPLAY_POSITION_REJECTED"
-                )
+                ))
+            else:
+                malformed_rejected_rows += 1
+    elif rejected_rows is not None:
+        malformed_rejected_rows += 1
+    duplicate_rejected_keys = {
+        key for key, reasons in rejected_by_key_rows.items() if len(reasons) > 1
+    }
+    rejected_by_key = {
+        key: reasons[0] for key, reasons in rejected_by_key_rows.items()
+        if len(reasons) == 1
+    }
 
     counts = {
         "MATCHED_EXACT_ID_AND_SESSION": 0,
@@ -142,6 +168,8 @@ def build_actual_vs_replay_reconciliation(
         "DUPLICATE_REPLAY_SCENARIO": 0,
         "REPLAY_EXIT_DATA_INVALID": 0,
         "MISSING_ACTUAL_PNL": 0,
+        "REPLAY_CONTRACT_MISMATCH": 0,
+        "DUPLICATE_REPLAY_REJECTION_IDENTITY": 0,
     }
     rows: list[dict[str, Any]] = []
     pnl_deltas: list[float] = []
@@ -180,8 +208,12 @@ def build_actual_vs_replay_reconciliation(
             continue
         replay_row = replay_by_key.get(key)
         if replay_row is None:
-            rejected_reason = rejected_by_key.get(key)
-            status = "REPLAY_POSITION_REJECTED" if rejected_reason else "NO_REPLAY_POSITION"
+            if key in duplicate_rejected_keys:
+                status = "DUPLICATE_REPLAY_REJECTION_IDENTITY"
+                rejected_reason = None
+            else:
+                rejected_reason = rejected_by_key.get(key)
+                status = "REPLAY_POSITION_REJECTED" if rejected_reason else "NO_REPLAY_POSITION"
             counts[status] += 1
             row = {
                 "trade_id": trade_id,
@@ -192,6 +224,35 @@ def build_actual_vs_replay_reconciliation(
             if rejected_reason:
                 row["replay_rejection_reason"] = rejected_reason
             rows.append(row)
+            continue
+
+        # Replay events normalize exchange-qualified symbols to their root.
+        actual_ticker = str(actual.get("ticker") or "").strip().upper().split("@")[0]
+        replay_ticker = str(replay_row.get("ticker") or "").strip().upper().split("@")[0]
+        actual_side = str(actual.get("side") or "").strip().upper()
+        replay_side = str(replay_row.get("side") or "").strip().upper()
+        contract_mismatches = []
+        if not actual_ticker or not replay_ticker or actual_ticker != replay_ticker:
+            contract_mismatches.append("TICKER")
+        if (
+            actual_side not in {"BUY", "SELL"}
+            or replay_side not in {"BUY", "SELL"}
+            or actual_side != replay_side
+        ):
+            contract_mismatches.append("SIDE")
+        if contract_mismatches:
+            status = "REPLAY_CONTRACT_MISMATCH"
+            counts[status] += 1
+            rows.append({
+                "trade_id": trade_id,
+                "bbo_replay_session_id": session_id,
+                "actual_ticker": actual_ticker or None,
+                "replay_ticker": replay_ticker or None,
+                "actual_side": actual_side or None,
+                "replay_side": replay_side or None,
+                "mismatch_fields": contract_mismatches,
+                "status": status,
+            })
             continue
 
         replay_exit, replay_exit_error = _scenario_exit(replay_row, scenario)
@@ -289,6 +350,10 @@ def build_actual_vs_replay_reconciliation(
         "scenario": scenario,
         "actual_closed_paper_trades": len(actual_rows),
         "replay_positions": len(replay_rows),
+        "malformed_actual_rows": malformed_actual_rows,
+        "malformed_replay_rows": malformed_replay_rows,
+        "malformed_rejected_position_rows": malformed_rejected_rows,
+        "duplicate_replay_rejection_identities": len(duplicate_rejected_keys),
         "matched_exact_identity": len(matched_keys),
         "unmatched_actual_identities": len(actual_identity_keys - replay_identity_keys),
         "unmatched_replay_identities": len(replay_identity_keys - actual_identity_keys),
