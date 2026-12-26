@@ -70,6 +70,19 @@ def audit_paper_session(
         ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
         paper_rows.append((trade, status, trade_id, journal_key))
 
+    # Count identities across the complete PAPER snapshot, not only OPEN rows.
+    # An ID that appears as both OPEN and CLOSED is a contradictory lifecycle
+    # state and must never be treated as a safely restored position.
+    all_id_counts: dict[str, int] = {}
+    all_key_counts: dict[str, int] = {}
+    id_statuses: dict[str, set[str]] = {}
+    for _, status, trade_id, journal_key in paper_rows:
+        if trade_id:
+            all_id_counts[trade_id] = all_id_counts.get(trade_id, 0) + 1
+            id_statuses.setdefault(trade_id, set()).add(status)
+        if journal_key:
+            all_key_counts[journal_key] = all_key_counts.get(journal_key, 0) + 1
+
     # The runtime cannot safely restore two simultaneously open positions for
     # one ticker. Detect collisions across the complete snapshot before
     # evaluating individual rows, so the verdict is independent of row order.
@@ -118,6 +131,12 @@ def audit_paper_session(
             reasons.append("DUPLICATE_OPEN_TRADE_ID")
         if journal_key and key_counts.get(journal_key, 0) > 1:
             reasons.append("DUPLICATE_OPEN_JOURNAL_KEY")
+        if trade_id and all_id_counts.get(trade_id, 0) > 1:
+            reasons.append("DUPLICATE_PAPER_TRADE_ID")
+        if journal_key and all_key_counts.get(journal_key, 0) > 1:
+            reasons.append("DUPLICATE_PAPER_JOURNAL_KEY")
+        if trade_id and len(id_statuses.get(trade_id, set())) > 1:
+            reasons.append("PAPER_TRADE_ID_STATE_CONFLICT")
         ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
         if ticker and ticker_counts.get(ticker, 0) > 1:
             reasons.append("DUPLICATE_OPEN_TICKER")
@@ -186,6 +205,19 @@ def audit_paper_session(
         "duplicate_open_tickers": sum(
             1 for value in ticker_counts.values() if value > 1
         ),
+        "duplicate_paper_trade_ids": sum(
+            1 for value in all_id_counts.values() if value > 1
+        ),
+        "duplicate_paper_journal_keys": sum(
+            1 for value in all_key_counts.values() if value > 1
+        ),
+        "paper_trade_id_state_conflicts": sum(
+            1 for statuses in id_statuses.values() if len(statuses) > 1
+        ),
+        "paper_trade_id_state_conflict_ids": sorted(
+            trade_id for trade_id, statuses in id_statuses.items()
+            if len(statuses) > 1
+        )[:200],
         "malformed_paper_trade_rows": malformed_trade_rows,
         "issue_count": issue_count,
         "open_position_audits": open_audits[:200],

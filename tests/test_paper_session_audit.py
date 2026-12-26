@@ -166,5 +166,45 @@ class PaperSessionAuditTests(unittest.TestCase):
                     audit_paper_session(invalid, [], [])
 
 
+    def test_open_and_closed_rows_with_same_trade_id_require_review(self):
+        opened = open_trade("PAPER-LIFECYCLE-CONFLICT")
+        closed = closed_trade("PAPER-LIFECYCLE-CONFLICT")
+        result = audit_paper_session([opened, closed], [closed], [closed])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["paper_trade_id_state_conflicts"], 1)
+        self.assertEqual(
+            result["paper_trade_id_state_conflict_ids"],
+            ["PAPER-LIFECYCLE-CONFLICT"],
+        )
+        self.assertIn(
+            "PAPER_TRADE_ID_STATE_CONFLICT",
+            result["open_position_audits"][0]["reasons"],
+        )
+        self.assertEqual(result["open_positions_requiring_review"], 1)
+
+    def test_open_and_stale_rows_with_same_id_are_not_treated_as_independent(self):
+        opened = open_trade("PAPER-STALE-CONFLICT")
+        stale = open_trade("PAPER-STALE-CONFLICT", status="STALE_REVIEW")
+        result = audit_paper_session([opened, stale], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["duplicate_paper_trade_ids"], 1)
+        self.assertEqual(result["paper_trade_id_state_conflicts"], 1)
+        self.assertIn(
+            "PAPER_TRADE_ID_STATE_CONFLICT",
+            result["open_position_audits"][0]["reasons"],
+        )
+
+    def test_open_row_with_journal_key_reused_by_closed_row_requires_review(self):
+        opened = open_trade("PAPER-OPEN-KEY", _journal_key_id="PAPER-SHARED-KEY")
+        closed = closed_trade("PAPER-CLOSED-KEY", _journal_key_id="PAPER-SHARED-KEY")
+        result = audit_paper_session([opened, closed], [closed], [closed])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["duplicate_paper_journal_keys"], 1)
+        self.assertIn(
+            "DUPLICATE_PAPER_JOURNAL_KEY",
+            result["open_position_audits"][0]["reasons"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
