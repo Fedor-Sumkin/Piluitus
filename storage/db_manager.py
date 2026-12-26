@@ -22,7 +22,7 @@ from typing import Any, List, Optional, Union, cast
 import redis.asyncio as redis                     # pip install redis‑asyncio
 from redis.exceptions import WatchError
 from config import PROJECT_ROOT, Settings       # единый корень проекта и настройки
-from strategy.paper_journal_audit import audit_paper_close_journals
+from strategy.paper_session_audit import audit_paper_session
 
 log = logging.getLogger(__name__)   # под именем "Piluitus.DBManager"
 AOF_FILE = str(PROJECT_ROOT / "piluitus_fallback_aof.jsonl")
@@ -785,9 +785,10 @@ class DBManager:
 
         verdict_keys = await self._scan_matching_keys(client, "piluitus:verdict:execution:*")
         verdict_history = await self._read_list_raw(client, "piluitus:verdicts:history")
-        paper_close_journal_audit = audit_paper_close_journals(
+        paper_session_audit = audit_paper_session(
             paper_trades, closed_journal_raw, history_raw,
         )
+        paper_close_journal_audit = paper_session_audit["close_journal_audit"]
         client_kind = "fallback_aof" if isinstance(client, _InMemory) else "redis_compatible"
         result = {
             "storage_backend": client_kind,
@@ -802,6 +803,7 @@ class DBManager:
             "paper_history_count": paper_history_count,
             "paper_closed_journal_count": paper_closed_journal_count,
             "paper_close_journal_audit": paper_close_journal_audit,
+            "paper_session_audit": paper_session_audit,
             "live_history_count": live_history_count,
             "paper_active_order_count": paper_active_order_count,
             "live_active_order_count": live_active_order_count,
