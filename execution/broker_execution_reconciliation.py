@@ -141,6 +141,22 @@ def reconcile_broker_executions(
     cover the original position. Fee checks include commissions allocated to
     prior partial exits as well as remaining/final fee fields.
     """
+    tolerances = (
+        quantity_tolerance_shares, price_tolerance_rub, commission_tolerance_rub
+    )
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or float(value) < 0.0
+        for value in tolerances
+    ):
+        return {
+            "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
+            "unmatched_report_orders": 0, "trades": [],
+            "reasons": ["RECONCILIATION_TOLERANCE_INVALID"],
+        }
+
     executions = report.get("executions")
     if not isinstance(executions, list):
         return {
@@ -231,25 +247,36 @@ def reconcile_broker_executions(
             if realized_notional is not None and expected_exit_qty and expected_exit_qty > 0.0:
                 expected_exit_price = realized_notional / expected_exit_qty
 
-        has_entry_fee_detail = any(
-            key in trade for key in ("entry_commission_rub", "realized_entry_commission_rub")
+        def fee_detail(*keys: str) -> tuple[bool, float | None, bool]:
+            present = [key for key in keys if key in trade]
+            if not present:
+                return False, None, True
+            values = [_number(trade, key) for key in present]
+            if any(value is None or value < 0.0 for value in values):
+                return True, None, False
+            return True, sum(value for value in values if value is not None), True
+
+        has_entry_fee_detail, expected_entry_fee, entry_fee_reference_valid = fee_detail(
+            "realized_entry_commission_rub", "entry_commission_rub"
         )
-        has_exit_fee_detail = any(
-            key in trade for key in ("exit_commission_rub", "realized_exit_commission_rub")
+        has_exit_fee_detail, expected_exit_fee, exit_fee_reference_valid = fee_detail(
+            "realized_exit_commission_rub", "exit_commission_rub"
         )
-        expected_entry_fee = (
-            (_number(trade, "realized_entry_commission_rub") or 0.0)
-            + (_number(trade, "entry_commission_rub") or 0.0)
-            if has_entry_fee_detail else None
-        )
-        expected_exit_fee = (
-            (_number(trade, "realized_exit_commission_rub") or 0.0)
-            + (_number(trade, "exit_commission_rub") or 0.0)
-            if has_exit_fee_detail else None
-        )
+        if not entry_fee_reference_valid:
+            reasons.append("ENTRY_COMMISSION_REFERENCE_INVALID")
+        if not exit_fee_reference_valid:
+            reasons.append("EXIT_COMMISSION_REFERENCE_INVALID")
+
+        total_fee_present = "total_commission_rub" in trade
         expected_total_fee = _number(trade, "total_commission_rub")
-        if expected_total_fee is None and (has_entry_fee_detail or has_exit_fee_detail):
-            expected_total_fee = (expected_entry_fee or 0.0) + (expected_exit_fee or 0.0)
+        if total_fee_present and (
+            expected_total_fee is None or expected_total_fee < 0.0
+        ):
+            reasons.append("TOTAL_COMMISSION_REFERENCE_INVALID")
+            expected_total_fee = None
+        elif not total_fee_present and has_entry_fee_detail and has_exit_fee_detail:
+            if expected_entry_fee is not None and expected_exit_fee is not None:
+                expected_total_fee = expected_entry_fee + expected_exit_fee
 
         # A broker report cannot be VERIFIED against journal fields that are
         # absent. Quantity-only agreement is not a complete execution audit.

@@ -99,6 +99,31 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         )
         self.assertIn("BROKER_COMMISSION_MISMATCH", result["trades"][0]["reasons"])
 
+    def test_commission_reference_requires_both_legs_when_total_is_absent(self):
+        trade = closed_trade()
+        trade.pop("total_commission_rub")
+        trade.pop("exit_commission_rub", None)
+        trade.pop("realized_exit_commission_rub", None)
+        trade["entry_commission_rub"] = 2.01
+        result = reconcile_broker_executions([trade], self.report())
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("COMMISSION_REFERENCE_MISSING", result["trades"][0]["reasons"])
+
+    def test_malformed_commission_component_is_not_treated_as_zero(self):
+        trade = closed_trade(entry_commission_rub="not-a-fee")
+        trade.pop("total_commission_rub")
+        trade["exit_commission_rub"] = 1.01
+        result = reconcile_broker_executions([trade], self.report())
+        self.assertIn("ENTRY_COMMISSION_REFERENCE_INVALID", result["trades"][0]["reasons"])
+        self.assertIn("COMMISSION_REFERENCE_MISSING", result["trades"][0]["reasons"])
+
+    def test_invalid_reconciliation_tolerances_fail_closed(self):
+        result = reconcile_broker_executions(
+            [closed_trade()], self.report(), commission_tolerance_rub=float("nan")
+        )
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertEqual(result["reasons"], ["RECONCILIATION_TOLERANCE_INVALID"])
+
     def test_report_with_rejected_rows_cannot_be_fully_verified(self):
         report = self.report()
         report["rejected_count"] = 1
