@@ -48,17 +48,30 @@ def _identity(row: Mapping[str, Any], *, replay: bool) -> tuple[str, str] | None
     return (session_id, trade_id) if session_id and trade_id else None
 
 
-def _scenario_exit(replay_row: Mapping[str, Any], scenario_name: str) -> Mapping[str, Any] | None:
+def _scenario_exit(
+    replay_row: Mapping[str, Any], scenario_name: str
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Resolve one unambiguous scenario exit and validate its core economics."""
     scenarios = replay_row.get("scenarios")
     if not isinstance(scenarios, list):
-        return None
-    for scenario in scenarios:
-        if not isinstance(scenario, Mapping):
-            continue
-        if str(scenario.get("name") or "").strip() == scenario_name:
-            exit_row = scenario.get("exit")
-            return exit_row if isinstance(exit_row, Mapping) else None
-    return None
+        return None, "NO_REPLAY_EXIT"
+    matches = [
+        scenario for scenario in scenarios
+        if isinstance(scenario, Mapping)
+        and str(scenario.get("name") or "").strip() == scenario_name
+    ]
+    if len(matches) > 1:
+        return None, "DUPLICATE_REPLAY_SCENARIO"
+    if not matches:
+        return None, "NO_REPLAY_EXIT"
+    exit_row = matches[0].get("exit")
+    if not isinstance(exit_row, Mapping):
+        return None, "NO_REPLAY_EXIT"
+    net_pnl = _finite(exit_row.get("net_pnl_rub"))
+    fill_price = _finite(exit_row.get("fill_price_after_slippage"))
+    if net_pnl is None or fill_price is None or fill_price <= 0.0:
+        return None, "REPLAY_EXIT_DATA_INVALID"
+    return exit_row, None
 
 
 def build_actual_vs_replay_reconciliation(
@@ -126,6 +139,8 @@ def build_actual_vs_replay_reconciliation(
         "NO_REPLAY_POSITION": 0,
         "REPLAY_POSITION_REJECTED": 0,
         "NO_REPLAY_EXIT": 0,
+        "DUPLICATE_REPLAY_SCENARIO": 0,
+        "REPLAY_EXIT_DATA_INVALID": 0,
         "MISSING_ACTUAL_PNL": 0,
     }
     rows: list[dict[str, Any]] = []
@@ -179,9 +194,9 @@ def build_actual_vs_replay_reconciliation(
             rows.append(row)
             continue
 
-        replay_exit = _scenario_exit(replay_row, scenario)
-        if replay_exit is None:
-            status = "NO_REPLAY_EXIT"
+        replay_exit, replay_exit_error = _scenario_exit(replay_row, scenario)
+        if replay_exit_error is not None:
+            status = replay_exit_error
             counts[status] += 1
             rows.append({
                 "trade_id": trade_id,

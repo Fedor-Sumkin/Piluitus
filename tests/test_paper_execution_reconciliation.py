@@ -142,6 +142,37 @@ class PaperExecutionReconciliationTests(unittest.TestCase):
             "missing finite entry fields",
         )
 
+    def test_duplicate_replay_scenario_is_not_silently_accepted(self) -> None:
+        replay = replay_trade()
+        replay["scenarios"].append(dict(replay["scenarios"][0]))
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade()], {"trades": [replay]}
+        )
+        self.assertEqual(
+            result["counts_by_status"]["DUPLICATE_REPLAY_SCENARIO"], 1
+        )
+        self.assertEqual(result["matched_exact_identity"], 1)
+        self.assertEqual(result["pnl_delta"]["observations"], 0)
+
+    def test_invalid_replay_exit_economics_is_not_counted_as_a_match(self) -> None:
+        replay = replay_trade()
+        replay["scenarios"][0]["exit"]["net_pnl_rub"] = float("nan")
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade()], {"trades": [replay]}
+        )
+        self.assertEqual(result["counts_by_status"]["REPLAY_EXIT_DATA_INVALID"], 1)
+        self.assertEqual(result["matched_exact_identity"], 1)
+        self.assertEqual(result["pnl_delta"]["observations"], 0)
+
+    def test_non_positive_replay_fill_price_requires_review(self) -> None:
+        replay = replay_trade()
+        replay["scenarios"][0]["exit"]["fill_price_after_slippage"] = 0
+        result = build_actual_vs_replay_reconciliation(
+            [actual_trade()], {"trades": [replay]}
+        )
+        self.assertEqual(result["counts_by_status"]["REPLAY_EXIT_DATA_INVALID"], 1)
+        self.assertEqual(result["matched_exact_identity"], 1)
+
     def test_missing_replay_exit_is_not_imputed_as_zero_pnl(self) -> None:
         replay = replay_trade(scenarios=[{"name": "BASELINE_SL_TP", "exit": None}])
         result = build_actual_vs_replay_reconciliation(
