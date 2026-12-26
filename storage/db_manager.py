@@ -863,40 +863,108 @@ class DBManager:
             return result
 
     async def restore_archived_paper_positions(self) -> dict:
-        """Restore unresolved PAPER positions archived during the session reset.
+        """Restore archived PAPER positions without overwriting conflicting journal rows.
 
-        Only full, directionally coherent journals are reactivated as OPEN.
-        Records that were already STALE_REVIEW (or fail validation) are reinserted
-        as STALE_REVIEW so the execution layer keeps its reconciliation lock.
-        No synthetic fill, exit price or PnL is created.
+        Archive identity is checked against the archive key, archive metadata and
+        embedded trade ID. Duplicate archive identities and pre-existing journal
+        keys are retained for review. A completed write followed by a failed
+        archive deletion is made idempotent through restored_from_archive.
         """
         async with self._paper_session_lock:
             client = await self._get_client()
-            archive_keys = await self._scan_matching_keys(
+            archive_keys = sorted(await self._scan_matching_keys(
                 client, "piluitus:paper:archive:position:*"
-            )
+            ))
             restored = 0
             review = 0
             malformed = 0
             unresolved_ids: list[str] = []
+            candidates: list[tuple[str, dict, dict, str, str]] = []
+            identity_counts: dict[str, int] = {}
+
+            # First pass: validate every archive identity before writing any
+            # journal row, so duplicate IDs cannot make the result order-dependent.
             for archive_key in archive_keys:
                 archive = self._decode_json_value(await client.get(archive_key))
+                fallback_id = archive_key.rsplit(":", 1)[-1]
                 if not isinstance(archive, dict):
                     malformed += 1
-                    unresolved_ids.append(archive_key.rsplit(":", 1)[-1])
+                    unresolved_ids.append(fallback_id)
                     continue
                 trade = archive.get("trade")
                 if not isinstance(trade, dict):
                     malformed += 1
-                    unresolved_ids.append(str(archive.get("trade_id") or archive_key.rsplit(":", 1)[-1]))
-                    continue
-                order_id = str(trade.get("id") or archive.get("trade_id") or archive_key.rsplit(":", 1)[-1]).strip()
-                if not order_id or not self.is_paper_trade(trade, order_id):
-                    malformed += 1
-                    unresolved_ids.append(order_id or "UNKNOWN_ID")
+                    unresolved_ids.append(str(archive.get("trade_id") or fallback_id))
                     continue
 
-                original_status = str(archive.get("original_status") or trade.get("status") or "UNKNOWN").strip().upper()
+                supplied_ids = [
+                    str(value).strip()
+                    for value in (archive.get("trade_id"), trade.get("id"), fallback_id)
+                    if value is not None and str(value).strip()
+                ]
+                order_id = supplied_ids[0] if supplied_ids else ""
+                if (
+                    not order_id
+                    or len(set(supplied_ids)) != 1
+                    or not self.is_paper_trade(trade, order_id)
+                ):
+                    malformed += 1
+                    unresolved_ids.append(order_id or fallback_id or "UNKNOWN_ID")
+                    log.critical(
+                        "[PAPER POSITION RESTORE] archive identity conflict; retained for review: "
+                        "key=%s archive_trade_id=%s embedded_trade_id=%s",
+                        archive_key, archive.get("trade_id"), trade.get("id"),
+                    )
+                    continue
+
+                identity_counts[order_id] = identity_counts.get(order_id, 0) + 1
+                original_status = str(
+                    archive.get("original_status") or trade.get("status") or "UNKNOWN"
+                ).strip().upper()
+                candidates.append((archive_key, archive, trade, order_id, original_status))
+
+            duplicate_ids = {
+                order_id for order_id, count in identity_counts.items() if count > 1
+            }
+            for archive_key, archive, trade, order_id, original_status in candidates:
+                if order_id in duplicate_ids:
+                    malformed += 1
+                    unresolved_ids.append(order_id)
+                    log.critical(
+                        "[PAPER POSITION RESTORE] duplicate archive identity; "
+                        "all matching archives retained: id=%s key=%s",
+                        order_id, archive_key,
+                    )
+                    continue
+
+                trade_key = f"piluitus:trade:{order_id}"
+                existing_raw = await client.get(trade_key)
+                if existing_raw is not None:
+                    existing = self._decode_json_value(existing_raw)
+                    # Retry-safe recovery if the prior run wrote the journal
+                    # row but failed before deleting its source archive.
+                    if (
+                        isinstance(existing, dict)
+                        and str(existing.get("id") or "").strip() == order_id
+                        and existing.get("restored_from_archive") == archive_key
+                    ):
+                        await client.delete(archive_key)
+                        if str(existing.get("status", "")).upper() == "STALE_REVIEW":
+                            review += 1
+                            unresolved_ids.append(order_id)
+                        else:
+                            restored += 1
+                        continue
+
+                    malformed += 1
+                    unresolved_ids.append(order_id)
+                    log.critical(
+                        "[PAPER POSITION RESTORE] destination journal key already exists; "
+                        "archive retained and existing row not overwritten: id=%s key=%s",
+                        order_id, archive_key,
+                    )
+                    continue
+
                 candidate = dict(trade)
                 candidate["id"] = order_id
                 if original_status in {"OPEN", "ACTIVE"}:
@@ -920,7 +988,10 @@ class DBManager:
                         candidate["restored_from_archive"] = archive_key
                         candidate["restored_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
                         candidate["carried_over_from_previous_session"] = True
-                        candidate.setdefault("restart_reconciliation_status", "RESTORED_FROM_COMPLETE_PAPER_JOURNAL")
+                        candidate.setdefault(
+                            "restart_reconciliation_status",
+                            "RESTORED_FROM_COMPLETE_PAPER_JOURNAL",
+                        )
                         restored += 1
                     else:
                         candidate["status"] = "STALE_REVIEW"
@@ -938,6 +1009,8 @@ class DBManager:
                     candidate["stale_reason"] = f"Archive had unsupported unresolved status: {original_status}."
                     review += 1
 
+                # Persist destination first. If archive deletion fails, the
+                # restored_from_archive marker makes the next run idempotent.
                 await RedisClient.write_trade(order_id, candidate, client=client)
                 await client.delete(archive_key)
                 if candidate.get("status") == "STALE_REVIEW":
