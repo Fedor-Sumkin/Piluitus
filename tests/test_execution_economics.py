@@ -82,7 +82,7 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
     def test_partial_fill_economics_reconciles_all_fee_components(self) -> None:
         result = audit_partial_fill_economics({
             "exit_partial_fill_summary": {
-                "complete": True, "fill_count": 1, "quantity_shares": 10, "gross_pnl_rub": 100.0,
+                "version": 1, "complete": True, "fill_count": 1, "quantity_shares": 10, "gross_pnl_rub": 100.0,
                 "allocated_entry_commission_rub": 1.0,
                 "exit_commission_rub": 1.1, "net_pnl_rub": 97.9,
             },
@@ -96,7 +96,7 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
     def test_partial_fill_economics_flags_net_pnl_mismatch(self) -> None:
         result = audit_partial_fill_economics({
             "exit_partial_fill_summary": {
-                "complete": True, "gross_pnl_rub": 100.0,
+                "version": 1, "complete": True, "fill_count": 1, "quantity_shares": 10, "gross_pnl_rub": 100.0,
                 "allocated_entry_commission_rub": 1.0,
                 "exit_commission_rub": 1.1, "net_pnl_rub": 99.0,
             }
