@@ -219,4 +219,3 @@ def audit_paper_close_journals(
         "issue_count": len(issues),
         "issues": issues[:200],
     }
-}
