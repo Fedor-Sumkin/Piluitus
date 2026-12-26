@@ -82,7 +82,7 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
     def test_partial_fill_economics_reconciles_all_fee_components(self) -> None:
         result = audit_partial_fill_economics({
             "exit_partial_fill_summary": {
-                "complete": True, "gross_pnl_rub": 100.0,
+                "complete": True, "fill_count": 1, "quantity_shares": 10, "gross_pnl_rub": 100.0,
                 "allocated_entry_commission_rub": 1.0,
                 "exit_commission_rub": 1.1, "net_pnl_rub": 97.9,
             },
@@ -114,6 +114,52 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
             commission_pct_per_side=0.1,
         )
         self.assertTrue(math.isinf(result))
+
+
+class EconomicsAuditHardeningTests(unittest.TestCase):
+    def test_closed_trade_rejects_negative_commission_even_within_tolerance(self) -> None:
+        result = audit_closed_trade_economics({
+            "status": "CLOSED", "gross_pnl": 10.0, "entry_commission_rub": -0.01,
+            "exit_commission_rub": 0.0, "total_commission_rub": -0.01, "pnl": 10.0,
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn("CLOSED_TRADE_NEGATIVE_COMMISSION", result["reasons"])
+
+    def test_closed_trade_rejects_invalid_tolerance(self) -> None:
+        for tolerance in (-0.01, float("nan"), float("inf"), True):
+            result = audit_closed_trade_economics(
+                {"status": "CLOSED"}, tolerance_rub=tolerance
+            )
+            self.assertEqual(result["status"], "REVIEW_REQUIRED")
+            self.assertIn("ECONOMICS_TOLERANCE_INVALID", result["reasons"])
+
+    def test_partial_summary_requires_valid_count_and_integer_quantity(self) -> None:
+        result = audit_partial_fill_economics({
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1.5,
+                "quantity_shares": 10.5, "gross_pnl_rub": 10.0,
+                "allocated_entry_commission_rub": 0.1,
+                "exit_commission_rub": 0.1, "net_pnl_rub": 9.8,
+            }
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn("PARTIAL_FILL_SUMMARY_COUNT_INVALID", result["reasons"])
+        self.assertIn("PARTIAL_FILL_SUMMARY_QUANTITY_INVALID", result["reasons"])
+
+    def test_partial_summary_does_not_ignore_invalid_recorded_reference(self) -> None:
+        result = audit_partial_fill_economics({
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1,
+                "quantity_shares": 10, "gross_pnl_rub": 10.0,
+                "allocated_entry_commission_rub": 0.1,
+                "exit_commission_rub": 0.1, "net_pnl_rub": 9.8,
+            },
+            "realized_net_pnl_rub": "invalid",
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn(
+            "PARTIAL_FILL_SUMMARY_NET_PNL_RUB_REFERENCE_INVALID", result["reasons"]
+        )
 
 
 if __name__ == "__main__":
