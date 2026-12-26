@@ -21,6 +21,7 @@ from typing import Any, List, Optional, Union, cast
 
 import redis.asyncio as redis                     # pip install redis‑asyncio
 from config import PROJECT_ROOT, Settings       # единый корень проекта и настройки
+from strategy.paper_journal_audit import audit_paper_close_journals
 
 log = logging.getLogger(__name__)   # под именем "Piluitus.DBManager"
 AOF_FILE = str(PROJECT_ROOT / "piluitus_fallback_aof.jsonl")
@@ -726,12 +727,14 @@ class DBManager:
             else:
                 other_trade_count += 1
 
-        paper_closed_journal_count = len(
-            await self._read_list_raw(client, "piluitus:paper:closed_trades")
+        closed_journal_raw = await self._read_list_raw(
+            client, "piluitus:paper:closed_trades",
         )
+        paper_closed_journal_count = len(closed_journal_raw)
+        history_raw = await self._read_list_raw(client, "piluitus:trade_history")
         paper_history_count = 0
         live_history_count = 0
-        for raw in await self._read_list_raw(client, "piluitus:trade_history"):
+        for raw in history_raw:
             item = self._decode_json_value(raw)
             if self.is_paper_trade(item):
                 paper_history_count += 1
@@ -755,6 +758,9 @@ class DBManager:
 
         verdict_keys = await self._scan_matching_keys(client, "piluitus:verdict:execution:*")
         verdict_history = await self._read_list_raw(client, "piluitus:verdicts:history")
+        paper_close_journal_audit = audit_paper_close_journals(
+            paper_trades, closed_journal_raw, history_raw,
+        )
         client_kind = "fallback_aof" if isinstance(client, _InMemory) else "redis_compatible"
         result = {
             "storage_backend": client_kind,
@@ -768,6 +774,7 @@ class DBManager:
             "other_trade_count": other_trade_count,
             "paper_history_count": paper_history_count,
             "paper_closed_journal_count": paper_closed_journal_count,
+            "paper_close_journal_audit": paper_close_journal_audit,
             "live_history_count": live_history_count,
             "paper_active_order_count": paper_active_order_count,
             "live_active_order_count": live_active_order_count,

@@ -129,6 +129,36 @@ class TradeJournalIntegrityTests(unittest.IsolatedAsyncioTestCase):
             await DBManager().clear_journal()
         self.assertNotIn("piluitus:paper:closed_trades", client.lists)
 
+    async def test_paper_snapshot_exposes_closed_journal_integrity_audit(self) -> None:
+        client = FakeListRedis()
+        closed = {
+            "id": "PAPER_AUDIT_1",
+            "status": "CLOSED",
+            "mode": "PAPER",
+            "ticker": "SBER",
+            "side": "BUY",
+            "volume": 5,
+            "entry_price": 250.0,
+            "exit_price": 251.0,
+            "pnl": 5.0,
+        }
+        client.values["piluitus:trade:PAPER_AUDIT_1"] = json.dumps(closed)
+        client.lists["piluitus:paper:closed_trades"] = [json.dumps(closed)]
+        client.lists["piluitus:trade_history"] = [
+            json.dumps({**closed, "pnl": 500.0}),
+        ]
+
+        with patch.object(RedisClient, "get_client", new=AsyncMock(return_value=client)):
+            snapshot = await DBManager().get_paper_session_snapshot()
+
+        audit = snapshot["paper_close_journal_audit"]
+        self.assertFalse(audit["healthy"])
+        self.assertEqual(audit["authoritative_closed_paper_trades"], 1)
+        self.assertIn(
+            "CONFLICTING_HISTORY_PAYLOAD",
+            {item["code"] for item in audit["issues"]},
+        )
+
     async def test_valid_trade_record_is_returned(self) -> None:
         client = FakeRedis(b'{"status":"OPEN","mode":"PAPER","ticker":"SBER"}')
         with patch.object(RedisClient, "get_client", new=AsyncMock(return_value=client)):
