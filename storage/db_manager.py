@@ -930,7 +930,10 @@ class DBManager:
             # conflicts; otherwise a malformed duplicate could coexist with a
             # seemingly valid archive and make restore order-dependent.
             duplicate_ids = {
-                order_id for order_id, count in identity_claim_counts.items() if count > 1
+                order_id
+                for counts in (identity_claim_counts, identity_counts)
+                for order_id, count in counts.items()
+                if count > 1
             }
             for archive_key, archive, trade, order_id, original_status in candidates:
                 if order_id in duplicate_ids:
