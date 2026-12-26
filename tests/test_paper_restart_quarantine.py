@@ -212,6 +212,8 @@ class PaperRestartQuarantineTests(unittest.IsolatedAsyncioTestCase):
             self.engine._unreconciled_paper_positions["PAPER_OPEN_KEY"]["restart_batch_audit"]["reasons"],
         )
         db.set_json.assert_awaited_once()
+        self.assertEqual(db.set_json.await_args.args[0], "piluitus:trade:PAPER_OPEN_KEY")
+        self.assertNotIn("PAPER_CLOSED_KEY", self.engine._unreconciled_paper_positions)
 
     async def test_missing_embedded_trade_id_is_not_synthesized_from_storage_key(self) -> None:
         self.engine.paper_positions = {}

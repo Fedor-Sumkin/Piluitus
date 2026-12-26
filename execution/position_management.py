@@ -431,6 +431,14 @@ class ExecutionPositionManagementMixin:
             if not (paper_id or explicitly_paper):
                 continue
 
+            status = str(trade.get("status", "")).upper()
+            # Closed history participates in the batch identity preflight, but it
+            # is not an open position to restore or quarantine during startup.
+            # In particular, retain CLOSED rows as evidence when an OPEN row
+            # reuses their embedded trade ID.
+            if status == "CLOSED":
+                continue
+
             identity_audit = audit_paper_restart_identity(order_id, trade)
             if not identity_audit["valid"]:
                 original_status = str(trade.get("status", "")).upper()
