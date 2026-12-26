@@ -77,13 +77,23 @@ def audit_paper_close_journals(
     """Compare exact PAPER trade IDs and overlapping persisted fields."""
     closed_records = []
     malformed_records = 0
+    key_identity_conflicts: set[str] = set()
     for raw in trade_records:
         row = _row(raw)
         if row is None:
             malformed_records += 1
             continue
-        if _paper(row) and str(row.get("status") or "").strip().upper() == "CLOSED":
-            trade_id = str(row.get("id") or row.get("position_id") or "").strip()
+        if not _paper(row):
+            continue
+
+        trade_id = str(row.get("id") or row.get("position_id") or "").strip()
+        journal_key_id = str(row.get("_journal_key_id") or "").strip()
+        if journal_key_id and trade_id and journal_key_id != trade_id:
+            # Report both identities: either one may be referenced by a journal
+            # row, and neither should be silently treated as authoritative.
+            key_identity_conflicts.update((journal_key_id, trade_id))
+
+        if str(row.get("status") or "").strip().upper() == "CLOSED":
             if trade_id:
                 row["id"] = trade_id
                 closed_records.append(row)
