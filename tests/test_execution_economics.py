@@ -71,6 +71,50 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
         self.assertTrue(result["valid"])
         self.assertEqual(result["status"], "VERIFIED")
 
+    def test_closed_trade_audits_prior_partial_fill_ledger(self) -> None:
+        result = audit_closed_trade_economics({
+            "status": "CLOSED", "gross_pnl": 15.0,
+            "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
+            "total_commission_rub": 3.0, "pnl": 12.0,
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1,
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            },
+            "realized_gross_pnl_rub": 4.0,
+            "realized_entry_commission_rub": 0.4,
+            "realized_exit_commission_rub": 0.4,
+            "realized_net_pnl_rub": 3.2,
+        })
+        self.assertTrue(result["valid"])
+        self.assertEqual(
+            result["partial_fill_reconciliation"]["status"], "VERIFIED"
+        )
+
+    def test_closed_trade_requires_review_for_corrupt_partial_fill_ledger(self) -> None:
+        result = audit_closed_trade_economics({
+            "status": "CLOSED", "gross_pnl": 15.0,
+            "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
+            "total_commission_rub": 3.0, "pnl": 12.0,
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1,
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.1,
+            },
+            "realized_gross_pnl_rub": 4.0,
+            "realized_entry_commission_rub": 0.4,
+            "realized_exit_commission_rub": 0.4,
+            "realized_net_pnl_rub": 3.2,
+        })
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn(
+            "PARTIAL_FILL_SUMMARY_GROSS_FEES_NET_MISMATCH",
+            result["reasons"],
+        )
+
     def test_closed_trade_economics_flags_component_mismatch(self) -> None:
         result = audit_closed_trade_economics({
             "status": "CLOSED", "gross_pnl": 100.0, "entry_commission_rub": 1.0,

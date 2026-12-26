@@ -49,6 +49,17 @@ def audit_closed_trade_economics(
             reasons.append("CLOSED_TRADE_COMMISSION_COMPONENTS_MISMATCH")
         if min(entry_fee, exit_fee, total_fee) < 0.0:
             reasons.append("CLOSED_TRADE_NEGATIVE_COMMISSION")
+    partial_fill_reconciliation = None
+    if isinstance(trade.get("exit_partial_fill_summary"), Mapping):
+        # A closed position can contain earlier partial exits plus its final
+        # close. Reconcile the bounded-history summary at the same terminal
+        # checkpoint as the complete trade economics.
+        partial_fill_reconciliation = audit_partial_fill_economics(
+            trade, tolerance_rub=tolerance
+        )
+        if partial_fill_reconciliation["status"] != "VERIFIED":
+            reasons.extend(partial_fill_reconciliation["reasons"])
+
     return {
         "status": "VERIFIED" if not reasons else "REVIEW_REQUIRED",
         "valid": not reasons,
@@ -58,7 +69,8 @@ def audit_closed_trade_economics(
         "exit_commission_rub": exit_fee,
         "total_commission_rub": total_fee,
         "net_pnl_rub": net,
-        "reasons": reasons,
+        "partial_fill_reconciliation": partial_fill_reconciliation,
+        "reasons": list(dict.fromkeys(reasons)),
     }
 
 
