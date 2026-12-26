@@ -168,6 +168,24 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
             result["trades"][0]["reasons"],
         )
 
+
+    def test_open_trade_derives_realized_exit_quantity_from_remaining_volume(self):
+        trade = {
+            "id": "LIVE_PARTIAL_LEGACY", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 6, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 0.6, "realized_entry_commission_rub": 0.4,
+            "realized_exit_notional_rub": 404.0, "realized_exit_commission_rub": 0.404,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 4, 101.0, 0.404),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertEqual(result["trades"][0]["expected_realized_exit_quantity_shares"], 4.0)
+
     def test_open_trade_with_exit_order_but_no_fill_requires_review(self):
         trade = {
             "id": "LIVE_PENDING", "ticker": "SBER", "side": "BUY", "status": "OPEN",

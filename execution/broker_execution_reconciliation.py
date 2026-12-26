@@ -112,8 +112,10 @@ def _trade_quantities(trade: Mapping[str, Any]) -> tuple[float | None, float | N
     remaining = _number(trade, "volume", "quantity_shares")
     realized = _number(trade, "realized_exit_quantity_shares")
     if realized is None:
-        if state == "OPEN":
-            realized = 0.0
+        if state == "OPEN" and original is not None and remaining is not None:
+            # Infer cumulative exits only from the journal's explicit original
+            # and remaining quantities; do not assume an untouched position.
+            realized = max(0.0, original - remaining)
         elif state == "CLOSED":
             realized = original
     if original is None and remaining is not None and realized is not None:
