@@ -207,3 +207,28 @@ def audit_open_paper_position(
         "partial_fill_economics": partial_economics,
         "reasons": reasons,
     }
+
+
+def audit_paper_restart_identity(
+    journal_key: object, trade: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Validate persisted identity and the restart-restore marker without coercion."""
+    key = str(journal_key or "").strip()
+    reasons: list[str] = []
+    if not key:
+        reasons.append("JOURNAL_KEY_MISSING")
+    raw_id = trade.get("id")
+    trade_id = str(raw_id or "").strip()
+    if trade_id and key and trade_id != key:
+        reasons.append("JOURNAL_TRADE_ID_MISMATCH")
+    marker = trade.get("restored_after_restart")
+    if marker is not None and not isinstance(marker, bool):
+        reasons.append("RESTART_RESTORE_MARKER_INVALID")
+    return {
+        "valid": not reasons,
+        "restored_after_restart": marker is True,
+        "journal_key": key or None,
+        "trade_id": trade_id or None,
+        "reasons": reasons,
+    }
+

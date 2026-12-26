@@ -157,5 +157,73 @@ class PaperRestartQuarantineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.set_json.await_count, 2)
 
 
+    async def test_trade_id_mismatch_is_quarantined_instead_of_restored(self) -> None:
+        self.engine.paper_positions = {}
+        restored = {
+            "id": "PAPER_DIFFERENT", "mode": "PAPER", "status": "OPEN",
+            "restored_after_restart": True, "ticker": "SBER", "side": "BUY",
+            "entry_price": 100.0, "initial_stop_loss": 99.0,
+            "stop_loss": 99.0, "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={"PAPER_KEY": restored}),
+            "set_json": AsyncMock(),
+        })()
+        result = await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertEqual(result, 1)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertIn("PAPER_KEY", self.engine._unreconciled_paper_positions)
+        self.assertIn("JOURNAL_TRADE_ID_MISMATCH", self.engine._unreconciled_paper_positions["PAPER_KEY"]["restart_identity_audit"]["reasons"])
+
+    async def test_string_false_restore_marker_is_not_coerced_to_true(self) -> None:
+        self.engine.paper_positions = {}
+        trade = {
+            "id": "PAPER_MARKER", "mode": "PAPER", "status": "OPEN",
+            "restored_after_restart": "false", "ticker": "SBER", "side": "BUY",
+            "entry_price": 100.0, "initial_stop_loss": 99.0,
+            "stop_loss": 99.0, "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={"PAPER_MARKER": trade}),
+            "set_json": AsyncMock(),
+        })()
+        result = await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertEqual(result, 1)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertIn("RESTART_RESTORE_MARKER_INVALID", self.engine._unreconciled_paper_positions["PAPER_MARKER"]["restart_identity_audit"]["reasons"])
+
+    async def test_numeric_restore_marker_is_not_coerced_to_true(self) -> None:
+        self.engine.paper_positions = {}
+        trade = {
+            "id": "PAPER_MARKER_INT", "mode": "PAPER", "status": "OPEN",
+            "restored_after_restart": 1, "ticker": "SBER", "side": "BUY",
+            "entry_price": 100.0, "initial_stop_loss": 99.0,
+            "stop_loss": 99.0, "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={"PAPER_MARKER_INT": trade}),
+            "set_json": AsyncMock(),
+        })()
+        result = await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertEqual(result, 1)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertIn("PAPER_MARKER_INT", self.engine._unreconciled_paper_positions)
+
+    async def test_invalid_non_paper_restart_marker_does_not_lock_paper(self) -> None:
+        self.engine.paper_positions = {}
+        live_trade = {
+            "id": "LIVE_1", "mode": "LIVE", "status": "CLOSED",
+            "restored_after_restart": "not-a-bool",
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={"LIVE_1": live_trade}),
+            "set_json": AsyncMock(),
+        })()
+        result = await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertEqual(result, 0)
+        self.assertFalse(self.engine._unreconciled_paper_positions)
+        db.set_json.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()

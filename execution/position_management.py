@@ -30,7 +30,10 @@ from strategy.paper_exit_diagnostics import build_exit_execution_diagnostics
 from strategy.paper_exit_signals import evaluate_paper_exit_signal
 from strategy.paper_mfe import build_paper_mfe_reconciliation
 from strategy.paper_exit_adaptation import calculate_adaptive_trailing_gap
-from strategy.paper_position_reconciliation import audit_open_paper_position
+from strategy.paper_position_reconciliation import (
+    audit_open_paper_position,
+    audit_paper_restart_identity,
+)
 
 from execution.economics_audit import audit_closed_trade_economics
 from execution.helpers import (
@@ -401,8 +404,24 @@ class ExecutionPositionManagementMixin:
             if not (paper_id or explicitly_paper):
                 continue
 
+            identity_audit = audit_paper_restart_identity(order_id, trade)
+            if not identity_audit["valid"]:
+                trade["status"] = "STALE_REVIEW"
+                trade["reconciliation_status"] = "REVIEW_REQUIRED"
+                trade["restart_identity_audit"] = identity_audit
+                trade["stale_detected_at"] = now
+                trade["stale_reason"] = (
+                    "Persisted PAPER journal identity/restore marker is invalid: "
+                    f"{identity_audit['reasons']}. No automatic restore was attempted."
+                )
+                unresolved[str(order_id)] = trade
+                self._unreconciled_paper_positions = unresolved
+                await db.set_json(f"piluitus:trade:{order_id}", trade)
+                quarantined += 1
+                continue
+
             status = str(trade.get("status", "")).upper()
-            if status == "OPEN" and bool(trade.get("restored_after_restart")):
+            if status == "OPEN" and trade.get("restored_after_restart") is True:
                 ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
                 side = str(trade.get("side") or "").strip().upper()
                 entry = _finite_or_default(trade.get("entry_price"), 0.0)
