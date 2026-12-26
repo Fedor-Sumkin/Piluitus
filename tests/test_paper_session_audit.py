@@ -141,6 +141,7 @@ class PaperSessionAuditTests(unittest.TestCase):
         result = audit_paper_session([row], [], [])
         self.assertFalse(result["healthy"])
         self.assertEqual(result["unsupported_trade_statuses"], 1)
+        self.assertEqual(result["open_positions_audited"], 0)
         self.assertIn(
             "UNSUPPORTED_PAPER_TRADE_STATUS",
             result["open_position_audits"][0]["reasons"],

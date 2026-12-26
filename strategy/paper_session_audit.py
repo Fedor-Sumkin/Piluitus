@@ -168,7 +168,7 @@ def audit_paper_session(
         "healthy": healthy,
         "complete": complete,
         "paper_trade_records": len(records),
-        "open_positions_audited": len(open_audits) - len(stale_review_ids),
+        "open_positions_audited": len(open_rows),
         "open_positions_verified": open_verified,
         "open_positions_requiring_review": open_review_required,
         "stale_review_positions": len(stale_review_ids),
