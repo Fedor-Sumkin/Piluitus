@@ -159,6 +159,33 @@ class TradeJournalIntegrityTests(unittest.IsolatedAsyncioTestCase):
             {item["code"] for item in audit["issues"]},
         )
 
+    async def test_snapshot_audit_detects_embedded_id_storage_key_mismatch(self) -> None:
+        client = FakeListRedis()
+        payload = {
+            "id": "PAPER_PAYLOAD_ID",
+            "status": "CLOSED",
+            "mode": "PAPER",
+            "ticker": "SBER",
+            "side": "BUY",
+            "volume": 5,
+            "entry_price": 250.0,
+            "exit_price": 251.0,
+            "pnl": 5.0,
+        }
+        client.values["piluitus:trade:PAPER_STORAGE_KEY_ID"] = json.dumps(payload)
+        client.lists["piluitus:paper:closed_trades"] = [json.dumps(payload)]
+        client.lists["piluitus:trade_history"] = [json.dumps(payload)]
+
+        with patch.object(RedisClient, "get_client", new=AsyncMock(return_value=client)):
+            snapshot = await DBManager().get_paper_session_snapshot()
+
+        audit = snapshot["paper_close_journal_audit"]
+        self.assertFalse(audit["healthy"])
+        self.assertIn(
+            "TRADE_ID_STORAGE_KEY_MISMATCH",
+            {item["code"] for item in audit["issues"]},
+        )
+
     async def test_valid_trade_record_is_returned(self) -> None:
         client = FakeRedis(b'{"status":"OPEN","mode":"PAPER","ticker":"SBER"}')
         with patch.object(RedisClient, "get_client", new=AsyncMock(return_value=client)):

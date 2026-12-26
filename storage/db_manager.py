@@ -721,6 +721,9 @@ class DBManager:
                 if isinstance(trade, dict):
                     row = dict(trade)
                     row.setdefault("id", fallback_id)
+                    # Preserve the storage-key identity separately: the embedded
+                    # payload ID must never silently override its journal key.
+                    row["_journal_key_id"] = fallback_id
                     paper_trades.append(row)
             elif isinstance(trade, dict) and str(trade.get("mode", "")).upper() == "LIVE":
                 live_trade_count += 1

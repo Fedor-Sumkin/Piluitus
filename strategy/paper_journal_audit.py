@@ -109,6 +109,9 @@ def audit_paper_close_journals(
     for trade_id in sorted(set(duplicate_records)):
         issue("DUPLICATE_AUTHORITATIVE_CLOSED_RECORD", trade_id)
 
+    for trade_id in sorted(key_identity_conflicts):
+        issue("TRADE_ID_STORAGE_KEY_MISMATCH", trade_id)
+
     for label, journal in (("CLOSED_JOURNAL", closed), ("HISTORY", history)):
         for trade_id, rows in journal.items():
             if len(rows) > 1:

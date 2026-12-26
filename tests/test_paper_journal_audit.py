@@ -66,6 +66,15 @@ class PaperJournalAuditTests(unittest.TestCase):
         self.assertFalse(result["healthy"])
         self.assertEqual(result["malformed_closed_journal_rows"], 1)
 
+    def test_embedded_trade_id_must_match_storage_key_identity(self):
+        row = trade("PAPER-PAYLOAD-ID", _journal_key_id="PAPER-KEY-ID")
+        result = audit_paper_close_journals([row], [trade("PAPER-PAYLOAD-ID")], [trade("PAPER-PAYLOAD-ID")])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(
+            sum(item["code"] == "TRADE_ID_STORAGE_KEY_MISMATCH" for item in result["issues"]),
+            2,
+        )
+
     def test_duplicate_authoritative_ids_are_not_silently_accepted(self):
         row = trade()
         result = audit_paper_close_journals([row, dict(row)], [row], [row])
