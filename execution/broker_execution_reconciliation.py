@@ -369,6 +369,31 @@ def reconcile_broker_executions(
         if expected_total_fee is None:
             reasons.append("COMMISSION_REFERENCE_MISSING")
 
+        broker_realized_gross_pnl = None
+        expected_realized_gross_pnl = None
+        if (
+            expected_exit_qty is not None and expected_exit_qty > 0.0
+            and entry_avg is not None and exit_avg is not None
+        ):
+            direction = 1.0 if trade_side == "BUY" else -1.0
+            if trade_side in {"BUY", "SELL"}:
+                broker_realized_gross_pnl = (
+                    exit_avg - entry_avg
+                ) * exit_qty * direction
+        gross_reference_keys = (
+            ("realized_gross_pnl_rub", "gross_pnl")
+            if state == "CLOSED"
+            else ("realized_gross_pnl_rub",)
+        )
+        expected_realized_gross_pnl = _number(trade, *gross_reference_keys)
+        if (
+            broker_realized_gross_pnl is not None
+            and expected_realized_gross_pnl is not None
+        ):
+            realized_gross_delta = broker_realized_gross_pnl - expected_realized_gross_pnl
+        else:
+            realized_gross_delta = None
+
         comparisons: dict[str, Any] = {
             "entry_quantity_delta_shares": entry_qty - expected_entry_qty if expected_entry_qty is not None else None,
             "exit_quantity_delta_shares": exit_qty - expected_exit_qty if expected_exit_qty is not None else None,
@@ -377,6 +402,7 @@ def reconcile_broker_executions(
             "entry_commission_delta_rub": entry_fee - expected_entry_fee if expected_entry_fee is not None else None,
             "exit_commission_delta_rub": exit_fee - expected_exit_fee if expected_exit_fee is not None else None,
             "commission_delta_rub": entry_fee + exit_fee - expected_total_fee if expected_total_fee is not None else None,
+            "realized_gross_pnl_delta_rub": realized_gross_delta,
         }
         if not entry_rows:
             reasons.append("ENTRY_BROKER_EXECUTIONS_MISSING")
@@ -401,6 +427,11 @@ def reconcile_broker_executions(
         total_fee_delta = comparisons["commission_delta_rub"]
         if total_fee_delta is not None and (entry_rows or exit_rows) and abs(total_fee_delta) > commission_tolerance_rub:
             reasons.append("BROKER_COMMISSION_MISMATCH")
+        if (
+            realized_gross_delta is not None
+            and abs(realized_gross_delta) > price_tolerance_rub * max(1.0, exit_qty)
+        ):
+            reasons.append("BROKER_REALIZED_GROSS_PNL_MISMATCH")
 
         output.append({
             "trade_id": _text(trade, "id"), "ticker": ticker, "journal_state": state,
@@ -413,6 +444,11 @@ def reconcile_broker_executions(
             "broker_entry_commission_rub": round(entry_fee, 6),
             "broker_exit_commission_rub": round(exit_fee, 6),
             "broker_commission_rub": round(entry_fee + exit_fee, 6),
+            "broker_realized_gross_pnl_rub": (
+                round(broker_realized_gross_pnl, 6)
+                if broker_realized_gross_pnl is not None else None
+            ),
+            "journal_realized_gross_pnl_rub": expected_realized_gross_pnl,
             "comparisons": comparisons, "reasons": reasons,
         })
 
