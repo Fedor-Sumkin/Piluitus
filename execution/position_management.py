@@ -1290,31 +1290,41 @@ class ExecutionPositionManagementMixin:
                 order_id, ", ".join(economics_audit["reasons"]),
             )
 
-        await db.set_json(f"piluitus:trade:{order_id}", closed_trade)
-        trade.update(closed_trade)
-
-        # Keep a dedicated bounded realized-PAPER journal; the dashboard's
-        # 100-row trade_history is intentionally not the analytics source.
-        try:
-            await db.push_to_list(
-                PAPER_CLOSED_TRADES_STORAGE_KEY,
+        atomic_close_writer = getattr(db, "persist_paper_closed_trade", None)
+        if callable(atomic_close_writer):
+            # One durable transaction publishes the authoritative CLOSED record,
+            # the full realized-PAPER journal row, and the dashboard history row.
+            await atomic_close_writer(
+                order_id,
                 closed_trade,
-                max_len=PAPER_CLOSED_TRADES_STORAGE_LIMIT,
+                closed_list_key=PAPER_CLOSED_TRADES_STORAGE_KEY,
+                closed_max_len=PAPER_CLOSED_TRADES_STORAGE_LIMIT,
+                history_list_key="piluitus:trade_history",
+                history_max_len=100,
             )
-        except Exception as journal_exc:
-            logger.critical(
-                "PAPER trade %s закрыта, но durable performance journal не записан: %s",
-                order_id, journal_exc, exc_info=True,
-            )
+        else:
+            # Compatibility for lightweight test doubles and legacy DB adapters.
+            await db.set_json(f"piluitus:trade:{order_id}", closed_trade)
+            try:
+                await db.push_to_list(
+                    PAPER_CLOSED_TRADES_STORAGE_KEY,
+                    closed_trade,
+                    max_len=PAPER_CLOSED_TRADES_STORAGE_LIMIT,
+                )
+            except Exception as journal_exc:
+                logger.critical(
+                    "PAPER trade %s закрыта, но durable performance journal не записан: %s",
+                    order_id, journal_exc, exc_info=True,
+                )
+            try:
+                await db.push_to_list("piluitus:trade_history", closed_trade, max_len=100)
+            except Exception as history_exc:
+                logger.error(
+                    "Позиция %s закрыта в основном журнале, но запись истории не удалась: %s",
+                    order_id, history_exc,
+                )
+        trade.update(closed_trade)
         paper_performance_tracker.record(closed_trade)
-
-        try:
-            await db.push_to_list("piluitus:trade_history", closed_trade, max_len=100)
-        except Exception as history_exc:
-            logger.error(
-                "Позиция %s закрыта в основном журнале, но запись истории не удалась: %s",
-                order_id, history_exc,
-            )
 
         if self.paper_positions.get(ticker) is trade:
             self.paper_positions.pop(ticker, None)

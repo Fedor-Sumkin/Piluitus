@@ -154,6 +154,29 @@ class _InMemory:
                         self._store.setdefault(list_key, [])
                         self._store[list_key].insert(0, list_val)
                         self._store[list_key] = self._store[list_key][:limit]
+                    elif cmd == "paper_close_write":
+                        list_key = event.get("list_key")
+                        history_key = event.get("history_key")
+                        list_val = event.get("list_val")
+                        closed_limit = _positive_integer(event.get("max_len"))
+                        history_limit = _positive_integer(event.get("history_max_len"))
+                        if (
+                            not isinstance(list_key, str) or not list_key
+                            or not isinstance(history_key, str) or not history_key
+                            or not isinstance(list_val, str) or not isinstance(val, str)
+                            or len({key, list_key, history_key}) != 3
+                            or closed_limit is None or history_limit is None
+                        ):
+                            raise ValueError("AOF paper_close_write event is invalid")
+                        self._validate_list_target(list_key)
+                        self._validate_list_target(history_key)
+                        self._store[key] = val
+                        self._store.setdefault(list_key, [])
+                        self._store[list_key].insert(0, list_val)
+                        self._store[list_key] = self._store[list_key][:closed_limit]
+                        self._store.setdefault(history_key, [])
+                        self._store[history_key].insert(0, list_val)
+                        self._store[history_key] = self._store[history_key][:history_limit]
                     elif cmd == "clear_trades":
                         keys_to_del = [k for k in list(self._store.keys()) if k.startswith("piluitus:trade:")]
                         for k in keys_to_del:
@@ -375,6 +398,37 @@ class _InMemory:
             rows: List[str] = cast(List[str], self._store[list_key])
             rows.insert(0, list_value)
             del rows[limit:]
+
+    async def set_and_two_lpush_trim(
+        self, key: str, value: str, list_key: str, history_key: str,
+        list_value: str, max_len: int, history_max_len: int,
+    ) -> None:
+        self._validate_key(key)
+        self._validate_string_value(value)
+        self._validate_key(list_key)
+        self._validate_key(history_key)
+        self._validate_string_value(list_value, "list_value")
+        if len({key, list_key, history_key}) != 3:
+            raise ValueError("trade and closed-trade list keys must be distinct")
+        closed_limit = _positive_integer(max_len)
+        history_limit = _positive_integer(history_max_len)
+        if closed_limit is None or history_limit is None:
+            raise ValueError("paper close list limits must be positive integers")
+        async with self._lock:
+            self._validate_list_target(list_key)
+            self._validate_list_target(history_key)
+            await self._append_aof_locked({
+                "cmd": "paper_close_write", "key": key, "val": value,
+                "list_key": list_key, "history_key": history_key,
+                "list_val": list_value, "max_len": closed_limit,
+                "history_max_len": history_limit,
+            })
+            self._store[key] = value
+            for target, limit in ((list_key, closed_limit), (history_key, history_limit)):
+                self._store.setdefault(target, [])
+                rows: List[str] = cast(List[str], self._store[target])
+                rows.insert(0, list_value)
+                del rows[limit:]
 
     @staticmethod
     def _redis_slice_bounds(length: int, start: int, end: int) -> tuple[int, int]:
@@ -1148,6 +1202,55 @@ class DBManager:
         client = await self._get_client()
         await RedisClient.write_trade(order_id, trade_dict, client=client)
         log.debug("📝 atomically logged trade %s", order_id)
+
+    async def persist_paper_closed_trade(
+        self,
+        order_id: str,
+        trade_dict: dict,
+        *,
+        closed_list_key: str = "piluitus:paper:closed_trades",
+        closed_max_len: int = 500,
+        history_list_key: str = "piluitus:trade_history",
+        history_max_len: int = 100,
+    ) -> None:
+        """Atomically persist the authoritative PAPER close and both realized journals."""
+        normalized_id = str(order_id or "").strip()
+        if not normalized_id or not isinstance(trade_dict, dict):
+            raise ValueError("A non-empty PAPER trade ID and trade record are required")
+        if str(trade_dict.get("id") or "").strip() != normalized_id:
+            raise ValueError("PAPER close trade ID does not match its journal key")
+        if str(trade_dict.get("mode") or "").strip().upper() != "PAPER":
+            raise ValueError("Only PAPER trades may enter the realized PAPER journal")
+        if str(trade_dict.get("status") or "").strip().upper() != "CLOSED":
+            raise ValueError("Only CLOSED trades may enter the realized PAPER journal")
+        if not isinstance(closed_list_key, str) or not closed_list_key:
+            raise ValueError("closed_list_key must be a non-empty string")
+        if not isinstance(history_list_key, str) or not history_list_key:
+            raise ValueError("history_list_key must be a non-empty string")
+        closed_limit = _positive_integer(closed_max_len)
+        history_limit = _positive_integer(history_max_len)
+        if closed_limit is None or history_limit is None:
+            raise ValueError("PAPER close journal limits must be positive integers")
+
+        trade_key = f"piluitus:trade:{normalized_id}"
+        trade_payload = json.dumps(trade_dict, ensure_ascii=False, allow_nan=False)
+        client = await self._get_client()
+        if isinstance(client, _InMemory):
+            await client.set_and_two_lpush_trim(
+                trade_key, trade_payload, closed_list_key, history_list_key,
+                trade_payload, closed_limit, history_limit,
+            )
+        else:
+            if len({trade_key, closed_list_key, history_list_key}) != 3:
+                raise ValueError("PAPER trade and journal keys must be distinct")
+            pipeline = client.pipeline(transaction=True)
+            pipeline.set(trade_key, trade_payload)
+            pipeline.lpush(closed_list_key, trade_payload)
+            pipeline.ltrim(closed_list_key, 0, closed_limit - 1)
+            pipeline.lpush(history_list_key, trade_payload)
+            pipeline.ltrim(history_list_key, 0, history_limit - 1)
+            await pipeline.execute()
+        log.info("Atomically persisted PAPER close %s to trade and realized journals", normalized_id)
 
     async def get_active_positions(self) -> dict:
         """Возвращает словарь {order_id: trade_dict, ...} только для OPEN позиций."""
