@@ -433,6 +433,41 @@ def reconcile_broker_executions(
         ):
             reasons.append("BROKER_REALIZED_GROSS_PNL_MISMATCH")
 
+        # Net PnL is checked only when the journal explicitly records the
+        # entry-fee portion allocated to the realized exits. For OPEN trades,
+        # entry_commission_rub can include fees belonging to the still-open
+        # quantity, so using it here would overstate realized costs.
+        if state == "OPEN":
+            allocated_entry_fee = _number(trade, "realized_entry_commission_rub")
+            journal_realized_net = _number(trade, "realized_net_pnl_rub")
+        else:
+            allocated_entry_fee = _number(
+                trade, "realized_entry_commission_rub", "entry_commission_rub"
+            )
+            journal_realized_net = _number(
+                trade, "realized_net_pnl_rub", "pnl"
+            )
+        broker_realized_net_pnl = None
+        realized_net_delta = None
+        if (
+            broker_realized_gross_pnl is not None
+            and allocated_entry_fee is not None and allocated_entry_fee >= 0.0
+            and journal_realized_net is not None
+            and expected_exit_qty is not None and expected_exit_qty > 0.0
+        ):
+            broker_realized_net_pnl = (
+                broker_realized_gross_pnl - allocated_entry_fee - exit_fee
+            )
+            realized_net_delta = broker_realized_net_pnl - journal_realized_net
+            net_tolerance = (
+                price_tolerance_rub * max(1.0, exit_qty)
+                + commission_tolerance_rub
+            )
+            if abs(realized_net_delta) > net_tolerance:
+                reasons.append("BROKER_REALIZED_NET_PNL_MISMATCH")
+
+        comparisons["realized_net_pnl_delta_rub"] = realized_net_delta
+
         output.append({
             "trade_id": _text(trade, "id"), "ticker": ticker, "journal_state": state,
             "status": "VERIFIED" if not reasons else "REVIEW_REQUIRED",
@@ -449,6 +484,11 @@ def reconcile_broker_executions(
                 if broker_realized_gross_pnl is not None else None
             ),
             "journal_realized_gross_pnl_rub": expected_realized_gross_pnl,
+            "broker_realized_net_pnl_rub": (
+                round(broker_realized_net_pnl, 6)
+                if broker_realized_net_pnl is not None else None
+            ),
+            "journal_realized_net_pnl_rub": journal_realized_net,
             "comparisons": comparisons, "reasons": reasons,
         })
 

@@ -360,5 +360,68 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         )
 
 
+
+    def test_partial_realized_net_pnl_uses_allocated_entry_fee_and_broker_exit_fee(self):
+        trade = {
+            "id": "LIVE_PARTIAL_NET", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 6, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 0.6, "realized_entry_commission_rub": 0.4,
+            "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
+            "realized_exit_commission_rub": 0.404, "realized_gross_pnl_rub": 4.0,
+            "realized_net_pnl_rub": 3.196,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 4, 101.0, 0.404),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        row = result["trades"][0]
+        self.assertEqual(row["status"], "VERIFIED")
+        self.assertAlmostEqual(row["broker_realized_net_pnl_rub"], 3.196)
+        self.assertAlmostEqual(row["comparisons"]["realized_net_pnl_delta_rub"], 0.0)
+
+    def test_partial_realized_net_pnl_mismatch_requires_review(self):
+        trade = {
+            "id": "LIVE_PARTIAL_NET_BAD", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 6, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 0.6, "realized_entry_commission_rub": 0.4,
+            "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
+            "realized_exit_commission_rub": 0.404, "realized_gross_pnl_rub": 4.0,
+            "realized_net_pnl_rub": 3.5,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 4, 101.0, 0.404),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        row = result["trades"][0]
+        self.assertEqual(row["status"], "REVIEW_REQUIRED")
+        self.assertIn("BROKER_REALIZED_NET_PNL_MISMATCH", row["reasons"])
+        self.assertAlmostEqual(row["comparisons"]["realized_net_pnl_delta_rub"], -0.304)
+
+    def test_open_net_pnl_audit_does_not_subtract_unrealized_entry_fee_allocation(self):
+        trade = {
+            "id": "LIVE_PARTIAL_NET_ALLOCATION", "ticker": "SBER", "side": "BUY",
+            "status": "OPEN", "volume": 6, "original_volume": 10,
+            "entry_price": 100.0, "entry_commission_rub": 1.0,
+            "realized_entry_commission_rub": 0.4,
+            "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
+            "realized_exit_commission_rub": 0.404, "realized_gross_pnl_rub": 4.0,
+            "realized_net_pnl_rub": 3.196,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 4, 101.0, 0.404),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertAlmostEqual(result["trades"][0]["broker_realized_net_pnl_rub"], 3.196)
+
 if __name__ == "__main__":
     unittest.main()
