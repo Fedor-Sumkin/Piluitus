@@ -56,6 +56,7 @@ def audit_paper_session(
     open_verified = 0
     open_review_required = 0
 
+    paper_rows: list[tuple[dict[str, Any], str, str, str]] = []
     for raw in records:
         if not isinstance(raw, Mapping):
             malformed_trade_rows += 1
@@ -66,7 +67,26 @@ def audit_paper_session(
         status = str(trade.get("status") or "").strip().upper()
         trade_id = str(trade.get("id") or trade.get("position_id") or "").strip()
         journal_key = str(trade.get("_journal_key_id") or trade_id).strip()
+        ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
+        paper_rows.append((trade, status, trade_id, journal_key))
 
+    # The runtime cannot safely restore two simultaneously open positions for
+    # one ticker. Detect collisions across the complete snapshot before
+    # evaluating individual rows, so the verdict is independent of row order.
+    open_rows = [row for row in paper_rows if row[1] == "OPEN"]
+    id_counts: dict[str, int] = {}
+    key_counts: dict[str, int] = {}
+    ticker_counts: dict[str, int] = {}
+    for trade, _, trade_id, journal_key in open_rows:
+        ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
+        if trade_id:
+            id_counts[trade_id] = id_counts.get(trade_id, 0) + 1
+        if journal_key:
+            key_counts[journal_key] = key_counts.get(journal_key, 0) + 1
+        if ticker:
+            ticker_counts[ticker] = ticker_counts.get(ticker, 0) + 1
+
+    for trade, status, trade_id, journal_key in paper_rows:
         if status == "STALE_REVIEW":
             stale_review_ids.append(trade_id or journal_key or "<missing-id>")
             open_audits.append({
@@ -78,6 +98,14 @@ def audit_paper_session(
             open_review_required += 1
             continue
         if status != "OPEN":
+            if status not in {"CLOSED"}:
+                open_audits.append({
+                    "trade_id": trade_id or None,
+                    "journal_key_id": journal_key or None,
+                    "status": "REVIEW_REQUIRED",
+                    "reasons": ["UNSUPPORTED_PAPER_TRADE_STATUS"],
+                })
+                open_review_required += 1
             continue
 
         identity = audit_paper_restart_identity(journal_key, trade)
@@ -85,7 +113,15 @@ def audit_paper_session(
             trade,
             fallback_lot_size=trade.get("lot_size", 1),
         )
-        reasons = list(dict.fromkeys(identity["reasons"] + position["reasons"]))
+        reasons = list(identity["reasons"] + position["reasons"])
+        if trade_id and id_counts.get(trade_id, 0) > 1:
+            reasons.append("DUPLICATE_OPEN_TRADE_ID")
+        if journal_key and key_counts.get(journal_key, 0) > 1:
+            reasons.append("DUPLICATE_OPEN_JOURNAL_KEY")
+        ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
+        if ticker and ticker_counts.get(ticker, 0) > 1:
+            reasons.append("DUPLICATE_OPEN_TICKER")
+        reasons = list(dict.fromkeys(reasons))
         valid = not reasons
         if valid:
             open_verified += 1
@@ -137,6 +173,19 @@ def audit_paper_session(
         "open_positions_requiring_review": open_review_required,
         "stale_review_positions": len(stale_review_ids),
         "stale_review_trade_ids": stale_review_ids[:200],
+        "unsupported_trade_statuses": sum(
+            1 for row in open_audits
+            if "UNSUPPORTED_PAPER_TRADE_STATUS" in row.get("reasons", [])
+        ),
+        "duplicate_open_trade_ids": sum(
+            1 for value in id_counts.values() if value > 1
+        ),
+        "duplicate_open_journal_keys": sum(
+            1 for value in key_counts.values() if value > 1
+        ),
+        "duplicate_open_tickers": sum(
+            1 for value in ticker_counts.values() if value > 1
+        ),
         "malformed_paper_trade_rows": malformed_trade_rows,
         "issue_count": issue_count,
         "open_position_audits": open_audits[:200],

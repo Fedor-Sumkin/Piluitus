@@ -114,6 +114,45 @@ class PaperSessionAuditTests(unittest.TestCase):
         self.assertTrue(result["healthy"])
         self.assertEqual(result["open_positions_audited"], 0)
 
+    def test_duplicate_open_ticker_quarantines_all_colliding_positions(self):
+        first = open_trade("PAPER-ONE")
+        second = open_trade("PAPER-TWO", ticker="SBER@TQBR")
+        result = audit_paper_session([first, second], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["duplicate_open_tickers"], 1)
+        self.assertEqual(result["open_positions_verified"], 0)
+        self.assertEqual(result["open_positions_requiring_review"], 2)
+        for row in result["open_position_audits"]:
+            self.assertIn("DUPLICATE_OPEN_TICKER", row["reasons"])
+
+    def test_duplicate_open_trade_id_and_storage_key_are_reported(self):
+        first = open_trade("PAPER-DUP")
+        second = open_trade("PAPER-DUP")
+        result = audit_paper_session([first, second], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["duplicate_open_trade_ids"], 1)
+        self.assertEqual(result["duplicate_open_journal_keys"], 1)
+        for row in result["open_position_audits"]:
+            self.assertIn("DUPLICATE_OPEN_TRADE_ID", row["reasons"])
+            self.assertIn("DUPLICATE_OPEN_JOURNAL_KEY", row["reasons"])
+
+    def test_unsupported_paper_trade_status_is_not_silently_ignored(self):
+        row = open_trade(status="PENDING_UNKNOWN")
+        result = audit_paper_session([row], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["unsupported_trade_statuses"], 1)
+        self.assertIn(
+            "UNSUPPORTED_PAPER_TRADE_STATUS",
+            result["open_position_audits"][0]["reasons"],
+        )
+
+    def test_duplicate_ticker_check_is_independent_of_exchange_suffix(self):
+        first = open_trade("PAPER-ONE", ticker="SBER@TQBR")
+        second = open_trade("PAPER-TWO", ticker="SBER@TQBR")
+        result = audit_paper_session([second, first], [], [])
+        self.assertEqual(result["duplicate_open_tickers"], 1)
+        self.assertEqual(result["open_positions_requiring_review"], 2)
+
     def test_malformed_trade_rows_are_reported_without_crashing(self):
         result = audit_paper_session([None], [], [])
         self.assertFalse(result["healthy"])
