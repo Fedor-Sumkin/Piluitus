@@ -52,8 +52,7 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["rejected"][0]["reason"], "EXECUTION_ID_CONFLICT")
 
     def test_exact_order_ids_reconcile_partial_exit_fills_and_commissions(self):
-        report = self.report()
-        result = reconcile_broker_executions([closed_trade()], report)
+        result = reconcile_broker_executions([closed_trade()], self.report())
         self.assertEqual(result["status"], "VERIFIED")
         self.assertEqual(result["matched_trades"], 1)
         row = result["trades"][0]
@@ -70,8 +69,9 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["matched_trades"], 0)
 
     def test_commission_mismatch_is_reported(self):
-        trade = closed_trade(total_commission_rub=1.0)
-        result = reconcile_broker_executions([trade], self.report())
+        result = reconcile_broker_executions(
+            [closed_trade(total_commission_rub=1.0)], self.report()
+        )
         self.assertIn("BROKER_COMMISSION_MISMATCH", result["trades"][0]["reasons"])
 
     def test_report_with_rejected_rows_cannot_be_fully_verified(self):
@@ -100,7 +100,6 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["unmatched_report_orders"], 1)
         self.assertEqual(result["unmatched_order_ids"], ["UNLINKED-ORDER"])
 
-
     def test_broker_order_id_reused_by_multiple_trades_requires_review(self):
         first = closed_trade()
         second = closed_trade(
@@ -108,14 +107,83 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
             entry_broker_order_id="BR-ENTRY-1",
             exit_broker_order_ids=["BR-EXIT-OTHER"],
         )
-        result = reconcile_broker_executions(
-            [first, second],
-            self.report(),
-        )
+        result = reconcile_broker_executions([first, second], self.report())
         self.assertEqual(result["status"], "REVIEW_REQUIRED")
         self.assertEqual(result["reused_broker_order_ids"], ["BR-ENTRY-1"])
         for row in result["trades"]:
             self.assertIn("BROKER_ORDER_ID_REUSED", row["reasons"])
+
+    def test_open_trade_reconciles_entry_without_inventing_exit_requirement(self):
+        trade = {
+            "id": "LIVE_OPEN", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 10, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 1.0, "entry_broker_order_id": "BR-ENTRY-1",
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertEqual(result["trades"][0]["expected_realized_exit_quantity_shares"], 0.0)
+        self.assertEqual(result["trades"][0]["broker_exit_quantity_shares"], 0.0)
+
+    def test_partially_exited_open_trade_checks_cumulative_exit_quantity_and_fees(self):
+        trade = {
+            "id": "LIVE_PARTIAL", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 6, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 0.6, "realized_entry_commission_rub": 0.4,
+            "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
+            "realized_exit_commission_rub": 0.404,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 4, 101.0, 0.404),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "VERIFIED")
+        row = result["trades"][0]
+        self.assertEqual(row["journal_state"], "OPEN")
+        self.assertEqual(row["expected_entry_quantity_shares"], 10.0)
+        self.assertEqual(row["expected_realized_exit_quantity_shares"], 4.0)
+
+    def test_partial_exit_quantity_mismatch_is_not_hidden_by_remaining_volume(self):
+        trade = {
+            "id": "LIVE_PARTIAL", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 6, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 0.6, "realized_entry_commission_rub": 0.4,
+            "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
+            "realized_exit_commission_rub": 0.404,
+            "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-1"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+            broker_row("X1", "BR-EXIT-1", "EXIT", "SELL", 3, 101.0, 0.303),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertIn(
+            "EXIT_QUANTITY_DELTA_SHARES_MISMATCH",
+            result["trades"][0]["reasons"],
+        )
+
+    def test_open_trade_with_exit_order_but_no_fill_requires_review(self):
+        trade = {
+            "id": "LIVE_PENDING", "ticker": "SBER", "side": "BUY", "status": "OPEN",
+            "volume": 10, "original_volume": 10, "entry_price": 100.0,
+            "entry_commission_rub": 1.0, "entry_broker_order_id": "BR-ENTRY-1",
+            "exit_broker_order_ids": ["BR-EXIT-PENDING"],
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn(
+            "UNFILLED_OR_PENDING_EXIT_ORDER_REQUIRES_REVIEW",
+            result["trades"][0]["reasons"],
+        )
 
 
 if __name__ == "__main__":

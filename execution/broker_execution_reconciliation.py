@@ -1,7 +1,6 @@
-"""Read-only reconciliation of imported broker execution reports with PAPER trades.
-
-The adapter intentionally accepts normalized rows from an explicitly supplied report.
-It does not call undocumented broker endpoints or infer identity from ticker/time.
+"""Read-only reconciliation of imported broker execution reports with trade journals.
+The adapter accepts normalized rows from an explicitly supplied report. It never
+calls undocumented broker endpoints or infers identity from ticker/time.
 """
 from __future__ import annotations
 
@@ -34,16 +33,13 @@ def _number(row: Mapping[str, Any], *keys: str) -> float | None:
     return None
 
 
-def normalize_broker_execution_report(
-    rows: Iterable[Mapping[str, Any]],
-) -> dict[str, Any]:
+def normalize_broker_execution_report(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Normalize report rows, reject malformed/conflicting IDs and deduplicate repeats."""
     executions: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     duplicates = 0
     by_execution_id: dict[str, dict[str, Any]] = {}
     conflicts: set[str] = set()
-
     for index, raw in enumerate(rows):
         if not isinstance(raw, Mapping):
             rejected.append({"row": index, "reason": "ROW_NOT_AN_OBJECT"})
@@ -73,13 +69,8 @@ def normalize_broker_execution_report(
             rejected.append({"row": index, "execution_id": execution_id or None, "reason": reason})
             continue
         normalized = {
-            "execution_id": execution_id,
-            "order_id": order_id,
-            "ticker": ticker.upper(),
-            "side": side,
-            "leg": leg,
-            "quantity_shares": quantity,
-            "price": price,
+            "execution_id": execution_id, "order_id": order_id, "ticker": ticker.upper(),
+            "side": side, "leg": leg, "quantity_shares": quantity, "price": price,
             "commission_rub": commission,
             "timestamp": _text(raw, "timestamp", "executed_at") or None,
         }
@@ -91,7 +82,6 @@ def normalize_broker_execution_report(
                 conflicts.add(execution_id)
             continue
         by_execution_id[execution_id] = normalized
-
     for execution_id, row in by_execution_id.items():
         if execution_id not in conflicts:
             executions.append(row)
@@ -100,11 +90,8 @@ def normalize_broker_execution_report(
     executions.sort(key=lambda item: (item["order_id"], item["execution_id"]))
     return {
         "status": "REVIEW_REQUIRED" if rejected else "NORMALIZED",
-        "executions": executions,
-        "accepted_count": len(executions),
-        "duplicate_count": duplicates,
-        "rejected_count": len(rejected),
-        "rejected": rejected,
+        "executions": executions, "accepted_count": len(executions),
+        "duplicate_count": duplicates, "rejected_count": len(rejected), "rejected": rejected,
     }
 
 
@@ -113,10 +100,25 @@ def _order_ids(trade: Mapping[str, Any], leg: str) -> set[str]:
     values = plural if isinstance(plural, (list, tuple, set)) else []
     singular = trade.get(f"{leg.lower()}_broker_order_id")
     return {
-        str(value).strip()
-        for value in [*values, singular]
+        str(value).strip() for value in [*values, singular]
         if value is not None and str(value).strip()
     }
+
+
+def _trade_quantities(trade: Mapping[str, Any]) -> tuple[float | None, float | None, str]:
+    """Return original entry shares, realized exit shares and normalized journal state."""
+    state = _text(trade, "status").upper()
+    original = _number(trade, "original_volume", "volume", "quantity_shares")
+    remaining = _number(trade, "volume", "quantity_shares")
+    realized = _number(trade, "realized_exit_quantity_shares")
+    if realized is None:
+        if state == "OPEN":
+            realized = 0.0
+        elif state == "CLOSED":
+            realized = original
+    if original is None and remaining is not None and realized is not None:
+        original = remaining + realized
+    return original, realized, state
 
 
 def reconcile_broker_executions(
@@ -127,13 +129,18 @@ def reconcile_broker_executions(
     price_tolerance_rub: float = 0.01,
     commission_tolerance_rub: float = 0.03,
 ) -> dict[str, Any]:
-    """Join report fills to trades only by explicitly persisted broker order IDs."""
+    """Reconcile open, partially exited and closed trades by exact broker order IDs.
+
+    OPEN trades expect entry executions for original_volume and exit executions
+    only for realized_exit_quantity_shares. CLOSED trades expect both legs to
+    cover the original position. Fee checks include commissions allocated to
+    prior partial exits as well as remaining/final fee fields.
+    """
     executions = report.get("executions")
     if not isinstance(executions, list):
         return {
-            "status": "REVIEW_REQUIRED", "matched_trades": 0,
-            "unmatched_trades": 0, "unmatched_report_orders": 0,
-            "trades": [], "reasons": ["BROKER_REPORT_NOT_NORMALIZED"],
+            "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
+            "unmatched_report_orders": 0, "trades": [], "reasons": ["BROKER_REPORT_NOT_NORMALIZED"],
         }
     by_order: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in executions:
@@ -143,18 +150,15 @@ def reconcile_broker_executions(
     trade_rows = list(trades)
     order_owners: dict[str, set[tuple[int, str]]] = defaultdict(set)
     for trade_index, trade in enumerate(trade_rows):
-        if not isinstance(trade, Mapping):
-            continue
-        for leg in ("entry", "exit"):
-            for broker_order_id in _order_ids(trade, leg):
-                order_owners[broker_order_id].add((trade_index, leg))
-    reused_order_ids = {
-        order_id for order_id, owners in order_owners.items() if len(owners) > 1
-    }
+        if isinstance(trade, Mapping):
+            for leg in ("entry", "exit"):
+                for broker_order_id in _order_ids(trade, leg):
+                    order_owners[broker_order_id].add((trade_index, leg))
+    reused_order_ids = {order_id for order_id, owners in order_owners.items() if len(owners) > 1}
 
     output: list[dict[str, Any]] = []
     used_orders: set[str] = set()
-    for trade_index, trade in enumerate(trade_rows):
+    for trade in trade_rows:
         if not isinstance(trade, Mapping):
             continue
         entry_ids = _order_ids(trade, "entry")
@@ -162,10 +166,23 @@ def reconcile_broker_executions(
         reasons: list[str] = []
         if (entry_ids | exit_ids) & reused_order_ids:
             reasons.append("BROKER_ORDER_ID_REUSED")
+
+        expected_entry_qty, expected_exit_qty, state = _trade_quantities(trade)
+        if state not in {"OPEN", "CLOSED"}:
+            reasons.append("TRADE_STATUS_UNSUPPORTED")
+        if expected_entry_qty is None or expected_entry_qty <= 0.0:
+            reasons.append("TRADE_ENTRY_QUANTITY_MISSING")
+        if expected_exit_qty is None:
+            reasons.append("TRADE_EXIT_QUANTITY_MISSING")
+        elif expected_exit_qty < 0.0:
+            reasons.append("TRADE_EXIT_QUANTITY_INVALID")
         if not entry_ids:
             reasons.append("ENTRY_BROKER_ORDER_ID_MISSING")
-        if not exit_ids:
+        if expected_exit_qty is not None and expected_exit_qty > 0.0 and not exit_ids:
             reasons.append("EXIT_BROKER_ORDER_ID_MISSING")
+        if expected_exit_qty == 0.0 and exit_ids:
+            reasons.append("UNFILLED_OR_PENDING_EXIT_ORDER_REQUIRES_REVIEW")
+
         entry_rows = [row for order_id in entry_ids for row in by_order.get(order_id, [])]
         exit_rows = [row for order_id in exit_ids for row in by_order.get(order_id, [])]
         used_orders.update(entry_ids | exit_ids)
@@ -193,21 +210,48 @@ def reconcile_broker_executions(
 
         entry_qty, entry_avg, entry_fee = totals(entry_rows)
         exit_qty, exit_avg, exit_fee = totals(exit_rows)
-        expected_qty = _number(trade, "volume", "quantity_shares")
         expected_entry_price = _number(trade, "entry_price")
         expected_exit_price = _number(trade, "exit_price")
-        expected_fee = _number(trade, "total_commission_rub")
+        if expected_exit_price is None:
+            realized_notional = _number(trade, "realized_exit_notional_rub")
+            if realized_notional is not None and expected_exit_qty and expected_exit_qty > 0.0:
+                expected_exit_price = realized_notional / expected_exit_qty
+
+        has_entry_fee_detail = any(
+            key in trade for key in ("entry_commission_rub", "realized_entry_commission_rub")
+        )
+        has_exit_fee_detail = any(
+            key in trade for key in ("exit_commission_rub", "realized_exit_commission_rub")
+        )
+        expected_entry_fee = (
+            (_number(trade, "realized_entry_commission_rub") or 0.0)
+            + (_number(trade, "entry_commission_rub") or 0.0)
+            if has_entry_fee_detail else None
+        )
+        expected_exit_fee = (
+            (_number(trade, "realized_exit_commission_rub") or 0.0)
+            + (_number(trade, "exit_commission_rub") or 0.0)
+            if has_exit_fee_detail else None
+        )
+        expected_total_fee = _number(trade, "total_commission_rub")
+        if expected_total_fee is None and (has_entry_fee_detail or has_exit_fee_detail):
+            expected_total_fee = (expected_entry_fee or 0.0) + (expected_exit_fee or 0.0)
+
         comparisons: dict[str, Any] = {
-            "entry_quantity_delta_shares": entry_qty - expected_qty if expected_qty is not None else None,
-            "exit_quantity_delta_shares": exit_qty - expected_qty if expected_qty is not None else None,
+            "entry_quantity_delta_shares": entry_qty - expected_entry_qty if expected_entry_qty is not None else None,
+            "exit_quantity_delta_shares": exit_qty - expected_exit_qty if expected_exit_qty is not None else None,
             "entry_average_price_delta_rub": entry_avg - expected_entry_price if entry_avg is not None and expected_entry_price is not None else None,
             "exit_average_price_delta_rub": exit_avg - expected_exit_price if exit_avg is not None and expected_exit_price is not None else None,
-            "commission_delta_rub": entry_fee + exit_fee - expected_fee if expected_fee is not None else None,
+            "entry_commission_delta_rub": entry_fee - expected_entry_fee if expected_entry_fee is not None else None,
+            "exit_commission_delta_rub": exit_fee - expected_exit_fee if expected_exit_fee is not None else None,
+            "commission_delta_rub": entry_fee + exit_fee - expected_total_fee if expected_total_fee is not None else None,
         }
         if not entry_rows:
             reasons.append("ENTRY_BROKER_EXECUTIONS_MISSING")
-        if not exit_rows:
+        if expected_exit_qty is not None and expected_exit_qty > 0.0 and not exit_rows:
             reasons.append("EXIT_BROKER_EXECUTIONS_MISSING")
+        if expected_exit_qty == 0.0 and exit_rows:
+            reasons.append("UNEXPECTED_EXIT_EXECUTIONS")
         for key in ("entry_quantity_delta_shares", "exit_quantity_delta_shares"):
             delta = comparisons[key]
             if delta is not None and abs(delta) > quantity_tolerance_shares:
@@ -216,22 +260,28 @@ def reconcile_broker_executions(
             delta = comparisons[key]
             if delta is not None and abs(delta) > price_tolerance_rub:
                 reasons.append(key.upper() + "_MISMATCH")
-        delta = comparisons["commission_delta_rub"]
-        if delta is not None and abs(delta) > commission_tolerance_rub:
+        entry_fee_delta = comparisons["entry_commission_delta_rub"]
+        if entry_rows and entry_fee_delta is not None and abs(entry_fee_delta) > commission_tolerance_rub:
+            reasons.append("ENTRY_BROKER_COMMISSION_MISMATCH")
+        exit_fee_delta = comparisons["exit_commission_delta_rub"]
+        if exit_rows and exit_fee_delta is not None and abs(exit_fee_delta) > commission_tolerance_rub:
+            reasons.append("EXIT_BROKER_COMMISSION_MISMATCH")
+        total_fee_delta = comparisons["commission_delta_rub"]
+        if total_fee_delta is not None and (entry_rows or exit_rows) and abs(total_fee_delta) > commission_tolerance_rub:
             reasons.append("BROKER_COMMISSION_MISMATCH")
+
         output.append({
-            "trade_id": _text(trade, "id"),
-            "ticker": ticker,
+            "trade_id": _text(trade, "id"), "ticker": ticker, "journal_state": state,
             "status": "VERIFIED" if not reasons else "REVIEW_REQUIRED",
-            "entry_execution_count": len(entry_rows),
-            "exit_execution_count": len(exit_rows),
-            "broker_entry_quantity_shares": entry_qty,
-            "broker_exit_quantity_shares": exit_qty,
-            "broker_entry_average_price": entry_avg,
-            "broker_exit_average_price": exit_avg,
+            "entry_execution_count": len(entry_rows), "exit_execution_count": len(exit_rows),
+            "broker_entry_quantity_shares": entry_qty, "broker_exit_quantity_shares": exit_qty,
+            "expected_entry_quantity_shares": expected_entry_qty,
+            "expected_realized_exit_quantity_shares": expected_exit_qty,
+            "broker_entry_average_price": entry_avg, "broker_exit_average_price": exit_avg,
+            "broker_entry_commission_rub": round(entry_fee, 6),
+            "broker_exit_commission_rub": round(exit_fee, 6),
             "broker_commission_rub": round(entry_fee + exit_fee, 6),
-            "comparisons": comparisons,
-            "reasons": reasons,
+            "comparisons": comparisons, "reasons": reasons,
         })
 
     report_orders = set(by_order)
