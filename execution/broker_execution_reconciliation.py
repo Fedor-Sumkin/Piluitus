@@ -274,9 +274,19 @@ def reconcile_broker_executions(
         ):
             reasons.append("TOTAL_COMMISSION_REFERENCE_INVALID")
             expected_total_fee = None
-        elif not total_fee_present and has_entry_fee_detail and has_exit_fee_detail:
-            if expected_entry_fee is not None and expected_exit_fee is not None:
-                expected_total_fee = expected_entry_fee + expected_exit_fee
+        elif not total_fee_present:
+            # An open position with no realized exits has incurred entry fees
+            # only. Once any quantity has exited, both fee legs are required
+            # before the journal total can serve as a complete reference.
+            if expected_exit_qty == 0.0 and has_entry_fee_detail:
+                if expected_entry_fee is not None:
+                    expected_total_fee = expected_entry_fee
+            elif (
+                expected_exit_qty is not None and expected_exit_qty > 0.0
+                and has_entry_fee_detail and has_exit_fee_detail
+            ):
+                if expected_entry_fee is not None and expected_exit_fee is not None:
+                    expected_total_fee = expected_entry_fee + expected_exit_fee
 
         # A broker report cannot be VERIFIED against journal fields that are
         # absent. Quantity-only agreement is not a complete execution audit.
