@@ -108,18 +108,21 @@ def _order_ids(trade: Mapping[str, Any], leg: str) -> set[str]:
 def _trade_quantities(trade: Mapping[str, Any]) -> tuple[float | None, float | None, str]:
     """Return original entry shares, realized exit shares and normalized journal state."""
     state = _text(trade, "status").upper()
-    original = _number(trade, "original_volume", "volume", "quantity_shares")
     remaining = _number(trade, "volume", "quantity_shares")
     realized = _number(trade, "realized_exit_quantity_shares")
-    if realized is None:
-        if state == "OPEN" and original is not None and remaining is not None:
-            # Infer cumulative exits only from the journal's explicit original
-            # and remaining quantities; do not assume an untouched position.
+    # OPEN.volume is the remaining position, not the original entry size.
+    # Never silently reinterpret it as original_volume: doing so can make a
+    # legacy partially-exited position look like a zero-exit position.
+    original = _number(trade, "original_volume", "quantity_shares")
+    if state == "CLOSED" and original is None:
+        original = _number(trade, "volume", "quantity_shares")
+    if state == "OPEN":
+        if realized is None and original is not None and remaining is not None:
             realized = max(0.0, original - remaining)
-        elif state == "CLOSED":
-            realized = original
-    if original is None and remaining is not None and realized is not None:
-        original = remaining + realized
+        if original is None and realized is not None and remaining is not None:
+            original = remaining + realized
+    elif state == "CLOSED" and realized is None:
+        realized = original
     return original, realized, state
 
 
@@ -178,6 +181,15 @@ def reconcile_broker_executions(
             reasons.append("TRADE_EXIT_QUANTITY_MISSING")
         elif expected_exit_qty < 0.0:
             reasons.append("TRADE_EXIT_QUANTITY_INVALID")
+        if state == "OPEN":
+            remaining_qty = _number(trade, "volume", "quantity_shares")
+            if expected_entry_qty is not None and remaining_qty is not None:
+                if remaining_qty < 0.0 or remaining_qty > expected_entry_qty + quantity_tolerance_shares:
+                    reasons.append("OPEN_TRADE_REMAINING_QUANTITY_INVALID")
+                elif expected_exit_qty is not None and abs(
+                    (expected_entry_qty - remaining_qty) - expected_exit_qty
+                ) > quantity_tolerance_shares:
+                    reasons.append("OPEN_TRADE_EXIT_QUANTITY_GEOMETRY_MISMATCH")
         if not entry_ids:
             reasons.append("ENTRY_BROKER_ORDER_ID_MISSING")
         if expected_exit_qty is not None and expected_exit_qty > 0.0 and not exit_ids:

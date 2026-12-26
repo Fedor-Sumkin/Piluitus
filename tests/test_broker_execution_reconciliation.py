@@ -186,6 +186,37 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["status"], "VERIFIED")
         self.assertEqual(result["trades"][0]["expected_realized_exit_quantity_shares"], 4.0)
 
+    def test_legacy_open_trade_without_original_volume_or_exit_quantity_requires_review(self):
+        trade = {
+            "id": "LIVE_LEGACY_UNKNOWN_SIZE", "ticker": "SBER", "side": "BUY",
+            "status": "OPEN", "volume": 6, "entry_price": 100.0,
+            "entry_broker_order_id": "BR-ENTRY-1",
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("TRADE_ENTRY_QUANTITY_MISSING", result["trades"][0]["reasons"])
+        self.assertIn("TRADE_EXIT_QUANTITY_MISSING", result["trades"][0]["reasons"])
+
+    def test_open_trade_rejects_inconsistent_remaining_and_realized_exit_quantities(self):
+        trade = {
+            "id": "LIVE_BAD_GEOMETRY", "ticker": "SBER", "side": "BUY",
+            "status": "OPEN", "volume": 6, "original_volume": 10,
+            "realized_exit_quantity_shares": 3, "entry_price": 100.0,
+            "entry_broker_order_id": "BR-ENTRY-1",
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn(
+            "OPEN_TRADE_EXIT_QUANTITY_GEOMETRY_MISMATCH",
+            result["trades"][0]["reasons"],
+        )
+
     def test_open_trade_with_exit_order_but_no_fill_requires_review(self):
         trade = {
             "id": "LIVE_PENDING", "ticker": "SBER", "side": "BUY", "status": "OPEN",
