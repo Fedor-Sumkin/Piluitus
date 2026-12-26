@@ -157,6 +157,82 @@ class PaperRestartQuarantineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.set_json.await_count, 2)
 
 
+    async def test_duplicate_embedded_trade_id_across_tickers_quarantines_all_rows(self) -> None:
+        self.engine.paper_positions = {}
+        base = {
+            "id": "PAPER_SHARED_ID", "mode": "PAPER", "status": "OPEN",
+            "restored_after_restart": True, "side": "BUY", "entry_price": 100.0,
+            "initial_stop_loss": 99.0, "stop_loss": 99.0,
+            "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={
+                "PAPER_KEY_A": {**base, "ticker": "SBER"},
+                "PAPER_KEY_B": {**base, "ticker": "GAZP"},
+            }),
+            "set_json": AsyncMock(),
+        })()
+        await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertEqual(
+            set(self.engine._unreconciled_paper_positions),
+            {"PAPER_KEY_A", "PAPER_KEY_B"},
+        )
+        for row in self.engine._unreconciled_paper_positions.values():
+            self.assertIn(
+                "DUPLICATE_PAPER_TRADE_ID",
+                row["restart_batch_audit"]["reasons"],
+            )
+        self.assertEqual(db.set_json.await_count, 2)
+
+    async def test_open_trade_id_reused_by_closed_record_is_not_restored(self) -> None:
+        self.engine.paper_positions = {}
+        opened = {
+            "id": "PAPER_REUSED_ID", "mode": "PAPER", "status": "OPEN",
+            "restored_after_restart": True, "ticker": "SBER", "side": "BUY",
+            "entry_price": 100.0, "initial_stop_loss": 99.0,
+            "stop_loss": 99.0, "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        closed = {
+            "id": "PAPER_REUSED_ID", "mode": "PAPER", "status": "CLOSED",
+            "ticker": "GAZP", "side": "BUY",
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={
+                "PAPER_OPEN_KEY": opened,
+                "PAPER_CLOSED_KEY": closed,
+            }),
+            "set_json": AsyncMock(),
+        })()
+        await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertIn("PAPER_OPEN_KEY", self.engine._unreconciled_paper_positions)
+        self.assertIn(
+            "DUPLICATE_PAPER_TRADE_ID",
+            self.engine._unreconciled_paper_positions["PAPER_OPEN_KEY"]["restart_batch_audit"]["reasons"],
+        )
+        db.set_json.assert_awaited_once()
+
+    async def test_missing_embedded_trade_id_is_not_synthesized_from_storage_key(self) -> None:
+        self.engine.paper_positions = {}
+        restored = {
+            "mode": "PAPER", "status": "OPEN", "restored_after_restart": True,
+            "ticker": "SBER", "side": "BUY", "entry_price": 100.0,
+            "initial_stop_loss": 99.0, "stop_loss": 99.0,
+            "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={"PAPER_KEY_NO_ID": restored}),
+            "set_json": AsyncMock(),
+        })()
+        await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertFalse(self.engine.paper_positions)
+        self.assertIn("PAPER_KEY_NO_ID", self.engine._unreconciled_paper_positions)
+        self.assertIn(
+            "MISSING_ORDER_ID",
+            self.engine._unreconciled_paper_positions["PAPER_KEY_NO_ID"]["journal_position_audit"]["reasons"],
+        )
+
     async def test_trade_id_mismatch_is_quarantined_instead_of_restored(self) -> None:
         self.engine.paper_positions = {}
         restored = {

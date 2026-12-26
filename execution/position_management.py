@@ -382,6 +382,33 @@ class ExecutionPositionManagementMixin:
         if not isinstance(getattr(self, "paper_positions", None), dict):
             self.paper_positions = {}
         restored_tickers: dict[str, str] = {}
+
+        # Preflight the complete journal before restoring anything. A duplicate
+        # embedded trade ID can occur under different storage keys/tickers, and
+        # an OPEN ticker collision must be independent of mapping iteration order.
+        paper_id_keys: dict[str, list[str]] = {}
+        open_ticker_keys: dict[str, list[str]] = {}
+        for raw_order_id, raw_record in all_positions.items():
+            if not isinstance(raw_record, dict):
+                continue
+            legacy_paper_key = str(raw_order_id).startswith(("PAPER_", "TRADE_"))
+            explicit_paper_mode = str(raw_record.get("mode", "")).upper() == "PAPER"
+            if not (legacy_paper_key or explicit_paper_mode):
+                continue
+            embedded_id = str(raw_record.get("id") or "").strip()
+            if embedded_id:
+                paper_id_keys.setdefault(embedded_id, []).append(str(raw_order_id))
+            if str(raw_record.get("status", "")).strip().upper() == "OPEN":
+                normalized_ticker = str(raw_record.get("ticker") or "").strip().upper().split("@")[0]
+                if normalized_ticker:
+                    open_ticker_keys.setdefault(normalized_ticker, []).append(str(raw_order_id))
+
+        duplicate_paper_ids = {
+            trade_id: keys for trade_id, keys in paper_id_keys.items() if len(keys) > 1
+        }
+        duplicate_open_tickers = {
+            ticker: keys for ticker, keys in open_ticker_keys.items() if len(keys) > 1
+        }
         now = datetime.now().isoformat(timespec="seconds")
         for order_id, raw_trade in all_positions.items():
             if not isinstance(raw_trade, dict):
@@ -406,13 +433,30 @@ class ExecutionPositionManagementMixin:
 
             identity_audit = audit_paper_restart_identity(order_id, trade)
             if not identity_audit["valid"]:
+                original_status = str(trade.get("status", "")).upper()
                 trade["status"] = "STALE_REVIEW"
                 trade["reconciliation_status"] = "REVIEW_REQUIRED"
                 trade["restart_identity_audit"] = identity_audit
+                status = original_status
+                embedded_id = str(trade.get("id") or "").strip()
+                normalized_ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
+                batch_reasons: list[str] = []
+                if status == "OPEN" and embedded_id in duplicate_paper_ids:
+                    batch_reasons.append("DUPLICATE_PAPER_TRADE_ID")
+                if status == "OPEN" and normalized_ticker in duplicate_open_tickers:
+                    batch_reasons.append("DUPLICATE_OPEN_TICKER")
+                if batch_reasons:
+                    trade["restart_batch_audit"] = {
+                        "valid": False,
+                        "reasons": batch_reasons,
+                        "duplicate_trade_id_storage_keys": duplicate_paper_ids.get(embedded_id, []),
+                        "duplicate_ticker_storage_keys": duplicate_open_tickers.get(normalized_ticker, []),
+                    }
                 trade["stale_detected_at"] = now
                 trade["stale_reason"] = (
-                    "Persisted PAPER journal identity/restore marker is invalid: "
-                    f"{identity_audit['reasons']}. No automatic restore was attempted."
+                    "Persisted PAPER identity/restore validation failed: "
+                    f"{identity_audit['reasons']}; batch conflicts: {batch_reasons}. "
+                    "No automatic restore was attempted."
                 )
                 unresolved[str(order_id)] = trade
                 self._unreconciled_paper_positions = unresolved
@@ -421,6 +465,34 @@ class ExecutionPositionManagementMixin:
                 continue
 
             status = str(trade.get("status", "")).upper()
+            if status == "OPEN":
+                embedded_id = str(trade.get("id") or "").strip()
+                normalized_ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
+                batch_reasons: list[str] = []
+                if embedded_id in duplicate_paper_ids:
+                    batch_reasons.append("DUPLICATE_PAPER_TRADE_ID")
+                if normalized_ticker in duplicate_open_tickers:
+                    batch_reasons.append("DUPLICATE_OPEN_TICKER")
+                if batch_reasons:
+                    trade["status"] = "STALE_REVIEW"
+                    trade["reconciliation_status"] = "REVIEW_REQUIRED"
+                    trade["restart_batch_audit"] = {
+                        "valid": False,
+                        "reasons": batch_reasons,
+                        "duplicate_trade_id_storage_keys": duplicate_paper_ids.get(embedded_id, []),
+                        "duplicate_ticker_storage_keys": duplicate_open_tickers.get(normalized_ticker, []),
+                    }
+                    trade["stale_detected_at"] = now
+                    trade["stale_reason"] = (
+                        "PAPER journal batch contains conflicting position identities: "
+                        f"{batch_reasons}. No automatic restore was attempted."
+                    )
+                    unresolved[str(order_id)] = trade
+                    self._unreconciled_paper_positions = unresolved
+                    await db.set_json(f"piluitus:trade:{order_id}", trade)
+                    quarantined += 1
+                    continue
+
             if status == "OPEN" and trade.get("restored_after_restart") is True:
                 ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
                 side = str(trade.get("side") or "").strip().upper()
@@ -442,8 +514,9 @@ class ExecutionPositionManagementMixin:
                         or (side == "SELL" and target < entry < initial_stop and target < current_stop)
                     )
                 )
+                # Do not synthesize a missing embedded ID from the storage key:
+                # the persisted payload and Redis key are separate identity claims.
                 audit_trade = dict(trade)
-                audit_trade.setdefault("id", str(order_id))
                 journal_audit = audit_open_paper_position(
                     audit_trade,
                     expected_order_id=str(order_id),
