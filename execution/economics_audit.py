@@ -59,6 +59,63 @@ def audit_closed_trade_economics(
         )
         if partial_fill_reconciliation["status"] != "VERIFIED":
             reasons.extend(partial_fill_reconciliation["reasons"])
+        summary = trade.get("exit_partial_fill_summary")
+        summary_count = _finite(summary.get("fill_count")) if isinstance(summary, Mapping) else None
+        summary_quantity = _finite(summary.get("quantity_shares")) if isinstance(summary, Mapping) else None
+        recorded_count = _finite(trade.get("exit_partial_fill_count"))
+        original_quantity = _finite(trade.get("original_volume"))
+        details = trade.get("exit_partial_fills")
+        if (
+            summary_count is None or recorded_count is None
+            or int(summary_count) != summary_count
+            or int(recorded_count) != recorded_count
+            or int(summary_count) != int(recorded_count)
+        ):
+            reasons.append("CLOSED_PARTIAL_FILL_COUNT_MISMATCH")
+        if (
+            summary_quantity is None or original_quantity is None
+            or int(summary_quantity) != summary_quantity
+            or int(original_quantity) != original_quantity
+            or summary_quantity <= 0.0
+            or original_quantity <= summary_quantity
+        ):
+            reasons.append("CLOSED_PARTIAL_FILL_QUANTITY_GEOMETRY_INVALID")
+        if not isinstance(details, list):
+            reasons.append("CLOSED_PARTIAL_FILL_DETAILS_MISSING_OR_INVALID")
+        elif summary_count is not None and int(summary_count) == summary_count:
+            expected_detail_count = min(int(summary_count), 100)
+            if len(details) != expected_detail_count:
+                reasons.append("CLOSED_PARTIAL_FILL_DETAIL_COUNT_MISMATCH")
+            detail_quantity = 0
+            detail_rows_valid = True
+            for index, row in enumerate(details):
+                if not isinstance(row, Mapping):
+                    detail_rows_valid = False
+                    reasons.append(f"CLOSED_PARTIAL_FILL_DETAIL_{index}_INVALID")
+                    continue
+                qty = _finite(row.get("quantity_shares"))
+                gross_row = _finite(row.get("gross_pnl_rub"))
+                entry_fee_row = _finite(row.get("allocated_entry_commission_rub"))
+                exit_fee_row = _finite(row.get("exit_commission_rub"))
+                net_row = _finite(row.get("net_pnl_rub"))
+                if (
+                    qty is None or qty <= 0.0 or int(qty) != qty
+                    or any(value is None for value in (gross_row, entry_fee_row, exit_fee_row, net_row))
+                    or (entry_fee_row is not None and entry_fee_row < 0.0)
+                    or (exit_fee_row is not None and exit_fee_row < 0.0)
+                ):
+                    detail_rows_valid = False
+                    reasons.append(f"CLOSED_PARTIAL_FILL_DETAIL_{index}_ECONOMICS_INVALID")
+                    continue
+                if abs(gross_row - entry_fee_row - exit_fee_row - net_row) > tolerance:
+                    detail_rows_valid = False
+                    reasons.append(f"CLOSED_PARTIAL_FILL_DETAIL_{index}_NET_PNL_MISMATCH")
+                detail_quantity += int(qty)
+            if detail_rows_valid and summary_quantity is not None:
+                if int(summary_count) <= 100 and detail_quantity != int(summary_quantity):
+                    reasons.append("CLOSED_PARTIAL_FILL_DETAIL_QUANTITY_MISMATCH")
+                elif int(summary_count) > 100 and detail_quantity > int(summary_quantity):
+                    reasons.append("CLOSED_PARTIAL_FILL_DETAIL_QUANTITY_EXCEEDS_SUMMARY")
 
     return {
         "status": "VERIFIED" if not reasons else "REVIEW_REQUIRED",

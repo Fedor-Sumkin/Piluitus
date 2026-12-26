@@ -76,6 +76,12 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
             "status": "CLOSED", "gross_pnl": 15.0,
             "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
             "total_commission_rub": 3.0, "pnl": 12.0,
+            "original_volume": 10, "exit_partial_fill_count": 1,
+            "exit_partial_fills": [{
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            }],
             "exit_partial_fill_summary": {
                 "version": 1, "complete": True, "fill_count": 1,
                 "quantity_shares": 4, "gross_pnl_rub": 4.0,
@@ -92,11 +98,102 @@ class SharedExecutionEconomicsTests(unittest.TestCase):
             result["partial_fill_reconciliation"]["status"], "VERIFIED"
         )
 
+    def test_closed_trade_checks_partial_fill_detail_count_and_quantity(self) -> None:
+        trade = {
+            "status": "CLOSED", "gross_pnl": 15.0,
+            "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
+            "total_commission_rub": 3.0, "pnl": 12.0,
+            "original_volume": 10, "exit_partial_fill_count": 1,
+            "exit_partial_fills": [{
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            }],
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1,
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            },
+            "realized_gross_pnl_rub": 4.0,
+            "realized_entry_commission_rub": 0.4,
+            "realized_exit_commission_rub": 0.4,
+            "realized_net_pnl_rub": 3.2,
+        }
+        result = audit_closed_trade_economics(trade)
+        self.assertTrue(result["valid"])
+
+        trade["exit_partial_fill_count"] = 2
+        result = audit_closed_trade_economics(trade)
+        self.assertFalse(result["valid"])
+        self.assertIn("CLOSED_PARTIAL_FILL_COUNT_MISMATCH", result["reasons"])
+
+    def test_closed_trade_rejects_partial_fill_detail_economics_mismatch(self) -> None:
+        trade = {
+            "status": "CLOSED", "gross_pnl": 15.0,
+            "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
+            "total_commission_rub": 3.0, "pnl": 12.0,
+            "original_volume": 10, "exit_partial_fill_count": 1,
+            "exit_partial_fills": [{
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.1,
+            }],
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 1,
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            },
+            "realized_gross_pnl_rub": 4.0,
+            "realized_entry_commission_rub": 0.4,
+            "realized_exit_commission_rub": 0.4,
+            "realized_net_pnl_rub": 3.2,
+        }
+        result = audit_closed_trade_economics(trade)
+        self.assertFalse(result["valid"])
+        self.assertIn(
+            "CLOSED_PARTIAL_FILL_DETAIL_0_NET_PNL_MISMATCH",
+            result["reasons"],
+        )
+
+    def test_closed_trade_accepts_bounded_detail_window_for_long_partial_history(self) -> None:
+        details = [{
+            "quantity_shares": 1, "gross_pnl_rub": 1.0,
+            "allocated_entry_commission_rub": 0.1,
+            "exit_commission_rub": 0.1, "net_pnl_rub": 0.8,
+        } for _ in range(100)]
+        trade = {
+            "status": "CLOSED", "gross_pnl": 150.0,
+            "entry_commission_rub": 15.0, "exit_commission_rub": 15.0,
+            "total_commission_rub": 30.0, "pnl": 120.0,
+            "original_volume": 150, "exit_partial_fill_count": 120,
+            "exit_partial_fills": details,
+            "exit_partial_fill_summary": {
+                "version": 1, "complete": True, "fill_count": 120,
+                "quantity_shares": 120, "gross_pnl_rub": 120.0,
+                "allocated_entry_commission_rub": 12.0,
+                "exit_commission_rub": 12.0, "net_pnl_rub": 96.0,
+            },
+            "realized_gross_pnl_rub": 120.0,
+            "realized_entry_commission_rub": 12.0,
+            "realized_exit_commission_rub": 12.0,
+            "realized_net_pnl_rub": 96.0,
+        }
+        result = audit_closed_trade_economics(trade)
+        self.assertTrue(result["valid"])
+
     def test_closed_trade_requires_review_for_corrupt_partial_fill_ledger(self) -> None:
         result = audit_closed_trade_economics({
             "status": "CLOSED", "gross_pnl": 15.0,
             "entry_commission_rub": 1.5, "exit_commission_rub": 1.5,
             "total_commission_rub": 3.0, "pnl": 12.0,
+            "original_volume": 10, "exit_partial_fill_count": 1,
+            "exit_partial_fills": [{
+                "quantity_shares": 4, "gross_pnl_rub": 4.0,
+                "allocated_entry_commission_rub": 0.4,
+                "exit_commission_rub": 0.4, "net_pnl_rub": 3.2,
+            }],
             "exit_partial_fill_summary": {
                 "version": 1, "complete": True, "fill_count": 1,
                 "quantity_shares": 4, "gross_pnl_rub": 4.0,
