@@ -409,5 +409,75 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "fail-closed"):
                 await store.ping()
 
+    async def test_atomic_paper_close_persists_trade_and_both_journals_across_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "paper-close.aof")
+            store = _InMemory(path)
+            db = DBManager()
+            db._redis = store
+            closed = {
+                "id": "PAPER-CLOSE-1",
+                "mode": "PAPER",
+                "status": "CLOSED",
+                "ticker": "SBER",
+                "side": "BUY",
+                "pnl": 12.5,
+            }
+
+            await db.persist_paper_closed_trade("PAPER-CLOSE-1", closed)
+
+            trade_key = "piluitus:trade:PAPER-CLOSE-1"
+            closed_key = "piluitus:paper:closed_trades"
+            history_key = "piluitus:trade_history"
+            encoded = json.dumps(closed, ensure_ascii=False, allow_nan=False)
+            self.assertEqual(await store.get(trade_key), encoded)
+            self.assertEqual(await store.lrange(closed_key, 0, -1), [encoded])
+            self.assertEqual(await store.lrange(history_key, 0, -1), [encoded])
+
+            restored = _InMemory(path)
+            self.assertEqual(await restored.get(trade_key), encoded)
+            self.assertEqual(await restored.lrange(closed_key, 0, -1), [encoded])
+            self.assertEqual(await restored.lrange(history_key, 0, -1), [encoded])
+
+    async def test_failed_atomic_paper_close_does_not_publish_partial_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = _InMemory(str(Path(directory) / "paper-close-failure.aof"))
+            db = DBManager()
+            db._redis = store
+            closed = {
+                "id": "PAPER-CLOSE-FAIL",
+                "mode": "PAPER",
+                "status": "CLOSED",
+            }
+
+            with patch.object(store, "_sync_write_aof", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    await db.persist_paper_closed_trade("PAPER-CLOSE-FAIL", closed)
+
+            self.assertIsNone(await store.get("piluitus:trade:PAPER-CLOSE-FAIL"))
+            self.assertEqual(await store.lrange("piluitus:paper:closed_trades", 0, -1), [])
+            self.assertEqual(await store.lrange("piluitus:trade_history", 0, -1), [])
+
+    async def test_atomic_paper_close_rejects_mismatched_or_non_closed_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            db = DBManager()
+            db._redis = _InMemory(str(Path(directory) / "paper-close-validation.aof"))
+            closed = {
+                "id": "PAPER-CLOSE-VALID",
+                "mode": "PAPER",
+                "status": "CLOSED",
+            }
+
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                await db.persist_paper_closed_trade("PAPER-CLOSE-OTHER", closed)
+            with self.assertRaisesRegex(ValueError, "Only PAPER"):
+                await db.persist_paper_closed_trade(
+                    "PAPER-CLOSE-VALID", {**closed, "mode": "LIVE"},
+                )
+            with self.assertRaisesRegex(ValueError, "Only CLOSED"):
+                await db.persist_paper_closed_trade(
+                    "PAPER-CLOSE-VALID", {**closed, "status": "OPEN"},
+                )
+
 if __name__ == "__main__":
     unittest.main()

@@ -1290,7 +1290,9 @@ class ExecutionPositionManagementMixin:
                 order_id, ", ".join(economics_audit["reasons"]),
             )
 
-        atomic_close_writer = getattr(db, "persist_paper_closed_trade", None)
+        # Resolve the capability on the adapter type, not on the instance:
+        # AsyncMock and similar doubles synthesize arbitrary attributes on access.
+        atomic_close_writer = getattr(type(db), "persist_paper_closed_trade", None)
         if callable(atomic_close_writer):
             # One durable transaction publishes the authoritative CLOSED record,
             # the full realized-PAPER journal row, and the dashboard history row.
