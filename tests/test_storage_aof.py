@@ -458,6 +458,75 @@ class InMemoryAOFTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await store.lrange("piluitus:paper:closed_trades", 0, -1), [])
             self.assertEqual(await store.lrange("piluitus:trade_history", 0, -1), [])
 
+    async def test_atomic_paper_close_retry_is_idempotent_across_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "fallback.aof")
+            store = _InMemory(path)
+            database = DBManager()
+            database._redis = store
+            trade = {
+                "id": "PAPER_CLOSE_RETRY_1",
+                "mode": "PAPER",
+                "status": "CLOSED",
+                "ticker": "SBER",
+                "side": "BUY",
+                "volume": 5,
+                "entry_price": 250.0,
+                "exit_price": 251.0,
+                "pnl": 5.0,
+                "total_commission_rub": 1.0,
+            }
+
+            await database.persist_paper_closed_trade(trade["id"], trade)
+            await database.persist_paper_closed_trade(trade["id"], dict(trade))
+            self.assertEqual(
+                await store.lrange("piluitus:paper:closed_trades", 0, -1),
+                [json.dumps(trade, ensure_ascii=False, allow_nan=False)],
+            )
+            self.assertEqual(
+                await store.lrange("piluitus:trade_history", 0, -1),
+                [json.dumps(trade, ensure_ascii=False, allow_nan=False)],
+            )
+
+            restored = _InMemory(path)
+            self.assertEqual(
+                await restored.lrange("piluitus:paper:closed_trades", 0, -1),
+                [json.dumps(trade, ensure_ascii=False, allow_nan=False)],
+            )
+            self.assertEqual(
+                await restored.lrange("piluitus:trade_history", 0, -1),
+                [json.dumps(trade, ensure_ascii=False, allow_nan=False)],
+            )
+
+    async def test_atomic_paper_close_retry_rejects_conflicting_payload_without_poisoning_aof(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "fallback.aof")
+            store = _InMemory(path)
+            database = DBManager()
+            database._redis = store
+            trade = {
+                "id": "PAPER_CLOSE_RETRY_2",
+                "mode": "PAPER",
+                "status": "CLOSED",
+                "ticker": "SBER",
+                "side": "BUY",
+                "volume": 5,
+                "entry_price": 250.0,
+                "exit_price": 251.0,
+                "pnl": 5.0,
+            }
+            await database.persist_paper_closed_trade(trade["id"], trade)
+            with self.assertRaisesRegex(ValueError, "Conflicting PAPER close"):
+                await database.persist_paper_closed_trade(
+                    trade["id"], {**trade, "pnl": 500.0},
+                )
+
+            restored = _InMemory(path)
+            persisted = await restored.get(f"piluitus:trade:{trade['id']}")
+            self.assertEqual(json.loads(persisted), trade)
+            self.assertEqual(len(await restored.lrange("piluitus:paper:closed_trades", 0, -1)), 1)
+            self.assertEqual(len(await restored.lrange("piluitus:trade_history", 0, -1)), 1)
+
     async def test_atomic_paper_close_rejects_mismatched_or_non_closed_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             db = DBManager()

@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Any, List, Optional, Union, cast
 
 import redis.asyncio as redis                     # pip install redis‑asyncio
+from redis.exceptions import WatchError
 from config import PROJECT_ROOT, Settings       # единый корень проекта и настройки
 from strategy.paper_journal_audit import audit_paper_close_journals
 
@@ -171,6 +172,18 @@ class _InMemory:
                             raise ValueError("AOF paper_close_write event is invalid")
                         self._validate_list_target(list_key)
                         self._validate_list_target(history_key)
+                        idempotent = event.get("idempotent", False)
+                        if not isinstance(idempotent, bool):
+                            raise ValueError("AOF paper_close_write idempotent flag is invalid")
+                        if idempotent and key in self._store:
+                            try:
+                                existing_row = json.loads(self._store[key])
+                                incoming_row = json.loads(val)
+                            except (TypeError, json.JSONDecodeError) as exc:
+                                raise ValueError("AOF idempotent PAPER close contains invalid JSON") from exc
+                            if not isinstance(existing_row, dict) or existing_row != incoming_row:
+                                raise ValueError("AOF contains conflicting repeated PAPER close")
+                            continue
                         self._store[key] = val
                         self._store.setdefault(list_key, [])
                         self._store[list_key].insert(0, list_val)
@@ -416,13 +429,24 @@ class _InMemory:
         if closed_limit is None or history_limit is None:
             raise ValueError("paper close list limits must be positive integers")
         async with self._lock:
+            self._ensure_healthy()
             self._validate_list_target(list_key)
             self._validate_list_target(history_key)
+            existing = self._store.get(key)
+            if existing is not None:
+                try:
+                    existing_row = json.loads(existing)
+                    incoming_row = json.loads(value)
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise ValueError("Existing PAPER close record is not valid JSON") from exc
+                if not isinstance(existing_row, dict) or existing_row != incoming_row:
+                    raise ValueError("Conflicting PAPER close already exists for this trade ID")
+                return
             await self._append_aof_locked({
                 "cmd": "paper_close_write", "key": key, "val": value,
                 "list_key": list_key, "history_key": history_key,
                 "list_val": list_value, "max_len": closed_limit,
-                "history_max_len": history_limit,
+                "history_max_len": history_limit, "idempotent": True,
             })
             self._store[key] = value
             for target, limit in ((list_key, closed_limit), (history_key, history_limit)):
@@ -1253,13 +1277,41 @@ class DBManager:
         else:
             if len({trade_key, closed_list_key, history_list_key}) != 3:
                 raise ValueError("PAPER trade and journal keys must be distinct")
-            pipeline = client.pipeline(transaction=True)
-            pipeline.set(trade_key, trade_payload)
-            pipeline.lpush(closed_list_key, trade_payload)
-            pipeline.ltrim(closed_list_key, 0, closed_limit - 1)
-            pipeline.lpush(history_list_key, trade_payload)
-            pipeline.ltrim(history_list_key, 0, history_limit - 1)
-            await pipeline.execute()
+            # WATCH makes the identity check and the three writes one
+            # optimistic transaction. Concurrent retries observe the first
+            # committed close and become no-ops instead of duplicate LPUSHes.
+            while True:
+                pipeline = client.pipeline(transaction=True)
+                try:
+                    await pipeline.watch(trade_key)
+                    existing_payload = await pipeline.get(trade_key)
+                    if existing_payload is not None:
+                        if isinstance(existing_payload, (bytes, bytearray)):
+                            existing_payload = existing_payload.decode("utf-8")
+                        try:
+                            existing_row = json.loads(existing_payload)
+                        except (TypeError, json.JSONDecodeError) as exc:
+                            raise ValueError("Existing PAPER close record is not valid JSON") from exc
+                        if not isinstance(existing_row, dict) or existing_row != trade_dict:
+                            raise ValueError(
+                                "Conflicting PAPER close already exists for this trade ID"
+                            )
+                        await pipeline.unwatch()
+                        break
+                    pipeline.multi()
+                    pipeline.set(trade_key, trade_payload)
+                    pipeline.lpush(closed_list_key, trade_payload)
+                    pipeline.ltrim(closed_list_key, 0, closed_limit - 1)
+                    pipeline.lpush(history_list_key, trade_payload)
+                    pipeline.ltrim(history_list_key, 0, history_limit - 1)
+                    await pipeline.execute()
+                    break
+                except WatchError:
+                    # Another writer changed the trade key between WATCH and
+                    # EXEC. Re-read and validate the winning close on retry.
+                    continue
+                finally:
+                    await pipeline.reset()
         log.info("Atomically persisted PAPER close %s to trade and realized journals", normalized_id)
 
     async def get_active_positions(self) -> dict:
