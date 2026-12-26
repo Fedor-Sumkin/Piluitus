@@ -881,6 +881,7 @@ class DBManager:
             unresolved_ids: list[str] = []
             candidates: list[tuple[str, dict, dict, str, str]] = []
             identity_counts: dict[str, int] = {}
+            identity_claim_counts: dict[str, int] = {}
 
             # First pass: validate every archive identity before writing any
             # journal row, so duplicate IDs cannot make the result order-dependent.
@@ -903,6 +904,8 @@ class DBManager:
                     if value is not None and str(value).strip()
                 ]
                 order_id = supplied_ids[0] if supplied_ids else ""
+                if order_id:
+                    identity_claim_counts[order_id] = identity_claim_counts.get(order_id, 0) + 1
                 if (
                     not order_id
                     or len(set(supplied_ids)) != 1
@@ -923,8 +926,11 @@ class DBManager:
                 ).strip().upper()
                 candidates.append((archive_key, archive, trade, order_id, original_status))
 
+            # Count declared trade IDs even when one archive's key suffix
+            # conflicts; otherwise a malformed duplicate could coexist with a
+            # seemingly valid archive and make restore order-dependent.
             duplicate_ids = {
-                order_id for order_id, count in identity_counts.items() if count > 1
+                order_id for order_id, count in identity_claim_counts.items() if count > 1
             }
             for archive_key, archive, trade, order_id, original_status in candidates:
                 if order_id in duplicate_ids:
