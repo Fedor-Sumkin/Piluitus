@@ -407,7 +407,7 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         trade = {
             "id": "LIVE_PARTIAL_NET_ALLOCATION", "ticker": "SBER", "side": "BUY",
             "status": "OPEN", "volume": 6, "original_volume": 10,
-            "entry_price": 100.0, "entry_commission_rub": 1.0,
+            "entry_price": 100.0, "entry_commission_rub": 0.6,
             "realized_entry_commission_rub": 0.4,
             "realized_exit_quantity_shares": 4, "realized_exit_notional_rub": 404.0,
             "realized_exit_commission_rub": 0.404, "realized_gross_pnl_rub": 4.0,
