@@ -3,6 +3,11 @@
 The audit compares authoritative CLOSED trade records with the dedicated
 closed-trade journal and the bounded dashboard history. It never mutates
 storage and never changes trading decisions.
+
+A missing row is only a confirmed integrity issue while the corresponding
+journal is known not to have reached its retention limit. Once a bounded
+journal is full, an absent older row is classified as retention-limited and
+the audit reports incomplete coverage rather than a false corruption alert.
 """
 from __future__ import annotations
 
@@ -11,6 +16,9 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+DEFAULT_CLOSED_JOURNAL_LIMIT = 500
+DEFAULT_HISTORY_JOURNAL_LIMIT = 100
 
 _COMPARE_FIELDS = (
     "mode", "status", "ticker", "side", "volume", "entry_price",
@@ -73,8 +81,28 @@ def audit_paper_close_journals(
     trade_records: Iterable[Any],
     closed_journal: Iterable[Any],
     history_journal: Iterable[Any],
+    *,
+    closed_journal_limit: int = DEFAULT_CLOSED_JOURNAL_LIMIT,
+    history_journal_limit: int = DEFAULT_HISTORY_JOURNAL_LIMIT,
 ) -> dict[str, Any]:
-    """Compare exact PAPER trade IDs and overlapping persisted fields."""
+    """Compare exact PAPER trade IDs, respecting each journal's retention cap."""
+    if (
+        isinstance(closed_journal_limit, bool)
+        or not isinstance(closed_journal_limit, int)
+        or closed_journal_limit < 1
+        or isinstance(history_journal_limit, bool)
+        or not isinstance(history_journal_limit, int)
+        or history_journal_limit < 1
+    ):
+        raise ValueError("PAPER journal retention limits must be positive integers")
+
+    # Materialize once: the raw lengths determine whether a bounded journal
+    # may have evicted older records, while _index filters PAPER rows only.
+    closed_raw = list(closed_journal)
+    history_raw = list(history_journal)
+    closed_saturated = len(closed_raw) >= closed_journal_limit
+    history_saturated = len(history_raw) >= history_journal_limit
+
     closed_records = []
     malformed_records = 0
     key_identity_conflicts: set[str] = set()
@@ -89,8 +117,6 @@ def audit_paper_close_journals(
         trade_id = str(row.get("id") or row.get("position_id") or "").strip()
         journal_key_id = str(row.get("_journal_key_id") or "").strip()
         if journal_key_id and trade_id and journal_key_id != trade_id:
-            # Report both identities: either one may be referenced by a journal
-            # row, and neither should be silently treated as authoritative.
             key_identity_conflicts.update((journal_key_id, trade_id))
 
         if str(row.get("status") or "").strip().upper() == "CLOSED":
@@ -109,9 +135,13 @@ def audit_paper_close_journals(
         else:
             authoritative[trade_id] = row
 
-    closed, malformed_closed = _index(closed_journal)
-    history, malformed_history = _index(history_journal)
+    closed, malformed_closed = _index(closed_raw)
+    history, malformed_history = _index(history_raw)
     issues: list[dict[str, str]] = []
+    retention_limited: dict[str, list[str]] = {
+        "CLOSED_JOURNAL": [],
+        "HISTORY": [],
+    }
 
     def issue(code: str, trade_id: str) -> None:
         issues.append({"code": code, "trade_id": trade_id})
@@ -129,11 +159,18 @@ def audit_paper_close_journals(
             if trade_id not in authoritative:
                 issue(f"ORPHAN_{label}_ENTRY", trade_id)
 
+    journal_specs = (
+        ("CLOSED_JOURNAL", closed, closed_saturated),
+        ("HISTORY", history, history_saturated),
+    )
     for trade_id, record in authoritative.items():
-        for label, journal in (("CLOSED_JOURNAL", closed), ("HISTORY", history)):
+        for label, journal, saturated in journal_specs:
             rows = journal.get(trade_id, [])
             if not rows:
-                issue(f"MISSING_{label}_ENTRY", trade_id)
+                if saturated:
+                    retention_limited[label].append(trade_id)
+                else:
+                    issue(f"MISSING_{label}_ENTRY", trade_id)
                 continue
             for journal_row in rows:
                 conflicts = [
@@ -145,13 +182,36 @@ def audit_paper_close_journals(
                     issue(f"CONFLICTING_{label}_PAYLOAD", trade_id)
                     break
 
+    retention_limited_count = sum(len(ids) for ids in retention_limited.values())
+    malformed_count = malformed_records + malformed_closed + malformed_history
     return {
-        "healthy": not issues and not any((
-            malformed_records, malformed_closed, malformed_history,
-        )),
+        # healthy means no known integrity defect; complete separately states
+        # whether retention limits prevent a full missing-row assessment.
+        "healthy": not issues and malformed_count == 0,
+        "complete": retention_limited_count == 0,
+        "status": (
+            "ISSUES_FOUND" if issues or malformed_count
+            else "INCOMPLETE_RETENTION" if retention_limited_count
+            else "HEALTHY"
+        ),
         "authoritative_closed_paper_trades": len(authoritative),
         "closed_journal_unique_trades": len(closed),
         "history_unique_paper_trades": len(history),
+        "closed_journal_row_count": len(closed_raw),
+        "history_journal_row_count": len(history_raw),
+        "closed_journal_limit": closed_journal_limit,
+        "history_journal_limit": history_journal_limit,
+        "closed_journal_saturated": closed_saturated,
+        "history_journal_saturated": history_saturated,
+        "retention_limited_missing_closed_journal_entries": len(
+            retention_limited["CLOSED_JOURNAL"],
+        ),
+        "retention_limited_missing_history_entries": len(
+            retention_limited["HISTORY"],
+        ),
+        "retention_limited_missing_entries": {
+            label: ids[:200] for label, ids in retention_limited.items()
+        },
         "duplicate_authoritative_records": len(duplicate_records),
         "malformed_authoritative_records": malformed_records,
         "malformed_closed_journal_rows": malformed_closed,
@@ -159,3 +219,4 @@ def audit_paper_close_journals(
         "issue_count": len(issues),
         "issues": issues[:200],
     }
+}
