@@ -18,11 +18,15 @@ from strategy.paper_position_reconciliation import (
 
 def _is_paper(row: Mapping[str, Any]) -> bool:
     mode = str(row.get("mode") or "").strip().upper()
+    trade_id = str(
+        row.get("_journal_key_id") or row.get("id") or row.get("position_id") or ""
+    ).strip()
     if mode == "LIVE":
-        return False
+        # A legacy PAPER storage key is an identity claim too. Do not silently
+        # exclude a row whose payload contradicts that claim.
+        return trade_id.startswith(("PAPER_", "TRADE_"))
     if mode == "PAPER":
         return True
-    trade_id = str(row.get("id") or row.get("position_id") or "").strip()
     return trade_id.startswith(("PAPER_", "TRADE_"))
 
 
@@ -56,7 +60,7 @@ def audit_paper_session(
     open_verified = 0
     open_review_required = 0
 
-    paper_rows: list[tuple[dict[str, Any], str, str, str]] = []
+    paper_rows: list[tuple[dict[str, Any], str, str, str, bool]] = []
     for raw in records:
         if not isinstance(raw, Mapping):
             malformed_trade_rows += 1
@@ -67,8 +71,12 @@ def audit_paper_session(
         status = str(trade.get("status") or "").strip().upper()
         trade_id = str(trade.get("id") or trade.get("position_id") or "").strip()
         journal_key = str(trade.get("_journal_key_id") or trade_id).strip()
+        mode_conflict = (
+            str(trade.get("mode") or "").strip().upper() == "LIVE"
+            and journal_key.startswith(("PAPER_", "TRADE_"))
+        )
         ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
-        paper_rows.append((trade, status, trade_id, journal_key))
+        paper_rows.append((trade, status, trade_id, journal_key, mode_conflict))
 
     # Count identities across the complete PAPER snapshot, not only OPEN rows.
     # An ID that appears as both OPEN and CLOSED is a contradictory lifecycle
@@ -76,7 +84,7 @@ def audit_paper_session(
     all_id_counts: dict[str, int] = {}
     all_key_counts: dict[str, int] = {}
     id_statuses: dict[str, set[str]] = {}
-    for _, status, trade_id, journal_key in paper_rows:
+    for _, status, trade_id, journal_key, _ in paper_rows:
         if trade_id:
             all_id_counts[trade_id] = all_id_counts.get(trade_id, 0) + 1
             id_statuses.setdefault(trade_id, set()).add(status)
@@ -90,7 +98,7 @@ def audit_paper_session(
     id_counts: dict[str, int] = {}
     key_counts: dict[str, int] = {}
     ticker_counts: dict[str, int] = {}
-    for trade, _, trade_id, journal_key in open_rows:
+    for trade, _, trade_id, journal_key, _ in open_rows:
         ticker = str(trade.get("ticker") or "").strip().upper().split("@")[0]
         if trade_id:
             id_counts[trade_id] = id_counts.get(trade_id, 0) + 1
@@ -99,14 +107,25 @@ def audit_paper_session(
         if ticker:
             ticker_counts[ticker] = ticker_counts.get(ticker, 0) + 1
 
-    for trade, status, trade_id, journal_key in paper_rows:
+    closed_mode_conflict_count = 0
+    mode_conflict_keys: list[str] = []
+    for trade, status, trade_id, journal_key, mode_conflict in paper_rows:
+        if mode_conflict:
+            mode_conflict_keys.append(journal_key or trade_id or "<missing-id>")
+        if status == "CLOSED":
+            if mode_conflict:
+                closed_mode_conflict_count += 1
+            continue
         if status == "STALE_REVIEW":
             stale_review_ids.append(trade_id or journal_key or "<missing-id>")
             open_audits.append({
                 "trade_id": trade_id or None,
                 "journal_key_id": journal_key or None,
                 "status": "REVIEW_REQUIRED",
-                "reasons": ["STALE_REVIEW_POSITION"],
+                "reasons": (
+                    ["STALE_REVIEW_POSITION", "PAPER_KEY_LIVE_MODE_CONFLICT"]
+                    if mode_conflict else ["STALE_REVIEW_POSITION"]
+                ),
             })
             open_review_required += 1
             continue
@@ -127,6 +146,8 @@ def audit_paper_session(
             fallback_lot_size=trade.get("lot_size", 1),
         )
         reasons = list(identity["reasons"] + position["reasons"])
+        if mode_conflict:
+            reasons.append("PAPER_KEY_LIVE_MODE_CONFLICT")
         if trade_id and id_counts.get(trade_id, 0) > 1:
             reasons.append("DUPLICATE_OPEN_TRADE_ID")
         if journal_key and key_counts.get(journal_key, 0) > 1:
@@ -170,6 +191,7 @@ def audit_paper_session(
     issue_count = (
         open_audit_issues + close_issue_count
         + close_malformed_count + malformed_trade_rows
+        + closed_mode_conflict_count
     )
     healthy = (
         issue_count == 0
@@ -218,6 +240,8 @@ def audit_paper_session(
             trade_id for trade_id, statuses in id_statuses.items()
             if len(statuses) > 1
         )[:200],
+        "paper_mode_identity_conflicts": len(mode_conflict_keys),
+        "paper_mode_identity_conflict_keys": mode_conflict_keys[:200],
         "malformed_paper_trade_rows": malformed_trade_rows,
         "issue_count": issue_count,
         "open_position_audits": open_audits[:200],

@@ -440,6 +440,11 @@ class ExecutionPositionManagementMixin:
                 continue
 
             identity_audit = audit_paper_restart_identity(order_id, trade)
+            if paper_id and str(trade.get("mode", "")).strip().upper() == "LIVE":
+                identity_audit["valid"] = False
+                identity_audit["reasons"] = list(dict.fromkeys(
+                    [*identity_audit["reasons"], "PAPER_KEY_LIVE_MODE_CONFLICT"]
+                ))
             if not identity_audit["valid"]:
                 original_status = str(trade.get("status", "")).upper()
                 trade["status"] = "STALE_REVIEW"

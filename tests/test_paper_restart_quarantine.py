@@ -215,6 +215,31 @@ class PaperRestartQuarantineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.set_json.await_args.args[0], "piluitus:trade:PAPER_OPEN_KEY")
         self.assertNotIn("PAPER_CLOSED_KEY", self.engine._unreconciled_paper_positions)
 
+    async def test_legacy_paper_storage_key_with_live_payload_is_quarantined(self) -> None:
+        self.engine.paper_positions = {}
+        trade = {
+            "id": "PAPER_LIVE_CONFLICT", "mode": "LIVE", "status": "OPEN",
+            "restored_after_restart": True, "ticker": "SBER", "side": "BUY",
+            "entry_price": 100.0, "initial_stop_loss": 99.0, "stop_loss": 99.0,
+            "take_profit": 102.0, "volume": 10, "lots": 1,
+        }
+        db = type("DB", (), {
+            "get_all_daily_trades": AsyncMock(return_value={
+                "PAPER_LIVE_CONFLICT": trade,
+            }),
+            "set_json": AsyncMock(),
+        })()
+        result = await self.engine.quarantine_unreconciled_paper_positions(db)
+        self.assertEqual(result, 1)
+        self.assertFalse(self.engine.paper_positions)
+        quarantined = self.engine._unreconciled_paper_positions["PAPER_LIVE_CONFLICT"]
+        self.assertEqual(quarantined["status"], "STALE_REVIEW")
+        self.assertIn(
+            "PAPER_KEY_LIVE_MODE_CONFLICT",
+            quarantined["restart_identity_audit"]["reasons"],
+        )
+        db.set_json.assert_awaited_once()
+
     async def test_missing_embedded_trade_id_is_not_synthesized_from_storage_key(self) -> None:
         self.engine.paper_positions = {}
         restored = {

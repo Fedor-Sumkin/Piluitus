@@ -194,6 +194,27 @@ class PaperSessionAuditTests(unittest.TestCase):
             result["open_position_audits"][0]["reasons"],
         )
 
+    def test_legacy_paper_key_with_live_payload_is_a_mode_identity_conflict(self):
+        opened = open_trade(
+            "LIVE-PAYLOAD-ID", _journal_key_id="PAPER_LEGACY_KEY", mode="LIVE"
+        )
+        result = audit_paper_session([opened], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["paper_mode_identity_conflicts"], 1)
+        self.assertIn(
+            "PAPER_KEY_LIVE_MODE_CONFLICT",
+            result["open_position_audits"][0]["reasons"],
+        )
+
+    def test_closed_legacy_paper_key_with_live_payload_is_still_reported(self):
+        closed = closed_trade(
+            "LIVE-CLOSED-ID", _journal_key_id="PAPER_LEGACY_CLOSED", mode="LIVE"
+        )
+        result = audit_paper_session([closed], [], [])
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["paper_mode_identity_conflicts"], 1)
+        self.assertEqual(result["issue_count"], 1)
+
     def test_open_row_with_journal_key_reused_by_closed_row_requires_review(self):
         opened = open_trade("PAPER-OPEN-KEY", _journal_key_id="PAPER-SHARED-KEY")
         closed = closed_trade("PAPER-CLOSED-KEY", _journal_key_id="PAPER-SHARED-KEY")
