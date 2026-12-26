@@ -35,12 +35,26 @@ def _number(row: Mapping[str, Any], *keys: str) -> float | None:
 
 def normalize_broker_execution_report(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Normalize report rows, reject malformed/conflicting IDs and deduplicate repeats."""
+    if rows is None or isinstance(rows, (str, bytes, Mapping)):
+        return {
+            "status": "REVIEW_REQUIRED", "executions": [], "accepted_count": 0,
+            "duplicate_count": 0, "rejected_count": 1,
+            "rejected": [{"row": None, "reason": "REPORT_ROWS_NOT_ITERABLE"}],
+        }
+    try:
+        iterator = iter(rows)
+    except TypeError:
+        return {
+            "status": "REVIEW_REQUIRED", "executions": [], "accepted_count": 0,
+            "duplicate_count": 0, "rejected_count": 1,
+            "rejected": [{"row": None, "reason": "REPORT_ROWS_NOT_ITERABLE"}],
+        }
     executions: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     duplicates = 0
     by_execution_id: dict[str, dict[str, Any]] = {}
     conflicts: set[str] = set()
-    for index, raw in enumerate(rows):
+    for index, raw in enumerate(iterator):
         if not isinstance(raw, Mapping):
             rejected.append({"row": index, "reason": "ROW_NOT_AN_OBJECT"})
             continue
@@ -163,12 +177,70 @@ def reconcile_broker_executions(
             "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
             "unmatched_report_orders": 0, "trades": [], "reasons": ["BROKER_REPORT_NOT_NORMALIZED"],
         }
-    by_order: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for row in executions:
-        if isinstance(row, Mapping) and _text(row, "order_id"):
-            by_order[_text(row, "order_id")].append(row)
+    report_errors: list[str] = []
+    report_status = _text(report, "status").upper()
+    if report_status and report_status not in {"NORMALIZED", "REVIEW_REQUIRED"}:
+        report_errors.append("BROKER_REPORT_STATUS_INVALID")
+    rejected_count = report.get("rejected_count", 0)
+    if isinstance(rejected_count, bool) or not isinstance(rejected_count, int) or rejected_count < 0:
+        report_errors.append("BROKER_REPORT_REJECTION_COUNT_INVALID")
+        rejected_count = 0
+    accepted_count = report.get("accepted_count")
+    if accepted_count is not None and (
+        isinstance(accepted_count, bool) or not isinstance(accepted_count, int)
+        or accepted_count != len(executions)
+    ):
+        report_errors.append("BROKER_REPORT_ACCEPTED_COUNT_MISMATCH")
 
-    trade_rows = list(trades)
+    by_order: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    seen_execution_ids: set[str] = set()
+    for row in executions:
+        if not isinstance(row, Mapping):
+            report_errors.append("BROKER_EXECUTION_ROW_INVALID")
+            continue
+        execution_id = _text(row, "execution_id")
+        order_id = _text(row, "order_id")
+        ticker = _text(row, "ticker")
+        side = _text(row, "side").upper()
+        leg = _text(row, "leg").upper()
+        quantity = _number(row, "quantity_shares")
+        price = _number(row, "price")
+        commission = _number(row, "commission_rub")
+        if (
+            not execution_id or not order_id or not ticker
+            or side not in {"BUY", "SELL"} or leg not in {"ENTRY", "EXIT"}
+            or quantity is None or quantity <= 0.0
+            or price is None or price <= 0.0
+            or commission is None or commission < 0.0
+        ):
+            report_errors.append("BROKER_EXECUTION_ROW_INVALID")
+            continue
+        if execution_id in seen_execution_ids:
+            report_errors.append("BROKER_EXECUTION_ID_DUPLICATED")
+            continue
+        seen_execution_ids.add(execution_id)
+        by_order[order_id].append(row)
+
+    if report_status == "REVIEW_REQUIRED" and rejected_count == 0:
+        report_errors.append("BROKER_REPORT_STATUS_INCONSISTENT")
+    if report_errors:
+        return {
+            "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
+            "unmatched_report_orders": 0, "trades": [], "reasons": sorted(set(report_errors)),
+        }
+
+    try:
+        trade_rows = list(trades)
+    except TypeError:
+        return {
+            "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
+            "unmatched_report_orders": 0, "trades": [], "reasons": ["TRADE_JOURNAL_NOT_ITERABLE"],
+        }
+    if any(not isinstance(trade, Mapping) for trade in trade_rows):
+        return {
+            "status": "REVIEW_REQUIRED", "matched_trades": 0, "unmatched_trades": 0,
+            "unmatched_report_orders": 0, "trades": [], "reasons": ["TRADE_JOURNAL_ROW_INVALID"],
+        }
     order_owners: dict[str, set[tuple[int, str]]] = defaultdict(set)
     for trade_index, trade in enumerate(trade_rows):
         if isinstance(trade, Mapping):
@@ -347,7 +419,7 @@ def reconcile_broker_executions(
     report_orders = set(by_order)
     unmatched_orders = sorted(report_orders - used_orders)
     matched = sum(row["status"] == "VERIFIED" for row in output)
-    report_has_rejections = bool(report.get("rejected_count", 0))
+    report_has_rejections = bool(rejected_count)
     return {
         "status": (
             "VERIFIED"

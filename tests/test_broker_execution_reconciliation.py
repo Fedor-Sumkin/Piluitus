@@ -80,6 +80,41 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertIn("EXIT_PRICE_REFERENCE_MISSING", reasons)
         self.assertIn("COMMISSION_REFERENCE_MISSING", reasons)
 
+    def test_normalizer_rejects_non_iterable_report_payloads(self):
+        for payload in (None, "not-a-report", {"execution_id": "E1"}, 42):
+            result = normalize_broker_execution_report(payload)
+            self.assertEqual(result["status"], "REVIEW_REQUIRED")
+            self.assertEqual(result["rejected"][0]["reason"], "REPORT_ROWS_NOT_ITERABLE")
+
+    def test_reconciliation_rejects_duplicate_execution_ids_in_untrusted_normalized_report(self):
+        row = broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0)
+        result = reconcile_broker_executions(
+            [closed_trade()], {"executions": [row, dict(row)]}
+        )
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("BROKER_EXECUTION_ID_DUPLICATED", result["reasons"])
+
+    def test_reconciliation_rejects_malformed_normalized_execution_rows(self):
+        row = broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0)
+        row["commission_rub"] = float("nan")
+        result = reconcile_broker_executions(
+            [closed_trade()], {"executions": [row]}
+        )
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("BROKER_EXECUTION_ROW_INVALID", result["reasons"])
+
+    def test_reconciliation_rejects_inconsistent_report_counts(self):
+        report = self.report()
+        report["accepted_count"] += 1
+        result = reconcile_broker_executions([closed_trade()], report)
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("BROKER_REPORT_ACCEPTED_COUNT_MISMATCH", result["reasons"])
+
+    def test_reconciliation_rejects_invalid_trade_journal_container(self):
+        result = reconcile_broker_executions(None, self.report())
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        self.assertIn("TRADE_JOURNAL_NOT_ITERABLE", result["reasons"])
+
     def test_open_trade_without_exit_does_not_require_exit_price_reference(self):
         trade = {
             "id": "LIVE_OPEN_NO_EXIT_PRICE", "ticker": "SBER", "side": "BUY",
