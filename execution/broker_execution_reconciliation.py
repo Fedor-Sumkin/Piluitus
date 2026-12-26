@@ -251,6 +251,15 @@ def reconcile_broker_executions(
         if expected_total_fee is None and (has_entry_fee_detail or has_exit_fee_detail):
             expected_total_fee = (expected_entry_fee or 0.0) + (expected_exit_fee or 0.0)
 
+        # A broker report cannot be VERIFIED against journal fields that are
+        # absent. Quantity-only agreement is not a complete execution audit.
+        if expected_entry_price is None:
+            reasons.append("ENTRY_PRICE_REFERENCE_MISSING")
+        if expected_exit_qty is not None and expected_exit_qty > 0.0 and expected_exit_price is None:
+            reasons.append("EXIT_PRICE_REFERENCE_MISSING")
+        if expected_total_fee is None:
+            reasons.append("COMMISSION_REFERENCE_MISSING")
+
         comparisons: dict[str, Any] = {
             "entry_quantity_delta_shares": entry_qty - expected_entry_qty if expected_entry_qty is not None else None,
             "exit_quantity_delta_shares": exit_qty - expected_exit_qty if expected_exit_qty is not None else None,

@@ -68,6 +68,31 @@ class BrokerExecutionReconciliationTests(unittest.TestCase):
         self.assertIn("ENTRY_BROKER_ORDER_ID_MISSING", result["trades"][0]["reasons"])
         self.assertEqual(result["matched_trades"], 0)
 
+    def test_missing_journal_price_and_commission_references_prevent_verified_status(self):
+        trade = closed_trade()
+        trade.pop("entry_price")
+        trade.pop("exit_price")
+        trade.pop("total_commission_rub")
+        result = reconcile_broker_executions([trade], self.report())
+        self.assertEqual(result["status"], "REVIEW_REQUIRED")
+        reasons = result["trades"][0]["reasons"]
+        self.assertIn("ENTRY_PRICE_REFERENCE_MISSING", reasons)
+        self.assertIn("EXIT_PRICE_REFERENCE_MISSING", reasons)
+        self.assertIn("COMMISSION_REFERENCE_MISSING", reasons)
+
+    def test_open_trade_without_exit_does_not_require_exit_price_reference(self):
+        trade = {
+            "id": "LIVE_OPEN_NO_EXIT_PRICE", "ticker": "SBER", "side": "BUY",
+            "status": "OPEN", "volume": 10, "original_volume": 10,
+            "entry_price": 100.0, "entry_commission_rub": 1.0,
+            "entry_broker_order_id": "BR-ENTRY-1",
+        }
+        report = normalize_broker_execution_report([
+            broker_row("E1", "BR-ENTRY-1", "ENTRY", "BUY", 10, 100.0, 1.0),
+        ])
+        result = reconcile_broker_executions([trade], report)
+        self.assertEqual(result["status"], "VERIFIED")
+
     def test_commission_mismatch_is_reported(self):
         result = reconcile_broker_executions(
             [closed_trade(total_commission_rub=1.0)], self.report()
