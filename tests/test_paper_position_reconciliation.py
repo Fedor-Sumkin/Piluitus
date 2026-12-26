@@ -55,6 +55,64 @@ def test_partial_fill_pnl_mismatch_requires_manual_review():
     assert "PARTIAL_FILL_NET_PNL_DOES_NOT_RECONCILE" in result["reasons"]
 
 
+
+def test_fractional_share_quantities_are_not_restored():
+    result = audit_open_paper_position(_trade(volume=49.5))
+    assert result["valid"] is False
+    assert "REMAINING_VOLUME_NOT_WHOLE_SHARES" in result["reasons"]
+
+
+def test_fractional_original_quantity_is_not_restored():
+    result = audit_open_paper_position(_trade(original_volume=100.5))
+    assert result["valid"] is False
+    assert "ORIGINAL_VOLUME_NOT_WHOLE_SHARES" in result["reasons"]
+
+
+def test_armed_trailing_stop_requires_a_valid_high_water_mark():
+    trade = _trade(paper_trailing_armed=True)
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert "TRAILING_HIGH_WATER_MISSING" in result["reasons"]
+
+
+def test_buy_trailing_high_water_must_not_be_below_entry():
+    trade = _trade(
+        paper_trailing_armed=True,
+        paper_trailing_high_water_price=99.5,
+    )
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert "TRAILING_HIGH_WATER_DIRECTION_MISMATCH" in result["reasons"]
+
+
+def test_sell_trailing_high_water_must_not_be_above_entry():
+    trade = _trade(
+        side="SELL",
+        initial_stop_loss=101.0,
+        stop_loss=100.5,
+        take_profit=97.0,
+        paper_trailing_armed=True,
+        paper_trailing_high_water_price=100.5,
+    )
+    result = audit_open_paper_position(trade)
+    assert result["valid"] is False
+    assert "TRAILING_HIGH_WATER_DIRECTION_MISMATCH" in result["reasons"]
+
+
+def test_invalid_trailing_armed_flag_requires_review():
+    result = audit_open_paper_position(
+        _trade(paper_trailing_armed="false", paper_trailing_high_water_price=101.0)
+    )
+    assert result["valid"] is False
+    assert "TRAILING_ARMED_FLAG_INVALID" in result["reasons"]
+
+
+def test_valid_restored_trailing_state_is_preserved():
+    result = audit_open_paper_position(
+        _trade(paper_trailing_armed=True, paper_trailing_high_water_price=101.0)
+    )
+    assert result["valid"] is True
+
 def test_wrong_journal_key_is_not_restored_under_another_order_id():
     result = audit_open_paper_position(_trade(), expected_order_id="PAPER-OTHER")
     assert result["valid"] is False

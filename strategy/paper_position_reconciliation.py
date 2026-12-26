@@ -60,6 +60,12 @@ def audit_open_paper_position(
         lot_size = None
     if remaining is not None and lot_size and int(remaining) % int(lot_size):
         reasons.append("REMAINING_VOLUME_NOT_LOT_ALIGNED")
+    if remaining is not None and int(remaining) != remaining:
+        reasons.append("REMAINING_VOLUME_NOT_WHOLE_SHARES")
+    if original is not None and int(original) != original:
+        reasons.append("ORIGINAL_VOLUME_NOT_WHOLE_SHARES")
+    if lots is not None and (lots <= 0.0 or int(lots) != lots):
+        reasons.append("INVALID_LOTS")
     if lots is not None and remaining is not None and lot_size and int(lots) * int(lot_size) != int(remaining):
         reasons.append("LOTS_SHARES_MISMATCH")
 
@@ -162,6 +168,29 @@ def audit_open_paper_position(
     )
     if not geometry_valid:
         reasons.append("INVALID_SL_TP_GEOMETRY")
+
+    # Trailing-stop state is part of the persisted protective state. A corrupt
+    # high-water mark can move the next calculated stop, so never restore it
+    # as active unless its direction agrees with the position.
+    trailing_armed_raw = trade.get("paper_trailing_armed", False)
+    if not isinstance(trailing_armed_raw, bool):
+        reasons.append("TRAILING_ARMED_FLAG_INVALID")
+        trailing_armed = False
+    else:
+        trailing_armed = trailing_armed_raw
+
+    high_water_raw = trade.get("paper_trailing_high_water_price")
+    high_water = _number(high_water_raw) if high_water_raw is not None else None
+    if trailing_armed and high_water_raw is None:
+        reasons.append("TRAILING_HIGH_WATER_MISSING")
+    elif high_water_raw is not None:
+        if high_water is None or high_water <= 0.0:
+            reasons.append("TRAILING_HIGH_WATER_INVALID")
+        elif entry is not None and entry > 0.0:
+            if side == "BUY" and high_water < entry:
+                reasons.append("TRAILING_HIGH_WATER_DIRECTION_MISMATCH")
+            elif side == "SELL" and high_water > entry:
+                reasons.append("TRAILING_HIGH_WATER_DIRECTION_MISMATCH")
 
     return {
         "valid": not reasons,
