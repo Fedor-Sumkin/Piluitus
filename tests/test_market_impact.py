@@ -12,8 +12,8 @@ class MarketImpactTests(unittest.TestCase):
             transaction_side="BUY", quantity=4, best_bid=99.0, best_ask=100.0,
         )
         self.assertEqual(result["status"], "ESTIMATED")
-        self.assertAlmostEqual(result["estimated_vwap"], 100.25)
-        self.assertAlmostEqual(result["estimated_market_impact_bps"], 25.0)
+        self.assertAlmostEqual(result["estimated_vwap"], 100.5)
+        self.assertAlmostEqual(result["estimated_market_impact_bps"], 50.0)
         self.assertEqual(result["consumed_levels"], [
             {"price": 100.0, "quantity": 2.0},
             {"price": 101.0, "quantity": 2.0},
