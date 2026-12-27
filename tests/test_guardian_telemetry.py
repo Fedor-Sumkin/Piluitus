@@ -31,6 +31,7 @@ def _snapshot(**overrides):
     risk._loss_streak_count = 2
     risk.loss_streak_hard_stop = 5
     risk.daily_loss_limit = 0.02
+    risk._guardian_daily_pnl_rub = -45.0
     risk._trading_block_reason = ""
     risk._cached_trading_allowed = True
     values = dict(
@@ -59,6 +60,7 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["strategy"]["signal_evaluation_count"] == 8
     assert result["execution"]["active_positions"][0]["ticker"] == "SBER"
     assert result["risk"]["loss_streak"] == 2
+    assert result["risk"]["daily_pnl"] == -45.0
     assert result["process"]["run_id"] == "run-1"
     assert result["logs"]["diagnostic"] == "trading_logs/diagnostic.log"
 
