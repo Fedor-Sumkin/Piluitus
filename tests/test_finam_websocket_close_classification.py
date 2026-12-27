@@ -35,19 +35,19 @@ class FinamWebSocketCloseClassificationTests(unittest.TestCase):
     def test_keepalive_defaults_allow_network_jitter(self) -> None:
         from unittest.mock import patch
 
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict("config._PARAMETERS", {}, clear=True):
             self.assertEqual(_websocket_keepalive_settings(), (20.0, 30.0))
 
     def test_keepalive_settings_are_bounded_and_invalid_values_fall_back(self) -> None:
         from unittest.mock import patch
 
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "FINAM_WS_PING_INTERVAL_SEC": "1",
             "FINAM_WS_PING_TIMEOUT_SEC": "999",
         }, clear=True):
             self.assertEqual(_websocket_keepalive_settings(), (5.0, 180.0))
 
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "FINAM_WS_PING_INTERVAL_SEC": "invalid",
             "FINAM_WS_PING_TIMEOUT_SEC": "nan",
         }, clear=True):
