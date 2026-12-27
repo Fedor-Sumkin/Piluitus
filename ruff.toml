@@ -1,0 +1,14 @@
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = [
+  "F401", # unused imports
+  "F821", # undefined names
+  "F811", # redefinition of unused names
+  "F823", # local variable referenced before assignment
+  "F841", # unused local variables
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["F401"] # tests may import symbols for fixtures and monkeypatching
