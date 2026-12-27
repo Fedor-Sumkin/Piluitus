@@ -9,9 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import os
 import time
-from datetime import datetime, timezone
+
+from config import get_parameterfrom datetime import datetime, timezone
 from typing import Any, Mapping
 from uuid import uuid4
 
@@ -23,7 +23,7 @@ BBO_REPLAY_STORAGE_LIMIT = 250_000
 
 def _positive_env_int(name: str, default: int, minimum: int = 1) -> int:
     try:
-        return max(minimum, int(os.getenv(name, str(default))))
+        return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
         return default
 
@@ -110,12 +110,12 @@ class BBOReplayRecorder:
         self.flush_interval_sec = min(60.0, max(
             0.05,
             float(flush_interval_sec if flush_interval_sec is not None else
-                  _finite(os.getenv("PILUITUS_BBO_REPLAY_FLUSH_SEC", "1.0"), 1.0)),
+                  _finite(get_parameter("BBO_REPLAY_FLUSH_SEC", 1.0), 1.0)),
         ))
         self.heartbeat_interval_sec = min(60.0, max(
             0.1,
             float(heartbeat_interval_sec if heartbeat_interval_sec is not None else
-                  _finite(os.getenv("PILUITUS_BBO_REPLAY_HEARTBEAT_SEC", "1.0"), 1.0)),
+                  _finite(get_parameter("BBO_REPLAY_HEARTBEAT_SEC", 1.0), 1.0)),
         ))
         self.storage_limit = min(1_000_000, max(1, int(
             storage_limit if storage_limit is not None else _positive_env_int(
