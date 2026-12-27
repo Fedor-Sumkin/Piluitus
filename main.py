@@ -107,6 +107,7 @@ from strategy.paper_startup_gate import (
     paper_session_resume_block_reasons,
 )
 from monitoring.trading_status import build_trading_status_snapshot
+from monitoring.guardian_dashboard import read_guardian_dashboard
 from monitoring.guardian_telemetry import (
     append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot,
 )
@@ -3697,6 +3698,19 @@ async def read_maintenance_page():
     if not page_path.is_file():
         return HTMLResponse("<h1>maintenance.html не найден</h1>", status_code=404)
     return FileResponse(page_path)
+
+
+@app.get("/api/v1/guardian/dashboard")
+async def get_guardian_dashboard():
+    """Expose a bounded, read-only view of the separate Guardian telemetry."""
+    configured_path = Path(
+        str(get_parameter("GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json"))
+    ).expanduser()
+    telemetry_path = (
+        configured_path if configured_path.is_absolute()
+        else PROJECT_ROOT / configured_path
+    )
+    return read_guardian_dashboard(telemetry_path)
 
 
 @app.get("/api/v1/paper/performance")
