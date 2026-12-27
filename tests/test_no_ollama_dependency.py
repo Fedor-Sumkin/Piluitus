@@ -104,6 +104,23 @@ class NoOllamaDependencyTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         self.assertIn("python tests/runtime_import_smoke.py", workflow)
 
+    def test_telegram_status_and_storage_do_not_require_news_or_rag(self):
+        telegram_source = (ROOT / "interface" / "tg_bot.py").read_text(encoding="utf-8")
+        storage_source = (ROOT / "storage" / "db_manager.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("MarketNewsParser", telegram_source)
+        self.assertNotIn("news_parser", telegram_source)
+        self.assertNotIn("load_rag_rules", telegram_source)
+        self.assertNotIn("save_rag_rules", storage_source)
+        self.assertNotIn("load_rag_rules", storage_source)
+
+    def test_terminal_status_has_no_vllm_latency_dependency(self):
+        source = (ROOT / "monitoring" / "terminal_status.py").read_text(encoding="utf-8")
+        self.assertNotIn("vLLM", source)
+        self.assertNotIn("update_latency", source)
+        self.assertNotIn("[vLLM RAW LATENCY]", source)
+
+
     def test_removed_news_parser_has_no_runtime_or_legacy_import_paths(self):
         main_source = (ROOT / "main.py").read_text(encoding="utf-8")
         self.assertNotIn("MarketNewsParser", main_source)
