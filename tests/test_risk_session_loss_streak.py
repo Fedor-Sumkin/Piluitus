@@ -93,7 +93,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         manager._blocked_date = now.date()
         db = FakeDB(trades)
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
+        with patch("risk.risk_manager.PAPER_TRADING", False):
             cached = await manager.is_trading_allowed(db)
             refreshed = await manager.is_trading_allowed(db, force_refresh=True)
 
@@ -137,7 +137,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         manager = RiskManager(initial_deposit=20000.0)
         db = FakeDB(trades)
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
+        with patch("risk.risk_manager.PAPER_TRADING", False):
             allowed = await manager.is_trading_allowed(db)
 
         self.assertFalse(allowed)
