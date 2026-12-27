@@ -1,6 +1,5 @@
 import logging
 import os
-import numpy as np
 from datetime import datetime
 from db_manager import DBManager
 import asyncio
