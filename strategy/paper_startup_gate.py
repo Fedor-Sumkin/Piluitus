@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 
@@ -34,3 +34,43 @@ def apply_paper_startup_integrity_gate(
         return {"ready": False, "reasons": reasons}
 
     return {"ready": True, "reasons": []}
+
+
+def paper_session_resume_block_reasons(snapshot: object) -> list[str]:
+    """Return fail-closed reasons when a persisted PAPER session is unsafe to resume."""
+    if not isinstance(snapshot, Mapping):
+        return ["Снимок PAPER-хранилища недоступен или имеет неверный формат."]
+
+    reasons: list[str] = []
+    try:
+        stale_count = int(snapshot.get("paper_stale_count", 0) or 0)
+    except (TypeError, ValueError, OverflowError):
+        stale_count = -1
+    if stale_count != 0:
+        reasons.append(
+            "Количество STALE_REVIEW-позиций не равно нулю или не может быть проверено."
+        )
+
+    for field, label in (
+        ("live_trade_count", "LIVE-сделки"),
+        ("live_history_count", "LIVE-история"),
+        ("live_active_order_count", "LIVE-активные заявки"),
+    ):
+        try:
+            count = int(snapshot.get(field, 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            count = -1
+        if count != 0:
+            reasons.append(f"Обнаружены записи {label} или их количество неизвестно.")
+
+    audit = snapshot.get("paper_session_audit")
+    if not isinstance(audit, Mapping):
+        reasons.append("Общий аудит PAPER-журнала недоступен.")
+    elif audit.get("healthy") is not True:
+        status = str(audit.get("status") or "UNKNOWN")
+        issue_count = audit.get("issue_count", "UNKNOWN")
+        reasons.append(
+            f"Общий аудит PAPER-журнала не пройден (status={status}, issues={issue_count})."
+        )
+
+    return reasons

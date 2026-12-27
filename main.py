@@ -104,7 +104,10 @@ from strategy.paper_performance import (
     PAPER_CLOSED_TRADES_STORAGE_LIMIT,
     paper_performance_tracker,
 )
-from strategy.paper_startup_gate import apply_paper_startup_integrity_gate
+from strategy.paper_startup_gate import (
+    apply_paper_startup_integrity_gate,
+    paper_session_resume_block_reasons,
+)
 from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
@@ -4195,22 +4198,14 @@ async def cleanup_stale_and_resume_paper_session():
             execution_engine._unreconciled_paper_positions.pop(order_id, None)
 
         snapshot_after = await db_manager.get_paper_session_snapshot()
-        if snapshot_after.get("paper_stale_count", 0) > 0:
+        resume_block_reasons = paper_session_resume_block_reasons(snapshot_after)
+        if resume_block_reasons:
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Осталось STALE_REVIEW-позиций: {snapshot_after['paper_stale_count']}. "
-                    "PAPER оставлен на паузе; проверьте журнал."
+                    "PAPER оставлен на паузе: "
+                    + " ".join(resume_block_reasons)
                 ),
-            )
-        if (
-            snapshot_after.get("live_trade_count", 0)
-            or snapshot_after.get("live_history_count", 0)
-            or snapshot_after.get("live_active_order_count", 0)
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="После очистки обнаружены LIVE-записи. PAPER оставлен на паузе.",
             )
 
         # No unresolved PAPER records remain in persistent storage. Clear any
@@ -4260,10 +4255,15 @@ async def resume_paper_session():
         if execution_engine._opening_tickers or execution_engine._lock_closing:
             raise HTTPException(status_code=409, detail="Выполняется операция исполнения; PAPER пока нельзя возобновить.")
         snapshot = await db_manager.get_paper_session_snapshot()
-        if snapshot.get("paper_stale_count", 0) > 0:
-            raise HTTPException(status_code=409, detail="Сначала завершите сверку всех STALE_REVIEW-позиций.")
-        if snapshot.get("live_trade_count", 0) or snapshot.get("live_history_count", 0) or snapshot.get("live_active_order_count", 0):
-            raise HTTPException(status_code=409, detail="В хранилище есть LIVE-записи. Возобновление PAPER заблокировано до проверки хранилища.")
+        resume_block_reasons = paper_session_resume_block_reasons(snapshot)
+        if resume_block_reasons:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Возобновление PAPER запрещено: "
+                    + " ".join(resume_block_reasons)
+                ),
+            )
         execution_engine._maintenance_active = False
         execution_engine._maintenance_reason = ""
         await db_manager.set_json("piluitus:paper:maintenance", {
