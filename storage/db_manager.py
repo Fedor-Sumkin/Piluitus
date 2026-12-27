@@ -1396,19 +1396,6 @@ class DBManager:
         log.debug("🔎 get_all_daily_trades → %d total daily trades", len(result))
         return result
 
-    # ----------------------- RAG‑правила -----------------------
-    async def load_rag_rules(self) -> List[dict]:
-        data = await RedisClient.get_json("piluitus:rag_rules")
-        if not data:
-            return []
-        if isinstance(data, list):
-            return data
-        return [data]
-
-    async def save_rag_rules(self, rules: List[dict]) -> None:
-        await RedisClient.set_json("piluitus:rag_rules", rules)
-        log.info("💾 RAG‑rules saved (%d items)", len(rules))
-
     # ----------------------- прочие геттеры/сеттеры -----------------------
     async def get_json(self, key: str) -> Optional[Any]:
         return await RedisClient.get_json(key)
