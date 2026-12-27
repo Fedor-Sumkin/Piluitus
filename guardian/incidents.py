@@ -15,8 +15,8 @@ import zipfile
 from typing import Any, Mapping
 
 _REDACT_PATTERNS = (
-    (re.compile(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+"), r"\\1[REDACTED]"),
-    (re.compile(r'''(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|jwt)["']?\\s*[:=]\\s*["']?)[^\\s"'&,;]+'''), r"\\1[REDACTED]"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r'''(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|jwt)["']?\s*[:=]\s*["']?)[^\s"'&,;]+'''), r"\1[REDACTED]"),
 )
 MAX_LOG_BYTES = 15 * 1024 * 1024
 MAX_BUNDLE_BYTES = 30 * 1024 * 1024
@@ -82,8 +82,8 @@ def build_incident_bundle(
         "incident_id": incident_id,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "reason": redact_text(reason.strip())[:2000],
-        "source_commit": telemetry.get("process", {}).get("commit_sha"),
-        "run_id": telemetry.get("process", {}).get("run_id"),
+        "source_commit": (telemetry.get("process") or {}).get("commit_sha") if isinstance(telemetry.get("process"), dict) else None,
+        "run_id": (telemetry.get("process") or {}).get("run_id") if isinstance(telemetry.get("process"), dict) else None,
         "included_files": [],
         "omitted_files": [],
         "safety": {
@@ -96,7 +96,8 @@ def build_incident_bundle(
     entries: list[tuple[str, bytes]] = [
         ("telemetry.json", telemetry_text.encode("utf-8")),
     ]
-    supplied_logs = dict(log_paths or telemetry.get("logs", {}))
+    raw_logs = log_paths if log_paths is not None else telemetry.get("logs", {})
+    supplied_logs = dict(raw_logs) if isinstance(raw_logs, Mapping) else {}
     total_log_bytes = 0
     for label, raw_path in sorted(supplied_logs.items()):
         if not isinstance(raw_path, str) or not raw_path.strip():
