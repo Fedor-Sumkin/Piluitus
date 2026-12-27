@@ -175,6 +175,27 @@ def test_protection_events_report_five_losses_daily_loss_and_drawdown():
     assert all(event["guardian_enforcement"] == "log_only" for event in events)
 
 
+
+def test_daily_loss_event_is_emitted_from_pnl_even_when_runtime_does_not_block():
+    events = build_guardian_protection_events(
+        {
+            "loss_streak": 0,
+            "daily_loss_limit": 0.015,
+            "daily_loss_limit_rub": 300.0,
+            "daily_pnl": -425.0,
+            "current_drawdown_pct": 0.01,
+            "max_drawdown_pct": 0.05,
+        },
+        {"status": "ACTIVE", "block_reason": None},
+        occurred_at="2026-12-27T10:00:00+00:00",
+    )
+    daily = [event for event in events if event["protection"] == "daily_loss_limit"]
+    assert len(daily) == 1
+    assert daily[0]["threshold"] == 300.0
+    assert daily[0]["observed_value"] == -425.0
+    assert daily[0]["runtime_block_reason"] is None
+
+
 def test_protection_events_do_not_emit_below_thresholds():
     assert build_guardian_protection_events(
         {"loss_streak": 2, "current_drawdown_pct": 0.02, "max_drawdown_pct": 0.05},
