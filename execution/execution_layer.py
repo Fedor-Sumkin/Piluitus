@@ -558,9 +558,8 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             # validation and PAPER execution; do not let two env settings drift.
             configured_age = getattr(self.screener, "bbo_max_age_sec", None)
             if configured_age is None:
-                configured_age = os.getenv(
-                    "PILUITUS_BBO_MAX_AGE_SEC",
-                    os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
+                configured_age = get_parameter(
+                    "BBO_MAX_AGE_SEC", get_parameter("BBO_EXIT_MAX_AGE_SEC", 2.0)
                 )
             max_age = _finite_or_default(configured_age, 2.0)
             if not math.isfinite(max_age) or max_age <= 0.0:
