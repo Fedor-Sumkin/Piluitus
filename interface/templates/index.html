@@ -395,8 +395,7 @@
                 if (msg.balance) updateBalanceUI(msg.balance);
                 if (msg.trading_status) updateTradingStatusUI(msg.trading_status);
                 
-                // Состояние позиций и закрытых сделок приходит отдельным снимком runtime.
-                //
+                // Состояние позиций и закрытых сделок приходит из runtime-снимка.
                 if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
                 if (msg.closed_trades) updateClosedTradesTable(msg.closed_trades);
                 break;
@@ -595,7 +594,6 @@
         });
     }
     let guardianRequestInFlight = false;
-    const guardianNumber = value => Number.isFinite(Number(value)) ? Number(value) : null;
     const guardianSet = (id, value) => {
         const node = document.getElementById(id);
         if (node) node.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
