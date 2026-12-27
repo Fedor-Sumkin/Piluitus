@@ -25,7 +25,7 @@ These omissions are deliberate safety boundaries. Stage 1 cannot affect a runnin
 
 Piluitus writes `guardian_data/telemetry.json` (override with `PILUITUS_GUARDIAN_TELEMETRY_PATH`) using atomic replace. Guardian reads the path configured by `[telemetry].snapshot_path` in `guardian.toml`. Keep both paths aligned if the environment override is used.
 
-The snapshot includes PID/heartbeat timestamp, PAPER session and trading status, Finam stream connectivity, selected symbols and BBO freshness, bounded signal-flow counters, active positions, recent closed trades, balance/PnL fields, risk state, and market-queue depth. Strategy counters are explicitly marked as the current interval since the runtime's last log flush; they are not cumulative session totals. The exchange session-open flag remains `null` because no authoritative session-calendar value has yet been connected. Guardian must not infer that the market is open from a connected feed.
+The snapshot includes PID/heartbeat timestamp, PAPER session and trading status, Finam stream connectivity, selected symbols and BBO freshness, bounded signal-flow counters, active positions, recent closed trades, balance/PnL fields, risk state, market-queue depth, current run ID, log file locations, and the latest completed-trade timestamp (when available). Strategy counters are explicitly marked as the current interval since the runtime's last log flush; they are not cumulative session totals. The exchange session-open flag remains `null` because no authoritative session-calendar value has yet been connected. Guardian must not infer that the market is open from a connected feed.
 
 Read the latest snapshot with:
 
