@@ -21,9 +21,9 @@ class FunnelTurnoverTests(unittest.TestCase):
         }
 
     def test_legacy_env_cannot_restore_fast_top_n_churn(self) -> None:
-        with patch.dict("os.environ", {
-            "PILUITUS_FUNNEL_REFRESH_SEC": "5",
-            "PILUITUS_FUNNEL_MAX_REPLACEMENTS_PER_REFRESH": "3",
+        with patch.dict("config._PARAMETERS", {
+            "FUNNEL_REFRESH_SEC": "5",
+            "FUNNEL_MAX_REPLACEMENTS_PER_REFRESH": "3",
         }):
             screener = HFTMemoryScreener()
         self.assertEqual(screener.selection_interval, 15.0)
