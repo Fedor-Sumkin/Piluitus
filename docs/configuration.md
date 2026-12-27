@@ -26,3 +26,8 @@ read from `settings.toml` through `config.get_parameter()`. Examples include
 `PAPER_BUY_*` / `PAPER_SELL_*`. Environment variables with legacy
 `PILUITUS_*` names no longer override these settings. Change the corresponding
 TOML value instead; defaults preserve the prior in-code fallback values.
+
+
+## Deterministic stock signal engine
+
+The stock runtime evaluates candidates locally through the deterministic Signal Engine. Candidate prechecks run before signal scoring and are named `PRE_SIGNAL_*`; their analytical ceilings do not authorize execution. Final PAPER entry checks, fees/slippage validation, risk, sizing, session and execution gates remain separate and stricter. There are no `PRE_LLM_*` settings and no model-server configuration.
