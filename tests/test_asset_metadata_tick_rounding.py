@@ -22,7 +22,7 @@ class AssetMetadataTickRoundingTests(unittest.TestCase):
             ASSET_METADATA["TEST"] = self.previous
 
     def test_buy_sl_rounds_down_and_tp_rounds_up_to_finams_tick(self):
-        with patch.dict("os.environ", {"PILUITUS_MIN_STOP_PCT": "0.0025", "PILUITUS_TAKE_PROFIT_R_MULTIPLE": "2.0", "ATR_MULTIPLIER": "1.5"}):
+        with patch.dict("config._PARAMETERS", {"MIN_STOP_PCT": "0.0025", "TAKE_PROFIT_R_MULTIPLE": "2.0", "ATR_MULTIPLIER": "1.5"}):
             sl, tp = BaseExecutionEngine.calculate_atr_stop(
                 object(), "TEST", 100.0, "BUY", atr_value=0.87, atr_periods=5
             )
@@ -32,7 +32,7 @@ class AssetMetadataTickRoundingTests(unittest.TestCase):
         self.assertGreaterEqual(tp, 102.61)
 
     def test_sell_sl_rounds_up_and_tp_rounds_down_to_finams_tick(self):
-        with patch.dict("os.environ", {"PILUITUS_MIN_STOP_PCT": "0.0025", "PILUITUS_TAKE_PROFIT_R_MULTIPLE": "2.0", "ATR_MULTIPLIER": "1.5"}):
+        with patch.dict("config._PARAMETERS", {"MIN_STOP_PCT": "0.0025", "TAKE_PROFIT_R_MULTIPLE": "2.0", "ATR_MULTIPLIER": "1.5"}):
             sl, tp = BaseExecutionEngine.calculate_atr_stop(
                 object(), "TEST", 100.0, "SELL", atr_value=0.87, atr_periods=5
             )
