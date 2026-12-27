@@ -39,9 +39,9 @@ def pullback_metrics(**overrides):
 
 def test_high_quality_pullback_can_use_narrow_lower_volume_path():
     metrics = pullback_metrics()
-    with patch.dict("os.environ", {
-        "PILUITUS_M1_PULLBACK_VOLUME_OVERRIDE_ENABLED": "true",
-        "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+    with patch.dict("config._PARAMETERS", {
+        "M1_PULLBACK_VOLUME_OVERRIDE_ENABLED": "true",
+        "PAPER_MIN_KNOWN_TRADES_30S": "10",
     }, clear=False):
         allowed, reason = validate_m1_pullback_volume_override("BUY", metrics)
     assert allowed, reason
@@ -96,17 +96,17 @@ def test_sell_override_uses_mirrored_flow_queue_and_pattern_evidence():
 
 def test_paper_execution_revalidates_same_pullback_confluence_after_llm():
     metrics = pullback_metrics()
-    with patch.dict("os.environ", {
-        "PAPER_TRADING": "true", "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-        "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-        "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-        "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-        "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-        "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-        "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+    with patch.dict("config._PARAMETERS", {
+        "PAPER_TRADING": "true", "PAPER_BUY_STRICT_GATE": "true",
+        "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+        "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+        "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+        "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+        "PAPER_COMMISSION_PCT": "0.0354",
+        "PAPER_SLIPPAGE_BPS": "1.0",
+        "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        "MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        "PAPER_MIN_KNOWN_TRADES_30S": "10",
     }, clear=False):
         valid, reason = validate_entry_evidence(
             "BUY",
@@ -123,8 +123,8 @@ def test_paper_execution_revalidates_same_pullback_confluence_after_llm():
 
 def test_disabling_pullback_override_restores_standard_volume_requirement():
     metrics = pullback_metrics()
-    with patch.dict("os.environ", {
-        "PILUITUS_M1_PULLBACK_VOLUME_OVERRIDE_ENABLED": "false",
+    with patch.dict("config._PARAMETERS", {
+        "M1_PULLBACK_VOLUME_OVERRIDE_ENABLED": "false",
     }, clear=False):
         allowed, reason = validate_m1_pullback_volume_override("BUY", metrics)
     assert not allowed
@@ -133,21 +133,21 @@ def test_disabling_pullback_override_restores_standard_volume_requirement():
 
 def test_paper_entry_accepts_pullback_override_but_keeps_strategy_gate():
     metrics = pullback_metrics()
-    with patch.dict("os.environ", {
-        "PAPER_TRADING": "true", "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-        "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-        "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-        "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-        "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-        "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-        "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "0.50",
-        "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-        "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "0.50",
-        "PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE": "1.50",
-        "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
-        "PILUITUS_PAPER_STRATEGY_QUALITY_GATE": "true",
+    with patch.dict("config._PARAMETERS", {
+        "PAPER_TRADING": "true", "PAPER_BUY_STRICT_GATE": "true",
+        "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+        "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+        "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+        "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+        "PAPER_COMMISSION_PCT": "0.0354",
+        "PAPER_SLIPPAGE_BPS": "1.0",
+        "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "0.50",
+        "MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        "PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "1.50",
+        "PAPER_MIN_KNOWN_TRADES_30S": "10",
+        "PAPER_STRATEGY_QUALITY_GATE": "true",
     }, clear=False):
         valid, reason = validate_entry_evidence(
             "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
