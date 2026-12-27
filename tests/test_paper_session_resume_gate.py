@@ -65,6 +65,18 @@ class PaperSessionResumeGateTests(unittest.TestCase):
         snapshot = healthy_snapshot(paper_stale_count="unknown")
         self.assertTrue(paper_session_resume_block_reasons(snapshot))
 
+    def test_unresolved_in_memory_positions_block_resume(self):
+        reasons = paper_session_resume_block_reasons(
+            healthy_snapshot(), unresolved_memory_positions=1
+        )
+        self.assertTrue(any("памяти процесса" in reason.lower() for reason in reasons))
+
+    def test_unknown_in_memory_quarantine_count_fails_closed(self):
+        reasons = paper_session_resume_block_reasons(
+            healthy_snapshot(), unresolved_memory_positions="unknown"
+        )
+        self.assertTrue(reasons)
+
 
 if __name__ == "__main__":
     unittest.main()

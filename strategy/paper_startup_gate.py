@@ -36,7 +36,11 @@ def apply_paper_startup_integrity_gate(
     return {"ready": True, "reasons": []}
 
 
-def paper_session_resume_block_reasons(snapshot: object) -> list[str]:
+def paper_session_resume_block_reasons(
+    snapshot: object,
+    *,
+    unresolved_memory_positions: object = 0,
+) -> list[str]:
     """Return fail-closed reasons when a persisted PAPER session is unsafe to resume."""
     if not isinstance(snapshot, Mapping):
         return ["Снимок PAPER-хранилища недоступен или имеет неверный формат."]
@@ -62,6 +66,15 @@ def paper_session_resume_block_reasons(snapshot: object) -> list[str]:
             count = -1
         if count != 0:
             reasons.append(f"Обнаружены записи {label} или их количество неизвестно.")
+
+    try:
+        unresolved_count = int(unresolved_memory_positions or 0)
+    except (TypeError, ValueError, OverflowError):
+        unresolved_count = -1
+    if unresolved_count != 0:
+        reasons.append(
+            "В памяти процесса остаются неразрешённые PAPER-позиции или их количество неизвестно."
+        )
 
     audit = snapshot.get("paper_session_audit")
     if not isinstance(audit, Mapping):

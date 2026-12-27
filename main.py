@@ -4255,7 +4255,14 @@ async def resume_paper_session():
         if execution_engine._opening_tickers or execution_engine._lock_closing:
             raise HTTPException(status_code=409, detail="Выполняется операция исполнения; PAPER пока нельзя возобновить.")
         snapshot = await db_manager.get_paper_session_snapshot()
-        resume_block_reasons = paper_session_resume_block_reasons(snapshot)
+        unresolved_memory = getattr(execution_engine, "_unreconciled_paper_positions", {})
+        try:
+            unresolved_memory_count = len(unresolved_memory)
+        except TypeError:
+            unresolved_memory_count = 1
+        resume_block_reasons = paper_session_resume_block_reasons(
+            snapshot, unresolved_memory_positions=unresolved_memory_count
+        )
         if resume_block_reasons:
             raise HTTPException(
                 status_code=409,
@@ -4264,13 +4271,13 @@ async def resume_paper_session():
                     + " ".join(resume_block_reasons)
                 ),
             )
-        execution_engine._maintenance_active = False
-        execution_engine._maintenance_reason = ""
         await db_manager.set_json("piluitus:paper:maintenance", {
             "active": False,
             "reason": "",
             "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         })
+        execution_engine._maintenance_active = False
+        execution_engine._maintenance_reason = ""
         logger.warning("▶️ PAPER-сессия вручную возобновлена оператором.")
         await _broadcast_paper_tables()
         return {"status": "ok", "maintenance_active": False, "message": "PAPER-торговля возобновлена. Новые сигналы будут приниматься."}
