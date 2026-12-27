@@ -19,9 +19,9 @@ class DirectionEvidenceGateTests(unittest.TestCase):
 
     def test_neutral_vwap_does_not_block_price_momentum_candidate(self):
         metrics = {"price_change_pct": 0.12, "price_vs_vwap_pct": 0.01}
-        with patch.dict("os.environ", {
-            "PILUITUS_DIRECTION_MOMENTUM_NEUTRAL_PCT": "0.01",
-            "PILUITUS_DIRECTION_VWAP_NEUTRAL_PCT": "0.03",
+        with patch.dict("config._PARAMETERS", {
+            "DIRECTION_MOMENTUM_NEUTRAL_PCT": "0.01",
+            "DIRECTION_VWAP_NEUTRAL_PCT": "0.03",
         }):
             self.assertEqual(classify_direction_evidence("BUY", metrics), "NEUTRAL")
             self.assertEqual(infer_candidate_direction(metrics), "BUY")
