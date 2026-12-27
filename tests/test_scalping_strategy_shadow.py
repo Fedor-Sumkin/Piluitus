@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import time
 import unittest
 from unittest.mock import patch
@@ -58,7 +57,7 @@ def strong_buy_metrics() -> dict[str, float | str]:
 
 class ScalpingShadowStrategyTests(unittest.TestCase):
     def test_aligned_m1_momentum_queue_and_costs_score_as_shadow_eligible(self) -> None:
-        with patch.dict(os.environ, {"PILUITUS_ATR_MIN_PERIODS": "5"}):
+        with patch.dict("config._PARAMETERS", {"ATR_MIN_PERIODS": "5"}):
             result = evaluate_scalping_candidate("BUY", strong_buy_metrics())
         self.assertTrue(result["eligible"], result)
         self.assertGreaterEqual(result["score"], 85.0)
@@ -153,7 +152,7 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
                 metrics = strong_buy_metrics()
                 metrics["spread_pct"] = ratio
                 metrics["bar_atr_pct"] = 1.0
-                with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "2.0"}):
+                with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "2.0"}):
                     result = evaluate_scalping_candidate("BUY", metrics)
                 self.assertEqual(result["components"]["spread_vs_atr"], expected_component)
                 self.assertAlmostEqual(result["spread_atr_ratio"], ratio, places=4)
@@ -163,7 +162,7 @@ class ScalpingShadowStrategyTests(unittest.TestCase):
     def test_invalid_spread_atr_configuration_preserves_default_limit(self) -> None:
         metrics = strong_buy_metrics()
         metrics["bar_atr_pct"] = 0.01
-        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "invalid"}):
+        with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "invalid"}):
             result = evaluate_scalping_candidate("BUY", metrics)
         self.assertEqual(result["spread_atr_limit"], 0.5)
         self.assertIn("spread_to_atr_above_limit", result["hard_blocks"])
