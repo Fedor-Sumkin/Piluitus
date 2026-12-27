@@ -8,6 +8,8 @@ on:
   push:
     branches:
       - refactor/project-structure
+    paths-ignore:
+      - 'test-logs/**'
   pull_request:
     branches:
       - master

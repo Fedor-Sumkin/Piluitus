@@ -9,7 +9,7 @@ Implemented:
 - Guardian-owned SQLite event journal and key/value state;
 - explicit lifecycle state machine with fail-closed transitions;
 - read-only PID existence observation;
-- command-line configuration validation, local store initialization, and telemetry inspection;
+- command-line configuration validation, local store initialization, telemetry inspection, and redacted incident-bundle creation;
 - a versioned, atomic JSON telemetry snapshot written by Piluitus every two seconds in PAPER mode;
 - a bounded append-only JSONL event journal for newly observed deterministic signal verdicts, closed PAPER trades, and changed balance snapshots;
 - Guardian-side validation of snapshot schema, timestamp freshness, PID, and PAPER-only mode.
@@ -18,7 +18,7 @@ Intentionally not implemented or enabled:
 - stopping, starting, signaling, or attaching control handles to Piluitus;
 - market/trade collectors or trigger evaluation;
 - changes to trading protections or enforcement;
-- GitHub upload/cleanup, CI polling, ChatGPT browser automation, or automatic code recovery.
+- automatic process control, GitHub cleanup, CI polling, ChatGPT browser automation, or automatic code recovery. GitHub incident upload is available only through an explicit CLI flag.
 
 These omissions are deliberate safety boundaries. Stage 1 cannot affect a running trading process.
 
@@ -47,6 +47,8 @@ From the repository root:
 ```powershell
 python -m guardian validate-config --config guardian.toml
 python -m guardian init-store --config guardian.toml
+python -m guardian incident --config guardian.toml --reason "describe the incident"
+# Add --upload only when the bundle has been reviewed and is ready to send.
 ```
 
 The SQLite database is created under `guardian_data/` by default. Keep this directory local and do not commit runtime databases.
@@ -61,3 +63,19 @@ The SQLite database is created under `guardian_data/` by default. Keep this dire
 - State-integrity checks, process watchdog, and emergency-shutdown policy cannot be disabled.
 
 The configured emergency-shutdown policy is declarative only in this stage; there is no process-control implementation.
+
+
+## Incident bundles and GitHub handoff
+
+The `incident` command creates a bounded ZIP under `guardian_data/incidents/`. It includes the current telemetry snapshot, eligible text logs listed by telemetry, a manifest with SHA-256 hashes, and a `CHATGPT_REQUEST.md` handoff prompt. Common bearer tokens, API keys, passwords, JWTs and secrets are redacted before packaging.
+
+Only files that resolve inside the project directory are eligible. Individual logs are capped at 15 MiB and the total archive at 30 MiB. SQLite databases, Redis/AOF data, environment files, and arbitrary external paths are deliberately excluded in this first implementation. Local diagnostic originals are never moved or deleted.
+
+Uploading is explicit, not automatic:
+
+```powershell
+$env:PILUITUS_GITHUB_TOKEN = "<fine-grained token with Contents: read/write>"
+python -m guardian incident --config guardian.toml --reason "Finam feed stopped" --upload
+```
+
+The uploader is hard-restricted to `Fedor-Sumkin/Piluitus`, branch `refactor/project-structure`, and `test-logs/guardian/incidents/`. The token is read only from the process environment and is never written to the archive. Pushes that modify only `test-logs/**` are excluded from the stock code CI workflow. ChatGPT submission remains a separate authenticated handoff step; the bundle contains the exact request text but Guardian does not automate a browser session yet.
