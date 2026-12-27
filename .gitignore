@@ -17,3 +17,6 @@ test-logs/piluitus_session_*.txt
 /data/historical_bars/
 /data/historical_download_manifest.json
 data/historical_ticks/
+
+# Guardian runtime database and local state are never repository artifacts.
+/guardian_data/
