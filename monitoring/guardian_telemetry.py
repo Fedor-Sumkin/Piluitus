@@ -180,6 +180,7 @@ def build_guardian_snapshot(
             "balance": _json_safe(dict(balance)),
         },
         "risk": {
+            "diagnostic_mode": bool(getattr(risk_manager, "paper_diagnostic_mode", False)),
             "loss_streak": max(0, _safe_int(getattr(risk_manager, "_loss_streak_count", 0))),
             "loss_streak_limit": _finite_number(getattr(risk_manager, "loss_streak_hard_stop", None)),
             "daily_loss_limit": _finite_number(getattr(risk_manager, "daily_loss_limit", None)),
