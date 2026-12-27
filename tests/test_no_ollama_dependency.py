@@ -114,6 +114,19 @@ class NoOllamaDependencyTests(unittest.TestCase):
         self.assertNotIn("save_rag_rules", storage_source)
         self.assertNotIn("load_rag_rules", storage_source)
 
+    def test_candidate_prechecks_are_not_tied_to_a_model_runtime(self):
+        guard_source = (ROOT / "strategy" / "signal_guard.py").read_text(encoding="utf-8")
+        settings_source = (ROOT / "settings.toml").read_text(encoding="utf-8")
+        main_source = (ROOT / "main.py").read_text(encoding="utf-8")
+
+        self.assertIn("pre_signal_evaluation", guard_source)
+        self.assertNotIn("pre_llm_evaluation", guard_source)
+        self.assertNotIn("PRE_LLM", settings_source)
+        self.assertNotIn("pre_llm_evaluation", main_source)
+        self.assertIn("PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO", settings_source)
+        self.assertIn("PRE_SIGNAL_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", settings_source)
+
+
     def test_terminal_status_has_no_vllm_latency_dependency(self):
         source = (ROOT / "monitoring" / "terminal_status.py").read_text(encoding="utf-8")
         self.assertNotIn("vLLM", source)
