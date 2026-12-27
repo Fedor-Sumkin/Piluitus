@@ -11,7 +11,7 @@ from collections.abc import Callable
 import websockets
 import httpx
 from db_manager import DBManager
-from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, TICKERS_TO_TRADE, PAPER_TRADING
+from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, TICKERS_TO_TRADE, PAPER_TRADING, PAPER_DIAGNOSTIC_MODE
 
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
@@ -155,8 +155,12 @@ class RiskManager:
         loss_streak_3_pause_sec=600,
         loss_streak_5_pause_sec=1800,
         loss_streak_hard_stop=5,
+        paper_diagnostic_mode: bool | None = None,
     ):
         self.initial_deposit = initial_deposit
+        self.paper_diagnostic_mode = (
+            PAPER_DIAGNOSTIC_MODE if paper_diagnostic_mode is None else bool(paper_diagnostic_mode)
+        )
         self.current_equity = initial_deposit
         self.free_margin = initial_deposit
         self.total_session_pnl = 0.0
@@ -656,6 +660,11 @@ class RiskManager:
                 if os.getenv("PAPER_TRADING", "True").strip().lower() in {"1", "true", "yes", "on"}
                 else "LIVE"
             )
+            if self.paper_diagnostic_mode and expected_mode != "PAPER":
+                raise RuntimeError(
+                    "PAPER_DIAGNOSTIC_MODE is enabled while runtime mode is not PAPER; "
+                    "risk checks fail closed."
+                )
             trades_by_id: dict[str, dict] = {}
             for order_id, trade in all_trade_rows.items():
                 if not isinstance(trade, dict):
@@ -805,13 +814,20 @@ class RiskManager:
                 self._drawdown_warning_active = False
 
             if self.current_drawdown_pct >= self.max_drawdown_pct:
-                self._trading_block_reason = "EQUITY_DRAWDOWN"
-                risk_logger.critical(
-                    "🛑 [EQUITY DRAWDOWN GUARD] Просадка %.2f%% от HWM достигла лимита %.2f%%; "
-                    "новые входы заблокированы, открытые позиции продолжают сопровождаться.",
-                    self.current_drawdown_pct * 100.0, self.max_drawdown_pct * 100.0,
-                )
-                return _cache_result(False)
+                if self.paper_diagnostic_mode and expected_mode == "PAPER":
+                    risk_logger.warning(
+                        "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=EQUITY_DRAWDOWN "
+                        "observed=%.4f threshold=%.4f enforcement=log_only; entries remain eligible.",
+                        self.current_drawdown_pct, self.max_drawdown_pct,
+                    )
+                else:
+                    self._trading_block_reason = "EQUITY_DRAWDOWN"
+                    risk_logger.critical(
+                        "🛑 [EQUITY DRAWDOWN GUARD] Просадка %.2f%% от HWM достигла лимита %.2f%%; "
+                        "новые входы заблокированы, открытые позиции продолжают сопровождаться.",
+                        self.current_drawdown_pct * 100.0, self.max_drawdown_pct * 100.0,
+                    )
+                    return _cache_result(False)
 
             closed_trades.sort(key=lambda row: row[0])
             # Consecutive-loss pauses are scoped to the current Moscow trading
@@ -887,15 +903,22 @@ class RiskManager:
                     self._trading_block_reason = "LOSS_STREAK_HARD_STOP"
                     return _cache_result(False)
 
-            # Diagnostic PAPER mode: keep the short 3-loss cooldown, but do not
-            # add the separate 5-loss timed pause. Other risk guards remain active.
+            # Explicit PAPER diagnostic mode observes both streak thresholds
+            # without applying either cooldown. Normal PAPER/LIVE behavior is unchanged.
             pause_sec = (
-                self.loss_streak_3_pause_sec
+                0 if self.paper_diagnostic_mode and expected_mode == "PAPER"
+                else self.loss_streak_3_pause_sec
                 if expected_mode == "PAPER" and loss_streak >= 3
                 else self.loss_streak_5_pause_sec if loss_streak >= 5
                 else self.loss_streak_3_pause_sec if loss_streak >= 3
                 else 0
             )
+            if self.paper_diagnostic_mode and expected_mode == "PAPER" and loss_streak >= 3:
+                risk_logger.warning(
+                    "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=LOSS_STREAK "
+                    "observed=%d thresholds=3,5 enforcement=log_only; entries remain eligible.",
+                    loss_streak,
+                )
             if pause_sec > 0 and latest_loss_at is not None:
                 pause_until = latest_loss_at + timedelta(seconds=pause_sec)
                 if now < pause_until:
@@ -919,15 +942,22 @@ class RiskManager:
 
             max_allowed_loss_money = self.initial_deposit * self.daily_loss_limit
             if total_daily_pnl_rub < 0.0 and abs(total_daily_pnl_rub) >= max_allowed_loss_money:
-                risk_logger.critical(
-                    "🛑 [РИСК МЕНЕДЖЕР] Достигнут дневной лимит убытка: PnL=%.2f ₽, "
-                    "лимит=-%.2f ₽. Новые входы заблокированы до следующей даты.",
-                    total_daily_pnl_rub, max_allowed_loss_money,
-                )
-                self.block_trading = True
-                self._blocked_date = today
-                self._trading_block_reason = "DAILY_LOSS_LIMIT"
-                return _cache_result(False)
+                if self.paper_diagnostic_mode and expected_mode == "PAPER":
+                    risk_logger.warning(
+                        "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=DAILY_LOSS_LIMIT "
+                        "daily_pnl=%.2f threshold=-%.2f enforcement=log_only; entries remain eligible.",
+                        total_daily_pnl_rub, max_allowed_loss_money,
+                    )
+                else:
+                    risk_logger.critical(
+                        "🛑 [РИСК МЕНЕДЖЕР] Достигнут дневной лимит убытка: PnL=%.2f ₽, "
+                        "лимит=-%.2f ₽. Новые входы заблокированы до следующей даты.",
+                        total_daily_pnl_rub, max_allowed_loss_money,
+                    )
+                    self.block_trading = True
+                    self._blocked_date = today
+                    self._trading_block_reason = "DAILY_LOSS_LIMIT"
+                    return _cache_result(False)
 
             risk_logger.debug(
                 "[MONEY MANAGEMENT] equity=%.2f ₽ HWM=%.2f ₽ drawdown=%.2f%% "
