@@ -2267,7 +2267,6 @@ class ExecutionPositionManagementMixin:
 
             exit_transaction_side = "SELL" if side == "BUY" else "BUY"
             estimated_exit_price = self._apply_paper_slippage(executable_exit_price, exit_transaction_side)
-            mark_pct = ((estimated_exit_price - entry_price) / entry_price) * 100.0 * sign
             entry_fee = _finite_or_default(trade.get("entry_commission_rub"), 0.0)
             fee_pct = _finite_or_default(trade.get("commission_pct_per_side"), self.paper_commission_pct)
             mark_rub, estimated_exit_fee, _mark_total_fees, mark_net = self._calculate_paper_pnl(
