@@ -9,6 +9,13 @@ from strategy.shadow_outcomes import SHADOW_COMPLETED_LABEL_JOURNAL_LIMIT
 from strategy.shadow_outcomes import _cost_settings
 
 
+def configured_settings(**overrides):
+    return patch(
+        "strategy.shadow_outcomes.get_parameter",
+        side_effect=lambda name, default=None: overrides.get(name, default),
+    )
+
+
 def quote_metrics(bid: float, ask: float) -> dict[str, float]:
     return {
         "bid": bid,
@@ -98,11 +105,10 @@ class ShadowForwardTrackerTests(unittest.TestCase):
                     ShadowForwardTracker(**kwargs)
 
     def test_shadow_cost_defaults_match_paper_execution_commission(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            commission_pct, slippage_bps = _cost_settings()
+        commission_pct, slippage_bps = _cost_settings()
         self.assertEqual(commission_pct, Settings.PAPER_COMMISSION_PCT)
         self.assertEqual(commission_pct, 0.0354)
-        self.assertEqual(slippage_bps, 0.0)
+        self.assertEqual(slippage_bps, Settings.PAPER_SLIPPAGE_BPS)
 
     def test_buy_labels_use_ask_entry_and_bid_exit_after_one_minute(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,), max_label_lag_sec=30)
@@ -271,10 +277,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
     def test_mfe_mae_capture_executable_extrema_times_and_quote_coverage(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with (
-            patch.dict("os.environ", {
-                "PILUITUS_PAPER_COMMISSION_PCT": "0.05",
-                "PILUITUS_PAPER_SLIPPAGE_BPS": "0",
-            }),
+            configured_settings(PAPER_COMMISSION_PCT: "0.05", PAPER_SLIPPAGE_BPS: "0"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 120.0, 140.0, 160.0]),
         ):
             tracker.record_candidate(
@@ -343,10 +346,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
     def test_configured_costs_reduce_net_executable_return(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.10",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-        }), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
+        with configured_settings(PAPER_COMMISSION_PCT: "0.10", PAPER_SLIPPAGE_BPS: "1.0"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
             tracker.record_candidate(
                 "SBER", "BUY", quote_metrics(100.0, 100.1),
                 {"score": 90.0, "eligible": True, "regime": "TREND_ALIGNED"},
@@ -365,10 +365,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
     def test_zero_cost_assumptions_are_marked_incomplete(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "0",
-        }):
+        with configured_settings(PAPER_COMMISSION_PCT: "0", PAPER_SLIPPAGE_BPS: "0"):
             snapshot = tracker.statistics_snapshot()
         self.assertEqual(snapshot["cost_model"]["status"], "INCOMPLETE")
         self.assertIn("not fully calibrated", snapshot["cost_model"]["note"])
@@ -886,10 +883,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             "trade_data_ready": 1.0,
             "trade_metrics_age_sec": 0.2,
         })
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.05",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "2",
-        }), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
+        with configured_settings(PAPER_COMMISSION_PCT: "0.05", PAPER_SLIPPAGE_BPS: "2"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
             tracker.record_candidate(
                 "SBER", "BUY", metrics,
                 {"score": 90.0, "eligible": True, "regime": "TREND_ALIGNED"},
@@ -988,12 +982,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             "spread_atr_ratio": 0.46,
         }
         with (
-            patch.dict("os.environ", {
-                "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-                "PILUITUS_PAPER_SLIPPAGE_BPS": "0",
-                "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-                "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            }),
+            configured_settings(PAPER_COMMISSION_PCT: "0.0354", PAPER_SLIPPAGE_BPS: "0", MAX_ENTRY_COST_TO_ATR_RATIO: "0.50", MAX_SPREAD_TO_ATR_RATIO: "0.50"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)),
         ):
             candidate_id = tracker.record_candidate("SBER", "BUY", metrics, shadow_result)
@@ -1016,12 +1005,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         metrics = quote_metrics(100.0, 100.1)
         metrics["bar_atr_pct"] = 0.21
         with (
-            patch.dict("os.environ", {
-                "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-                "PILUITUS_PAPER_SLIPPAGE_BPS": "0",
-                "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-                "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            }),
+            configured_settings(PAPER_COMMISSION_PCT: "0.0354", PAPER_SLIPPAGE_BPS: "0", MAX_ENTRY_COST_TO_ATR_RATIO: "0.50", MAX_SPREAD_TO_ATR_RATIO: "0.50"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)),
         ):
             candidate_id = tracker.record_candidate(
