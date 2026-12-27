@@ -21,7 +21,6 @@ from strategy.microstructure_diagnostics import build_microstructure_diagnostics
 from strategy.m1_pattern_qualification import evaluate_m1_pattern
 from strategy.queue_flow_qualification import (
     evaluate_queue_flow_confirmation,
-    has_queue_trade_flow_conflict,
 )
 from strategy.regime_qualification import qualify_regime_candidate
 from strategy.spread_atr_qualification import evaluate_spread_atr
