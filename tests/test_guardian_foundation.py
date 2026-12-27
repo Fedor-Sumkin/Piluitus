@@ -41,6 +41,13 @@ def test_config_rejects_live_and_disabling_critical_safety(tmp_path: Path) -> No
         load_config(unsafe)
 
 
+
+def test_config_rejects_non_boolean_safety_values(tmp_path: Path) -> None:
+    unsafe = tmp_path / "unsafe.toml"
+    unsafe.write_text('[safety]\\nlive_trading_allowed = "false"\\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="TOML boolean"):
+        load_config(unsafe)
+
 def test_config_rejects_enforced_diagnostic_protections(tmp_path: Path) -> None:
     unsafe = tmp_path / "unsafe.toml"
     unsafe.write_text('[triggers]\nloss_streak_3_action = "stop"\n', encoding="utf-8")
