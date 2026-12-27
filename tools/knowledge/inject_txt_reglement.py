@@ -40,7 +40,6 @@ def import_txt_reglement():
     reglement_blocks = []
     
     # Ищем логические разделы
-    sections = raw_text.split("\n\n")
     current_source = "Сводный регламент HFT-скальпинга и управления рисками Мосбиржи"
     
     current_block_text = []
