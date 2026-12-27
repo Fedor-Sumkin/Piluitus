@@ -576,7 +576,7 @@ class RiskManager:
 
         force_refresh is used at the final execution boundary so a candidate
         approved before a new loss-streak lock cannot slip through a cached
-        pre-LLM risk decision.
+        pre-signal risk decision.
         """
         risk_logger = logging.getLogger("Piluitus.RiskManager")
         self._guardian_daily_pnl_rub = None
