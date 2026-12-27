@@ -76,19 +76,16 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
             "PAPER_COMMISSION_PCT": "0.0354",
             "PAPER_SLIPPAGE_BPS": "1.0",
             "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
-            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            "MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "1.25",
-            "PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
-            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
-            "PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "1.00",
-            "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
-            "PRE_LLM_MIN_KNOWN_TRADES_30S": "5",
-            "PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE": "0.15",
+                        "MAX_SPREAD_TO_ATR_RATIO": "0.50",
+                                    "PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PRE_SIGNAL_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "1.00",
+            "PRE_SIGNAL_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+            "PRE_SIGNAL_MIN_KNOWN_TRADES_30S": "5",
+            "PRE_SIGNAL_MAX_OPPOSING_FLOW_IMBALANCE": "0.15",
         }, clear=False):
             return validate_entry_evidence(
                 direction, metrics, paper_mode=True, require_complete_cost_model=False,
-                pre_llm_evaluation=True, require_strategy_quality=require_strategy,
+                pre_signal_evaluation=True, require_strategy_quality=require_strategy,
             )
 
     def test_fresh_m1_pattern_triggers_candidate_without_hft_anomaly(self):
@@ -165,7 +162,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", weak_pattern, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False, require_strategy_quality=False,
+                pre_signal_evaluation=False, require_strategy_quality=False,
             )
         self.assertFalse(final_ok)
         self.assertIn("при нейтральном VWAP", final_reason)
@@ -187,12 +184,12 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", weak_flow, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False, require_strategy_quality=False,
+                pre_signal_evaluation=False, require_strategy_quality=False,
             )
         self.assertFalse(final_ok)
         self.assertIn("при нейтральном VWAP", final_reason)
 
-    def test_missing_m1_confirmation_is_blocked_before_llm_even_with_aligned_ema(self):
+    def test_missing_m1_confirmation_is_blocked_before_signal_engine_even_with_aligned_ema(self):
         metrics = strong_paper_metrics()
         metrics["bar_pattern_confirmed"] = 0.0
         metrics["bar_pattern_name"] = ""
@@ -205,7 +202,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertIn("M1-паттерн", reason)
         self.assertIn("не заменяют M1", reason)
 
-    def test_stale_m1_pattern_is_blocked_before_llm(self):
+    def test_stale_m1_pattern_is_blocked_before_signal_engine(self):
         metrics = strong_paper_metrics()
         metrics["_bar_pattern_signal_at_monotonic"] = time.monotonic() - 20.0
         valid, reason = self._validate(metrics)
@@ -240,7 +237,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertNotIn("entry_strategy_eligible", metrics)
 
 
-    def test_pre_llm_cost_ceiling_is_analytical_and_final_execution_ceiling_is_preserved(self):
+    def test_pre_signal_cost_ceiling_is_analytical_and_final_execution_ceiling_is_preserved(self):
         metrics = strong_paper_metrics()
         metrics["bar_atr"] = 0.2498
         metrics["bar_atr_pct"] = 0.25
@@ -250,9 +247,9 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertLessEqual(metrics["entry_cost_to_atr_ratio"], 1.25)
         self.assertEqual(metrics["entry_cost_evaluation_limit"], 1.25)
         self.assertEqual(metrics["entry_cost_to_atr_limit"], 0.50)
-        self.assertIn("предварительная оценка для LLM", reason)
+        self.assertIn("предварительная оценка для Signal Engine", reason)
 
-    def test_pre_llm_volume_is_analysis_only_and_final_execution_remains_strict(self):
+    def test_pre_signal_volume_is_analysis_only_and_final_execution_remains_strict(self):
         metrics = strong_paper_metrics()
         metrics["volume_spike"] = 0.80
         valid, reason = self._validate(metrics, require_strategy=False)
@@ -269,12 +266,12 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False, require_strategy_quality=False,
+                pre_signal_evaluation=False, require_strategy_quality=False,
             )
         self.assertFalse(final_ok)
         self.assertIn("при минимуме 1.50×", final_reason)
 
-    def test_pre_llm_spread_ceiling_is_analytical_and_execution_remains_strict(self):
+    def test_pre_signal_spread_ceiling_is_analytical_and_execution_remains_strict(self):
         metrics = strong_paper_metrics()
         metrics["spread_pct"] = 0.18
         metrics["bid"] = 99.86
@@ -296,12 +293,12 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False, require_strategy_quality=False,
+                pre_signal_evaluation=False, require_strategy_quality=False,
             )
         self.assertFalse(final_ok)
         self.assertIn("Spread/ATR превышает лимит", final_reason)
 
-    def test_pre_llm_rejects_small_aggressor_classification_sample(self):
+    def test_pre_signal_rejects_small_aggressor_classification_sample(self):
         metrics = strong_paper_metrics()
         metrics["trade_flow_ready"] = 1.0
         metrics["trade_flow_known_trade_count_30s"] = 4.0
@@ -312,7 +309,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertFalse(valid)
         self.assertIn("недостаточная выборка агрессорного потока", reason)
 
-    def test_pre_llm_neutral_direction_is_analytical_and_final_flow_stays_strict(self):
+    def test_pre_signal_neutral_direction_is_analytical_and_final_flow_stays_strict(self):
         metrics = strong_paper_metrics()
         metrics.update({
             "price_change_pct": 0.0,
@@ -334,7 +331,7 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False, require_strategy_quality=False,
+                pre_signal_evaluation=False, require_strategy_quality=False,
             )
         self.assertFalse(final_ok)
         self.assertIn("при нейтральном VWAP", final_reason)
