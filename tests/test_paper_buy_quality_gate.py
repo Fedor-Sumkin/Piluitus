@@ -230,7 +230,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
 
         self.assertTrue(valid, reason)
 
-    def test_zero_slippage_allows_pre_llm_analysis_but_keeps_cost_status_visible(self) -> None:
+    def test_zero_slippage_allows_pre_signal_analysis_but_keeps_cost_status_visible(self) -> None:
         metrics = buy_metrics()
         with patch.dict("config._PARAMETERS", {
             "PAPER_BUY_STRICT_GATE": "true",
@@ -250,7 +250,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         )
         self.assertIn("INCOMPLETE_OR_ZERO_ASSUMPTION", reason)
 
-    def test_buy_blocks_incomplete_zero_slippage_cost_model_after_llm(self) -> None:
+    def test_buy_blocks_incomplete_zero_slippage_cost_model_after_signal_evaluation(self) -> None:
         valid, reason = self._validate(buy_metrics(), slippage="0")
 
         self.assertFalse(valid)
@@ -285,7 +285,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertTrue(valid, reason)
 
 
-    def test_pre_llm_analysis_admits_candidate_below_analytical_cost_ceiling(self) -> None:
+    def test_pre_signal_analysis_admits_candidate_below_analytical_cost_ceiling(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.20
         with patch.dict("config._PARAMETERS", {
@@ -294,13 +294,13 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "PAPER_COMMISSION_PCT": "0.0354",
             "PAPER_SLIPPAGE_BPS": "1.0",
             "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
                 paper_mode=True,
                 require_complete_cost_model=False,
-                pre_llm_evaluation=True,
+                pre_signal_evaluation=True,
             )
 
         self.assertTrue(valid, reason)
@@ -308,9 +308,9 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertLessEqual(metrics.get("entry_cost_to_atr_ratio", 99.0), 1.25)
         self.assertEqual(metrics["entry_cost_evaluation_limit"], 1.25)
         self.assertEqual(metrics["entry_cost_to_atr_limit"], 0.50)
-        self.assertIn("предварительная оценка для LLM", reason)
+        self.assertIn("предварительная оценка для Signal Engine", reason)
 
-    def test_pre_llm_volume_analysis_does_not_bypass_final_execution_volume_gate(self) -> None:
+    def test_pre_signal_volume_analysis_does_not_bypass_final_execution_volume_gate(self) -> None:
         metrics = buy_metrics()
         metrics["volume_spike"] = 0.80
         with patch.dict("config._PARAMETERS", {
@@ -320,15 +320,15 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "PAPER_SLIPPAGE_BPS": "1.0",
             "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
             "MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+            "PRE_SIGNAL_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
         }, clear=False):
             pre_ok, pre_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
-                pre_llm_evaluation=True,
+                pre_signal_evaluation=True,
             )
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
-                pre_llm_evaluation=False,
+                pre_signal_evaluation=False,
             )
         self.assertTrue(pre_ok, pre_reason)
         self.assertFalse(final_ok)
@@ -343,7 +343,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "PAPER_COMMISSION_PCT": "0.0354",
             "PAPER_SLIPPAGE_BPS": "1.0",
             "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
@@ -355,7 +355,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertGreater(metrics.get("entry_cost_to_atr_ratio", 0.0), 0.50)
         self.assertIn("лимит_исполнения=0.50", reason)
 
-    def test_pre_llm_analysis_still_blocks_costs_above_analytical_ceiling(self) -> None:
+    def test_pre_signal_analysis_still_blocks_costs_above_analytical_ceiling(self) -> None:
         metrics = buy_metrics()
         metrics.update({
             "bar_atr_pct": 0.055,
@@ -369,13 +369,13 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "PAPER_COMMISSION_PCT": "0.0354",
             "PAPER_SLIPPAGE_BPS": "1.0",
             "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
                 paper_mode=True,
                 require_complete_cost_model=False,
-                pre_llm_evaluation=True,
+                pre_signal_evaluation=True,
             )
 
         self.assertFalse(valid)
