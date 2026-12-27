@@ -46,7 +46,8 @@ class NoOllamaDependencyTests(unittest.TestCase):
         self.assertIn("from strategy.signal_runtime import build_signal_runtime_result", main_source)
         self.assertIn("from strategy.signal_engine import evaluate_stock_signal", main_source)
         self.assertIn("from monitoring.dashboard_verdicts import", main_source)
-        self.assertIn("from market.news_parser import MarketNewsParser", main_source)
+        self.assertNotIn("MarketNewsParser", main_source)
+        self.assertNotIn("market.news_parser", main_source)
         self.assertNotIn("from ai.", main_source)
         self.assertNotIn("AIEngine", main_source)
         self.assertNotIn("VLLM", main_source.upper())
@@ -160,15 +161,18 @@ class NoOllamaDependencyTests(unittest.TestCase):
             msg=f"Runtime import failed without model server:\\n{result.stdout}\\n{result.stderr}",
         )
 
-    def test_runtime_uses_domain_modules_and_legacy_ai_paths_are_aliases(self):
+    def test_removed_news_parser_has_no_runtime_or_legacy_import_paths(self):
+        main_source = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertNotIn("MarketNewsParser", main_source)
+        self.assertNotIn("market.news_parser", main_source)
+        self.assertFalse((ROOT / "market" / "news_parser.py").exists())
+        self.assertFalse((ROOT / "ai" / "news_parser.py").exists())
+        self.assertFalse((ROOT / "news_parser.py").exists())
+
+    def test_runtime_uses_domain_modules_and_legacy_dashboard_paths_are_aliases(self):
         script = textwrap.dedent(
             """
             import importlib
-
-            canonical_news = importlib.import_module("market.news_parser")
-            legacy_news = importlib.import_module("ai.news_parser")
-            root_news = importlib.import_module("news_parser")
-            assert canonical_news is legacy_news is root_news
 
             canonical_dashboard = importlib.import_module("monitoring.dashboard_verdicts")
             legacy_dashboard = importlib.import_module("ai.dashboard_verdicts")
@@ -176,7 +180,6 @@ class NoOllamaDependencyTests(unittest.TestCase):
             assert canonical_dashboard is legacy_dashboard is root_dashboard
 
             import main
-            assert main.MarketNewsParser is canonical_news.MarketNewsParser
             assert main.build_verdict_explanation is canonical_dashboard.build_verdict_explanation
             """
         )
