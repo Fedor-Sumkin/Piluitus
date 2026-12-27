@@ -791,7 +791,7 @@ class ShadowForwardTracker:
         local_guard: str,
         execution_status: str,
     ) -> bool:
-        """Attach the final LLM/system verdict to its still-pending shadow candidate."""
+        """Persist a legacy model-attribution record for backward-compatible historical rows."""
         identifier = str(candidate_id or "").strip()
         if not identifier:
             return False
@@ -829,7 +829,7 @@ class ShadowForwardTracker:
         return False
 
     def mark_llm_not_called(self, candidate_id: str, *, reason_code: str) -> bool:
-        """Record a known pre-signal rejection without confusing it with a lost link."""
+        """Record a known pre-signal rejection in the legacy model-attribution fields."""
         identifier = str(candidate_id or "").strip()
         reason = str(reason_code or "PREFILTER_BLOCKED").strip().upper()[:80]
         if not identifier:
