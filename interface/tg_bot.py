@@ -1,10 +1,7 @@
 # tg_bot.py — Стабилизированный интерактивный кибер-пульт PILUITUS V3.0 (Часть 1)
-import json
 import logging
 import html
 import asyncio
-import fnmatch
-from datetime import datetime
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, types, Router
