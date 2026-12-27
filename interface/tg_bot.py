@@ -1,5 +1,4 @@
 # tg_bot.py — Стабилизированный интерактивный кибер-пульт PILUITUS V3.0 (Часть 1)
-import os
 import json
 import logging
 import html
@@ -7,7 +6,6 @@ import asyncio
 import fnmatch
 from datetime import datetime
 from pathlib import Path
-from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, types, Router
 from aiogram.enums import ParseMode
@@ -17,13 +15,11 @@ from aiogram.types import FSInputFile  # Для отправки файлов б
 
 # Нативные модули v3.0
 from db_manager import DBManager
-from config import PROJECT_ROOT
-
-load_dotenv()
+from config import PROJECT_ROOT, Settings
 logger = logging.getLogger("Piluitus.Telegram")
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TG_BOT_TOKEN")
-USER_ID = os.getenv("TELEGRAM_USER_ID") or os.getenv("TG_USER_ID")
+BOT_TOKEN = Settings.TG_BOT_TOKEN
+USER_ID = str(Settings.TG_USER_ID)
 
 if not BOT_TOKEN:
     logger.critical("❌ КРИТИЧЕСКАЯ ОШИБКА: TELEGRAM_BOT_TOKEN не найден в .env!")
@@ -143,7 +139,7 @@ async def cmd_get_logs(message: types.Message):
     """Находит последний журнал вердиктов и отправляет его файлом."""
     if not message.from_user or str(message.from_user.id) != str(USER_ID): return
     
-    log_dir_value = os.getenv("PILUITUS_LOG_DIR", "trading_logs").strip() or "trading_logs"
+    log_dir_value = str(Settings.LOG_DIR).strip() or "trading_logs"
     log_dir = Path(log_dir_value).expanduser()
     if not log_dir.is_absolute():
         log_dir = PROJECT_ROOT / log_dir
@@ -177,7 +173,7 @@ async def cmd_get_logs(message: types.Message):
 async def cmd_status(message: types.Message):
     if not message.from_user or str(message.from_user.id) != str(USER_ID): return
     
-    client_id = os.getenv("FINAM_CLIENT_ID", "UNKNOWN_ACCOUNT")
+    client_id = Settings.FINAM_CLIENT_ID or "UNKNOWN_ACCOUNT"
     positions_list = []
     
     # Инициализируем финансовые показатели по умолчанию (Paper-Mode)
@@ -330,7 +326,7 @@ async def process_panic_callback(callback_query: types.CallbackQuery):
         return
 
     logger.critical("🚨 КНОПКА ПАНИКА АКТИВИРОВАНА ИЗ TELEGRAM!")
-    client_id = os.getenv("FINAM_CLIENT_ID", "UNKNOWN_ACCOUNT")
+    client_id = Settings.FINAM_CLIENT_ID or "UNKNOWN_ACCOUNT"
 
     is_paper = True
     if global_broker_ref and hasattr(global_broker_ref, "is_demo"):
