@@ -108,10 +108,8 @@ def _number(metrics: Mapping[str, Any], key: str, default: float = 0.0) -> float
 def _cost_settings() -> tuple[float, float]:
     """Use the same conservative commission default as PAPER execution.
 
-    Explicit environment values remain authoritative, including zero for
-    deliberate sensitivity tests. When a variable is absent or malformed,
-    fall back to the canonical Settings value rather than silently labelling
-    shadow outcomes with a zero commission.
+    Commission and slippage are read from the canonical TOML configuration,
+    so shadow labels use the same cost assumptions as PAPER execution.
     """
     default_commission = float(getattr(Settings, "PAPER_COMMISSION_PCT", 0.0354))
     try:
