@@ -1,0 +1,117 @@
+"""Validated TOML configuration for the independent Guardian process."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import tomllib
+
+
+@dataclass(frozen=True, slots=True)
+class TriggerConfig:
+    no_trades_enabled: bool = True
+    no_trades_threshold_minutes: int = 120
+    require_market_open: bool = True
+    require_fresh_market_data: bool = True
+    loss_streak_3_action: str = "log_only"
+    loss_streak_5_action: str = "log_only"
+    total_loss_action: str = "log_only"
+    protective_timeout_seconds: int = 600
+    protective_timeout_enforcement: str = "disabled"
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyConfig:
+    live_trading_allowed: bool = False
+    state_integrity_checks: bool = True
+    process_watchdog: bool = True
+    emergency_shutdown: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class GuardianConfig:
+    mode: str = "paper_diagnostic"
+    database_path: str = "guardian_data/guardian.sqlite3"
+    poll_interval_seconds: int = 5
+    max_repair_attempts: int = 3
+    triggers: TriggerConfig = TriggerConfig()
+    safety: SafetyConfig = SafetyConfig()
+
+
+def _positive_int(value: object, name: str, *, minimum: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return value
+
+
+def load_config(path: str | Path) -> GuardianConfig:
+    """Load and validate config; reject unsafe or unknown operating modes."""
+    config_path = Path(path).expanduser().resolve()
+    with config_path.open("rb") as stream:
+        raw = tomllib.load(stream)
+
+    mode = raw.get("mode", "paper_diagnostic")
+    if mode != "paper_diagnostic":
+        raise ValueError("Guardian supports only mode='paper_diagnostic'")
+
+    storage = raw.get("storage", {})
+    runtime = raw.get("runtime", {})
+    trigger_raw = raw.get("triggers", {})
+    safety_raw = raw.get("safety", {})
+    if not all(isinstance(section, dict) for section in (storage, runtime, trigger_raw, safety_raw)):
+        raise ValueError("Guardian configuration sections must be TOML tables")
+
+    triggers = TriggerConfig(
+        no_trades_enabled=bool(trigger_raw.get("no_trades_enabled", True)),
+        no_trades_threshold_minutes=_positive_int(
+            trigger_raw.get("no_trades_threshold_minutes", 120),
+            "triggers.no_trades_threshold_minutes",
+        ),
+        require_market_open=bool(trigger_raw.get("require_market_open", True)),
+        require_fresh_market_data=bool(trigger_raw.get("require_fresh_market_data", True)),
+        loss_streak_3_action=str(trigger_raw.get("loss_streak_3_action", "log_only")),
+        loss_streak_5_action=str(trigger_raw.get("loss_streak_5_action", "log_only")),
+        total_loss_action=str(trigger_raw.get("total_loss_action", "log_only")),
+        protective_timeout_seconds=_positive_int(
+            trigger_raw.get("protective_timeout_seconds", 600),
+            "triggers.protective_timeout_seconds",
+        ),
+        protective_timeout_enforcement=str(
+            trigger_raw.get("protective_timeout_enforcement", "disabled")
+        ),
+    )
+    for name, action in (
+        ("loss_streak_3_action", triggers.loss_streak_3_action),
+        ("loss_streak_5_action", triggers.loss_streak_5_action),
+        ("total_loss_action", triggers.total_loss_action),
+    ):
+        if action != "log_only":
+            raise ValueError(f"triggers.{name} must be 'log_only' in paper_diagnostic mode")
+    if triggers.protective_timeout_enforcement != "disabled":
+        raise ValueError("protective timeout enforcement must remain disabled in diagnostic mode")
+
+    safety = SafetyConfig(
+        live_trading_allowed=safety_raw.get("live_trading_allowed", False),
+        state_integrity_checks=safety_raw.get("state_integrity_checks", True),
+        process_watchdog=safety_raw.get("process_watchdog", True),
+        emergency_shutdown=safety_raw.get("emergency_shutdown", True),
+    )
+    if safety.live_trading_allowed is not False:
+        raise ValueError("Guardian must never enable LIVE trading")
+    if not all((safety.state_integrity_checks, safety.process_watchdog, safety.emergency_shutdown)):
+        raise ValueError("critical Guardian safety controls cannot be disabled")
+
+    database_path = str(storage.get("database_path", "guardian_data/guardian.sqlite3")).strip()
+    if not database_path:
+        raise ValueError("storage.database_path must not be empty")
+    return GuardianConfig(
+        mode=mode,
+        database_path=database_path,
+        poll_interval_seconds=_positive_int(
+            runtime.get("poll_interval_seconds", 5), "runtime.poll_interval_seconds"
+        ),
+        max_repair_attempts=_positive_int(
+            runtime.get("max_repair_attempts", 3), "runtime.max_repair_attempts"
+        ),
+        triggers=triggers,
+        safety=safety,
+    )
