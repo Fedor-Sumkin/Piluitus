@@ -4,6 +4,10 @@
 
 Replace the obsolete AI/VLLM verdict-centric presentation with a readable, information-dense operational dashboard for the deterministic stock scalper. The desired visual direction is a compact dark terminal with clear status colors, legible metrics, live session duration and useful diagnostics. The Futures branch must not be accessed; use the user's description of that UI as design guidance only.
 
+## Current runtime clarification
+
+The backend stock runtime is deterministic. The former RSS news parser, external model server and RAG service are retired and must not be presented as running or required dashboard services. Historical verdict/shadow records may still contain compatibility fields, but those fields do not indicate live model inference. Do not design new dashboard status cards for retired services.
+
 ## Current frontend findings
 
 - Main page: `interface/templates/index.html` (single HTML/CSS/JavaScript template, approximately 35 KB).
