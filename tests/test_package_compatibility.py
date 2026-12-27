@@ -14,7 +14,6 @@ LEGACY_SHIMS = {
     "finam_client.py": "exchange.finam_client",
     "market_logger.py": "monitoring.market_logger",
     "minute_bar_patterns.py": "strategy.minute_bar_patterns",
-    "news_parser.py": "market.news_parser",
     "pnl_exporter.py": "portfolio.pnl_exporter",
     "portfolio_metrics.py": "portfolio.portfolio_metrics",
     "risk_limits.py": "risk.risk_limits",
@@ -31,7 +30,7 @@ LEGACY_SHIMS = {
 def test_all_legacy_root_shims_target_the_expected_package_module() -> None:
     for root_file, target_module in LEGACY_SHIMS.items():
         source = (PROJECT_ROOT / root_file).read_text(encoding="utf-8")
-        if root_file in {"dashboard_verdicts.py", "news_parser.py"}:
+        if root_file == "dashboard_verdicts.py":
             package, module = target_module.rsplit(".", 1)
             canonical_import = f"from {package} import {module} as _canonical_module"
             assert canonical_import in source, root_file
