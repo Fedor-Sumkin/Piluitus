@@ -140,8 +140,6 @@ class BaseExecutionEngine:
             return round(current_price * 1.004, 2), round(current_price * 0.99, 2)
 
         prices = ticker_data["prices"][: ticker_data["count"]]
-        std_dev = float(prices.std()) if hasattr(prices, "std") else float(np.std(prices))
-
         atr_range = max(prices) - min(prices)
         if atr_range <= 0:
             atr_range = current_price * 0.002  # базовый шум 0.2 %
