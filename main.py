@@ -3219,7 +3219,14 @@ async def lifespan(app: FastAPI):
                     risk_state, trading_status,
                 ):
                     protection = str(protection_event.get("protection") or "unknown")
-                    signature = json.dumps(protection_event, sort_keys=True, ensure_ascii=False, default=str)
+                    signature = json.dumps(
+                        {
+                            "protection": protection,
+                            "threshold": protection_event.get("threshold"),
+                            "runtime_block_reason": protection_event.get("runtime_block_reason"),
+                        },
+                        sort_keys=True, ensure_ascii=False, default=str,
+                    )
                     current_protection_signatures[protection] = signature
                     if active_protection_signatures.get(protection) != signature:
                         diagnostic_events.append(protection_event)
