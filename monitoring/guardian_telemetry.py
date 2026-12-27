@@ -224,7 +224,7 @@ def build_guardian_protection_events(
                 "occurred_at": stamp,
                 "guardian_enforcement": "log_only",
                 "runtime_entry_status": trading_status.get("status"),
-                "runtime_block_reason": runtime_block_reason,
+                "runtime_block_reason": trading_status.get("block_reason"),
                 "runtime_pause_remaining_seconds": trading_status.get("pause_remaining_seconds"),
             })
     raw_block_reason = trading_status.get("block_reason")
