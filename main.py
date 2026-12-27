@@ -121,7 +121,6 @@ from strategy.decision_diagnostics import (
 )
 from strategy.signal_diagnostics import classify_guard_reason
 from interface import tg_bot
-from market.news_parser import MarketNewsParser
 
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
@@ -3008,11 +3007,6 @@ async def background_broker_init():
 # --------------------------------------------------------------
 #  6️⃣.5️⃣ ВСПОМОГАТЕЛЬНЫЕ ФОНОВЫЕ ИНИЦИАЛИЗАТОРЫ (Перемещены вверх для линтера)
 # --------------------------------------------------------------
-async def _start_news_updater() -> None:
-    async def _broadcast(message: str) -> None:
-        await manager.broadcast(message)
-    await MarketNewsParser.update_news_cycle(db_manager, broadcast_callback=_broadcast)
-
 async def _finam_metadata_refresh_loop() -> None:
     """Refresh exchange lots for PAPER or account-specific lots for LIVE."""
 
@@ -3420,7 +3414,6 @@ async def lifespan(app: FastAPI):
             name=f"market-worker-{worker_id}",
         )
     _spawn_background(_finam_metadata_refresh_loop(), name="finam-metadata-refresh")
-    _spawn_background(_start_news_updater(), name="news-updater")
     _spawn_background(_start_tables_sync_loop(), name="tables-sync")
     if bool(getattr(execution_engine, "paper_mode", True)):
         _spawn_background(_paper_exit_watchdog_loop(), name="paper-exit-watchdog")
@@ -4307,16 +4300,6 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
         initial_positions = await _get_dashboard_open_positions()
         initial_balance = await _refresh_dashboard_balance_snapshot(initial_positions)
 
-        cached_news = []
-        try:
-            redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
-            if redis_inst is not None:
-                news_raw = await redis_inst.get("piluitus:news:latest")
-                if news_raw:
-                    cached_news = json.loads(news_raw)
-        except Exception:
-            pass
-
         raw_closed = getattr(execution_engine, "closed_trades", getattr(execution_engine, "_closed_trades", []))
         verdicts_for_client = [dict(item) for item in last_signal_verdicts_cache if isinstance(item, dict)]
         redis_inst = getattr(db_manager, "redis", getattr(db_manager, "_redis", None))
@@ -4353,7 +4336,6 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
             "type": "INIT_DATA",
             "portfolio": {},
             "balance": initial_balance,
-            "news": cached_news,
             "verdicts_history": verdicts_for_client,
             "active_positions": initial_positions,
             "closed_trades": raw_closed[-30:] if isinstance(raw_closed, list) else [],

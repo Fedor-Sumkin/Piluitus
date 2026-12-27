@@ -135,18 +135,6 @@ FINAM_TRADE_LOT_SIZES: dict[str, int] = {}
 # price_tick = min_step / 10**decimals; lot_size is shares per exchange lot.
 ASSET_METADATA: dict[str, dict[str, object]] = {}
 
-RSS_FEEDS: list[str] = [
-    "https://bcs-express.ru",
-    "https://www.bfm.ru/news.rss?rubric=28",
-    "https://moex.com/export/news.aspx?cat=100",
-    "https://moex.com/export/news.aspx?cat=101",
-    "https://www.moex.com/export/news.aspx?cat=104",
-    "https://bfm.ru",
-    "https://www.moex.com/export/news.aspx?cat=122",
-    "https://www.finam.ru/analysis/forecasts/rsspoint/"
-]
-
-
 def _env_flag(name: str, default: bool = True) -> bool:
     value = os.getenv(name)
     if value is None:

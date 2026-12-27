@@ -121,11 +121,6 @@
         .verdict-detail { margin-top:6px; line-height:1.45; overflow-wrap:anywhere; }
         .verdict-detail.muted { color:#94a3b8; font-size:12px; }
         .verdict-detail.reason { color:#cbd5e1; font-size:12px; }
-        .news-item {
-            font-size: 13px;
-            padding: 6px 0;
-            border-bottom: 1px dashed var(--border-color);
-        }
         .badge {
             padding: 2px 6px;
             border-radius: 4px;
@@ -185,7 +180,7 @@
             .balance-profit-rub { font-size: 13px; }
             .panel { padding: 10px; border-radius: 7px; }
             .panel-title { font-size: 12px; }
-            #verdicts-list, #news-feed { max-height: 320px !important; }
+            #verdicts-list { max-height: 320px !important; }
             .trading-status-meta { overflow-wrap: anywhere; }
             body > div:first-child { justify-content: stretch !important; }
             body > div:first-child a { width: 100%; text-align: center; }
@@ -241,13 +236,6 @@
             </div>
         </div>
 
-        <!-- ПРАВАЯ СТОРОНА: МЕДИА-СЕНТИМЕНТ -->
-        <div class="panel">
-            <div class="panel-title">📰 МЕДИА-СЕНТИМЕНТ МОСБИРЖИ (RAG НОВОСТИ)</div>
-            <div id="news-feed" style="max-height: 400px; overflow-y: auto;">
-                <div style="color: #64748b; font-style: italic;">Сбор новостных RSS-лент...</div>
-            </div>
-        </div>
     </div>
 
     <!-- ТАБЛИЦА АКТИВНЫХ ПОЗИЦИЙ -->
@@ -334,9 +322,6 @@
                 if (msg.balance) updateBalanceUI(msg.balance);
                 if (msg.trading_status) updateTradingStatusUI(msg.trading_status);
                 
-                // 2. Ликвидация Бага №1: Заполнение ленты новостей из кэша Redis при F5
-                if (msg.news) updateNewsUI(msg.news);
-                
                 // 3. Ликвидация Бага №3: Восстановление всей цепочки вердиктов консилиума из Redis ОЗУ
                 if (msg.verdicts_history) {
                     const vList = document.getElementById("verdicts-list");
@@ -386,10 +371,6 @@
                 if (msg.status) updateTradingStatusUI(msg.status);
                 break;
 
-            case "NEWS_UPDATE":
-                // Живое обновление макро-ленты от асинхронного NewsParser (Баг №1)
-                if (msg.news) updateNewsUI(msg.news);
-                break;
         }
     };
 
@@ -602,25 +583,6 @@
         Object.assign(snapshot, data);
         card._verdictSnapshot = snapshot;
         appendVerdictUI(snapshot, false);
-    }
-
-    function updateNewsUI(newsArray) {
-        const feed = document.getElementById("news-feed");
-        if (!newsArray || newsArray.length === 0) return;
-        feed.innerHTML = "";
-        
-        newsArray.forEach(item => {
-            const sm = (item.sentiment || "NEUTRAL").toLowerCase();
-            const div = document.createElement("div");
-            div.className = "news-item";
-            div.innerHTML = `
-                <span>🕒 [${item.time || ''}] </span>
-                <span class="badge ${sm}">${item.sentiment}</span>
-                <b>${item.ticker ? '['+item.ticker+']' : ''}</b> ${item.title}
-                <div style="color:#64748b; font-size:12px; margin-left:15px;">💡 ${item.impact_reason || ''}</div>
-            `;
-            feed.appendChild(div);
-        });
     }
 
     function updateActivePositionsTable(positions) {
