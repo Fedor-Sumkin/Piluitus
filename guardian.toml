@@ -5,6 +5,9 @@ mode = "paper_diagnostic"
 [storage]
 database_path = "guardian_data/guardian.sqlite3"
 
+[telemetry]
+snapshot_path = "guardian_data/telemetry.json"
+
 [runtime]
 poll_interval_seconds = 5
 max_repair_attempts = 3
