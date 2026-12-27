@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Mapping
 from typing import Any, Protocol, TypedDict, cast
 import math
@@ -192,7 +191,7 @@ class ExecutionPositionManagementMixin:
                     exec_side = "BID" if side == "BUY" else "ASK"
                     exec_age_text = bid_age_text if side == "BUY" else ask_age_text
                     max_age = _finite_or_default(
-                        getattr(screener, "bbo_max_age_sec", os.getenv("PILUITUS_BBO_MAX_AGE_SEC", "2.0")),
+                        getattr(screener, "bbo_max_age_sec", get_parameter("BBO_MAX_AGE_SEC", 2.0)),
                         2.0,
                     )
                     if not math.isfinite(max_age) or max_age <= 0.0:
@@ -1436,7 +1435,7 @@ class ExecutionPositionManagementMixin:
         try:
             import tg_bot
             current_bot = getattr(tg_bot, "bot", None)
-            chat_id = os.getenv("TELEGRAM_USER_ID")
+            chat_id = str(Settings.TG_USER_ID) if Settings.TG_USER_ID > 0 else ""
             if current_bot and chat_id:
                 message = (
                     f"🎯 **PAPER-ПОЗИЦИЯ ЗАКРЫТА:** {ticker} ({side})\n"
@@ -1801,9 +1800,9 @@ class ExecutionPositionManagementMixin:
                         if self.screener is not None else None
                     )
                     if configured_warning_age is None:
-                        configured_warning_age = os.getenv(
-                            "PILUITUS_BBO_MAX_AGE_SEC",
-                            os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
+                        configured_warning_age = get_parameter(
+                            "BBO_MAX_AGE_SEC",
+                            get_parameter("BBO_EXIT_MAX_AGE_SEC", 2.0),
                         )
                     warning_max_age = _finite_or_default(configured_warning_age, 2.0)
                     if not math.isfinite(warning_max_age) or warning_max_age <= 0.0:
@@ -2404,7 +2403,7 @@ class ExecutionPositionManagementMixin:
                     logger.error(
                         "CMD_CLOSE_ALL: %s не закрыта — нет свежего исполнимого %s (порог %.2fs).",
                         ticker, "Bid" if side == "BUY" else "Ask",
-                        _finite_or_default(os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"), 2.0),
+                        _finite_or_default(get_parameter("BBO_EXIT_MAX_AGE_SEC", 2.0), 2.0),
                     )
                     continue
 
