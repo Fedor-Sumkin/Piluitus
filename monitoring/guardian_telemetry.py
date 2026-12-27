@@ -27,6 +27,11 @@ def _finite_number(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
+def _safe_int(value: object, default: int = 0) -> int:
+    number = _finite_number(value)
+    return int(number) if number is not None else default
+
+
 def _json_safe(value: Any, *, depth: int = 0) -> Any:
     """Bound and sanitize runtime objects before serialization."""
     if depth > 8:
@@ -163,10 +168,10 @@ def build_guardian_snapshot(
         "strategy": {
             "trade_flow_window_kind": "since_last_runtime_log_flush",
             "trade_flow_counts": _json_safe(dict(trade_flow_window)),
-            "signal_evaluation_count": int(trade_flow_window.get("signal_evaluated", 0)),
-            "eligible_signal_count": int(trade_flow_window.get("signal_eligible", 0)),
-            "blocked_signal_count": int(trade_flow_window.get("signal_blocked", 0)),
-            "risk_blocked_count": int(trade_flow_window.get("risk_blocked", 0)),
+            "signal_evaluation_count": _safe_int(trade_flow_window.get("signal_evaluated")),
+            "eligible_signal_count": _safe_int(trade_flow_window.get("signal_eligible")),
+            "blocked_signal_count": _safe_int(trade_flow_window.get("signal_blocked")),
+            "risk_blocked_count": _safe_int(trade_flow_window.get("risk_blocked")),
         },
         "execution": {
             "active_positions": _json_safe(active_positions[:200]),
@@ -175,9 +180,11 @@ def build_guardian_snapshot(
             "balance": _json_safe(dict(balance)),
         },
         "risk": {
-            "loss_streak": max(0, int(getattr(risk_manager, "_loss_streak_count", 0) or 0)),
+            "loss_streak": max(0, _safe_int(getattr(risk_manager, "_loss_streak_count", 0))),
             "loss_streak_limit": _finite_number(getattr(risk_manager, "loss_streak_hard_stop", None)),
             "daily_loss_limit": _finite_number(getattr(risk_manager, "daily_loss_limit", None)),
+            "current_drawdown_pct": _finite_number(getattr(risk_manager, "current_drawdown_pct", None)),
+            "max_drawdown_pct": _finite_number(getattr(risk_manager, "max_drawdown_pct", None)),
             "trading_block_reason": str(getattr(risk_manager, "_trading_block_reason", "") or "") or None,
             "trading_allowed": getattr(risk_manager, "_cached_trading_allowed", None),
         },
