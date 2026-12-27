@@ -1,4 +1,3 @@
-import os
 import unittest
 from unittest.mock import patch
 
@@ -8,14 +7,14 @@ from strategy.signal_guard import validate_atr_readiness
 class AtrReadinessPrefilterTests(unittest.TestCase):
     def test_unready_atr_is_rejected_before_llm(self):
         metrics = {"bar_atr": 0.12, "bar_atr_periods": 4}
-        with patch.dict(os.environ, {"PILUITUS_ATR_MIN_PERIODS": "5"}):
+        with patch.dict("config._PARAMETERS", {"ATR_MIN_PERIODS": "5"}):
             ready, reason = validate_atr_readiness(metrics)
         self.assertFalse(ready)
         self.assertIn("4/5", reason)
 
     def test_five_closed_ranges_make_atr_ready(self):
         metrics = {"bar_atr": 0.12, "bar_atr_periods": 5, "bar_atr_age_sec": 12.0}
-        with patch.dict(os.environ, {"PILUITUS_ATR_MIN_PERIODS": "5"}):
+        with patch.dict("config._PARAMETERS", {"ATR_MIN_PERIODS": "5"}):
             ready, reason = validate_atr_readiness(metrics)
         self.assertTrue(ready)
         self.assertIn("подтверждена", reason)
