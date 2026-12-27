@@ -109,6 +109,7 @@ from strategy.paper_startup_gate import (
     paper_session_resume_block_reasons,
 )
 from monitoring.trading_status import build_trading_status_snapshot
+from monitoring.guardian_telemetry import build_guardian_snapshot, write_guardian_snapshot
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
     finite_float,
@@ -3167,6 +3168,69 @@ async def lifespan(app: FastAPI):
         background_tasks.add(task)
         task.add_done_callback(background_tasks.discard)
         return task
+
+    async def _guardian_telemetry_loop() -> None:
+        """Publish a passive PAPER snapshot for the separate local Guardian process."""
+        configured_path = Path(
+            os.getenv("PILUITUS_GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json")
+        ).expanduser()
+        telemetry_path = (
+            configured_path if configured_path.is_absolute()
+            else PROJECT_ROOT / configured_path
+        )
+        last_error_log_at = 0.0
+        while True:
+            try:
+                if not bool(getattr(execution_engine, "paper_mode", True)):
+                    return
+                positions = await _get_dashboard_open_positions()
+                balance = await _refresh_dashboard_balance_snapshot(positions)
+                with _trade_flow_lock:
+                    trade_flow_window = dict(_trade_flow_counts)
+                raw_closed = getattr(
+                    execution_engine, "closed_trades",
+                    getattr(execution_engine, "_closed_trades", []),
+                )
+                closed_trades = raw_closed if isinstance(raw_closed, list) else []
+                queue = market_event_runtime.queue
+                snapshot = build_guardian_snapshot(
+                    pid=os.getpid(),
+                    mode="PAPER",
+                    session_id=getattr(execution_engine, "session_id", None),
+                    session_started_at=getattr(execution_engine, "session_started_at", None),
+                    trading_status=build_trading_status_snapshot(
+                        risk_manager=risk_manager,
+                        execution_engine=execution_engine,
+                    ),
+                    broker=broker,
+                    screener=screener,
+                    risk_manager=risk_manager,
+                    maintenance_active=bool(
+                        getattr(execution_engine, "_maintenance_active", False)
+                    ),
+                    queue_depth=queue.qsize(),
+                    queue_capacity=getattr(queue, "maxsize", None),
+                    trade_flow_window=trade_flow_window,
+                    active_positions=positions,
+                    closed_trades=closed_trades[-30:],
+                    balance=balance,
+                    monotonic_now=time_module.monotonic(),
+                )
+                await asyncio.to_thread(
+                    write_guardian_snapshot, telemetry_path, snapshot
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as telemetry_exc:
+                now = time_module.monotonic()
+                if now - last_error_log_at >= 30.0:
+                    logger.warning(
+                        "[GUARDIAN TELEMETRY] snapshot export failed: %s",
+                        type(telemetry_exc).__name__,
+                        exc_info=True,
+                    )
+                    last_error_log_at = now
+            await asyncio.sleep(2.0)
     gross_exposure_pct = execution_engine.max_gross_exposure_pct * 100.0
     single_position_pct = execution_engine.max_single_position_pct * 100.0
     logger.info(
@@ -3442,6 +3506,8 @@ async def lifespan(app: FastAPI):
         logger.warning("⚠️ Токен Telegram не найден – режим управления отключён.")
 
     bg_market_task = _spawn_background(background_broker_init(), name="broker-init-and-streams")
+    if paper_mode_enabled:
+        _spawn_background(_guardian_telemetry_loop(), name="guardian-telemetry-export")
 
     try:
         yield
