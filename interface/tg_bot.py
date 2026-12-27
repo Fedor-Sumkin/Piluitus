@@ -57,18 +57,14 @@ def get_panic_inline_keyboard():
 
 # --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ПРОВЕРКИ ---
 async def get_service_statuses() -> dict:
-    """Проверяет статусы сервисов в ОЗУ Piluitus v3.0"""
-    try:
-        active_rules = await db_manager.load_rag_rules()
-        learning_status = f"🟢 АКТИВНО (Правил в ОЗУ: {len(active_rules)})"
-    except Exception:
-        learning_status = "🔴 ОШИБКА REDIS"
-
+    """Return only services that are part of the current deterministic runtime."""
     return {
-        "puller": "🟢 АКТИВЕН (WebSockets)" if global_broker_ref and getattr(global_broker_ref, "is_ws_running", False) else "🔴 РЕЖИМ SANDBOX",
-        "signal_engine": "🟢 АКТИВЕН (детерминированный; внешняя модель не требуется)",
-        "news_parser": "🟢 МОНИТОРИНГ (RSS)",
-        "learning": learning_status
+        "puller": (
+            "🟢 АКТИВЕН (WebSockets)"
+            if global_broker_ref and getattr(global_broker_ref, "is_ws_running", False)
+            else "🔴 ОЖИДАНИЕ РЫНОЧНОГО ПОТОКА"
+        ),
+        "signal_engine": "🟢 АКТИВЕН (детерминированный; внешний model runtime не используется)",
     }
 
 
@@ -256,9 +252,7 @@ async def cmd_services(message: types.Message):
     msg_text = (
         f"<b>⚙️ МОНИТОР ЖИЗНЕДЕЯТЕЛЬНОСТИ РОБОТА v3.0:</b>\n\n"
         f"📡 Поток котировок Финам: <code>{status['puller']}</code>\n"
-        f"🧠 Детерминированное ядро Signal Engine: <code>{status['signal_engine']}</code>\n"
-        f"📰 Пайплайн новостей: <code>{status['news_parser']}</code>\n"
-        f"💾 База знаний RAG в ОЗУ: <code>{status['learning']}</code>"
+        f"🧠 Детерминированное ядро Signal Engine: <code>{status['signal_engine']}</code>"
     )
     await message.answer(msg_text, parse_mode=ParseMode.HTML, reply_markup=get_main_keyboard())
 
