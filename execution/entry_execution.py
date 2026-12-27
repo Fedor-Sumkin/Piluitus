@@ -16,7 +16,7 @@ from uuid import uuid4
 # Единый справочник лотности хранится в config.py.
 from config import (
     ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, Settings, PAPER_TRADING,
-    resolve_paper_book_size_unit,
+    resolve_paper_book_size_unit, get_parameter,
 )
 from strategy.signal_guard import validate_spread_to_atr
 from strategy.market_context import validate_entry_economics
@@ -52,7 +52,7 @@ def resolve_stop_loss_cooldown_seconds(
     raw = (
         configured_value
         if configured_value is not None
-        else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", str(default))
+        else str(get_parameter("STOP_LOSS_COOLDOWN_SEC", default))
     )
     try:
         value = float(raw)
