@@ -1,0 +1,27 @@
+# Guardian runs independently from the Piluitus trading process.
+# Stage 1 is foundation-only: process control, GitHub and browser automation are not enabled.
+mode = "paper_diagnostic"
+
+[storage]
+database_path = "guardian_data/guardian.sqlite3"
+
+[runtime]
+poll_interval_seconds = 5
+max_repair_attempts = 3
+
+[triggers]
+no_trades_enabled = true
+no_trades_threshold_minutes = 120
+require_market_open = true
+require_fresh_market_data = true
+loss_streak_3_action = "log_only"
+loss_streak_5_action = "log_only"
+total_loss_action = "log_only"
+protective_timeout_seconds = 600
+protective_timeout_enforcement = "disabled"
+
+[safety]
+live_trading_allowed = false
+state_integrity_checks = true
+process_watchdog = true
+emergency_shutdown = true
