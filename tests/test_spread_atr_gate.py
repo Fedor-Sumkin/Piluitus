@@ -1,4 +1,3 @@
-import os
 import unittest
 from unittest.mock import patch
 
@@ -7,7 +6,7 @@ from strategy.signal_guard import validate_signal_evidence, validate_spread_to_a
 
 class SpreadAtrGateTests(unittest.TestCase):
     def test_ratio_at_limit_is_allowed(self):
-        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
             ok, reason = validate_spread_to_atr(
                 {"bar_atr_periods": 5, "bar_atr_age_sec": 1.0},
                 spread_pct=0.10, atr_value=0.20, reference_price=100.0,
@@ -17,7 +16,7 @@ class SpreadAtrGateTests(unittest.TestCase):
         self.assertIn("ratio=0.500", reason)
 
     def test_ratio_above_limit_is_rejected(self):
-        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
             ok, reason = validate_spread_to_atr(
                 {"bar_atr_periods": 5, "bar_atr_age_sec": 1.0},
                 spread_pct=0.102, atr_value=0.20, reference_price=100.0,
@@ -27,7 +26,7 @@ class SpreadAtrGateTests(unittest.TestCase):
         self.assertIn("ratio=0.510", reason)
 
     def test_extreme_irao_like_spread_is_rejected_even_below_absolute_spread_cap(self):
-        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
             ok, reason = validate_spread_to_atr(
                 {"bar_atr_periods": 14, "bar_atr_age_sec": 1.0},
                 spread_pct=0.0877, atr_value=0.01, reference_price=100.0,
@@ -70,7 +69,7 @@ class SpreadAtrGateTests(unittest.TestCase):
             "bar_atr_age_sec": 1.0,
             "current_price": 100.0,
         }
-        with patch.dict(os.environ, {"PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_SPREAD_TO_ATR_RATIO": "0.50"}):
             ok, reason = validate_signal_evidence("BUY", metrics)
         self.assertFalse(ok)
         self.assertIn("ratio=0.510", reason)
