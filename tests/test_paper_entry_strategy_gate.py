@@ -65,27 +65,26 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self, metrics: dict[str, object], *, direction: str = "BUY",
         require_strategy: bool = True,
     ):
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "1.25",
-            "PILUITUS_PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
-            "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
-            "PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "1.00",
-            "PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
-            "PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S": "5",
-            "PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE": "0.15",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
+            "MAX_PRE_LLM_SPREAD_TO_ATR_RATIO": "1.25",
+            "PRE_LLM_MIN_VOLUME_SPIKE": "0.50",
+            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+            "PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "1.00",
+            "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+            "PRE_LLM_MIN_KNOWN_TRADES_30S": "5",
+            "PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE": "0.15",
         }, clear=False):
             return validate_entry_evidence(
                 direction, metrics, paper_mode=True, require_complete_cost_model=False,
@@ -155,15 +154,14 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         weak_pattern["bar_pattern_quality_score"] = 60.0
         valid, reason = self._validate(weak_pattern, require_strategy=False)
         self.assertTrue(valid, reason)
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", weak_pattern, paper_mode=True, require_complete_cost_model=True,
@@ -178,15 +176,14 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         weak_flow["trade_flow_imbalance_30s"] = 0.15
         valid, reason = self._validate(weak_flow, require_strategy=False)
         self.assertTrue(valid, reason)
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", weak_flow, paper_mode=True, require_complete_cost_model=True,
@@ -262,14 +259,13 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertTrue(valid, reason)
         self.assertEqual(metrics["entry_volume_confirmation_mode"], "ANALYSIS_ONLY_VOLUME")
 
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
@@ -290,14 +286,13 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         self.assertGreater(metrics["spread_pct"] / metrics["bar_atr_pct"], 0.50)
         self.assertLessEqual(metrics["spread_pct"] / metrics["bar_atr_pct"], 1.00)
 
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
@@ -327,16 +322,15 @@ class PaperEntryStrategyGateTests(unittest.TestCase):
         pre_ok, pre_reason = self._validate(metrics, require_strategy=False)
         self.assertTrue(pre_ok, pre_reason)
 
-        with patch.dict("os.environ", {
-            "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "true",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE": "70",
+            "PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE": "0.20",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         }, clear=False):
             final_ok, final_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=True,
