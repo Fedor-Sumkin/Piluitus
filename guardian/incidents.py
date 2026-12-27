@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 _REDACT_PATTERNS = (
     (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"), r"\1[REDACTED]"),
-    (re.compile(r'''(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|jwt)["']?\s*[:=]\s*["']?)[^\s"'&,;]+'''), r"\1[REDACTED]"),
+    (re.compile(r'''(?i)(["']?(?:api[_-]?key|[a-z0-9_-]*token|[a-z0-9_-]*secret|password|passwd|jwt|private[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"'&,;]+'''), r"\1[REDACTED]"),
 )
 MAX_LOG_BYTES = 15 * 1024 * 1024
 MAX_BUNDLE_BYTES = 30 * 1024 * 1024
