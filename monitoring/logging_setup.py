@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from config import LOG_REDACT_PROJECT_PATH, LOG_REDACT_TELEGRAM_ID, PROJECT_ROOT
+from config import LOG_REDACT_PROJECT_PATH, LOG_REDACT_TELEGRAM_ID, PROJECT_ROOT, Settings
 from monitoring.durable_file_handler import DurableFileHandler as _DurableFileHandler
 from monitoring.log_routing import (
     DiagnosticLogFilter as _DiagnosticLogFilter,
@@ -95,7 +95,7 @@ _THEMATIC_LOG_KINDS = ("shadow", "signal", "market", "execution")
 
 
 def _log_fsync_interval_seconds() -> float:
-    raw_value = os.getenv("PILUITUS_LOG_FSYNC_INTERVAL_SECONDS", "1.0").strip()
+    raw_value = str(Settings.LOG_FSYNC_INTERVAL_SECONDS)
     try:
         value = float(raw_value)
     except (TypeError, ValueError, OverflowError):
@@ -139,7 +139,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
     now = datetime.now().astimezone()
     run_id = f"{now.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}_{uuid4().hex[:8]}"
     filename_stamp = now.strftime("%d%m%Y_%H.%M")
-    log_dir_value = os.getenv("PILUITUS_LOG_DIR", "trading_logs").strip() or "trading_logs"
+    log_dir_value = str(Settings.LOG_DIR).strip() or "trading_logs"
     log_dir = Path(log_dir_value).expanduser()
     if not log_dir.is_absolute():
         log_dir = PROJECT_ROOT / log_dir
