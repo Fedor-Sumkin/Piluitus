@@ -1,0 +1,186 @@
+"""Small, JSON-safe PAPER telemetry snapshot for the external Guardian process.
+
+This module is deliberately passive: it receives already-computed runtime values and
+never imports or invokes trading, broker, strategy, or risk-control components.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+from typing import Any, Mapping
+
+
+SCHEMA_VERSION = 1
+
+
+def _finite_number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _json_safe(value: Any, *, depth: int = 0) -> Any:
+    """Bound and sanitize runtime objects before serialization."""
+    if depth > 8:
+        return None
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, Mapping):
+        return {
+            str(key)[:120]: _json_safe(item, depth=depth + 1)
+            for key, item in list(value.items())[:200]
+            if isinstance(key, (str, int, float))
+        }
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item, depth=depth + 1) for item in value[:200]]
+    return str(value)[:500]
+
+
+def build_guardian_snapshot(
+    *,
+    pid: int,
+    mode: str,
+    session_id: object,
+    session_started_at: object,
+    trading_status: Mapping[str, Any],
+    broker: object,
+    screener: object,
+    risk_manager: object,
+    queue_depth: int | None,
+    queue_capacity: int | None,
+    trade_flow_window: Mapping[str, int],
+    active_positions: list[dict[str, Any]],
+    closed_trades: list[dict[str, Any]],
+    balance: Mapping[str, Any],
+    monotonic_now: float,
+) -> dict[str, Any]:
+    """Build a read-only snapshot; unknown values remain null/absent, never guessed."""
+    quotes = getattr(screener, "quotes", {})
+    quotes = quotes if isinstance(quotes, Mapping) else {}
+    selected = getattr(screener, "selected_tickers", [])
+    selected = sorted({str(item).strip().upper() for item in selected if str(item).strip()}) if isinstance(selected, (list, tuple, set)) else []
+
+    quote_rows: list[dict[str, Any]] = []
+    for ticker, raw in list(quotes.items())[:500]:
+        if not isinstance(raw, Mapping):
+            continue
+        bid_age = None
+        ask_age = None
+        for key, target in (
+            ("last_bid_confirmed_seen", "bid"),
+            ("last_ask_confirmed_seen", "ask"),
+        ):
+            stamp = _finite_number(raw.get(key))
+            age = max(0.0, monotonic_now - stamp) if stamp is not None and stamp > 0 else None
+            if target == "bid":
+                bid_age = age
+            else:
+                ask_age = age
+        quote_rows.append({
+            "ticker": str(ticker).strip().upper(),
+            "bid": _finite_number(raw.get("bid")),
+            "ask": _finite_number(raw.get("ask")),
+            "bid_age_seconds": round(bid_age, 3) if bid_age is not None else None,
+            "ask_age_seconds": round(ask_age, 3) if ask_age is not None else None,
+            "order_book_valid": bool(raw.get("order_book_valid", False)),
+        })
+
+    fresh_quotes = [
+        row for row in quote_rows
+        if row["bid_age_seconds"] is not None
+        and row["ask_age_seconds"] is not None
+        and row["bid_age_seconds"] <= 5.0
+        and row["ask_age_seconds"] <= 5.0
+    ]
+    broker_connected = bool(getattr(broker, "_market_stream_connected", False))
+    stream_running = bool(getattr(broker, "is_ws_running", False))
+    session_started = (
+        session_started_at.isoformat()
+        if hasattr(session_started_at, "isoformat") else None
+    )
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "written_at_utc": datetime.now(timezone.utc).isoformat(),
+        "process": {"pid": int(pid), "state": "running"},
+        "trading": {
+            "mode": str(mode).upper(),
+            "session_id": str(session_id) if session_id is not None else None,
+            "session_started_at": session_started,
+            "status": _json_safe(dict(trading_status)),
+            "maintenance_active": bool(getattr(risk_manager, "_maintenance_active", False)),
+        },
+        "market": {
+            "feed_connected": broker_connected,
+            "stream_running": stream_running,
+            # The exchange calendar/session-open flag is not yet exposed as an
+            # authoritative runtime value; keep it explicitly unknown.
+            "session_open": None,
+            "selected_tickers": selected,
+            "quote_count": len(quote_rows),
+            "fresh_bbo_count": len(fresh_quotes),
+            "quotes": quote_rows,
+        },
+        "strategy": {
+            "trade_flow_window_kind": "since_last_runtime_log_flush",
+            "trade_flow_counts": _json_safe(dict(trade_flow_window)),
+            "signal_evaluation_count": int(trade_flow_window.get("signal_evaluated", 0)),
+            "eligible_signal_count": int(trade_flow_window.get("signal_eligible", 0)),
+            "blocked_signal_count": int(trade_flow_window.get("signal_blocked", 0)),
+            "risk_blocked_count": int(trade_flow_window.get("risk_blocked", 0)),
+        },
+        "execution": {
+            "active_positions": _json_safe(active_positions[:200]),
+            "closed_trades_recent": _json_safe(closed_trades[-30:]),
+            "balance": _json_safe(dict(balance)),
+        },
+        "risk": {
+            "loss_streak": max(0, int(getattr(risk_manager, "_loss_streak_count", 0) or 0)),
+            "loss_streak_limit": _finite_number(getattr(risk_manager, "loss_streak_hard_stop", None)),
+            "daily_loss_limit": _finite_number(getattr(risk_manager, "daily_loss_limit", None)),
+            "trading_block_reason": str(getattr(risk_manager, "_trading_block_reason", "") or "") or None,
+            "trading_allowed": getattr(risk_manager, "_cached_trading_allowed", None),
+        },
+        "workers": {
+            "market_queue_depth": int(queue_depth) if queue_depth is not None else None,
+            "market_queue_capacity": int(queue_capacity) if queue_capacity is not None else None,
+        },
+    }
+
+
+def write_guardian_snapshot(path: str | Path, snapshot: Mapping[str, Any]) -> Path:
+    """Atomically publish one complete JSON snapshot for a local read-only consumer."""
+    target = Path(path).expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(
+        _json_safe(dict(snapshot)), ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    )
+    temporary_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent,
+            prefix=f".{target.name}.", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary_path = stream.name
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, target)
+        temporary_path = None
+    finally:
+        if temporary_path:
+            try:
+                os.unlink(temporary_path)
+            except OSError:
+                pass
+    return target
