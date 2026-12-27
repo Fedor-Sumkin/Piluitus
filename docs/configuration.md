@@ -17,3 +17,12 @@ Before deleting or cleaning old non-secret entries from an existing local `.env`
 ## Editing
 
 Use TOML types: booleans as `true/false`, numeric values without quotes, and strings in double quotes. Keep hard safety ceilings in code; configuration values are validated/clamped where required. Do not put tokens, passwords, or account credentials into `settings.toml`.
+
+## Signal and market-data parameters
+
+Signal-evidence, screener-funnel, trade-flow, and M1-pattern thresholds are also
+read from `settings.toml` through `config.get_parameter()`. Examples include
+`FUNNEL_*`, `PATTERN_*`, `M1_*`, `TRADE_FLOW_*`, and
+`PAPER_BUY_*` / `PAPER_SELL_*`. Environment variables with legacy
+`PILUITUS_*` names no longer override these settings. Change the corresponding
+TOML value instead; defaults preserve the prior in-code fallback values.
