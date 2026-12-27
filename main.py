@@ -2695,7 +2695,7 @@ class MarketWorker:
                     "[SIGNAL DECISION] %s candidate=%s candidate_id=%s verdict_id=%s engine_decision=%s final=%s "
                     "signal_score=%s "
                     "legacy_contract_flag=%s signal_reason_code=%s legacy_reason_raw=%s "
-                    "legacy_reason_validation=%s m1=%s direction_gate=%s legacy_model_legacy_model_prompt_chars=%s legacy_model_legacy_model_prompt_fingerprint=%s "
+                    "legacy_reason_validation=%s m1=%s direction_gate=%s legacy_prompt_chars=%s legacy_prompt_fingerprint=%s "
                     "reason=%s local_evidence=%s pre_signal_features=%s post_signal_features=%s "
                     "post_signal_evidence_validation=%s post_signal_evidence_reason=%s post_signal_refresh=%s",
                     ticker,
@@ -2711,8 +2711,8 @@ class MarketWorker:
                     ai_analysis.get("model_reason_validation", "UNKNOWN"),
                     ai_analysis.get("m1_evidence_state", "UNAVAILABLE"),
                     metrics.get("direction_evidence_state", "UNAVAILABLE"),
-                    ai_analysis.get("legacy_model_prompt_chars", "N/A"),
-                    ai_analysis.get("legacy_model_prompt_fingerprint", "N/A"),
+                    ai_analysis.get("prompt_chars", "N/A"),
+                    ai_analysis.get("prompt_fingerprint", "N/A"),
                     signal_reason or ("APPROVED" if decision in {"BUY", "SELL"} else "SIGNAL_HOLD"),
                     local_evidence_diagnostic,
                     json.dumps(signal_input_features, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
@@ -2773,8 +2773,8 @@ class MarketWorker:
                         reason_code_raw=ai_analysis.get("model_reason_code_raw", "NOT_PROVIDED"),
                         reason_validation=ai_analysis.get("model_reason_validation", "UNKNOWN"),
                         m1_evidence_state=ai_analysis.get("m1_evidence_state", "UNAVAILABLE"),
-                        legacy_model_legacy_model_prompt_chars=ai_analysis.get("legacy_model_prompt_chars"),
-                        legacy_model_legacy_model_prompt_fingerprint=ai_analysis.get("legacy_model_prompt_fingerprint"),
+                        legacy_prompt_chars=ai_analysis.get("prompt_chars"),
+                        legacy_prompt_fingerprint=ai_analysis.get("prompt_fingerprint"),
                     ),
                 }
                 verdict_data = build_signal_verdict_contract(verdict_data)
