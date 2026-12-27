@@ -41,4 +41,4 @@ jobs:
       - name: Smoke-test application import without external model servers
         run: python tests/runtime_import_smoke.py
       - name: Run complete test suite
-        run: python -m pytest -vv --full-trace
+        run: python tools/ci/run_pytest.py
