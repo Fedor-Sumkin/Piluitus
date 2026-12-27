@@ -224,10 +224,12 @@ def build_guardian_protection_events(
                 "occurred_at": stamp,
                 "guardian_enforcement": "log_only",
                 "runtime_entry_status": trading_status.get("status"),
-                "runtime_block_reason": trading_status.get("block_reason"),
+                "runtime_block_reason": runtime_block_reason,
                 "runtime_pause_remaining_seconds": trading_status.get("pause_remaining_seconds"),
             })
-    reason = str(trading_status.get("block_reason") or "").upper()
+    raw_block_reason = trading_status.get("block_reason")
+    runtime_block_reason = raw_block_reason if raw_block_reason not in (None, "") else None
+    reason = str(raw_block_reason or "").upper()
     try:
         daily_pnl = float(risk.get("daily_pnl"))
         daily_limit_rub = float(risk.get("daily_loss_limit_rub"))
@@ -246,7 +248,7 @@ def build_guardian_protection_events(
             "occurred_at": stamp,
             "guardian_enforcement": "log_only",
             "runtime_entry_status": trading_status.get("status"),
-            "runtime_block_reason": reason,
+            "runtime_block_reason": runtime_block_reason,
         })
     try:
         drawdown = float(risk.get("current_drawdown_pct"))
