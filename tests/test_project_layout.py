@@ -71,21 +71,25 @@ def test_gitignore_covers_virtualenv_bytecode_and_runtime_logs() -> None:
         assert pattern in ignore
 
 
-def test_legacy_clean_rag_command_is_disabled_without_touching_runtime_knowledge(tmp_path: Path) -> None:
+def test_retired_rag_tools_are_removed_but_reference_data_is_preserved() -> None:
     knowledge_path = PROJECT_ROOT / "data" / "knowledge" / "ai_market_knowledge.json"
-    before = knowledge_path.read_bytes()
-    result = subprocess.run(
-        [sys.executable, str(PROJECT_ROOT / "clean_rag.py")],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=20,
-        check=False,
+    rules_path = PROJECT_ROOT / "data" / "knowledge" / "purified_book_rules.json"
+    assert knowledge_path.is_file()
+    assert rules_path.is_file()
+
+    retired_paths = (
+        "clean_rag.py",
+        "tools/maintenance/clean_rag.py",
+        "history_to_rag.py",
+        "tools/data/history_to_rag.py",
+        "merge_rules.py",
+        "tools/knowledge/merge_rules.py",
+        "import_knowledge/inject_txt_reglement.py",
+        "tools/knowledge/inject_txt_reglement.py",
+        "tools/knowledge/__init__.py",
     )
-    assert result.returncode == 2
-    assert "DISABLED:" in result.stdout
-    assert knowledge_path.read_bytes() == before
+    for relative_path in retired_paths:
+        assert not (PROJECT_ROOT / relative_path).exists(), relative_path
 
 
 def test_fallback_aof_path_is_anchored_to_project_root() -> None:
