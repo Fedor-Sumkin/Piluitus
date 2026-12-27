@@ -1,8 +1,9 @@
 import logging
-import os
 from datetime import datetime
 from db_manager import DBManager
 import asyncio
+
+from config import PAPER_TRADING, get_parameter
 
 logger = logging.getLogger("Piluitus.ExecutionLayer")
 
@@ -23,7 +24,7 @@ class BaseExecutionEngine:
     def __init__(self, finam_broker_client=None, screener=None):
         self.broker   = finam_broker_client
         self.screener = screener            # <-- сохраняем скринер
-        self.paper_mode = os.getenv("PAPER_TRADING", "True").upper() == "TRUE"
+        self.paper_mode = PAPER_TRADING
 
         if self.paper_mode:
             logger.info("🛡️ РЕЖИМ АГЕНТА: [PAPER TRADING] — Симуляция ордеров через Redis ОЗУ.")
@@ -289,7 +290,7 @@ class BaseExecutionEngine:
 
                     import tg_bot
                     if hasattr(tg_bot, "bot") and tg_bot.bot:
-                        chat_id = os.getenv("TELEGRAM_USER_ID")
+                        chat_id = str(get_parameter("TG_USER_ID", 0) or "")
                         if chat_id:
                             msg = (
                                 f"🏁 **ПОЗИЦИЯ ЗАКРЫТА:** {ticker} ({side})\n"
