@@ -58,15 +58,11 @@ _THEMATIC_RULES = {
             "[SIGNAL ENGINE]", "[SIGNAL RUNTIME]", "[SIGNAL DECISION]",
             "[SIGNAL VERDICT]", "[SIGNAL CANDIDATE]",
             # Legacy message markers remain routed while the file is renamed.
-            "[LLM REQUEST]", "[LLM RESPONSE]", "[LLM DECISION]",
-            "[LLM REASON MISMATCH]", "[LLM CONTRACT",
-            "[PRE-LLM FILTER]", "[PRE-LLM WAIT]",
-            "[LLM INPUT]", "[LLM CONTEXT]", "[AI PIPELINE TIMING]",
         ),
     },
     "market": {
         "prefixes": ("Piluitus.FinamGateway", "Piluitus.Screener",
-                     "Piluitus.Market", "Piluitus.NewsParser",
+                     "Piluitus.Market",
                      "FinamCore.MarketLogger"),
         "markers": (
             "[FINAM", "[ORDER_BOOK", "[TRADE FLOW", "[OPEN POSITION BBO",
