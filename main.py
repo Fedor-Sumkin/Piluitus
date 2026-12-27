@@ -445,7 +445,10 @@ _m1_history_warmup_lock = threading.Lock()
 _m1_history_warmup_task: asyncio.Task | None = None
 _M1_HISTORY_RETRY_SEC = 30.0
 _SIGNAL_CANDIDATE_COOLDOWN_SEC, _SIGNAL_CANDIDATE_TTL_SEC = (
-    resolve_signal_candidate_timing(os.environ)
+    resolve_signal_candidate_timing({
+        "PILUITUS_SIGNAL_CANDIDATE_COOLDOWN_SEC": str(get_parameter("SIGNAL_CANDIDATE_COOLDOWN_SEC", 8.0)),
+        "PILUITUS_SIGNAL_CANDIDATE_TTL_SEC": str(get_parameter("SIGNAL_CANDIDATE_TTL_SEC", 5.0)),
+    })
 )
 _candidate_runtime = CandidateRuntime(_SIGNAL_CANDIDATE_COOLDOWN_SEC)
 _prefilter_last_logged: dict[tuple[str, str], float] = {}
@@ -3819,10 +3822,7 @@ async def replay_paper_exit_batch(
 
     configured_age = getattr(screener, "bbo_max_age_sec", None)
     if configured_age is None:
-        configured_age = os.getenv(
-            "PILUITUS_BBO_MAX_AGE_SEC",
-            os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
-        )
+        configured_age = get_parameter("BBO_MAX_AGE_SEC", get_parameter("BBO_EXIT_MAX_AGE_SEC", 2.0))
     try:
         max_age = float(configured_age)
     except (TypeError, ValueError, OverflowError):
@@ -4015,10 +4015,7 @@ async def replay_paper_exit_scenarios(order_id: str):
 
     configured_age = getattr(screener, "bbo_max_age_sec", None)
     if configured_age is None:
-        configured_age = os.getenv(
-            "PILUITUS_BBO_MAX_AGE_SEC",
-            os.getenv("PILUITUS_BBO_EXIT_MAX_AGE_SEC", "2.0"),
-        )
+        configured_age = get_parameter("BBO_MAX_AGE_SEC", get_parameter("BBO_EXIT_MAX_AGE_SEC", 2.0))
     try:
         max_age = float(configured_age)
     except (TypeError, ValueError, OverflowError):
