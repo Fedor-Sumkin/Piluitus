@@ -110,7 +110,7 @@ from strategy.paper_startup_gate import (
 )
 from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.guardian_telemetry import (
-    append_guardian_events, build_guardian_snapshot, write_guardian_snapshot,
+    append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot,
 )
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
@@ -3183,6 +3183,7 @@ async def lifespan(app: FastAPI):
         event_path = telemetry_path.with_name("events.jsonl")
         seen_signal_ids: set[str] = set()
         seen_trade_ids: set[str] = set()
+        active_protection_signatures: dict[str, str] = {}
         last_balance_fingerprint: str | None = None
         last_error_log_at = 0.0
         while True:
@@ -3203,6 +3204,25 @@ async def lifespan(app: FastAPI):
                 new_signal_ids: list[str] = []
                 new_trade_ids: list[str] = []
                 pending_balance_fingerprint: str | None = None
+                trading_status = build_trading_status_snapshot(
+                    risk_manager=risk_manager, execution_engine=execution_engine,
+                )
+                risk_state = {
+                    "loss_streak": getattr(risk_manager, "_loss_streak_count", None),
+                    "daily_loss_limit": getattr(risk_manager, "daily_loss_limit", None),
+                    "current_drawdown_pct": getattr(risk_manager, "current_drawdown_pct", None),
+                    "max_drawdown_pct": getattr(risk_manager, "max_drawdown_pct", None),
+                }
+                current_protection_signatures: dict[str, str] = {}
+                for protection_event in build_guardian_protection_events(
+                    risk_state, trading_status,
+                ):
+                    protection = str(protection_event.get("protection") or "unknown")
+                    signature = json.dumps(protection_event, sort_keys=True, ensure_ascii=False, default=str)
+                    current_protection_signatures[protection] = signature
+                    if active_protection_signatures.get(protection) != signature:
+                        diagnostic_events.append(protection_event)
+                active_protection_signatures = current_protection_signatures
                 for verdict in list(last_signal_verdicts_cache)[-MAX_CACHE_SIZE:]:
                     if not isinstance(verdict, dict):
                         continue
@@ -3279,10 +3299,7 @@ async def lifespan(app: FastAPI):
                     mode="PAPER",
                     session_id=getattr(execution_engine, "session_id", None),
                     session_started_at=getattr(execution_engine, "session_started_at", None),
-                    trading_status=build_trading_status_snapshot(
-                        risk_manager=risk_manager,
-                        execution_engine=execution_engine,
-                    ),
+                    trading_status=trading_status,
                     broker=broker,
                     screener=screener,
                     risk_manager=risk_manager,
