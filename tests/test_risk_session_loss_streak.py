@@ -187,6 +187,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
     async def test_diagnostic_mode_logs_daily_loss_limit_without_blocking(self):
         now = datetime.now(MSK)
         trades = {"LOSS": closed_loss("LOSS", now - timedelta(minutes=2))}
+        trades["LOSS"]["pnl"] = -400.0
         manager = RiskManager(
             initial_deposit=20000.0,
             daily_loss_limit=0.015,
