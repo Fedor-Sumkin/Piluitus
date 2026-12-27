@@ -183,6 +183,7 @@ def build_guardian_snapshot(
             "loss_streak": max(0, _safe_int(getattr(risk_manager, "_loss_streak_count", 0))),
             "loss_streak_limit": _finite_number(getattr(risk_manager, "loss_streak_hard_stop", None)),
             "daily_loss_limit": _finite_number(getattr(risk_manager, "daily_loss_limit", None)),
+            "daily_pnl": _finite_number(getattr(risk_manager, "_guardian_daily_pnl_rub", None)),
             "current_drawdown_pct": _finite_number(getattr(risk_manager, "current_drawdown_pct", None)),
             "max_drawdown_pct": _finite_number(getattr(risk_manager, "max_drawdown_pct", None)),
             "trading_block_reason": str(getattr(risk_manager, "_trading_block_reason", "") or "") or None,
