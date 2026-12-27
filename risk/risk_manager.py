@@ -186,6 +186,7 @@ class RiskManager:
         self._trading_block_reason: str | None = None
         self._loss_streak_pause_until: datetime | None = None
         self._last_loss_streak_diagnostic_signature: str | None = None
+        self._paper_diagnostic_signatures: dict[str, str] = {}
         self._last_risk_snapshot_monotonic = 0.0
         self._cached_trading_allowed: bool | None = None
         self._balance_initialized = False
@@ -600,6 +601,12 @@ class RiskManager:
             self._last_risk_snapshot_monotonic = time.monotonic()
             return allowed
 
+        def _diagnostic_warning(protection: str, signature: str, message: str, *args) -> None:
+            if self._paper_diagnostic_signatures.get(protection) == signature:
+                return
+            self._paper_diagnostic_signatures[protection] = signature
+            risk_logger.warning(message, *args)
+
         if self._blocked_date is not None and self._blocked_date != today:
             self.block_trading = False
             self._blocked_date = None
@@ -814,7 +821,8 @@ class RiskManager:
 
             if self.current_drawdown_pct >= self.max_drawdown_pct:
                 if self.paper_diagnostic_mode and expected_mode == "PAPER":
-                    risk_logger.warning(
+                    _diagnostic_warning(
+                        "equity_drawdown", f"{today.isoformat()}:{self.max_drawdown_pct:.8f}",
                         "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=EQUITY_DRAWDOWN "
                         "observed=%.4f threshold=%.4f enforcement=log_only; entries remain eligible.",
                         self.current_drawdown_pct, self.max_drawdown_pct,
@@ -827,6 +835,8 @@ class RiskManager:
                         self.current_drawdown_pct * 100.0, self.max_drawdown_pct * 100.0,
                     )
                     return _cache_result(False)
+            elif self.paper_diagnostic_mode and expected_mode == "PAPER":
+                self._paper_diagnostic_signatures.pop("equity_drawdown", None)
 
             closed_trades.sort(key=lambda row: row[0])
             # Consecutive-loss pauses are scoped to the current Moscow trading
@@ -913,11 +923,15 @@ class RiskManager:
                 else 0
             )
             if self.paper_diagnostic_mode and expected_mode == "PAPER" and loss_streak >= 3:
-                risk_logger.warning(
+                _diagnostic_warning(
+                    "loss_streak",
+                    f"{today.isoformat()}:{loss_streak}:{latest_loss_at.isoformat() if latest_loss_at else 'none'}",
                     "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=LOSS_STREAK "
                     "observed=%d thresholds=3,5 enforcement=log_only; entries remain eligible.",
                     loss_streak,
                 )
+            elif self.paper_diagnostic_mode and expected_mode == "PAPER":
+                self._paper_diagnostic_signatures.pop("loss_streak", None)
             if pause_sec > 0 and latest_loss_at is not None:
                 pause_until = latest_loss_at + timedelta(seconds=pause_sec)
                 if now < pause_until:
@@ -942,7 +956,8 @@ class RiskManager:
             max_allowed_loss_money = self.initial_deposit * self.daily_loss_limit
             if total_daily_pnl_rub < 0.0 and abs(total_daily_pnl_rub) >= max_allowed_loss_money:
                 if self.paper_diagnostic_mode and expected_mode == "PAPER":
-                    risk_logger.warning(
+                    _diagnostic_warning(
+                        "daily_loss_limit", f"{today.isoformat()}:{max_allowed_loss_money:.2f}",
                         "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=DAILY_LOSS_LIMIT "
                         "daily_pnl=%.2f threshold=-%.2f enforcement=log_only; entries remain eligible.",
                         total_daily_pnl_rub, max_allowed_loss_money,
@@ -957,6 +972,8 @@ class RiskManager:
                     self._blocked_date = today
                     self._trading_block_reason = "DAILY_LOSS_LIMIT"
                     return _cache_result(False)
+            elif self.paper_diagnostic_mode and expected_mode == "PAPER":
+                self._paper_diagnostic_signatures.pop("daily_loss_limit", None)
 
             risk_logger.debug(
                 "[MONEY MANAGEMENT] equity=%.2f ₽ HWM=%.2f ₽ drawdown=%.2f%% "
