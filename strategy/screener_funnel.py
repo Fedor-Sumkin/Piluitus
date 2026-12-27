@@ -404,7 +404,7 @@ class HFTMemoryScreener:
         self._lock = threading.RLock()
         self._last_selection_log_key: tuple[str, ...] | None = None
         self._last_pattern_log_signature: dict[str, tuple[str, float]] = {}
-        # Closed 1-minute OHLC patterns are measured locally; no LLM is used to detect them.
+        # Closed 1-minute OHLC patterns are measured locally; they are detected locally without an external model.
         self.minute_bar_patterns = MinuteBarPatternEngine()
         self.trade_data_mode = False
 
@@ -725,7 +725,7 @@ class HFTMemoryScreener:
         # подмножество: снова ждём минимум полную пятнадцатку пригодных символов.
         if len(candidates) < minimum_for_selection:
             # A temporary stale quote must not flush the entire subscription set.
-            # Retain only still-eligible previous members; no LLM candidate is
+            # Retain only still-eligible previous members; no deterministic signal candidate is
             # emitted until the full Top-N coverage is restored.
             self.selection_ready = False
             self._ranking = {}
@@ -1921,7 +1921,7 @@ class HFTMemoryScreener:
             return {"accepted": True, **metrics}
 
     def refresh_trade_metrics(self, ticker: str, now: float | None = None) -> dict[str, Any]:
-        """Revalidate trade-flow freshness immediately before a post-LLM decision."""
+        """Revalidate trade-flow freshness immediately before a post-signal decision."""
         symbol = self.normalize_ticker(ticker)
         if not symbol:
             return {"trade_data_ready": 0.0, "trade_metrics_age_sec": -1.0}
