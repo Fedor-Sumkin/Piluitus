@@ -1,0 +1,19 @@
+# Piluitus configuration
+
+## Sources of configuration
+
+- `settings.toml` is the single source of truth for all non-secret operational settings: PAPER/LIVE mode, diagnostic mode, strategy and execution thresholds, risk limits, market-data timing, fees/slippage assumptions, logging, Redis connection address, and web-server binding.
+- Local `.env` is reserved for credentials and secret/private identifiers: Finam token/account credentials, Telegram bot token, and Redis password.
+- Environment variables no longer override values in `settings.toml`. This is intentional: changing an operational parameter requires editing the TOML file and restarting Piluitus.
+
+## PAPER safety defaults
+
+The committed defaults are `PAPER_TRADING = true` and `PAPER_DIAGNOSTIC_MODE = false`. Diagnostic mode is opt-in and valid only when PAPER mode is enabled. LIVE routing remains prohibited by the current project safeguards.
+
+## Migrating an existing local .env
+
+Before deleting or cleaning old non-secret entries from an existing local `.env`, copy any operator-specific values into the matching key in `settings.toml` under `[parameters]`. In particular, preserve custom deposit, fees/slippage, risk limits, cutoff times, market-data timeouts, worker counts, and strategy thresholds. The repository cannot read a developer's untracked local `.env`; therefore custom local values must be transferred on that machine.
+
+## Editing
+
+Use TOML types: booleans as `true/false`, numeric values without quotes, and strings in double quotes. Keep hard safety ceilings in code; configuration values are validated/clamped where required. Do not put tokens, passwords, or account credentials into `settings.toml`.
