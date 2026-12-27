@@ -136,7 +136,7 @@ def _cost_settings() -> tuple[float, float]:
 
 
 
-def _ratio_limit_env(name: str, default: float = 0.50) -> float:
+def _ratio_limit_setting(name: str, default: float = 0.50) -> float:
     try:
         value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
     except (TypeError, ValueError, OverflowError):
@@ -467,7 +467,7 @@ class ShadowForwardTracker:
             commission_pct_per_side=commission_pct,
             slippage_bps_per_side=slippage_bps, atr_pct=atr_pct,
         )
-        cost_limit = _ratio_limit_env("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", 0.50)
+        cost_limit = _ratio_limit_setting("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", 0.50)
         cost_ratio = (
             entry_economics.get("cost_to_atr_ratio")
             if entry_economics.get("available") else None
@@ -477,7 +477,7 @@ class ShadowForwardTracker:
             spread_value = _number(metrics, "spread_pct", math.nan)
             if math.isfinite(spread_value) and math.isfinite(atr_pct) and atr_pct > 0.0:
                 spread_ratio = spread_value / atr_pct
-        spread_limit = _ratio_limit_env("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", 0.50)
+        spread_limit = _ratio_limit_setting("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", 0.50)
         created_at_utc = datetime.now(timezone.utc)
         created_at_msk = created_at_utc.astimezone(_MOSCOW_TZ)
         candidate_id = uuid4().hex[:16]
