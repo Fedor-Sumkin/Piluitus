@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from guardian.telemetry import TelemetryError, read_snapshot
-from monitoring.guardian_telemetry import append_guardian_events, build_guardian_snapshot, write_guardian_snapshot
+from monitoring.guardian_telemetry import (append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot)
 
 
 class Dummy:
@@ -136,3 +136,43 @@ def test_event_journal_rejects_oversized_batch_and_ignores_invalid_events(tmp_pa
             max_bytes=1024,
         )
     assert not target.exists()
+
+
+
+def test_protection_events_report_loss_streak_and_actual_runtime_pause():
+    events = build_guardian_protection_events(
+        {"loss_streak": 3, "daily_loss_limit": 0.015},
+        {"status": "PAUSED", "block_reason": "LOSS_STREAK_PAUSE", "pause_remaining_seconds": 420},
+        occurred_at="2026-12-27T10:00:00+00:00",
+    )
+    assert [event["protection"] for event in events] == ["loss_streak_3"]
+    assert events[0]["guardian_enforcement"] == "log_only"
+    assert events[0]["runtime_entry_status"] == "PAUSED"
+    assert events[0]["runtime_block_reason"] == "LOSS_STREAK_PAUSE"
+    assert events[0]["runtime_pause_remaining_seconds"] == 420
+
+
+def test_protection_events_report_five_losses_daily_loss_and_drawdown():
+    events = build_guardian_protection_events(
+        {
+            "loss_streak": 5,
+            "daily_loss_limit": 0.015,
+            "daily_pnl": -650.0,
+            "current_drawdown_pct": 0.06,
+            "max_drawdown_pct": 0.05,
+        },
+        {"status": "STOPPED", "block_reason": "DAILY_LOSS_LIMIT"},
+        occurred_at="2026-12-27T10:00:00+00:00",
+    )
+    by_name = {event["protection"]: event for event in events}
+    assert set(by_name) == {"loss_streak_3", "loss_streak_5", "daily_loss_limit", "equity_drawdown"}
+    assert by_name["daily_loss_limit"]["observed_value"] == -650.0
+    assert by_name["equity_drawdown"]["observed_value"] == 0.06
+    assert all(event["guardian_enforcement"] == "log_only" for event in events)
+
+
+def test_protection_events_do_not_emit_below_thresholds():
+    assert build_guardian_protection_events(
+        {"loss_streak": 2, "current_drawdown_pct": 0.02, "max_drawdown_pct": 0.05},
+        {"status": "ACTIVE", "block_reason": None},
+    ) == []
