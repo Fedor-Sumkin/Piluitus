@@ -909,9 +909,9 @@ def validate_paper_market_quality(
     """Require a fresh book and stage-appropriate round-trip cost limits.
 
     The pre-signal path may evaluate candidates up to a separately bounded
-    analytical cost/ATR ceiling. This is only permission to request an LLM
-    assessment, never permission to execute. The post-pre-signal path retains the
-    strict execution ceiling and requires a complete cost model.
+    analytical cost/ATR ceiling. It only admits a candidate to deterministic
+    Signal Engine scoring and never authorizes execution. The post-signal path
+    retains the strict execution ceiling and requires a complete cost model.
     """
     side = str(decision or "").strip().upper()
     if side not in {"BUY", "SELL"} or not isinstance(metrics, dict):
