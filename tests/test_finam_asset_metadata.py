@@ -105,7 +105,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         try:
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
             self.assertEqual(stub.calls, 0)
             self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
@@ -222,7 +222,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
             ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
 
             self.assertTrue(stub.metadata_account_ids)
@@ -325,7 +325,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
             ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(_FinamUnavailable(), paper_mode=True))
 
             self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
@@ -356,10 +356,9 @@ class FinamAssetMetadataTests(unittest.TestCase):
         try:
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES["TESTMETA"] = 7
-            with patch.dict("os.environ", {
-                "FINAM_METADATA_REQUEST_INTERVAL_SEC": "0",
-                "FINAM_ACCOUNT_ID": "TEST-ACCOUNT-123",
-            }):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}), patch.dict(
+                "os.environ", {"FINAM_ACCOUNT_ID": "TEST-ACCOUNT-123"}
+            ):
                 stub = _NotTradable()
                 stub.account_id = "TEST-ACCOUNT-123"
                 asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=False))
@@ -403,11 +402,9 @@ class FinamAssetMetadataTests(unittest.TestCase):
         try:
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
-            with patch.dict("os.environ", {
-                "FINAM_METADATA_REQUEST_INTERVAL_SEC": "0",
-                "FINAM_ACCOUNT_ID": "",
-                "FINAM_CLIENT_ID": "",
-            }):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}), patch.dict(
+                "os.environ", {"FINAM_ACCOUNT_ID": "", "FINAM_CLIENT_ID": ""}
+            ):
                 asyncio.run(RiskManager.update_finam_lot_sizes(stub, paper_mode=True))
             self.assertEqual(stub.calls, 0)
             self.assertEqual(stub.discovery_calls, 1)
@@ -484,7 +481,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
             LOT_SIZES["TESTMETA"] = 1
             FINAM_TRADE_LOT_SIZES.pop("TESTMETA", None)
             ASSET_METADATA.pop("TESTMETA", None)
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(_ObjectPayload(), paper_mode=True))
             self.assertNotIn("TESTMETA", FINAM_TRADE_LOT_SIZES)
             self.assertEqual(ASSET_METADATA["TESTMETA"]["price_tick"], 0.05)
@@ -514,7 +511,7 @@ class FinamAssetMetadataTests(unittest.TestCase):
         try:
             LOT_SIZES["TESTMETA"] = 10
             FINAM_TRADE_LOT_SIZES["TESTMETA"] = 10
-            with patch.dict("os.environ", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": "0"}):
+            with patch.dict("config._PARAMETERS", {"FINAM_METADATA_REQUEST_INTERVAL_SEC": 0}):
                 asyncio.run(RiskManager.update_finam_lot_sizes(_Unavailable(), paper_mode=True))
             self.assertEqual(FINAM_TRADE_LOT_SIZES["TESTMETA"], 10)
         finally:
