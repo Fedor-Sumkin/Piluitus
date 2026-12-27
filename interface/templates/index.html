@@ -451,7 +451,7 @@
 
     function updateBalanceUI(data) {
         const numeric = value => (
-            value !== null && value !== undefined && value !== ""
+            value !== null && value !== undefined && value !== "" && typeof value !== "boolean"
             && Number.isFinite(Number(value)) ? Number(value) : null
         );
         const money = value => value === null
@@ -615,7 +615,7 @@
         const execution = snapshot.execution || {};
         const risk = snapshot.risk || {};
         const workers = snapshot.workers || {};
-        const finite = value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+        const finite = value => value !== null && value !== undefined && value !== "" && typeof value !== "boolean" && Number.isFinite(Number(value));
         const count = value => finite(value) ? Number(value).toLocaleString("ru-RU") : "—";
         const yesNo = value => value === true ? "ДА" : value === false ? "НЕТ" : "НЕИЗВЕСТНО";
         const fresh = finite(market.fresh_bbo_count) && finite(market.quote_count)
