@@ -3208,6 +3208,8 @@ async def lifespan(app: FastAPI):
                     maintenance_active=bool(
                         getattr(execution_engine, "_maintenance_active", False)
                     ),
+                    run_id=RUN_ID,
+                    log_paths=RUN_LOG_PATHS,
                     queue_depth=queue.qsize(),
                     queue_capacity=getattr(queue, "maxsize", None),
                     trade_flow_window=trade_flow_window,
