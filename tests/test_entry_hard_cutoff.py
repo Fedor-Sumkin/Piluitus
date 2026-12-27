@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -38,10 +37,10 @@ class EntryHardCutoffTests(unittest.IsolatedAsyncioTestCase):
         layer = BaseExecutionEngine.__new__(BaseExecutionEngine)
         layer.broker = _ScheduleBroker()
         with patch("execution.execution_layer.datetime", _fixed_datetime(fixed)), patch.dict(
-            os.environ,
+            "config._PARAMETERS",
             {
-                "PILUITUS_ENTRY_HARD_CUTOFF_MSK": "22:00",
-                "PILUITUS_ENTRY_CUTOFF_MINUTES": "5",
+                "ENTRY_HARD_CUTOFF_MSK": "22:00",
+                "ENTRY_CUTOFF_MINUTES": "5",
             },
         ):
             return await layer._market_session_status("SBER")
