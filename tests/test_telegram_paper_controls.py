@@ -95,5 +95,17 @@ class TelegramPaperControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("журнал и PnL не изменяются", response)
 
 
+    async def test_service_status_reports_only_live_runtime_components(self) -> None:
+        broker = SimpleNamespace(is_ws_running=True)
+        with patch.object(tg_bot, "global_broker_ref", broker):
+            status = await tg_bot.get_service_statuses()
+
+        self.assertEqual(set(status), {"puller", "signal_engine"})
+        self.assertIn("АКТИВЕН", status["puller"])
+        self.assertIn("детерминированный", status["signal_engine"])
+        self.assertNotIn("news_parser", status)
+        self.assertNotIn("learning", status)
+
+
 if __name__ == "__main__":
     unittest.main()
