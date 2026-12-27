@@ -62,10 +62,10 @@ def buy_metrics() -> dict[str, object]:
 
 class PaperSellQualityGateTests(unittest.TestCase):
     def test_sell_passes_only_with_full_direction_and_fresh_seller_flow(self) -> None:
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(sell_metrics())
         self.assertTrue(valid, reason)
@@ -74,10 +74,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_sell_accepts_neutral_vwap_when_price_impulse_and_seller_flow_align(self) -> None:
         metrics = sell_metrics()
         metrics["price_vs_vwap_pct"] = -0.01
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_MIN_FLOW_IMBALANCE": "0.10",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertTrue(valid, reason)
@@ -91,9 +91,9 @@ class PaperSellQualityGateTests(unittest.TestCase):
         metrics["bar_pattern_name"] = ""
         metrics["bar_pattern_direction_code"] = 0.0
         metrics["bar_breakout_down"] = 0.0
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
@@ -103,10 +103,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
         metrics = sell_metrics()
         metrics["price_change_pct"] = 0.0
         metrics["price_vs_vwap_pct"] = -0.01
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
         }, clear=False):
             valid, reason = validate_paper_directional_quality(
                 "SELL", metrics, paper_mode=True
@@ -123,10 +123,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
             "trade_flow_min_known_trades_30s": 3,
             "trade_flow_min_known_volume_share": 0.50,
         })
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_MIN_KNOWN_TRADES_30S": "10",
         }, clear=False):
             valid, reason = validate_paper_directional_quality(
                 "SELL", metrics, paper_mode=True
@@ -137,9 +137,9 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_weak_or_opposing_aggressor_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()
         metrics["trade_flow_imbalance_30s"] = 0.05
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
@@ -154,9 +154,9 @@ class PaperSellQualityGateTests(unittest.TestCase):
             "trade_flow_known_volume_share_30s": 0.25,
             "trade_flow_min_known_volume_share": 0.50,
         })
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_paper_directional_quality(
                 "SELL", metrics, paper_mode=True
@@ -167,23 +167,23 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_stale_trade_flow_blocks_paper_sell(self) -> None:
         metrics = sell_metrics()
         metrics["trade_metrics_age_sec"] = 5.1
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_paper_sell_quality(metrics)
         self.assertFalse(valid)
         self.assertIn("устарел", reason)
 
     def test_gate_does_not_change_live_or_explicitly_disabled_mode(self) -> None:
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "false",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             self.assertTrue(validate_paper_sell_quality({})[0])
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "false",
+            "PAPER_SELL_STRICT_GATE": "false",
         }, clear=False):
             self.assertTrue(validate_paper_sell_quality({})[0])
 
@@ -198,12 +198,12 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_strict_sell_gate_is_applied_by_paper_entry_validator(self) -> None:
         metrics = sell_metrics()
         metrics["trade_flow_imbalance_30s"] = 0.0
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence("SELL", metrics, paper_mode=True)
         self.assertFalse(valid)
@@ -212,10 +212,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_paper_entry_requires_a_confirmed_order_book(self) -> None:
         metrics = buy_metrics()
         metrics["order_book_valid"] = 0.0
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence("BUY", metrics, paper_mode=True)
         self.assertFalse(valid)
@@ -224,10 +224,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_paper_entry_rejects_stale_order_book(self) -> None:
         metrics = buy_metrics()
         metrics["order_book_age_sec"] = 2.5
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence("BUY", metrics, paper_mode=True)
         self.assertFalse(valid)
@@ -236,10 +236,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_paper_entry_blocks_round_trip_costs_that_consume_too_much_atr(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.15
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence("BUY", metrics, paper_mode=True)
         self.assertFalse(valid)
@@ -247,10 +247,10 @@ class PaperSellQualityGateTests(unittest.TestCase):
 
     def test_paper_entry_accepts_confirmed_book_when_known_costs_fit_atr(self) -> None:
         metrics = buy_metrics()
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence("BUY", metrics, paper_mode=True)
         self.assertTrue(valid, reason)
@@ -259,9 +259,9 @@ class PaperSellQualityGateTests(unittest.TestCase):
     def test_paper_entry_validator_does_not_apply_sell_gate_outside_paper_mode(self) -> None:
         metrics = sell_metrics()
         metrics["trade_flow_imbalance_30s"] = 0.0
-        with patch.dict("os.environ", {
+        with patch.dict("config._PARAMETERS", {
             "PAPER_TRADING": "true",
-            "PILUITUS_PAPER_SELL_STRICT_GATE": "true",
+            "PAPER_SELL_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_entry_evidence("SELL", metrics, paper_mode=False)
         self.assertTrue(valid, reason)
