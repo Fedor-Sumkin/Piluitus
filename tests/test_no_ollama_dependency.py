@@ -1,34 +1,11 @@
 from pathlib import Path
 import ast
-import subprocess
-import sys
-import textwrap
+import importlib
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
-def _run_isolated_python(script: str) -> subprocess.CompletedProcess[str]:
-    """Run import-smoke checks without sharing Windows console control events.
-
-    On Windows, a console child can share the pytest runner's console.
-    A console control event raised while importing the application can then
-    interrupt pytest during subprocess pipe collection. CREATE_NO_WINDOW gives
-    this test-only child no shared console; captured stdout/stderr remain usable.
-    """
-    creationflags = (
-        subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    )
-    return subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=ROOT,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        creationflags=creationflags,
-    )
 
 
 class NoOllamaDependencyTests(unittest.TestCase):
@@ -123,43 +100,9 @@ class NoOllamaDependencyTests(unittest.TestCase):
                         f"{path.relative_to(ROOT)} imports external model runtime {module_name}",
                     )
 
-    def test_main_imports_without_vllm_or_ollama_or_model_server(self):
-        script = textwrap.dedent(
-            """
-            import importlib.abc
-            import sys
-
-            FORBIDDEN = {"vllm", "ollama"}
-
-            class ModelRuntimeImportBlocker(importlib.abc.MetaPathFinder):
-                def find_spec(self, fullname, path=None, target=None):
-                    if fullname.partition(".")[0].lower() in FORBIDDEN:
-                        raise AssertionError(
-                            f"Trading runtime attempted to import {fullname}"
-                        )
-                    return None
-
-            sys.meta_path.insert(0, ModelRuntimeImportBlocker())
-
-            import main
-            from strategy.signal_runtime import build_signal_runtime_result
-            from strategy.signal_engine import evaluate_stock_signal
-
-            assert main.app is not None
-            assert callable(build_signal_runtime_result)
-            assert callable(evaluate_stock_signal)
-            assert not any(
-                module.partition(".")[0].lower() in FORBIDDEN
-                for module in sys.modules
-            )
-            """
-        )
-        result = _run_isolated_python(script)
-        self.assertEqual(
-            result.returncode,
-            0,
-            msg=f"Runtime import failed without model server:\\n{result.stdout}\\n{result.stderr}",
-        )
+    def test_main_import_smoke_is_run_as_a_dedicated_ci_step(self):
+        workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        self.assertIn("python tests/runtime_import_smoke.py", workflow)
 
     def test_removed_news_parser_has_no_runtime_or_legacy_import_paths(self):
         main_source = (ROOT / "main.py").read_text(encoding="utf-8")
@@ -170,25 +113,12 @@ class NoOllamaDependencyTests(unittest.TestCase):
         self.assertFalse((ROOT / "news_parser.py").exists())
 
     def test_runtime_uses_domain_modules_and_legacy_dashboard_paths_are_aliases(self):
-        script = textwrap.dedent(
-            """
-            import importlib
-
-            canonical_dashboard = importlib.import_module("monitoring.dashboard_verdicts")
-            legacy_dashboard = importlib.import_module("ai.dashboard_verdicts")
-            root_dashboard = importlib.import_module("dashboard_verdicts")
-            assert canonical_dashboard is legacy_dashboard is root_dashboard
-
-            import main
-            assert main.build_verdict_explanation is canonical_dashboard.build_verdict_explanation
-            """
-        )
-        result = _run_isolated_python(script)
-        self.assertEqual(
-            result.returncode,
-            0,
-            msg=f"Runtime namespace compatibility failed:\\n{result.stdout}\\n{result.stderr}",
-        )
+        canonical_dashboard = importlib.import_module("monitoring.dashboard_verdicts")
+        legacy_dashboard = importlib.import_module("ai.dashboard_verdicts")
+        root_dashboard = importlib.import_module("dashboard_verdicts")
+        self.assertIs(canonical_dashboard, legacy_dashboard)
+        self.assertIs(canonical_dashboard, root_dashboard)
+        self.assertTrue(callable(canonical_dashboard.build_verdict_explanation))
 
     def test_dashboard_explanations_use_signal_engine_terminology(self):
         from monitoring.dashboard_verdicts import build_verdict_explanation
