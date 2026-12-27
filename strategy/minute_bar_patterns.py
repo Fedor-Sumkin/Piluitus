@@ -23,14 +23,14 @@ from collections.abc import Mapping
 from config import get_parameter
 
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
+def _setting_int(name: str, default: int, minimum: int = 1) -> int:
     try:
         return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
         return default
 
 
-def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
+def _setting_float(name: str, default: float, minimum: float = 0.0) -> float:
     try:
         value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
         return value if math.isfinite(value) and value >= minimum else default
@@ -143,27 +143,27 @@ class MinuteBarPatternEngine:
         self.history_bars = max(30, int(history_bars))
         self.min_ticks_per_bar = max(
             2,
-            int(min_ticks_per_bar if min_ticks_per_bar is not None else _env_int("PILUITUS_PATTERN_MIN_TICKS_PER_BAR", 3)),
+            int(min_ticks_per_bar if min_ticks_per_bar is not None else _setting_int("PILUITUS_PATTERN_MIN_TICKS_PER_BAR", 3)),
         )
         self.max_signal_gap_atr = max(
             0.05,
-            float(max_signal_gap_atr if max_signal_gap_atr is not None else _env_float("PILUITUS_PATTERN_MAX_GAP_ATR", 0.35)),
+            float(max_signal_gap_atr if max_signal_gap_atr is not None else _setting_float("PILUITUS_PATTERN_MAX_GAP_ATR", 0.35)),
         )
         # A breakout must close meaningfully beyond the prior range, not merely
         # by a few ticks. Keep the parameter configurable for out-of-sample study.
         self.breakout_extension_atr = min(
-            1.0, max(0.05, _env_float("PILUITUS_M1_BREAKOUT_EXTENSION_ATR", 0.10))
+            1.0, max(0.05, _setting_float("PILUITUS_M1_BREAKOUT_EXTENSION_ATR", 0.10))
         )
         # Avoid late-stage breakout chasing; values are ATR-normalized and
         # intentionally conservative but observable in shadow diagnostics.
         self.breakout_max_extension_atr = min(
-            2.0, max(0.20, _env_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75))
+            2.0, max(0.20, _setting_float("PILUITUS_M1_BREAKOUT_MAX_EXTENSION_ATR", 0.75))
         )
         # Retain close-confirmed patterns briefly for subsequent quote events.
         # The downstream guard still checks side, quality, executable-price gap,
         # and this same monotonic freshness window before allowing an entry.
         self.pattern_signal_max_age_sec = max(
-            2.0, _env_float("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", 15.0)
+            2.0, _setting_float("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", 15.0)
         )
         self._states: dict[str, dict[str, Any]] = {}
 
@@ -574,7 +574,7 @@ class MinuteBarPatternEngine:
         # an earlier data gap and distort breakout extension and gap checks.
         atr_snapshot = self.get_atr_snapshot_from_bars(bars)
         atr = float(atr_snapshot["atr"])
-        min_atr_periods = min(14, max(2, _env_int("PILUITUS_ATR_MIN_PERIODS", 5)))
+        min_atr_periods = min(14, max(2, _setting_int("PILUITUS_ATR_MIN_PERIODS", 5)))
         candle_range = bar.high - bar.low
         if atr <= 0 or int(atr_snapshot["periods"]) < min_atr_periods or candle_range <= 0:
             return result
