@@ -8,7 +8,11 @@ from minute_bar_patterns import MinuteBar, MinuteBarPatternEngine
 
 class MinuteBarBreakoutConfirmationTests(unittest.TestCase):
     def _engine(self, extension: str = "0.10") -> MinuteBarPatternEngine:
-        with patch.dict("os.environ", {"PILUITUS_M1_BREAKOUT_EXTENSION_ATR": extension}):
+        with patch(
+            "minute_bar_patterns.get_parameter",
+            side_effect=lambda name, default=None: extension
+            if name == "M1_BREAKOUT_EXTENSION_ATR" else default,
+        ):
             return MinuteBarPatternEngine()
 
     def _bars(self) -> tuple[dict, MinuteBar]:
