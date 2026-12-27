@@ -535,7 +535,7 @@ class ShadowForwardTracker:
                 entry_economics.get("minimum_favorable_move_pct")
                 if entry_economics.get("available") else None
             ),
-            # Persist the PRE-LLM planned reward and cost contract used by the
+            # Persist the PRE-SIGNAL planned reward and cost contract used by the
             # active entry gate, so forward labels can be grouped by expected
             # net payoff rather than only by raw signal score.
             "entry_cost_to_atr_ratio": _number(metrics, "entry_cost_to_atr_ratio", math.nan),
@@ -829,7 +829,7 @@ class ShadowForwardTracker:
         return False
 
     def mark_llm_not_called(self, candidate_id: str, *, reason_code: str) -> bool:
-        """Record a known pre-LLM rejection without confusing it with a lost link."""
+        """Record a known pre-signal rejection without confusing it with a lost link."""
         identifier = str(candidate_id or "").strip()
         reason = str(reason_code or "PREFILTER_BLOCKED").strip().upper()[:80]
         if not identifier:
