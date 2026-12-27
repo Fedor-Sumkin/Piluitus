@@ -39,4 +39,4 @@ jobs:
       - name: Verify dependency consistency
         run: python -m pip check
       - name: Run complete test suite
-        run: python -m pytest -q
+        run: python -m pytest -vv --full-trace
