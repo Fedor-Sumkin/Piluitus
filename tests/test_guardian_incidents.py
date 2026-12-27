@@ -16,12 +16,13 @@ from guardian.incidents import (
 
 
 def test_redaction_masks_common_credentials():
-    text = 'Authorization: Bearer abc123 api_key="secret-value" password=hunter2'
+    text = 'Authorization: Bearer abc123 api_key="secret-value" password=hunter2 FINAM_TOKEN=finam-private'
     result = redact_text(text)
     assert "abc123" not in result
     assert "secret-value" not in result
     assert "hunter2" not in result
-    assert result.count("[REDACTED]") == 3
+    assert "finam-private" not in result
+    assert result.count("[REDACTED]") == 4
 
 
 def test_bundle_contains_redacted_telemetry_and_logs_without_deleting_originals(tmp_path: Path):
