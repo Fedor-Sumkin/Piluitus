@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from guardian.telemetry import TelemetryError, read_snapshot
-from monitoring.guardian_telemetry import build_guardian_snapshot, write_guardian_snapshot
+from monitoring.guardian_telemetry import append_guardian_events, build_guardian_snapshot, write_guardian_snapshot
 
 
 class Dummy:
@@ -106,3 +106,33 @@ def test_reader_rejects_missing_or_malformed_file(tmp_path: Path):
     target.write_text("{", encoding="utf-8")
     with pytest.raises(TelemetryError, match="cannot be read"):
         read_snapshot(target)
+
+
+
+def test_event_journal_appends_jsonl_and_rotates_bounded_history(tmp_path: Path):
+    target = tmp_path / "events.jsonl"
+    first = {"event_type": "signal_verdict", "verdict_id": "v1", "block_reasons": ["NO_EDGE"]}
+    second = {"event_type": "closed_trade", "trade_id": "t1", "net_pnl": 12.5}
+    assert append_guardian_events(target, [first, second], max_bytes=1024) == 2
+    rows = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert [row["event_type"] for row in rows] == ["signal_verdict", "closed_trade"]
+
+    assert append_guardian_events(
+        target, [{"event_type": "balance_snapshot", "balance": {"equity": 1000}}],
+        max_bytes=1024,
+    ) == 1
+    rotated = target.with_name("events.jsonl.1")
+    assert rotated.exists()
+    assert len(rotated.read_text(encoding="utf-8").splitlines()) == 2
+    assert len(target.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_event_journal_rejects_oversized_batch_and_ignores_invalid_events(tmp_path: Path):
+    target = tmp_path / "events.jsonl"
+    assert append_guardian_events(target, [{"missing_type": True}], max_bytes=1024) == 0
+    with pytest.raises(ValueError, match="exceeds configured size"):
+        append_guardian_events(
+            target, [{"event_type": "signal_verdict", "payload": "x" * 2000}],
+            max_bytes=1024,
+        )
+    assert not target.exists()
