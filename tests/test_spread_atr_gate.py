@@ -56,7 +56,7 @@ class SpreadAtrGateTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Цена", reason)
 
-    def test_pre_llm_evidence_gate_blocks_relative_spread_outlier(self):
+    def test_pre_signal_evidence_gate_blocks_relative_spread_outlier(self):
         metrics = {
             "price_change_pct": 0.20,
             "price_vs_vwap_pct": 0.10,
