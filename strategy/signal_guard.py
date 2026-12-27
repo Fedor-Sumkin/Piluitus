@@ -8,9 +8,9 @@ from __future__ import annotations
 import math
 import re
 import time
-import os
 from typing import Any
 
+from config import PAPER_TRADING, get_parameter
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import estimate_planned_trade_risk_reward, validate_entry_economics
 from strategy.scalping_strategy import evaluate_scalping_candidate
@@ -22,7 +22,7 @@ MIN_SIZE_HISTORY_SAMPLES = 3
 MAX_SPREAD_PCT = 0.50
 MAX_SIZE_SIGNAL_AGE_SEC = 2.0
 try:
-    MAX_BAR_PATTERN_SIGNAL_AGE_SEC = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+    MAX_BAR_PATTERN_SIGNAL_AGE_SEC = max(2.0, float(str(get_parameter("PATTERN_SIGNAL_MAX_AGE_SEC", "15"))))
 except (TypeError, ValueError):
     MAX_BAR_PATTERN_SIGNAL_AGE_SEC = 15.0
 ALLOWED_BAR_PATTERNS = {
@@ -127,7 +127,7 @@ def validate_paper_m1_pattern(
         )
 
     try:
-        minimum_quality = float(os.getenv("PILUITUS_M1_MIN_PATTERN_QUALITY_SCORE", "45"))
+        minimum_quality = float(str(get_parameter("M1_MIN_PATTERN_QUALITY_SCORE", "45")))
     except (TypeError, ValueError, OverflowError):
         minimum_quality = 45.0
     if not math.isfinite(minimum_quality) or not 0.0 <= minimum_quality <= 100.0:
@@ -172,7 +172,7 @@ def validate_paper_m1_pattern(
         )
 
     try:
-        max_gap_atr = float(os.getenv("PILUITUS_PATTERN_MAX_ENTRY_GAP_ATR", "0.35"))
+        max_gap_atr = float(str(get_parameter("PATTERN_MAX_ENTRY_GAP_ATR", "0.35")))
     except (TypeError, ValueError, OverflowError):
         max_gap_atr = 0.35
     if not math.isfinite(max_gap_atr) or max_gap_atr <= 0.0:
@@ -197,14 +197,14 @@ def validate_paper_m1_pattern(
 def validate_atr_readiness(metrics: dict[str, Any]) -> tuple[bool, str]:
     """Check that a valid completed-M1 ATR exists before spending an LLM call."""
     try:
-        min_periods = min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+        min_periods = min(14, max(2, int(str(get_parameter("ATR_MIN_PERIODS", "5")))))
     except (TypeError, ValueError):
         min_periods = 5
     atr = _num(metrics, "bar_atr")
     periods = max(0, int(_num(metrics, "bar_atr_periods")))
     age = _num(metrics, "bar_atr_age_sec", -1.0)
     try:
-        max_age = float(os.getenv("PILUITUS_ATR_MAX_AGE_SEC", "120"))
+        max_age = float(str(get_parameter("ATR_MAX_AGE_SEC", "120")))
     except (TypeError, ValueError, OverflowError):
         max_age = 120.0
     if not math.isfinite(max_age) or max_age <= 0.0:
@@ -235,8 +235,8 @@ def classify_direction_evidence(direction: str, metrics: dict[str, Any]) -> str:
     if not math.isfinite(momentum) or not math.isfinite(vs_vwap):
         return "UNAVAILABLE"
     try:
-        momentum_band = max(0.0, float(os.getenv("PILUITUS_DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01")))
-        vwap_band = max(0.0, float(os.getenv("PILUITUS_DIRECTION_VWAP_NEUTRAL_PCT", "0.03")))
+        momentum_band = max(0.0, float(str(get_parameter("DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01"))))
+        vwap_band = max(0.0, float(str(get_parameter("DIRECTION_VWAP_NEUTRAL_PCT", "0.03"))))
     except (TypeError, ValueError, OverflowError):
         momentum_band, vwap_band = 0.01, 0.03
     sign = 1.0 if side == "BUY" else -1.0
@@ -269,7 +269,7 @@ def infer_candidate_direction(metrics: dict[str, Any]) -> str | None:
         )
     try:
         momentum_band = max(
-            0.0, float(os.getenv("PILUITUS_DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01"))
+            0.0, float(str(get_parameter("DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01")))
         )
     except (TypeError, ValueError, OverflowError):
         momentum_band = 0.01
@@ -298,7 +298,7 @@ def validate_spread_to_atr(
     try:
         limit = float(
             max_ratio if max_ratio is not None
-            else os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50")
+            else str(get_parameter("MAX_SPREAD_TO_ATR_RATIO", "0.50"))
         )
     except (TypeError, ValueError, OverflowError):
         limit = 0.50
@@ -326,7 +326,7 @@ def validate_spread_to_atr(
 
     if require_atr:
         try:
-            min_periods = min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+            min_periods = min(14, max(2, int(str(get_parameter("ATR_MIN_PERIODS", "5")))))
         except (TypeError, ValueError, OverflowError):
             min_periods = 5
         periods = max(0, int(_num(metrics, "bar_atr_periods", 0.0)))
@@ -334,7 +334,7 @@ def validate_spread_to_atr(
             return False, f"Недостаточно истории ATR для исполнения: {periods}/{min_periods}; вход заблокирован."
         age = _num(metrics, "bar_atr_age_sec", -1.0)
         try:
-            max_age = max(1.0, float(os.getenv("PILUITUS_ATR_MAX_AGE_SEC", "120")))
+            max_age = max(1.0, float(str(get_parameter("ATR_MAX_AGE_SEC", "120"))))
         except (TypeError, ValueError, OverflowError):
             max_age = 120.0
         if age < 0.0 or age > max_age:
@@ -400,7 +400,7 @@ def _paper_m1_queue_conflict(direction: str, metrics: dict[str, Any]) -> str | N
     if not math.isfinite(queue):
         return None
     try:
-        threshold = float(os.getenv("PILUITUS_PAPER_OPPOSING_QUEUE_THRESHOLD", "0.15"))
+        threshold = float(str(get_parameter("PAPER_OPPOSING_QUEUE_THRESHOLD", "0.15")))
     except (TypeError, ValueError, OverflowError):
         threshold = 0.15
     if not math.isfinite(threshold):
@@ -440,14 +440,14 @@ def validate_paper_directional_quality(
         return False, "PAPER directional quality requires BUY or SELL."
 
     if paper_mode is None:
-        paper_mode = str(os.getenv("PAPER_TRADING", "True")).strip().lower() in {
+        paper_mode = str(str(get_parameter("PAPER_TRADING", "True"))).strip().lower() in {
             "1", "true", "yes", "on",
         }
     if not paper_mode:
         return True, ""
 
     strict_key = f"PILUITUS_PAPER_{side}_STRICT_GATE"
-    enabled = str(os.getenv(strict_key, "true")).strip().lower() not in {
+    enabled = str(get_parameter(strict_key.replace("PILUITUS_PAPER_", "PAPER_"), "true")).strip().lower() not in {
         "0", "false", "no", "off", "disabled",
     }
     if not enabled:
@@ -484,7 +484,7 @@ def validate_paper_directional_quality(
                 )
             try:
                 pre_llm_min_count = int(float(
-                    os.getenv("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5")
+                    str(get_parameter("PRE_LLM_MIN_KNOWN_TRADES_30S", "5"))
                 ))
             except (TypeError, ValueError, OverflowError):
                 pre_llm_min_count = 5
@@ -518,9 +518,7 @@ def validate_paper_directional_quality(
         flow = _num(metrics, "trade_flow_imbalance_30s", math.nan)
         signed_flow = flow if side == "BUY" else -flow
         try:
-            max_opposing_flow = float(os.getenv(
-                "PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"
-            ))
+            max_opposing_flow = float(str(get_parameter("PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15")))
         except (TypeError, ValueError, OverflowError):
             max_opposing_flow = 0.15
         if not math.isfinite(max_opposing_flow):
@@ -545,7 +543,7 @@ def validate_paper_directional_quality(
         try:
             momentum_band = max(
                 0.0,
-                float(os.getenv("PILUITUS_DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01")),
+                float(str(get_parameter("DIRECTION_MOMENTUM_NEUTRAL_PCT", "0.01"))),
             )
         except (TypeError, ValueError, OverflowError):
             momentum_band = 0.01
@@ -557,15 +555,9 @@ def validate_paper_directional_quality(
         else:
             pattern_direction = _fresh_bar_pattern_direction(metrics)
             try:
-                neutral_pattern_enabled = os.getenv(
-                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED", "true"
-                ).strip().lower() not in {"0", "false", "no", "off", "disabled"}
-                minimum_pattern_quality = float(os.getenv(
-                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE", "70"
-                ))
-                minimum_pattern_flow = float(os.getenv(
-                    "PILUITUS_PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE", "0.20"
-                ))
+                neutral_pattern_enabled = str(get_parameter("PAPER_M1_NEUTRAL_VWAP_ENABLED", "true")).strip().lower() not in {"0", "false", "no", "off", "disabled"}
+                minimum_pattern_quality = float(str(get_parameter("PAPER_M1_NEUTRAL_VWAP_MIN_QUALITY_SCORE", "70")))
+                minimum_pattern_flow = float(str(get_parameter("PAPER_M1_NEUTRAL_VWAP_MIN_FLOW_IMBALANCE", "0.20")))
             except (TypeError, ValueError, OverflowError):
                 neutral_pattern_enabled = True
                 minimum_pattern_quality = 70.0
@@ -648,7 +640,7 @@ def validate_paper_directional_quality(
         )
     elif "trade_flow_ready" in metrics:
         try:
-            configured_min = int(float(os.getenv("PILUITUS_PAPER_MIN_KNOWN_TRADES_30S", "10")))
+            configured_min = int(float(str(get_parameter("PAPER_MIN_KNOWN_TRADES_30S", "10"))))
         except (TypeError, ValueError, OverflowError):
             configured_min = 10
         configured_min = min(100, max(3, configured_min))
@@ -689,7 +681,7 @@ def validate_paper_directional_quality(
     minimum_key = f"PILUITUS_PAPER_{side}_MIN_FLOW_IMBALANCE"
     default_minimum = 0.10
     try:
-        minimum_flow = float(os.getenv(minimum_key, str(default_minimum)))
+        minimum_flow = float(get_parameter(minimum_key.replace("PILUITUS_PAPER_", "PAPER_"), default_minimum))
     except (TypeError, ValueError, OverflowError):
         minimum_flow = default_minimum
     if not math.isfinite(minimum_flow):
@@ -783,9 +775,7 @@ def validate_signal_evidence(
     pre_llm_spread_limit: float | None = None
     if pre_llm_evaluation:
         try:
-            pre_llm_spread_limit = float(os.getenv(
-                "PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"
-            ))
+            pre_llm_spread_limit = float(str(get_parameter("PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00")))
         except (TypeError, ValueError, OverflowError):
             return False, "Некорректен аналитический лимит PRE-LLM Spread/ATR."
         if not math.isfinite(pre_llm_spread_limit) or pre_llm_spread_limit <= 0.0:
@@ -807,9 +797,7 @@ def validate_signal_evidence(
     volume_spike = _num(metrics, "volume_spike")
     if pre_llm_evaluation:
         try:
-            minimum_volume_spike = float(os.getenv(
-                "PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"
-            ))
+            minimum_volume_spike = float(str(get_parameter("PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50")))
         except (TypeError, ValueError, OverflowError):
             return False, "Некорректный аналитический минимум объёмного импульса PRE-LLM."
         if not math.isfinite(minimum_volume_spike) or minimum_volume_spike <= 0.0:
@@ -945,9 +933,9 @@ def validate_paper_market_quality(
     ask = _num(metrics, "ask", math.nan)
     atr_pct = _num(metrics, "bar_atr_pct", math.nan)
     try:
-        commission = float(os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"))
-        slippage = float(os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"))
-        max_cost_ratio = float(os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"))
+        commission = float(str(get_parameter("PAPER_COMMISSION_PCT", "0.0354")))
+        slippage = float(str(get_parameter("PAPER_SLIPPAGE_BPS", "0")))
+        max_cost_ratio = float(str(get_parameter("MAX_ENTRY_COST_TO_ATR_RATIO", "0.50")))
     except (TypeError, ValueError, OverflowError):
         return False, "PAPER-вход заблокирован: параметры модели издержек некорректны."
 
@@ -962,9 +950,7 @@ def validate_paper_market_quality(
                 "использоваться вместе с режимом окончательного допуска."
             )
         try:
-            configured_pre_llm_limit = float(os.getenv(
-                "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"
-            ))
+            configured_pre_llm_limit = float(str(get_parameter("PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25")))
         except (TypeError, ValueError, OverflowError):
             return False, "Некорректен аналитический лимит PRE-LLM cost/ATR."
         if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
@@ -998,10 +984,10 @@ def validate_paper_market_quality(
     minimum_net_rr = 1.0
     if economics.get("available"):
         try:
-            minimum_net_rr = float(os.getenv("PILUITUS_MIN_NET_REWARD_TO_RISK", "1.0"))
-            atr_multiplier = float(os.getenv("ATR_MULTIPLIER", "1.5"))
-            min_stop_pct = float(os.getenv("PILUITUS_MIN_STOP_PCT", "0.0025"))
-            reward_multiple = float(os.getenv("PILUITUS_TAKE_PROFIT_R_MULTIPLE", "2.0"))
+            minimum_net_rr = float(str(get_parameter("MIN_NET_REWARD_TO_RISK", "1.0")))
+            atr_multiplier = float(str(get_parameter("ATR_MULTIPLIER", "1.5")))
+            min_stop_pct = float(str(get_parameter("MIN_STOP_PCT", "0.0025")))
+            reward_multiple = float(str(get_parameter("TAKE_PROFIT_R_MULTIPLE", "2.0")))
             atr_value = _num(metrics, "bar_atr", math.nan)
             if not math.isfinite(atr_value) or atr_value <= 0.0:
                 # Older and compact candidate payloads carry M1 ATR in percent.
