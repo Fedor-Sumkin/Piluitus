@@ -22,7 +22,7 @@ BBO_REPLAY_STORAGE_KEY = "piluitus:paper:bbo_replay"
 BBO_REPLAY_STORAGE_LIMIT = 250_000
 
 
-def _positive_env_int(name: str, default: int, minimum: int = 1) -> int:
+def _positive_setting_int(name: str, default: int, minimum: int = 1) -> int:
     try:
         return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
@@ -96,11 +96,11 @@ class BBOReplayRecorder:
     def __init__(self, *, queue_limit: int | None = None, batch_size: int | None = None,
                  flush_interval_sec: float | None = None, heartbeat_interval_sec: float | None = None,
                  storage_limit: int | None = None) -> None:
-        self.queue_limit = min(100_000, max(100, int(queue_limit or _positive_env_int("PILUITUS_BBO_REPLAY_QUEUE_LIMIT", 8192))))
-        self.batch_size = min(5_000, max(1, int(batch_size or _positive_env_int("PILUITUS_BBO_REPLAY_BATCH_SIZE", 250))))
+        self.queue_limit = min(100_000, max(100, int(queue_limit or _positive_setting_int("PILUITUS_BBO_REPLAY_QUEUE_LIMIT", 8192))))
+        self.batch_size = min(5_000, max(1, int(batch_size or _positive_setting_int("PILUITUS_BBO_REPLAY_BATCH_SIZE", 250))))
         self.flush_interval_sec = min(60.0, max(0.05, float(flush_interval_sec if flush_interval_sec is not None else _finite(get_parameter("BBO_REPLAY_FLUSH_SEC", 1.0), 1.0))))
         self.heartbeat_interval_sec = min(60.0, max(0.1, float(heartbeat_interval_sec if heartbeat_interval_sec is not None else _finite(get_parameter("BBO_REPLAY_HEARTBEAT_SEC", 1.0), 1.0))))
-        self.storage_limit = min(1_000_000, max(1, int(storage_limit if storage_limit is not None else _positive_env_int("PILUITUS_BBO_REPLAY_STORAGE_LIMIT", BBO_REPLAY_STORAGE_LIMIT))))
+        self.storage_limit = min(1_000_000, max(1, int(storage_limit if storage_limit is not None else _positive_setting_int("PILUITUS_BBO_REPLAY_STORAGE_LIMIT", BBO_REPLAY_STORAGE_LIMIT))))
         self.session_id = uuid4().hex
         self._sequence = 0
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self.queue_limit)
