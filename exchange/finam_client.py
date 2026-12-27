@@ -15,9 +15,7 @@ JOURNAL_FILE = "trading_journal.json"
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 
-from exchange.finam_market_stream import (
-    FinamMarketStreamMixin,
-    )
+from exchange.finam_market_stream import FinamMarketStreamMixin
 from exchange.finam_order_book import FinamOrderBookMixin
 from exchange.finam_asset_metadata import FinamAssetMetadataMixin
 
