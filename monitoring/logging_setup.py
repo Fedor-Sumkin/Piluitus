@@ -88,14 +88,6 @@ def _parse_finite_float(value: object) -> float | None:
 logger.setLevel(logging.INFO)
 
 
-from monitoring.durable_file_handler import DurableFileHandler as _DurableFileHandler
-from monitoring.log_routing import (
-    DiagnosticLogFilter as _DiagnosticLogFilter,
-    ErrorLogFilter as _ErrorLogFilter,
-    SessionLogFilter as _SessionLogFilter,
-    ThematicLogFilter as _ThematicLogFilter,
-    VerdictLogFilter as _VerdictLogFilter,
-)
 
 
 _RUN_LOG_MAX_BYTES = 15 * 1024 * 1024
