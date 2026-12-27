@@ -9,7 +9,9 @@ Implemented:
 - Guardian-owned SQLite event journal and key/value state;
 - explicit lifecycle state machine with fail-closed transitions;
 - read-only PID existence observation;
-- command-line configuration validation and local store initialization.
+- command-line configuration validation, local store initialization, and telemetry inspection;
+- a versioned, atomic JSON telemetry snapshot written by Piluitus every two seconds in PAPER mode;
+- Guardian-side validation of snapshot schema, timestamp freshness, PID, and PAPER-only mode.
 
 Intentionally not implemented or enabled:
 - stopping, starting, signaling, or attaching control handles to Piluitus;
@@ -18,6 +20,20 @@ Intentionally not implemented or enabled:
 - GitHub upload/cleanup, CI polling, ChatGPT browser automation, or automatic code recovery.
 
 These omissions are deliberate safety boundaries. Stage 1 cannot affect a running trading process.
+
+## Telemetry bridge
+
+Piluitus writes `guardian_data/telemetry.json` (override with `PILUITUS_GUARDIAN_TELEMETRY_PATH`) using atomic replace. Guardian reads the path configured by `[telemetry].snapshot_path` in `guardian.toml`. Keep both paths aligned if the environment override is used.
+
+The snapshot includes PID/heartbeat timestamp, PAPER session and trading status, Finam stream connectivity, selected symbols and BBO freshness, bounded signal-flow counters, active positions, recent closed trades, balance/PnL fields, risk state, and market-queue depth. Strategy counters are explicitly marked as the current interval since the runtime's last log flush; they are not cumulative session totals. The exchange session-open flag remains `null` because no authoritative session-calendar value has yet been connected. Guardian must not infer that the market is open from a connected feed.
+
+Read the latest snapshot with:
+
+```powershell
+python -m guardian inspect-telemetry --config guardian.toml
+```
+
+A missing, malformed, stale (older than 15 seconds), unsupported, or non-PAPER snapshot is rejected. This command is read-only.
 
 ## Requirements
 
