@@ -8,9 +8,9 @@ the standard relative-volume requirement.
 from __future__ import annotations
 
 import math
-import os
 import time
-from collections.abc import Mapping
+
+from config import get_parameterfrom collections.abc import Mapping
 from typing import Any
 
 
@@ -27,7 +27,7 @@ def _number(metrics: Mapping[str, Any], key: str, default: float = math.nan) -> 
 
 def _setting(name: str, default: float, *, minimum: float, maximum: float) -> float:
     try:
-        value = float(os.getenv(name, str(default)))
+        value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
     except (TypeError, ValueError, OverflowError):
         return default
     if not math.isfinite(value):
@@ -43,7 +43,7 @@ def validate_m1_pullback_volume_override(
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"} or not isinstance(metrics, Mapping):
         return False, "INVALID_SIDE_OR_METRICS"
-    enabled = os.getenv("PILUITUS_M1_PULLBACK_VOLUME_OVERRIDE_ENABLED", "true").strip().lower()
+    enabled = str(get_parameter("M1_PULLBACK_VOLUME_OVERRIDE_ENABLED", True)).lower().strip().lower()
     if enabled in {"0", "false", "no", "off", "disabled"}:
         return False, "OVERRIDE_DISABLED"
 
@@ -63,7 +63,7 @@ def validate_m1_pullback_volume_override(
     if not math.isfinite(signal_at) or signal_at <= 0.0:
         return False, "M1_PATTERN_TIMESTAMP_UNAVAILABLE"
     try:
-        max_pattern_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+        max_pattern_age = max(2.0, float(str(get_parameter("PATTERN_SIGNAL_MAX_AGE_SEC", 15.0))))
     except (TypeError, ValueError, OverflowError):
         max_pattern_age = 15.0
     signal_age = time.monotonic() - signal_at
@@ -102,7 +102,7 @@ def validate_m1_pullback_volume_override(
         return False, "AGGRESSOR_FLOW_NOT_READY"
     flow_count = _number(metrics, "trade_flow_known_trade_count_30s", 0.0)
     try:
-        configured_count = int(float(os.getenv("PILUITUS_PAPER_MIN_KNOWN_TRADES_30S", "10")))
+        configured_count = int(float(str(get_parameter("PAPER_MIN_KNOWN_TRADES_30S", 10))))
     except (TypeError, ValueError, OverflowError):
         configured_count = 10
     provider_count = _number(metrics, "trade_flow_min_known_trades_30s", 3.0)
