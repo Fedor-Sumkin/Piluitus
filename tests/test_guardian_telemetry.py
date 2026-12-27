@@ -1,0 +1,94 @@
+"""Contract tests for the passive Piluitus-to-Guardian telemetry file."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+import pytest
+
+from guardian.telemetry import TelemetryError, read_snapshot
+from monitoring.guardian_telemetry import build_guardian_snapshot, write_guardian_snapshot
+
+
+class Dummy:
+    pass
+
+
+def _snapshot(**overrides):
+    broker = Dummy()
+    broker._market_stream_connected = True
+    broker.is_ws_running = True
+    screener = Dummy()
+    screener.selected_tickers = ["SBER", "GAZP"]
+    screener.quotes = {
+        "SBER": {
+            "bid": 100.0, "ask": 100.1, "last_bid_confirmed_seen": 98.0,
+            "last_ask_confirmed_seen": 98.0, "order_book_valid": True,
+        }
+    }
+    risk = Dummy()
+    risk._loss_streak_count = 2
+    risk.loss_streak_hard_stop = 5
+    risk.daily_loss_limit = 0.02
+    risk._trading_block_reason = ""
+    risk._cached_trading_allowed = True
+    values = dict(
+        pid=123, mode="PAPER", session_id="paper-1", session_started_at=None,
+        trading_status={"status": "ACTIVE"}, broker=broker, screener=screener,
+        risk_manager=risk, queue_depth=3, queue_capacity=1000,
+        trade_flow_window={"signal_evaluated": 8, "signal_eligible": 2},
+        active_positions=[{"ticker": "SBER", "status": "OPEN"}],
+        closed_trades=[{"id": "PAPER_1", "status": "CLOSED"}],
+        balance={"realized_pnl": 12.5}, monotonic_now=100.0,
+    )
+    values.update(overrides)
+    return build_guardian_snapshot(**values)
+
+
+def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
+    result = _snapshot()
+    assert result["schema_version"] == 1
+    assert result["process"]["pid"] == 123
+    assert result["trading"]["mode"] == "PAPER"
+    assert result["market"]["feed_connected"] is True
+    assert result["market"]["session_open"] is None
+    assert result["market"]["fresh_bbo_count"] == 1
+    assert result["strategy"]["signal_evaluation_count"] == 8
+    assert result["execution"]["active_positions"][0]["ticker"] == "SBER"
+    assert result["risk"]["loss_streak"] == 2
+
+
+def test_snapshot_is_json_safe_and_atomically_written(tmp_path: Path):
+    target = write_guardian_snapshot(tmp_path / "nested" / "snapshot.json", _snapshot())
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 1
+    assert not list(target.parent.glob("*.tmp"))
+
+
+def test_reader_rejects_non_paper_and_unknown_schema(tmp_path: Path):
+    target = tmp_path / "snapshot.json"
+    payload = _snapshot()
+    payload["trading"]["mode"] = "LIVE"
+    payload["written_at_utc"] = datetime.now(timezone.utc).isoformat()
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(TelemetryError, match="PAPER mode"):
+        read_snapshot(target)
+
+
+def test_reader_rejects_stale_snapshot(tmp_path: Path):
+    target = tmp_path / "snapshot.json"
+    payload = _snapshot()
+    payload["written_at_utc"] = "2000-01-01T00:00:00+00:00"
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(TelemetryError, match="stale"):
+        read_snapshot(target)
+
+
+def test_reader_rejects_missing_or_malformed_file(tmp_path: Path):
+    with pytest.raises(TelemetryError, match="does not exist"):
+        read_snapshot(tmp_path / "missing.json")
+    target = tmp_path / "bad.json"
+    target.write_text("{", encoding="utf-8")
+    with pytest.raises(TelemetryError, match="cannot be read"):
+        read_snapshot(target)
