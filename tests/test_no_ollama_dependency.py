@@ -9,6 +9,28 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _run_isolated_python(script: str) -> subprocess.CompletedProcess[str]:
+    """Run import-smoke checks without sharing Windows console control events.
+
+    On Windows, children normally inherit the parent's console process group.
+    A CTRL_C_EVENT emitted by a console child can therefore interrupt pytest
+    while it is waiting for captured stdout/stderr. A separate process group
+    keeps that test-only child from signalling the runner's process group.
+    """
+    creationflags = (
+        subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    )
+    return subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        creationflags=creationflags,
+    )
+
+
 class NoOllamaDependencyTests(unittest.TestCase):
     def test_ollama_is_not_a_runtime_dependency(self):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
@@ -131,13 +153,7 @@ class NoOllamaDependencyTests(unittest.TestCase):
             )
             """
         )
-        result = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        result = _run_isolated_python(script)
         self.assertEqual(
             result.returncode,
             0,
@@ -164,13 +180,7 @@ class NoOllamaDependencyTests(unittest.TestCase):
             assert main.build_verdict_explanation is canonical_dashboard.build_verdict_explanation
             """
         )
-        result = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        result = _run_isolated_python(script)
         self.assertEqual(
             result.returncode,
             0,
