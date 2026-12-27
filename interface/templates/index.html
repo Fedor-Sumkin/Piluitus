@@ -180,6 +180,12 @@
         .guardian-events { margin-top:12px; border-top:1px solid var(--border-color); padding-top:10px; }
         .guardian-events-title { color:#cbd5e1; font-size:12px; font-weight:700; margin-bottom:7px; }
         .guardian-event { padding:6px 8px; margin-top:5px; border-radius:5px; background:#1a2333; font-size:11px; line-height:1.4; overflow-wrap:anywhere; }
+        .ops-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:12px; }
+        .ops-metric { min-width:0; padding:10px; border-radius:7px; background:#1e293b; }
+        .ops-metric span { display:block; color:#94a3b8; font-size:11px; line-height:1.35; }
+        .ops-metric strong { display:block; margin-top:5px; font-size:16px; overflow-wrap:anywhere; }
+        .ops-note { margin:10px 0 0; color:#94a3b8; font-size:11px; line-height:1.45; }
+        @media (max-width: 900px) { .ops-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
         @media (max-width: 600px) {
             .guardian-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .guardian-panel { padding:12px; margin-bottom:12px; }
@@ -204,7 +210,6 @@
             .balance-profit-rub { font-size: 13px; }
             .panel { padding: 10px; border-radius: 7px; }
             .panel-title { font-size: 12px; }
-            #verdicts-list { max-height: 320px !important; }
             .trading-status-meta { overflow-wrap: anywhere; }
             body > div:first-child { justify-content: stretch !important; }
             body > div:first-child a { width: 100%; text-align: center; }
@@ -216,9 +221,9 @@
         <a href="/maintenance" style="color:#93c5fd;text-decoration:none;border:1px solid #334155;border-radius:7px;padding:8px 12px;background:#131a26;">🛠 СВЕРКА И ОБСЛУЖИВАНИЕ PAPER</a>
     </div>
 
-    <!-- ВЕРХНЯЯ ПАНЕЛЬ: БАЛАНСЫ -->
+    <!-- КАПИТАЛ И РЕЗУЛЬТАТ -->
     <div class="panel" style="margin-bottom: 20px;">
-        <div class="panel-title">💰 МОНИТОРИНГ КАПИТАЛА И ЭФФЕКТИВНОСТИ ИИ</div>
+        <div class="panel-title">КАПИТАЛ И ФИНАНСОВЫЙ РЕЗУЛЬТАТ PAPER</div>
         <div class="balance-grid">
             <div class="balance-card">
                 <div>Свободные средства (депозит + реализованный PnL − активы по цене покупки)</div>
@@ -274,19 +279,41 @@
     </section>
 
     <div class="grid-container">
-        <!-- ЛЕВАЯ СТОРОНА: ВЕРДИКТЫ ИИ -->
-        <div class="panel">
-            <div class="panel-title">🧠 ВЕРДИКТЫ КОНСИЛИУМА (ЖИВОЙ ПОТОК)</div>
-            <div id="verdicts-list" style="max-height: 400px; overflow-y: auto;">
-                <div style="color: #64748b; font-style: italic;">Ожидание первого HFT_SPIKE сигнала...</div>
+        <section class="panel" aria-live="polite">
+            <div class="panel-title">МАТЕМАТИЧЕСКАЯ СТРАТЕГИЯ · АКТИВНОСТЬ</div>
+            <div class="ops-metrics">
+                <div class="ops-metric"><span>Оценено сигналов</span><strong id="strategy-evaluated">—</strong></div>
+                <div class="ops-metric"><span>Допущено кандидатов</span><strong id="strategy-eligible">—</strong></div>
+                <div class="ops-metric"><span>Отклонено кандидатов</span><strong id="strategy-blocked">—</strong></div>
+                <div class="ops-metric"><span>Блокировки риска</span><strong id="strategy-risk-blocked">—</strong></div>
             </div>
-        </div>
-
+            <p class="ops-note">Счётчики относятся к окну с момента последней записи runtime-диагностики, а не к торговой сессии.</p>
+        </section>
+        <section class="panel" aria-live="polite">
+            <div class="panel-title">РЫНОЧНАЯ ГОТОВНОСТЬ · FINAM</div>
+            <div class="ops-metrics">
+                <div class="ops-metric"><span>Подключение потока</span><strong id="market-feed-state">—</strong></div>
+                <div class="ops-metric"><span>Свежие котировки BBO</span><strong id="market-bbo-state">—</strong></div>
+                <div class="ops-metric"><span>Выбранные инструменты</span><strong id="market-symbols-state">—</strong></div>
+                <div class="ops-metric"><span>Очередь рынка</span><strong id="market-queue-state">—</strong></div>
+            </div>
+            <p class="ops-note" id="market-session-state">Состояние биржевой сессии: неизвестно.</p>
+        </section>
+        <section class="panel" aria-live="polite">
+            <div class="panel-title">РИСК И ЗАЩИТНЫЕ ОГРАНИЧЕНИЯ</div>
+            <div class="ops-metrics">
+                <div class="ops-metric"><span>Режим диагностики</span><strong id="risk-diagnostic-mode">—</strong></div>
+                <div class="ops-metric"><span>Убыточная серия</span><strong id="risk-loss-streak">—</strong></div>
+                <div class="ops-metric"><span>Просадка от HWM</span><strong id="risk-drawdown-state">—</strong></div>
+                <div class="ops-metric"><span>Допуск торговли</span><strong id="risk-trading-allowed">—</strong></div>
+            </div>
+            <p class="ops-note" id="risk-block-reason">Причина ограничения: —</p>
+        </section>
     </div>
 
     <!-- ТАБЛИЦА АКТИВНЫХ ПОЗИЦИЙ -->
     <div class="panel" style="margin-bottom: 20px;">
-        <div class="panel-title">🟢 АКТИВНЫЕ ВИРТУАЛЬНЫЕ ПОЗИЦИИ (ОЗУ)</div>
+        <div class="panel-title">АКТИВНЫЕ PAPER-ПОЗИЦИИ</div>
         <table>
             <thead>
                 <tr>
@@ -308,7 +335,7 @@
 
     <!-- ЖУРНАЛ СДЕЛКА -->
     <div class="panel">
-        <div class="panel-title">💾 ЖУРНАЛ ЗАКРЫТЫХ СДЕЛОК (trading_journal.json)</div>
+        <div class="panel-title">ЗАКРЫТЫЕ СДЕЛКИ · ИСТОРИЯ PAPER</div>
         <table>
             <thead>
                 <tr>
@@ -368,40 +395,18 @@
                 if (msg.balance) updateBalanceUI(msg.balance);
                 if (msg.trading_status) updateTradingStatusUI(msg.trading_status);
                 
-                // 3. Ликвидация Бага №3: Восстановление всей цепочки вердиктов консилиума из Redis ОЗУ
-                if (msg.verdicts_history) {
-                    const vList = document.getElementById("verdicts-list");
-                    if (msg.verdicts_history.length > 0) vList.innerHTML = "";
-                    // Сортировка по времени события; legacy-записи без ISO остаются ниже новых.
-                    msg.verdicts_history.slice().sort((a, b) => {
-                        const ta = Date.parse(a.timestamp_iso || "");
-                        const tb = Date.parse(b.timestamp_iso || "");
-                        if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
-                        if (Number.isFinite(ta)) return -1;
-                        if (Number.isFinite(tb)) return 1;
-                        return String(b.timestamp || "").localeCompare(String(a.timestamp || ""));
-                    }).forEach(verdict => appendVerdictUI(verdict, false));
-                }
-                
-                // 4. Ликвидация Бага №4: Мгновенный рендеринг таблиц позиций из ОЗУ ExecutionEngine
+                // Состояние позиций и закрытых сделок приходит отдельным снимком runtime.
+                //
                 if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
                 if (msg.closed_trades) updateClosedTradesTable(msg.closed_trades);
                 break;
                 
             case "MARKET_UPDATE":
-                // Обработка живого HFT-тика вердикта от MarketWorker
-                const liveVerdict = {
-                    ...msg,
-                    timestamp: msg.timestamp || new Date().toLocaleTimeString()
-                };
-                appendVerdictUI(liveVerdict, true);
-
-                // Прокидываем живой баланс из тикового воркера.
+                // Рыночные обновления используются только для актуализации доступного баланса.
                 if (msg.balance) updateBalanceUI(msg.balance);
                 break;
 
             case "EXECUTION_UPDATE":
-                updateVerdictExecutionUI(msg);
                 if (msg.active_positions) updateActivePositionsTable(msg.active_positions);
                 if (msg.balance) updateBalanceUI(msg.balance);
                 break;
@@ -526,111 +531,6 @@
         }
     }
 
-    function appendVerdictUI(data, prepend = true) {
-        const list = document.getElementById("verdicts-list");
-        if (list.innerText.includes("Ожидание первого")) list.innerHTML = "";
-
-        const verdictId = String(data.verdict_id || `legacy-${data.timestamp || ""}-${data.ticker || ""}-${data.price || ""}`);
-        const existing = Array.from(list.querySelectorAll(".verdict-item"))
-            .find(node => node.dataset.verdictId === verdictId);
-        const item = existing || document.createElement("div");
-        item.dataset.verdictId = verdictId;
-
-        const decision = String(data.decision || "HOLD").toUpperCase();
-        const candidateDecision = String(data.candidate_decision || decision).toUpperCase();
-        const signalStatus = String(data.signal_status || (decision === "HOLD" ? "NO_ENTRY" : "APPROVED"));
-        const executionStatus = String(data.execution_status || "NOT_REQUESTED");
-        item._verdictSnapshot = { ...(item._verdictSnapshot || {}), ...data };
-        const confidence = data.confidence == null ? null : Number(data.confidence);
-        const cls = decision.toLowerCase();
-        item.className = `verdict-item ${cls}`;
-        item.replaceChildren();
-
-        const header = document.createElement("div");
-        const title = document.createElement("strong");
-        title.textContent = `⏰ [${data.timestamp || "—"}] ${data.ticker || "—"}`;
-        header.appendChild(title);
-        const price = document.createElement("span");
-        const priceValue = Number(data.price);
-        price.textContent = ` | ЦЕНА: ${Number.isFinite(priceValue) ? priceValue : "—"} ₽`;
-        header.appendChild(price);
-        item.appendChild(header);
-
-        const chips = document.createElement("div");
-        chips.className = "verdict-meta";
-        const addChip = (label, kind = "") => {
-            const chip = document.createElement("span");
-            chip.className = `verdict-chip ${kind}`.trim();
-            chip.textContent = label;
-            chips.appendChild(chip);
-        };
-
-        if (signalStatus === "APPROVED") {
-            addChip(`СИГНАЛ ДОПУЩЕН: ${decision}${Number.isFinite(confidence) ? ` (${confidence.toFixed(0)}%)` : ""}`, decision === "BUY" ? "good" : "bad");
-        } else if (signalStatus === "BLOCKED") {
-            const candidateSource = data.decision_source === "RISK_MANAGER" ? "ЛОКАЛЬНЫЙ КАНДИДАТ" : "КАНДИДАТ ИИ";
-            const candidateLabel = `${candidateSource}: ${candidateDecision}${Number.isFinite(confidence) ? ` (${confidence.toFixed(0)}%)` : ""}`;
-            addChip(candidateLabel, "pending");
-            addChip("ВХОД НЕ ДОПУЩЕН", "bad");
-        } else {
-            addChip("HOLD — НЕТ НАПРАВЛЕННОГО ВХОДА");
-        }
-
-        const executionLabels = {
-            NOT_REQUESTED: ["ИСПОЛНЕНИЕ: НЕ ЗАПРАШИВАЛОСЬ", ""],
-            PENDING: ["ИСПОЛНЕНИЕ: ОЖИДАЕТ РЕЗУЛЬТАТА", "pending"],
-            OPENED: ["ИСПОЛНЕНИЕ: PAPER-ПОЗИЦИЯ ОТКРЫТА", "good"],
-            ACCEPTED: ["ИСПОЛНЕНИЕ: ЗАЯВКА ПРИНЯТА БРОКЕРОМ", "pending"],
-            BLOCKED: ["ИСПОЛНЕНИЕ: ЗАБЛОКИРОВАНО", "bad"],
-            FAILED: ["ИСПОЛНЕНИЕ: ОШИБКА", "bad"]
-        };
-        const executionLabel = executionLabels[executionStatus] || [`ИСПОЛНЕНИЕ: ${executionStatus}`, ""];
-        addChip(executionLabel[0], executionLabel[1]);
-        item.appendChild(chips);
-
-        const tactic = document.createElement("div");
-        tactic.className = "verdict-detail";
-        tactic.textContent = `📝 Тактика: ${data.tactic_opinion || "Нет измеряемого пояснения."}`;
-        item.appendChild(tactic);
-
-        const reason = document.createElement("div");
-        reason.className = "verdict-detail muted";
-        reason.textContent = `🧐 Проверка: ${data.signal_reason || data.critic_opinion || "Дополнительных замечаний нет."}`;
-        item.appendChild(reason);
-
-        if (executionStatus !== "NOT_REQUESTED") {
-            const execution = document.createElement("div");
-            execution.className = "verdict-detail reason";
-            const executedLots = data.executed_lots == null ? "" : `; фактически ${data.executed_lots} лот(а)`;
-            const executedShares = data.executed_shares == null ? "" : ` (${data.executed_shares} шт)`;
-            const notional = data.actual_notional_rub == null ? "" : ` на ${Number(data.actual_notional_rub).toLocaleString("ru-RU")} ₽`;
-            const planned = executionStatus === "PENDING" && data.requested_notional_rub != null
-                ? `; запрошено ${data.requested_lots} лот(а) на ${Number(data.requested_notional_rub).toLocaleString("ru-RU")} ₽` : "";
-            const orderId = data.order_id ? `; ID ${data.order_id}` : "";
-            execution.textContent = `📦 ${data.execution_message || "Статус исполнения обновляется."}${planned}${executedLots}${executedShares}${notional}${orderId}`;
-            item.appendChild(execution);
-        }
-
-        if (!existing) {
-            if (prepend) list.insertBefore(item, list.firstChild);
-            else list.appendChild(item);
-        }
-    }
-
-    function updateVerdictExecutionUI(data) {
-        const verdictId = String(data.verdict_id || "");
-        if (!verdictId) return;
-        const list = document.getElementById("verdicts-list");
-        const card = Array.from(list.querySelectorAll(".verdict-item"))
-            .find(node => node.dataset.verdictId === verdictId);
-        if (!card) return;
-        // Patch and re-render from the card's stored snapshot; never inject HTML from the model.
-        const snapshot = card._verdictSnapshot || {};
-        Object.assign(snapshot, data);
-        card._verdictSnapshot = snapshot;
-        appendVerdictUI(snapshot, false);
-    }
-
     function updateActivePositionsTable(positions) {
         const tbody = document.getElementById("active-positions-table");
         if (!positions || positions.length === 0) {
@@ -715,11 +615,19 @@
             error: "API НЕДОСТУПЕН"
         };
         stateNode.textContent = labels[state] || "НЕТ ДАННЫХ";
-        guardianSet("guardian-message", data.message || "Статус Guardian неизвестен.");
+        guardianSet("guardian-message", data.message || "Статус канала телеметрии неизвестен.");
         const snapshot = data.snapshot;
+        const metricIds = [
+            "guardian-pid","guardian-feed","guardian-bbo","guardian-signals","guardian-positions",
+            "guardian-loss-streak","guardian-drawdown","guardian-age","strategy-evaluated",
+            "strategy-eligible","strategy-blocked","strategy-risk-blocked","market-feed-state",
+            "market-bbo-state","market-symbols-state","market-queue-state","risk-diagnostic-mode",
+            "risk-loss-streak","risk-drawdown-state","risk-trading-allowed"
+        ];
         if (!snapshot) {
-            ["guardian-pid","guardian-feed","guardian-bbo","guardian-signals","guardian-positions",
-             "guardian-loss-streak","guardian-drawdown","guardian-age"].forEach(id => guardianSet(id, "—"));
+            metricIds.forEach(id => guardianSet(id, "—"));
+            guardianSet("market-session-state", "Состояние биржевой сессии: неизвестно.");
+            guardianSet("risk-block-reason", "Причина ограничения: —");
             renderGuardianEvents([]);
             return;
         }
@@ -727,15 +635,39 @@
         const strategy = snapshot.strategy || {};
         const execution = snapshot.execution || {};
         const risk = snapshot.risk || {};
+        const workers = snapshot.workers || {};
+        const finite = value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+        const count = value => finite(value) ? Number(value).toLocaleString("ru-RU") : "—";
+        const yesNo = value => value === true ? "ДА" : value === false ? "НЕТ" : "НЕИЗВЕСТНО";
+        const fresh = finite(market.fresh_bbo_count) && finite(market.quote_count)
+            ? count(market.fresh_bbo_count) + " / " + count(market.quote_count) : "—";
+        const selected = Array.isArray(market.selected_tickers) ? market.selected_tickers.length : null;
+        const queue = finite(workers.market_queue_depth)
+            ? count(workers.market_queue_depth) + (finite(workers.market_queue_capacity) ? " / " + count(workers.market_queue_capacity) : "")
+            : "—";
+        const drawdown = finite(risk.current_drawdown_pct) ? (Number(risk.current_drawdown_pct) * 100).toFixed(2) + "%" : "—";
         guardianSet("guardian-pid", snapshot.process?.pid ?? "—");
         guardianSet("guardian-feed", market.feed_connected === true ? "ПОДКЛЮЧЕН" : market.feed_connected === false ? "НЕТ СВЯЗИ" : "НЕИЗВЕСТНО");
-        guardianSet("guardian-bbo", Number.isFinite(Number(market.fresh_bbo_count)) ? market.fresh_bbo_count + " / " + (market.quote_count ?? "—") : "—");
-        guardianSet("guardian-signals", strategy.signal_evaluation_count ?? "—");
+        guardianSet("guardian-bbo", fresh);
+        guardianSet("guardian-signals", count(strategy.signal_evaluation_count));
         guardianSet("guardian-positions", Array.isArray(execution.active_positions) ? execution.active_positions.length : "—");
-        guardianSet("guardian-loss-streak", risk.loss_streak ?? "—");
-        const drawdown = guardianNumber(risk.current_drawdown_pct);
-        guardianSet("guardian-drawdown", drawdown === null ? "—" : (drawdown * 100).toFixed(2) + "%");
-        guardianSet("guardian-age", data.snapshot_age_seconds === null ? "—" : data.snapshot_age_seconds + " с");
+        guardianSet("guardian-loss-streak", count(risk.loss_streak));
+        guardianSet("guardian-drawdown", drawdown);
+        guardianSet("guardian-age", finite(data.snapshot_age_seconds) ? count(data.snapshot_age_seconds) + " с" : "—");
+        guardianSet("strategy-evaluated", count(strategy.signal_evaluation_count));
+        guardianSet("strategy-eligible", count(strategy.eligible_signal_count));
+        guardianSet("strategy-blocked", count(strategy.blocked_signal_count));
+        guardianSet("strategy-risk-blocked", count(strategy.risk_blocked_count));
+        guardianSet("market-feed-state", market.feed_connected === true ? "ПОДКЛЮЧЕН" : market.feed_connected === false ? "ОТКЛЮЧЁН" : "НЕИЗВЕСТНО");
+        guardianSet("market-bbo-state", fresh);
+        guardianSet("market-symbols-state", selected === null ? "—" : count(selected));
+        guardianSet("market-queue-state", queue);
+        guardianSet("market-session-state", "Состояние биржевой сессии: " + (market.session_open === true ? "открыта" : market.session_open === false ? "закрыта" : "не предоставлено runtime"));
+        guardianSet("risk-diagnostic-mode", risk.diagnostic_mode === true ? "ВКЛЮЧЁН" : risk.diagnostic_mode === false ? "ВЫКЛЮЧЕН" : "НЕИЗВЕСТНО");
+        guardianSet("risk-loss-streak", count(risk.loss_streak));
+        guardianSet("risk-drawdown-state", drawdown);
+        guardianSet("risk-trading-allowed", yesNo(risk.trading_allowed));
+        guardianSet("risk-block-reason", "Причина ограничения: " + String(risk.trading_block_reason || "не указана"));
         renderGuardianEvents(data.events || []);
     }
 
