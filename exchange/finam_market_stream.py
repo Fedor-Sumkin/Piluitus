@@ -1,10 +1,9 @@
 import asyncio
 import logging
 import math
-from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote as url_quote
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from typing import Any
 import json
 import inspect
