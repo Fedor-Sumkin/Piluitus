@@ -12,12 +12,12 @@ from execution.execution_layer import resolve_stop_loss_cooldown_seconds
 
 
 class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
-    def test_paper_cooldown_honors_temporary_60_second_override(self) -> None:
-        with patch.dict("os.environ", {"PILUITUS_STOP_LOSS_COOLDOWN_SEC": "60"}):
+    def test_paper_cooldown_uses_configured_60_second_value(self) -> None:
+        with patch.dict("config._PARAMETERS", {"STOP_LOSS_COOLDOWN_SEC": 60}):
             self.assertEqual(resolve_stop_loss_cooldown_seconds(True), 60.0)
 
     def test_paper_cooldown_defaults_to_600_seconds(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict("config._PARAMETERS", {}, clear=True):
             self.assertEqual(resolve_stop_loss_cooldown_seconds(True), 600.0)
 
     def setUp(self) -> None:
