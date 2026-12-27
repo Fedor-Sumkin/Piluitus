@@ -101,7 +101,6 @@ def evaluate_scalping_candidate(
     pattern = evaluate_m1_pattern(
         side, metrics, now_monotonic=time.monotonic(), max_age_sec=max_pattern_age,
     )
-    pattern_name = pattern["pattern_name"]
     pattern_confirmed = pattern["pattern_confirmed"]
     pattern_side = pattern["pattern_side"]
     matching_pattern = pattern["matching_pattern"]
