@@ -63,6 +63,15 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["logs"]["diagnostic"] == "trading_logs/diagnostic.log"
 
 
+
+def test_snapshot_extracts_latest_closed_trade_timestamp():
+    result = _snapshot(closed_trades=[
+        {"id": "PAPER_1", "exit_timestamp": "2026-12-27T09:00:00+00:00"},
+        {"id": "PAPER_2", "exit_timestamp": "2026-12-27T09:05:00+00:00"},
+    ])
+    assert result["execution"]["last_closed_trade_at"] == "2026-12-27T09:05:00+00:00"
+
+
 def test_snapshot_is_json_safe_and_atomically_written(tmp_path: Path):
     target = write_guardian_snapshot(tmp_path / "nested" / "snapshot.json", _snapshot())
     payload = json.loads(target.read_text(encoding="utf-8"))
