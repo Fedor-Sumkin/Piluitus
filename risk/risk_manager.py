@@ -4,14 +4,13 @@ import random
 import logging
 import math
 from decimal import Decimal, InvalidOperation
-import os
 import time
 from datetime import datetime, date, timedelta, timezone
 from collections.abc import Callable
 import websockets
 import httpx
 from db_manager import DBManager
-from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, TICKERS_TO_TRADE, PAPER_TRADING, PAPER_DIAGNOSTIC_MODE
+from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, TICKERS_TO_TRADE, PAPER_TRADING, PAPER_DIAGNOSTIC_MODE, Settings, get_parameter
 
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
@@ -287,14 +286,13 @@ class RiskManager:
         # 0.36-second spacing stays below that ceiling for the 88-symbol universe.
         semaphore = asyncio.Semaphore(6)
         request_lock = asyncio.Lock()
-        interval_env = "FINAM_METADATA_REQUEST_INTERVAL_SEC"
-        interval_default = "0.36"
+        interval_default = 0.36
         try:
-            request_interval_sec = float(os.getenv(interval_env, interval_default))
+            request_interval_sec = float(get_parameter("FINAM_METADATA_REQUEST_INTERVAL_SEC", interval_default))
         except (TypeError, ValueError, OverflowError):
-            request_interval_sec = float(interval_default)
+            request_interval_sec = interval_default
         if not math.isfinite(request_interval_sec) or request_interval_sec < 0.0:
-            request_interval_sec = float(interval_default)
+            request_interval_sec = interval_default
         next_request_at = 0.0
         updated_lots = failed_lots = updated_metadata = failed_metadata = 0
         blocked_not_tradable = 0
