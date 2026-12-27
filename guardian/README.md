@@ -11,6 +11,7 @@ Implemented:
 - read-only PID existence observation;
 - command-line configuration validation, local store initialization, and telemetry inspection;
 - a versioned, atomic JSON telemetry snapshot written by Piluitus every two seconds in PAPER mode;
+- a bounded append-only JSONL event journal for newly observed deterministic signal verdicts, closed PAPER trades, and changed balance snapshots;
 - Guardian-side validation of snapshot schema, timestamp freshness, PID, and PAPER-only mode.
 
 Intentionally not implemented or enabled:
@@ -25,7 +26,7 @@ These omissions are deliberate safety boundaries. Stage 1 cannot affect a runnin
 
 Piluitus writes `guardian_data/telemetry.json` (override with `PILUITUS_GUARDIAN_TELEMETRY_PATH`) using atomic replace. Guardian reads the path configured by `[telemetry].snapshot_path` in `guardian.toml`. Keep both paths aligned if the environment override is used.
 
-The snapshot includes PID/heartbeat timestamp, PAPER session and trading status, Finam stream connectivity, selected symbols and BBO freshness, bounded signal-flow counters, active positions, recent closed trades, balance/PnL fields, risk state, market-queue depth, current run ID, log file locations, and the latest completed-trade timestamp (when available). Strategy counters are explicitly marked as the current interval since the runtime's last log flush; they are not cumulative session totals. The exchange session-open flag remains `null` because no authoritative session-calendar value has yet been connected. Guardian must not infer that the market is open from a connected feed.
+The snapshot includes PID/heartbeat timestamp, PAPER session and trading status, Finam stream connectivity, selected symbols and BBO freshness, bounded signal-flow counters, active positions, recent closed trades, balance/PnL fields, risk state, market-queue depth, current run ID, log file locations, and the latest completed-trade timestamp (when available). The companion `events.jsonl` journal records each newly observed deterministic signal verdict with its decision/status/rejection reasons, each newly observed closed PAPER trade with available economics and exit reason, and a balance snapshot only when its values change. Its path is exposed as `diagnostics.events_path` in the snapshot. Strategy counters are explicitly marked as the current interval since the runtime's last log flush; they are not cumulative session totals. The event journal is append-only within a run and capped at 10 MiB, retaining one rotated `.1` segment. Event IDs are marked as seen only after a successful append, so transient write failures are retried. Missing trade economics (fees, slippage, gross/net PnL) remain absent/null rather than being reconstructed from incomplete fields. The exchange session-open flag remains `null` because no authoritative session-calendar value has yet been connected. Guardian must not infer that the market is open from a connected feed.
 
 Read the latest snapshot with:
 
