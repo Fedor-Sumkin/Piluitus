@@ -38,7 +38,6 @@ class TerminalStatusLine:
         self._funnel_text = ""
         self._finam_text = ""
         self._subscription_text = ""
-        self._latency_text = ""
         self._impulse_text = ""
         self._visible = False
         self._last_draw = 0.0
@@ -100,7 +99,7 @@ class TerminalStatusLine:
         self._last_draw = now
 
     def _compose_text_locked(self) -> None:
-        """Compose market, Finam, vLLM latency and NumPy status in one row."""
+        """Compose market, Finam and NumPy status in one row."""
         market_text = self._market_text.strip()
         # Keep the live tick counter, but remove the repeated long label to save columns.
         market_text = market_text.replace("[WS ПОТОК ФИНАМ]", "Finam ticks")
@@ -109,7 +108,6 @@ class TerminalStatusLine:
             self._funnel_text.strip(),
             self._finam_text.strip(),
             self._subscription_text.strip(),
-            self._latency_text.strip(),
             self._impulse_text.strip(),
         ]
         segments = [segment for segment in segments if segment]
@@ -156,13 +154,6 @@ class TerminalStatusLine:
         """Update the latest QUOTES subscription batch in the persistent status row."""
         with self._lock:
             self._subscription_text = str(text)
-            self._compose_text_locked()
-            self._draw_locked()
-
-    def update_latency(self, text: str) -> None:
-        """Update the latest vLLM inference latency in the persistent status row."""
-        with self._lock:
-            self._latency_text = str(text)
             self._compose_text_locked()
             self._draw_locked()
 
@@ -253,12 +244,6 @@ class StatusAwareStreamHandler(logging.StreamHandler):
                 )
             else:
                 self.status_line.update_subscription("📨 QUOTES подписка отправлена")
-            return True
-
-        if "[vLLM RAW LATENCY]" in message:
-            latency_match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*сек", message)
-            latency = latency_match.group(1) if latency_match else "?"
-            self.status_line.update_latency(f"⏱ vLLM {latency}s")
             return True
 
         return False
