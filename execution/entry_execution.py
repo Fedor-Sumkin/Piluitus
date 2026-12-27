@@ -937,7 +937,7 @@ class ExecutionEntryMixin:
             paper_depth_fill: dict[str, Any] | None = None
             entry_bbo_wait_attempts = 0
             if self.paper_mode:
-                # LLM inference can consume the quote TTL. Wait briefly for the
+                # deterministic signal evaluation can consume the quote TTL. Wait briefly for the
                 # next coherent ORDER_BOOK confirmation; never relax freshness.
                 wait_sec = _finite_or_default(
                     get_parameter("PAPER_ENTRY_BBO_WAIT_SEC", 1.0), 1.0
@@ -1191,7 +1191,7 @@ class ExecutionEntryMixin:
                 )
 
             # Recheck immediately before creating a PAPER position or sending a LIVE order.
-            # This catches a session boundary crossed during inference/BBO/size preparation.
+            # This catches a session boundary crossed during signal evaluation/BBO/size preparation.
             session_allowed, session_message, _session_state = await self._check_entry_session(ticker)
             if not session_allowed:
                 logger.warning(
