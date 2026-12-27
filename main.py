@@ -3210,6 +3210,7 @@ async def lifespan(app: FastAPI):
                 risk_state = {
                     "loss_streak": getattr(risk_manager, "_loss_streak_count", None),
                     "daily_loss_limit": getattr(risk_manager, "daily_loss_limit", None),
+                    "daily_pnl": getattr(risk_manager, "_guardian_daily_pnl_rub", None),
                     "current_drawdown_pct": getattr(risk_manager, "current_drawdown_pct", None),
                     "max_drawdown_pct": getattr(risk_manager, "max_drawdown_pct", None),
                 }
