@@ -233,7 +233,7 @@ class Settings:
     FINAM_PASSWORD = os.getenv("FINAM_PASSWORD", "")
     FINAM_DEMO = _setting_bool("FINAM_DEMO", True)
     TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "")
-    TG_USER_ID = int(os.getenv("TG_USER_ID", "0"))
+    TG_USER_ID = _setting_int("TG_USER_ID", 0)
     DAILY_LOSS_LIMIT_PCT = _setting_float("DAILY_LOSS_LIMIT_PCT", 0.015)
     MAX_RISK_PCT = _setting_float("MAX_RISK_PCT", 0.005)
     MAX_GROSS_EXPOSURE_PCT = min(_setting_float("MAX_GROSS_EXPOSURE_PCT", 0.10), 0.15)
