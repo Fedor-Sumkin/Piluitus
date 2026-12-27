@@ -104,6 +104,7 @@ from strategy.paper_performance import (
     PAPER_CLOSED_TRADES_STORAGE_LIMIT,
     paper_performance_tracker,
 )
+from strategy.paper_startup_gate import apply_paper_startup_integrity_gate
 from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
@@ -3161,6 +3162,8 @@ async def _start_tables_sync_loop():
 async def lifespan(app: FastAPI):
     global bg_market_task, last_signal_verdicts_cache
     background_tasks: set[asyncio.Task] = set()
+    paper_mode_enabled = bool(getattr(execution_engine, "paper_mode", True))
+    paper_startup_integrity_failures: list[str] = []
 
     def _spawn_background(coro, *, name: str) -> asyncio.Task:
         task = asyncio.create_task(coro, name=name)
@@ -3212,6 +3215,16 @@ async def lifespan(app: FastAPI):
                     int(restore_result.get("malformed_archives", 0) or 0),
                     int(restore_result.get("archive_keys_scanned", 0) or 0),
                 )
+                review_required = int(restore_result.get("positions_requiring_review", 0) or 0)
+                malformed_archives = int(restore_result.get("malformed_archives", 0) or 0)
+                if review_required:
+                    paper_startup_integrity_failures.append(
+                        f"Архив содержит {review_required} PAPER-позиций, требующих ручной проверки."
+                    )
+                if malformed_archives:
+                    paper_startup_integrity_failures.append(
+                        f"Архив содержит {malformed_archives} повреждённых или неидентифицируемых записей."
+                    )
                 if int(restore_result.get("malformed_archives", 0) or 0) > 0:
                     execution_engine._maintenance_active = True
                     execution_engine._maintenance_reason = (
@@ -3250,7 +3263,10 @@ async def lifespan(app: FastAPI):
                     getattr(execution_engine, "session_id", "unknown"),
                     reset_result,
                 )
-            except Exception:
+            except Exception as paper_reset_exc:
+                paper_startup_integrity_failures.append(
+                    f"Не удалось безопасно сбросить/восстановить PAPER-сессию: {type(paper_reset_exc).__name__}."
+                )
                 execution_engine._maintenance_active = True
                 execution_engine._maintenance_reason = (
                     "Автоматическая очистка предыдущей PAPER-сессии не завершилась. "
@@ -3275,8 +3291,15 @@ async def lifespan(app: FastAPI):
         if isinstance(maintenance_state, dict) and bool(maintenance_state.get("active")):
             execution_engine._maintenance_active = True
             execution_engine._maintenance_reason = str(maintenance_state.get("reason") or "PAPER-сессия приостановлена для обслуживания.")
+            paper_startup_integrity_failures.append(
+                execution_engine._maintenance_reason or "Восстановлена ранее установленная блокировка PAPER."
+            )
             logger.warning("⏸️ Восстановлена сохранённая пауза PAPER-сессии. Нажмите «Возобновить PAPER» на странице обслуживания.")
     except Exception as exc:
+        if paper_mode_enabled:
+            paper_startup_integrity_failures.append(
+                f"Критическая ошибка инициализации PAPER-хранилища: {type(exc).__name__}."
+            )
         logger.critical(f"❌ Критическая ошибка старта БД в Lifespan: {exc}")
 
     # Prime the risk gate before market candidates arrive. The dashboard reads
@@ -3315,8 +3338,14 @@ async def lifespan(app: FastAPI):
         # interrupted or a nonstandard PAPER record escaped the reset inventory.
         quarantined = await execution_engine.quarantine_unreconciled_paper_positions(db_manager)
         if quarantined:
+            paper_startup_integrity_failures.append(
+                f"Полный PAPER-журнал содержит {quarantined} позиций, переведённых в карантин."
+            )
             logger.warning("В старом PAPER-журнале найдено позиций для ручной проверки: %d", quarantined)
     except Exception as stale_paper_err:
+        paper_startup_integrity_failures.append(
+            f"Не удалось выполнить полную сверку PAPER-журнала: {type(stale_paper_err).__name__}."
+        )
         logger.error("Не удалось проверить старые PAPER-позиции: %s", stale_paper_err, exc_info=True)
 
     try:
@@ -3347,6 +3376,18 @@ async def lifespan(app: FastAPI):
             "⚠️ Не удалось восстановить согласованное состояние Signal/Shadow: %s",
             verdict_restore_err, exc_info=True,
         )
+
+    if paper_mode_enabled:
+        startup_gate = apply_paper_startup_integrity_gate(
+            execution_engine, paper_startup_integrity_failures
+        )
+        if not startup_gate["ready"]:
+            logger.critical(
+                "[PAPER STARTUP INTEGRITY GATE] BLOCKED; new entries disabled; reasons=%s",
+                startup_gate["reasons"],
+            )
+        else:
+            logger.info("[PAPER STARTUP INTEGRITY GATE] READY; journal and session checks passed.")
 
     worker_count = effective_market_worker_count(
         os.getenv("PILUITUS_MARKET_WORKERS", "3")
