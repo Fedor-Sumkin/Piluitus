@@ -7,10 +7,11 @@ from collections.abc import Iterable
 from typing import Any
 import json
 import inspect
-import os
 import re
 import time
 import websockets
+
+from config import get_parameter
 import httpx
 
 from exchange.finam_subscription_policy import (
@@ -49,10 +50,10 @@ def _websocket_disconnect_log_level(exc: BaseException) -> int:
 
 
 def _websocket_keepalive_settings() -> tuple[float, float]:
-    """Return bounded Finam WebSocket heartbeat settings from the environment."""
+    """Return bounded Finam WebSocket heartbeat settings from settings.toml."""
     def _read_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
         try:
-            value = float(os.getenv(name, str(default)))
+            value = float(get_parameter(name, default))
         except (TypeError, ValueError, OverflowError):
             return default
         if not math.isfinite(value) or value <= 0.0:
@@ -231,7 +232,7 @@ class FinamMarketStreamMixin:
             raise ValueError("Список TICKERS_TO_TRADE пуст: нечего подписывать на Finam QUOTES.")
 
         try:
-            batch_size = int(os.getenv("FINAM_WS_SYMBOL_BATCH_SIZE", "10"))
+            batch_size = int(get_parameter("FINAM_WS_SYMBOL_BATCH_SIZE", 10))
         except ValueError as exc:
             raise ValueError(
                 "FINAM_WS_SYMBOL_BATCH_SIZE должен быть целым числом, например 10."
@@ -420,10 +421,10 @@ class FinamMarketStreamMixin:
                     trade_subscribed_since: dict[str, float] = {}
                     last_trade_subscription_sync = 0.0
                     try:
-                        trade_subscription_sync_sec = max(2.0, float(os.getenv("FINAM_INSTRUMENT_TRADES_REFRESH_SEC", "5")))
-                        trade_subscription_top_n = max(1, min(15, int(os.getenv("FINAM_INSTRUMENT_TRADES_TOP_N", "15"))))
-                        trade_subscription_min_hold_sec = max(0.0, min(120.0, float(os.getenv("FINAM_INSTRUMENT_TRADES_MIN_HOLD_SEC", "60"))))
-                        trade_subscription_max_overbook = max(0, min(10, int(os.getenv("FINAM_INSTRUMENT_TRADES_MAX_OVERBOOK", "5"))))
+                        trade_subscription_sync_sec = max(2.0, float(get_parameter("FINAM_INSTRUMENT_TRADES_REFRESH_SEC", 5.0)))
+                        trade_subscription_top_n = max(1, min(15, int(get_parameter("FINAM_INSTRUMENT_TRADES_TOP_N", 15))))
+                        trade_subscription_min_hold_sec = max(0.0, min(120.0, float(get_parameter("FINAM_INSTRUMENT_TRADES_MIN_HOLD_SEC", 60.0))))
+                        trade_subscription_max_overbook = max(0, min(10, int(get_parameter("FINAM_INSTRUMENT_TRADES_MAX_OVERBOOK", 5))))
                     except (TypeError, ValueError, OverflowError):
                         trade_subscription_sync_sec, trade_subscription_top_n = 5.0, 15
                         trade_subscription_min_hold_sec, trade_subscription_max_overbook = 60.0, 5
@@ -454,11 +455,11 @@ class FinamMarketStreamMixin:
                     position_snapshot_inflight: set[str] = set()
                     position_snapshot_last_at: dict[str, float] = {}
                     try:
-                        crossed_resubscribe_after_sec = max(2.0, float(os.getenv("FINAM_CROSSED_BBO_RESUBSCRIBE_AFTER_SEC", "5")))
-                        crossed_resubscribe_cooldown_sec = max(10.0, float(os.getenv("FINAM_CROSSED_BBO_RESUBSCRIBE_COOLDOWN_SEC", "30")))
-                        position_rest_refresh_interval_sec = max(3.0, float(os.getenv("FINAM_POSITION_REST_BBO_REFRESH_SEC", "15")))
-                        position_rest_refresh_trigger_age_sec = max(0.5, float(os.getenv("FINAM_POSITION_REST_BBO_TRIGGER_AGE_SEC", "1.5")))
-                        position_ws_idle_resync_sec = max(1.0, float(os.getenv("FINAM_POSITION_WS_IDLE_RESYNC_SEC", "3")))
+                        crossed_resubscribe_after_sec = max(2.0, float(get_parameter("FINAM_CROSSED_BBO_RESUBSCRIBE_AFTER_SEC", 5.0)))
+                        crossed_resubscribe_cooldown_sec = max(10.0, float(get_parameter("FINAM_CROSSED_BBO_RESUBSCRIBE_COOLDOWN_SEC", 30.0)))
+                        position_rest_refresh_interval_sec = max(3.0, float(get_parameter("FINAM_POSITION_REST_BBO_REFRESH_SEC", 15.0)))
+                        position_rest_refresh_trigger_age_sec = max(0.5, float(get_parameter("FINAM_POSITION_REST_BBO_TRIGGER_AGE_SEC", 1.5)))
+                        position_ws_idle_resync_sec = max(1.0, float(get_parameter("FINAM_POSITION_WS_IDLE_RESYNC_SEC", 3.0)))
                     except (TypeError, ValueError):
                         crossed_resubscribe_after_sec = 5.0
                         crossed_resubscribe_cooldown_sec = 30.0
@@ -485,10 +486,10 @@ class FinamMarketStreamMixin:
                             position_snapshot_inflight.discard(ticker)
                     last_no_data_warning_at = 0.0
                     try:
-                        order_book_refresh_sec = max(1.0, float(os.getenv("FINAM_ORDER_BOOK_REFRESH_SEC", "1")))
-                        order_book_limit = max(1, min(15, int(os.getenv("FINAM_ORDER_BOOK_TOP_N", "15"))))
-                        order_book_min_hold_sec = max(0.0, min(120.0, float(os.getenv("FINAM_ORDER_BOOK_MIN_HOLD_SEC", "20"))))
-                        order_book_max_overbook = max(0, min(15, int(os.getenv("FINAM_ORDER_BOOK_MAX_OVERBOOK", "5"))))
+                        order_book_refresh_sec = max(1.0, float(get_parameter("FINAM_ORDER_BOOK_REFRESH_SEC", 1.0)))
+                        order_book_limit = max(1, min(15, int(get_parameter("FINAM_ORDER_BOOK_TOP_N", 15))))
+                        order_book_min_hold_sec = max(0.0, min(120.0, float(get_parameter("FINAM_ORDER_BOOK_MIN_HOLD_SEC", 20.0))))
+                        order_book_max_overbook = max(0, min(15, int(get_parameter("FINAM_ORDER_BOOK_MAX_OVERBOOK", 5))))
                     except (TypeError, ValueError):
                         order_book_refresh_sec, order_book_limit = 10.0, 15
                         order_book_min_hold_sec, order_book_max_overbook = 20.0, 5
