@@ -1,6 +1,6 @@
-"""Deterministic evidence gate for LLM-generated scalping decisions.
+"""Deterministic evidence gate for deterministic stock-signal candidate evaluation.
 
-This module intentionally treats the LLM as a candidate signal proposer, not as
+This module intentionally treats the Signal Engine as the deterministic candidate evaluator, not as
 an authority on facts which were not measured by the quote stream.
 """
 from __future__ import annotations
@@ -96,7 +96,7 @@ def validate_paper_m1_pattern(
 
     EMA trend is context only: it cannot replace a measured breakout/pullback.
     The distance is recalculated from the refreshed executable price after the
-    LLM response, so a signal cannot authorize a late chase.
+    signal result, so a signal cannot authorize a late chase.
     """
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"}:
@@ -195,7 +195,7 @@ def validate_paper_m1_pattern(
 
 
 def validate_atr_readiness(metrics: dict[str, Any]) -> tuple[bool, str]:
-    """Check that a valid completed-M1 ATR exists before spending an LLM call."""
+    """Check that a valid completed-M1 ATR exists before running deterministic signal evaluation."""
     try:
         min_periods = min(14, max(2, int(str(get_parameter("ATR_MIN_PERIODS", "5")))))
     except (TypeError, ValueError):
@@ -212,13 +212,13 @@ def validate_atr_readiness(metrics: dict[str, Any]) -> tuple[bool, str]:
     if not math.isfinite(atr) or atr <= 0.0 or periods < min_periods:
         return False, (
             f"Недостаточно закрытых M1-диапазонов для ATR: {periods}/{min_periods}; "
-            "кандидат не отправлен в LLM."
+            "кандидат не прошёл предварительную проверку."
         )
     if age < 0.0 or age > max_age:
         age_label = "неизвестен" if age < 0.0 else f"{age:.1f}s"
         return False, (
             f"История ATR устарела: возраст последней закрытой M1-свечи={age_label}; "
-            f"лимит {max_age:.0f}s. Кандидат не отправлен в LLM."
+            f"лимит {max_age:.0f}s. Кандидат не прошёл предварительную проверку."
         )
     return True, "Достаточная и актуальная M1-история для расчёта ATR подтверждена."
 
@@ -292,7 +292,7 @@ def validate_spread_to_atr(
     """Enforce the configured spread/ATR ceiling using measured values.
 
     Spread and ATR are both converted to percentages. Execution callers supply
-    the fresh BBO spread, captured ATR and current mid-price; pre-LLM callers use
+    the fresh BBO spread, captured ATR and current mid-price; pre-signal callers use
     the market snapshot. Missing ATR is handled by the separate readiness gate.
     """
     try:
@@ -355,7 +355,7 @@ def _paper_m1_queue_conflict(direction: str, metrics: dict[str, Any]) -> str | N
     if side not in {"BUY", "SELL"} or not isinstance(metrics, dict):
         return None
 
-    # Native screener fields and the equivalent LLM diagnostic aliases.
+    # Native screener fields and the equivalent legacy signal diagnostic aliases.
     trend_up = max(_num(metrics, "bar_trend_up", 0.0), _num(metrics, "m1_trend_up", 0.0))
     trend_down = max(_num(metrics, "bar_trend_down", 0.0), _num(metrics, "m1_trend_down", 0.0))
     up_confirmed = trend_up >= 0.5
@@ -427,13 +427,13 @@ def validate_paper_directional_quality(
     metrics: dict[str, Any],
     *,
     paper_mode: bool | None = None,
-    pre_llm_evaluation: bool = False,
+    pre_signal_evaluation: bool = False,
 ) -> tuple[bool, str]:
     """Apply PAPER direction checks with separate analytical and execution stages.
 
-    PRE-LLM requires a fresh same-side M1 setup, fresh measured trade data and
+    PRE-SIGNAL requires a fresh same-side M1 setup, fresh measured trade data and
     no strong opposing evidence. Strong directional flow is required only by
-    the final execution-stage check after the LLM decision.
+    the final execution-stage check after the signal decision.
     """
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"}:
@@ -455,11 +455,11 @@ def validate_paper_directional_quality(
 
     direction_state = classify_direction_evidence(side, metrics)
 
-    if pre_llm_evaluation:
+    if pre_signal_evaluation:
         if direction_state in {"OPPOSITE", "UNAVAILABLE"}:
             state_label = "встречное" if direction_state == "OPPOSITE" else "недоступное"
             return False, (
-                f"PAPER {side} не отправлен в LLM: направленное подтверждение "
+                f"PAPER {side} не прошёл предварительную проверку: направленное подтверждение "
                 f"цены/VWAP {state_label}."
             )
         microstructure_conflict = _paper_m1_queue_conflict(side, metrics)
@@ -467,28 +467,28 @@ def validate_paper_directional_quality(
             return False, microstructure_conflict
         if _num(metrics, "trade_data_ready") < 0.5:
             return False, (
-                f"PAPER {side} не отправлен в LLM: поток уникальных INSTRUMENT_TRADES "
+                f"PAPER {side} не прошёл предварительную проверку: поток уникальных INSTRUMENT_TRADES "
                 "ещё не готов."
             )
         flow_age = _num(metrics, "trade_metrics_age_sec", -1.0)
         if flow_age < 0.0 or flow_age > 5.0:
             return False, (
-                f"PAPER {side} не отправлен в LLM: поток сделок устарел "
+                f"PAPER {side} не прошёл предварительную проверку: поток сделок устарел "
                 f"({flow_age:.2f}s; лимит 5.00s)."
             )
         if "trade_flow_ready" in metrics:
             if _num(metrics, "trade_flow_ready") < 0.5:
                 return False, (
-                    f"PAPER {side} не отправлен в LLM: недостаточно надёжной "
+                    f"PAPER {side} не прошёл предварительную проверку: недостаточно надёжной "
                     "классификации стороны агрессора."
                 )
             try:
-                pre_llm_min_count = int(float(
-                    str(get_parameter("PRE_LLM_MIN_KNOWN_TRADES_30S", "5"))
+                pre_signal_min_count = int(float(
+                    str(get_parameter("PRE_SIGNAL_MIN_KNOWN_TRADES_30S", "5"))
                 ))
             except (TypeError, ValueError, OverflowError):
-                pre_llm_min_count = 5
-            pre_llm_min_count = min(100, max(3, pre_llm_min_count))
+                pre_signal_min_count = 5
+            pre_signal_min_count = min(100, max(3, pre_signal_min_count))
             provider_min = int(max(
                 1.0, _num(metrics, "trade_flow_min_known_trades_30s", 3.0)
             ))
@@ -500,7 +500,7 @@ def validate_paper_directional_quality(
             )
             if (
                 not math.isfinite(known_count_value)
-                or known_count_value < max(pre_llm_min_count, provider_min)
+                or known_count_value < max(pre_signal_min_count, provider_min)
                 or not math.isfinite(known_share)
                 or known_share < required_share
             ):
@@ -511,31 +511,31 @@ def validate_paper_directional_quality(
                     f"{known_share:.0%}" if math.isfinite(known_share) else "н/д"
                 )
                 return False, (
-                    f"PAPER {side} не отправлен в LLM: недостаточная выборка агрессорного "
-                    f"потока (known={count_text}/{max(pre_llm_min_count, provider_min)}, "
+                    f"PAPER {side} не прошёл предварительную проверку: недостаточная выборка агрессорного "
+                    f"потока (known={count_text}/{max(pre_signal_min_count, provider_min)}, "
                     f"known_volume_share={share_text}; минимум={required_share:.0%})."
                 )
         flow = _num(metrics, "trade_flow_imbalance_30s", math.nan)
         signed_flow = flow if side == "BUY" else -flow
         try:
-            max_opposing_flow = float(str(get_parameter("PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15")))
+            max_opposing_flow = float(str(get_parameter("PRE_SIGNAL_MAX_OPPOSING_FLOW_IMBALANCE", "0.15")))
         except (TypeError, ValueError, OverflowError):
             max_opposing_flow = 0.15
         if not math.isfinite(max_opposing_flow):
             max_opposing_flow = 0.15
         max_opposing_flow = min(0.75, max(0.05, max_opposing_flow))
         if not math.isfinite(signed_flow):
-            return False, f"PAPER {side} не отправлен в LLM: дисбаланс агрессора недоступен."
+            return False, f"PAPER {side} не прошёл предварительную проверку: дисбаланс агрессора недоступен."
         if signed_flow <= -max_opposing_flow:
             return False, (
-                f"PAPER {side} не отправлен в LLM: агрессивный поток сильно "
+                f"PAPER {side} не прошёл предварительную проверку: агрессивный поток сильно "
                 f"направлен против кандидата (signed_flow={signed_flow:.3f}; "
                 f"порог=-{max_opposing_flow:.2f})."
             )
         return True, (
             f"PAPER {side} прошёл предварительную аналитическую проверку: "
             f"direction={direction_state}, signed_flow={signed_flow:.3f}, "
-            f"age={flow_age:.2f}s; торговый допуск проверяется после LLM отдельно."
+            f"age={flow_age:.2f}s; торговый допуск проверяется отдельно после Signal Engine."
         )
 
     direction_support = "цена и VWAP согласованы"
@@ -723,7 +723,7 @@ def validate_signal_evidence(
     decision: str,
     metrics: dict[str, Any],
     *,
-    pre_llm_evaluation: bool = False,
+    pre_signal_evaluation: bool = False,
     paper_mode: bool = False,
 ) -> tuple[bool, str]:
     """Validate independent entry evidence; top-size depletion is supporting, not mandatory.
@@ -772,18 +772,18 @@ def validate_signal_evidence(
     spread_pct = _num(metrics, "spread_pct", -1.0)
     if spread_pct < 0.0 or spread_pct > MAX_SPREAD_PCT:
         return False, f"Спред не проходит фильтр: {spread_pct:.3f}% при лимите {MAX_SPREAD_PCT:.2f}%."
-    pre_llm_spread_limit: float | None = None
-    if pre_llm_evaluation:
+    pre_signal_spread_limit: float | None = None
+    if pre_signal_evaluation:
         try:
-            pre_llm_spread_limit = float(str(get_parameter("PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00")))
+            pre_signal_spread_limit = float(str(get_parameter("PRE_SIGNAL_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00")))
         except (TypeError, ValueError, OverflowError):
-            return False, "Некорректен аналитический лимит PRE-LLM Spread/ATR."
-        if not math.isfinite(pre_llm_spread_limit) or pre_llm_spread_limit <= 0.0:
-            return False, "Аналитический лимит PRE-LLM Spread/ATR должен быть положительным."
+            return False, "Некорректен аналитический лимит PRE-SIGNAL Spread/ATR."
+        if not math.isfinite(pre_signal_spread_limit) or pre_signal_spread_limit <= 0.0:
+            return False, "Аналитический лимит PRE-SIGNAL Spread/ATR должен быть положительным."
         # Analysis-only ceiling. Post-LLM execution independently applies the final limit.
-        pre_llm_spread_limit = min(2.0, max(0.05, pre_llm_spread_limit))
+        pre_signal_spread_limit = min(2.0, max(0.05, pre_signal_spread_limit))
     spread_atr_ok, spread_atr_reason = validate_spread_to_atr(
-        metrics, max_ratio=pre_llm_spread_limit
+        metrics, max_ratio=pre_signal_spread_limit
     )
     if not spread_atr_ok:
         return False, spread_atr_reason
@@ -795,17 +795,17 @@ def validate_signal_evidence(
         if trade_age < 0.0 or trade_age > 5.0:
             return False, f"Поток сделок устарел: age={trade_age:.2f}s; лимит 5.00s."
     volume_spike = _num(metrics, "volume_spike")
-    if pre_llm_evaluation:
+    if pre_signal_evaluation:
         try:
-            minimum_volume_spike = float(str(get_parameter("PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50")))
+            minimum_volume_spike = float(str(get_parameter("PRE_SIGNAL_ANALYSIS_MIN_VOLUME_SPIKE", "0.50")))
         except (TypeError, ValueError, OverflowError):
-            return False, "Некорректный аналитический минимум объёмного импульса PRE-LLM."
+            return False, "Некорректный аналитический минимум объёмного импульса PRE-SIGNAL."
         if not math.isfinite(minimum_volume_spike) or minimum_volume_spike <= 0.0:
-            return False, "Аналитический минимум объёмного импульса PRE-LLM должен быть положительным."
+            return False, "Аналитический минимум объёмного импульса PRE-SIGNAL должен быть положительным."
         minimum_volume_spike = min(1.50, max(0.10, minimum_volume_spike))
         if volume_spike < minimum_volume_spike:
             return False, (
-                f"Объём сделок слишком мал даже для аналитической оценки LLM: "
+                f"Объём сделок слишком мал даже для аналитической оценки сигнала: "
                 f"{volume_spike:.2f}× при минимуме {minimum_volume_spike:.2f}×."
             )
         volume_confirmation = "ANALYSIS_ONLY_VOLUME"
@@ -904,13 +904,13 @@ def validate_paper_market_quality(
     metrics: dict[str, Any],
     *,
     require_complete_cost_model: bool = True,
-    pre_llm_evaluation: bool = False,
+    pre_signal_evaluation: bool = False,
 ) -> tuple[bool, str]:
     """Require a fresh book and stage-appropriate round-trip cost limits.
 
-    The pre-LLM path may evaluate candidates up to a separately bounded
+    The pre-signal path may evaluate candidates up to a separately bounded
     analytical cost/ATR ceiling. This is only permission to request an LLM
-    assessment, never permission to execute. The post-LLM path retains the
+    assessment, never permission to execute. The post-pre-signal path retains the
     strict execution ceiling and requires a complete cost model.
     """
     side = str(decision or "").strip().upper()
@@ -940,23 +940,23 @@ def validate_paper_market_quality(
         return False, "PAPER-вход заблокирован: параметры модели издержек некорректны."
 
     # The analytical ceiling only decides whether a candidate merits an LLM
-    # verdict. It must never replace the stricter post-LLM/execution ceiling.
+    # verdict. It must never replace the stricter post-signal/execution ceiling.
     execution_cost_limit = min(2.0, max(0.05, max_cost_ratio))
     evaluation_cost_limit = execution_cost_limit
-    if pre_llm_evaluation:
+    if pre_signal_evaluation:
         if require_complete_cost_model:
             return False, (
                 "PAPER-вход заблокирован: предварительная оценка не может "
                 "использоваться вместе с режимом окончательного допуска."
             )
         try:
-            configured_pre_llm_limit = float(str(get_parameter("PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25")))
+            configured_pre_signal_limit = float(str(get_parameter("PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25")))
         except (TypeError, ValueError, OverflowError):
-            return False, "Некорректен аналитический лимит PRE-LLM cost/ATR."
-        if not math.isfinite(configured_pre_llm_limit) or configured_pre_llm_limit <= 0.0:
-            return False, "Аналитический лимит PRE-LLM cost/ATR должен быть положительным."
-        # This ceiling only admits an LLM assessment; final execution retains its own limit.
-        evaluation_cost_limit = min(2.0, max(0.05, configured_pre_llm_limit))
+            return False, "Некорректен аналитический лимит PRE-SIGNAL cost/ATR."
+        if not math.isfinite(configured_pre_signal_limit) or configured_pre_signal_limit <= 0.0:
+            return False, "Аналитический лимит PRE-SIGNAL cost/ATR должен быть положительным."
+        # This ceiling only admits a deterministic signal assessment; final execution retains its own limit.
+        evaluation_cost_limit = min(2.0, max(0.05, configured_pre_signal_limit))
 
     economics = validate_entry_economics(
         side=side,
@@ -976,9 +976,9 @@ def validate_paper_market_quality(
         metrics["entry_cost_to_atr_limit"] = execution_cost_limit
         metrics["entry_cost_evaluation_limit"] = evaluation_cost_limit
         metrics["entry_cost_evaluation_stage"] = (
-            "PRE_LLM_ANALYSIS_ONLY" if pre_llm_evaluation else "EXECUTION"
+            "PRE_SIGNAL_ANALYSIS_ONLY" if pre_signal_evaluation else "EXECUTION"
         )
-        metrics["entry_pre_llm_analytical_only"] = bool(pre_llm_evaluation)
+        metrics["entry_pre_signal_analytical_only"] = bool(pre_signal_evaluation)
         metrics["entry_cost_model_status"] = economics.get("cost_model_status")
     planned_rr: dict[str, Any] = {"available": False, "eligible": False, "reason": "ENTRY_ECONOMICS_UNAVAILABLE"}
     minimum_net_rr = 1.0
@@ -1055,7 +1055,7 @@ def validate_paper_market_quality(
         )
 
     if not planned_rr.get("available") or (
-        not planned_rr.get("eligible") and not pre_llm_evaluation
+        not planned_rr.get("eligible") and not pre_signal_evaluation
     ):
         net_rr = planned_rr.get("net_reward_to_risk")
         rr_text = f"{float(net_rr):.3f}" if isinstance(net_rr, (int, float)) and math.isfinite(float(net_rr)) else "н/д"
@@ -1065,15 +1065,15 @@ def validate_paper_market_quality(
         )
 
     stage_message = (
-        f"предварительная оценка для LLM: cost/ATR <= {evaluation_cost_limit:.2f}; "
+        f"предварительная оценка для Signal Engine: cost/ATR <= {evaluation_cost_limit:.2f}; "
         f"окончательный лимит исполнения остаётся {execution_cost_limit:.2f}"
         + (
             f"; net_RR={float(planned_rr.get('net_reward_to_risk')):.3f} ниже минимума "
             f"{minimum_net_rr:.2f} — только аналитический вердикт"
-            if pre_llm_evaluation and not planned_rr.get("eligible")
+            if pre_signal_evaluation and not planned_rr.get("eligible")
             else ""
         )
-        if pre_llm_evaluation
+        if pre_signal_evaluation
         else f"окончательный лимит исполнения cost/ATR <= {execution_cost_limit:.2f}"
     )
     return True, (
@@ -1139,7 +1139,7 @@ def validate_entry_evidence(
     *,
     paper_mode: bool = False,
     require_complete_cost_model: bool = True,
-    pre_llm_evaluation: bool = False,
+    pre_signal_evaluation: bool = False,
     require_strategy_quality: bool = False,
 ) -> tuple[bool, str]:
     """Validate common evidence, then enforce PAPER-only market-quality and SELL gates.
@@ -1154,7 +1154,7 @@ def validate_entry_evidence(
             return False, pattern_reason
 
     ok, reason = validate_signal_evidence(
-        decision, metrics, pre_llm_evaluation=pre_llm_evaluation,
+        decision, metrics, pre_signal_evaluation=pre_signal_evaluation,
         paper_mode=paper_mode,
     )
     if not ok:
@@ -1163,7 +1163,7 @@ def validate_entry_evidence(
         market_ok, market_reason = validate_paper_market_quality(
             decision, metrics,
             require_complete_cost_model=require_complete_cost_model,
-            pre_llm_evaluation=pre_llm_evaluation,
+            pre_signal_evaluation=pre_signal_evaluation,
         )
         if not market_ok:
             return False, market_reason
@@ -1171,7 +1171,7 @@ def validate_entry_evidence(
     if paper_mode:
         directional_ok, directional_reason = validate_paper_directional_quality(
             decision, metrics, paper_mode=True,
-            pre_llm_evaluation=pre_llm_evaluation,
+            pre_signal_evaluation=pre_signal_evaluation,
         )
         if not directional_ok:
             return False, directional_reason
