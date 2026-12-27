@@ -939,8 +939,8 @@ def validate_paper_market_quality(
     except (TypeError, ValueError, OverflowError):
         return False, "PAPER-вход заблокирован: параметры модели издержек некорректны."
 
-    # The analytical ceiling only decides whether a candidate merits an LLM
-    # verdict. It must never replace the stricter post-signal/execution ceiling.
+    # The analytical ceiling only controls candidate evaluation. It never
+    # replaces the stricter post-signal/execution ceiling.
     execution_cost_limit = min(2.0, max(0.05, max_cost_ratio))
     evaluation_cost_limit = execution_cost_limit
     if pre_signal_evaluation:
