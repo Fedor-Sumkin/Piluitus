@@ -28,6 +28,7 @@ def _snapshot(**overrides):
         }
     }
     risk = Dummy()
+    risk.paper_diagnostic_mode = True
     risk._loss_streak_count = 2
     risk.loss_streak_hard_stop = 5
     risk.daily_loss_limit = 0.02
@@ -59,6 +60,7 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["market"]["fresh_bbo_count"] == 1
     assert result["strategy"]["signal_evaluation_count"] == 8
     assert result["execution"]["active_positions"][0]["ticker"] == "SBER"
+    assert result["risk"]["diagnostic_mode"] is True
     assert result["risk"]["loss_streak"] == 2
     assert result["risk"]["daily_pnl"] == -45.0
     assert result["process"]["run_id"] == "run-1"
