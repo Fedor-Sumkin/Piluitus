@@ -233,9 +233,9 @@ class FinamMarketStreamMixin:
 
         try:
             batch_size = int(get_parameter("FINAM_WS_SYMBOL_BATCH_SIZE", 10))
-        except ValueError as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(
-                "FINAM_WS_SYMBOL_BATCH_SIZE должен быть целым числом, например 10."
+                "FINAM_WS_SYMBOL_BATCH_SIZE в settings.toml должен быть целым числом, например 10."
             ) from exc
         if batch_size < 1:
             raise ValueError("FINAM_WS_SYMBOL_BATCH_SIZE должен быть не меньше 1.")
