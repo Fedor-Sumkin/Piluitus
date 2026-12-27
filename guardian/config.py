@@ -37,6 +37,12 @@ class GuardianConfig:
     safety: SafetyConfig = SafetyConfig()
 
 
+def _strict_bool(value: object, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be a TOML boolean")
+    return value
+
+
 def _positive_int(value: object, name: str, *, minimum: int = 1) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise ValueError(f"{name} must be an integer >= {minimum}")
@@ -61,13 +67,13 @@ def load_config(path: str | Path) -> GuardianConfig:
         raise ValueError("Guardian configuration sections must be TOML tables")
 
     triggers = TriggerConfig(
-        no_trades_enabled=bool(trigger_raw.get("no_trades_enabled", True)),
+        no_trades_enabled=_strict_bool(trigger_raw.get("no_trades_enabled", True), "triggers.no_trades_enabled"),
         no_trades_threshold_minutes=_positive_int(
             trigger_raw.get("no_trades_threshold_minutes", 120),
             "triggers.no_trades_threshold_minutes",
         ),
-        require_market_open=bool(trigger_raw.get("require_market_open", True)),
-        require_fresh_market_data=bool(trigger_raw.get("require_fresh_market_data", True)),
+        require_market_open=_strict_bool(trigger_raw.get("require_market_open", True), "triggers.require_market_open"),
+        require_fresh_market_data=_strict_bool(trigger_raw.get("require_fresh_market_data", True), "triggers.require_fresh_market_data"),
         loss_streak_3_action=str(trigger_raw.get("loss_streak_3_action", "log_only")),
         loss_streak_5_action=str(trigger_raw.get("loss_streak_5_action", "log_only")),
         total_loss_action=str(trigger_raw.get("total_loss_action", "log_only")),
@@ -90,10 +96,10 @@ def load_config(path: str | Path) -> GuardianConfig:
         raise ValueError("protective timeout enforcement must remain disabled in diagnostic mode")
 
     safety = SafetyConfig(
-        live_trading_allowed=safety_raw.get("live_trading_allowed", False),
-        state_integrity_checks=safety_raw.get("state_integrity_checks", True),
-        process_watchdog=safety_raw.get("process_watchdog", True),
-        emergency_shutdown=safety_raw.get("emergency_shutdown", True),
+        live_trading_allowed=_strict_bool(safety_raw.get("live_trading_allowed", False), "safety.live_trading_allowed"),
+        state_integrity_checks=_strict_bool(safety_raw.get("state_integrity_checks", True), "safety.state_integrity_checks"),
+        process_watchdog=_strict_bool(safety_raw.get("process_watchdog", True), "safety.process_watchdog"),
+        emergency_shutdown=_strict_bool(safety_raw.get("emergency_shutdown", True), "safety.emergency_shutdown"),
     )
     if safety.live_trading_allowed is not False:
         raise ValueError("Guardian must never enable LIVE trading")
