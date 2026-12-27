@@ -21,7 +21,7 @@ class LiveMarketSnapshotLogger:
     async def log_snapshot(ticker: str, price: float, stats: dict, order_book: dict | None):
         """
         Асинхронно записывает полный срез рынка в момент аномального импульса.
-        Формирует идеальную структурированную базу данных для последующего обучения RAG.
+        Формирует идеальную структурированную базу данных для последующего офлайн-анализа рыночных событий и PAPER-результатов.
         """
         LiveMarketSnapshotLogger._init_dir()
         current_date = datetime.now().strftime("%Y-%m-%d")
