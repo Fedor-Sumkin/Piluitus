@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,6 +16,7 @@ from collections import deque
 from typing import Any
 
 import numpy as np
+from config import get_parameter
 from minute_bar_patterns import MinuteBarPatternEngine
 
 logger = logging.getLogger("Piluitus.Screener")
@@ -27,14 +27,14 @@ _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
     try:
-        return max(minimum, int(os.getenv(name, str(default))))
+        return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
         return default
 
 
 def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
     try:
-        value = float(os.getenv(name, str(default)))
+        value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
         return value if math.isfinite(value) and value >= minimum else default
     except (TypeError, ValueError):
         return default
@@ -988,7 +988,7 @@ class HFTMemoryScreener:
             return False, "INITIAL_BBO"
 
         try:
-            configured_jump = float(os.getenv("PILUITUS_BBO_MAX_JUMP_PCT", "1.0"))
+            configured_jump = float(get_parameter("BBO_MAX_JUMP_PCT", 1.0))
         except (TypeError, ValueError, OverflowError):
             configured_jump = 1.0
         if not math.isfinite(configured_jump) or configured_jump <= 0.0:
