@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import math
-import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -13,6 +12,8 @@ from urllib.parse import quote as url_quote
 from typing import Any
 
 import httpx
+
+from config import get_parameter
 
 logger = logging.getLogger("Piluitus.FinamGateway")
 _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
@@ -380,7 +381,7 @@ class FinamAssetMetadataMixin:
         moscow_day = datetime.now(_MOSCOW_TZ).date().isoformat()
         cache_key = f"{symbol}|{moscow_day}"
         try:
-            cache_ttl = float(os.getenv("FINAM_ASSET_SCHEDULE_CACHE_SEC", "300"))
+            cache_ttl = float(get_parameter("FINAM_ASSET_SCHEDULE_CACHE_SEC", 300.0))
         except (TypeError, ValueError, OverflowError):
             cache_ttl = 300.0
         if not math.isfinite(cache_ttl):
