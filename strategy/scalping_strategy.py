@@ -7,11 +7,11 @@ quality gate; it must not authorize LIVE execution.
 from __future__ import annotations
 
 import math
-import os
 import time
 from collections.abc import Mapping
 from typing import Any
 
+from config import get_parameter
 from strategy.economic_metrics import calculate_economic_metrics
 from strategy.numeric_metrics import finite_number as _number
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
@@ -31,7 +31,7 @@ from strategy.signal_score import STRATEGY_SCORE_MINIMUM, calculate_strategy_sco
 
 def _minimum_atr_periods() -> int:
     try:
-        return min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+        return min(14, max(2, int(get_parameter("ATR_MIN_PERIODS", 5))))
     except (TypeError, ValueError, OverflowError):
         return 5
 
@@ -95,7 +95,7 @@ def evaluate_scalping_candidate(
         reasons.append("price_momentum_or_vwap_not_aligned")
 
     try:
-        max_pattern_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+        max_pattern_age = max(2.0, float(get_parameter("PATTERN_SIGNAL_MAX_AGE_SEC", 15.0)))
     except (TypeError, ValueError, OverflowError):
         max_pattern_age = 15.0
     pattern = evaluate_m1_pattern(
@@ -130,7 +130,7 @@ def evaluate_scalping_candidate(
     spread_atr = evaluate_spread_atr(
         spread_pct=_number(metrics, "spread_pct", math.nan),
         atr_pct=_number(metrics, "bar_atr_pct", math.nan),
-        configured_max_ratio=os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
+        configured_max_ratio=str(get_parameter("MAX_SPREAD_TO_ATR_RATIO", 0.50)),
     )
     spread_atr_ratio = spread_atr["ratio"]
     max_spread_atr_ratio = spread_atr["max_ratio"]
