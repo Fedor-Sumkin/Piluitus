@@ -3200,13 +3200,16 @@ async def lifespan(app: FastAPI):
                 closed_trades = raw_closed if isinstance(raw_closed, list) else []
                 queue = market_event_runtime.queue
                 diagnostic_events: list[dict[str, Any]] = []
+                new_signal_ids: list[str] = []
+                new_trade_ids: list[str] = []
+                pending_balance_fingerprint: str | None = None
                 for verdict in list(last_signal_verdicts_cache)[-MAX_CACHE_SIZE:]:
                     if not isinstance(verdict, dict):
                         continue
                     verdict_id = verdict.get("verdict_id")
                     if not isinstance(verdict_id, str) or not verdict_id or verdict_id in seen_signal_ids:
                         continue
-                    seen_signal_ids.add(verdict_id)
+                    new_signal_ids.append(verdict_id)
                     diagnostic_events.append({
                         "event_type": "signal_verdict",
                         "occurred_at": verdict.get("timestamp_iso") or verdict.get("timestamp"),
@@ -3226,7 +3229,7 @@ async def lifespan(app: FastAPI):
                     trade_id = str(trade.get("trade_id") or trade.get("id") or "")
                     if not trade_id or trade_id in seen_trade_ids:
                         continue
-                    seen_trade_ids.add(trade_id)
+                    new_trade_ids.append(trade_id)
                     diagnostic_events.append({
                         "event_type": "closed_trade",
                         "trade_id": trade_id,
@@ -3250,9 +3253,13 @@ async def lifespan(app: FastAPI):
                         "occurred_at": datetime.now().astimezone().isoformat(),
                         "balance": balance,
                     })
-                    last_balance_fingerprint = balance_fingerprint
+                    pending_balance_fingerprint = balance_fingerprint
                 if diagnostic_events:
                     await asyncio.to_thread(append_guardian_events, event_path, diagnostic_events)
+                    seen_signal_ids.update(new_signal_ids)
+                    seen_trade_ids.update(new_trade_ids)
+                    if pending_balance_fingerprint is not None:
+                        last_balance_fingerprint = pending_balance_fingerprint
                 snapshot = build_guardian_snapshot(
                     pid=os.getpid(),
                     mode="PAPER",
