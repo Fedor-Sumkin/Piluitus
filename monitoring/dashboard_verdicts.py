@@ -5,9 +5,10 @@ Only locally measured market metrics and explicit guard reasons are rendered.
 from __future__ import annotations
 
 import math
-import os
 import time
 from typing import Any
+
+from config import get_parameter
 
 
 def finite_float(value: object) -> float | None:
@@ -63,7 +64,7 @@ def build_verdict_explanation(
     pattern_confirmed = _metric_number(metrics, "bar_pattern_confirmed") or 0.0
     pattern_signal_at = _metric_number(metrics, "_bar_pattern_signal_at_monotonic") or -1.0
     try:
-        pattern_max_age = max(2.0, float(os.getenv("PILUITUS_PATTERN_SIGNAL_MAX_AGE_SEC", "15")))
+        pattern_max_age = max(2.0, float(str(get_parameter("PATTERN_SIGNAL_MAX_AGE_SEC", 15.0))))
     except (TypeError, ValueError):
         pattern_max_age = 15.0
     pattern_age = time.monotonic() - pattern_signal_at if pattern_signal_at > 0 else float("inf")
