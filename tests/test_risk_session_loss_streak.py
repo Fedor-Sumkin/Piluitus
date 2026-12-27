@@ -1,4 +1,3 @@
-import os
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -70,8 +69,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         )
         db = FakeDB(trades)
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(db)
+        allowed = await manager.is_trading_allowed(db)
 
         self.assertTrue(allowed)
         self.assertEqual(manager._loss_streak_count, 1)
@@ -116,8 +114,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         )
         db = FakeDB(trades)
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(db)
+        allowed = await manager.is_trading_allowed(db)
 
         self.assertTrue(allowed)
         self.assertEqual(manager._loss_streak_count, 5)
@@ -151,15 +148,14 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         manager.open_pnl_provider = lambda: live_position_pnl["value"]
         db = FakeDB({})
 
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            await manager.is_trading_allowed(db, force_refresh=True)
-            self.assertAlmostEqual(manager.open_pnl, -2.75, places=2)
-            self.assertAlmostEqual(manager.total_session_pnl, -2.75, places=2)
-            self.assertAlmostEqual(manager.current_equity, 19997.25, places=2)
+        await manager.is_trading_allowed(db, force_refresh=True)
+        self.assertAlmostEqual(manager.open_pnl, -2.75, places=2)
+        self.assertAlmostEqual(manager.total_session_pnl, -2.75, places=2)
+        self.assertAlmostEqual(manager.current_equity, 19997.25, places=2)
 
-            # A market mark changes while no new candidate reaches the LLM.
-            live_position_pnl["value"] = 1.40
-            await manager.is_trading_allowed(db, force_refresh=True)
+        # A market mark changes while no new candidate reaches the LLM.
+        live_position_pnl["value"] = 1.40
+        await manager.is_trading_allowed(db, force_refresh=True)
 
         self.assertAlmostEqual(manager.open_pnl, 1.40, places=2)
         self.assertAlmostEqual(manager.total_session_pnl, 1.40, places=2)
@@ -177,8 +173,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
             loss_streak_3_pause_sec=600,
             paper_diagnostic_mode=False,
         )
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
         self.assertFalse(allowed)
         self.assertEqual(manager._trading_block_reason, "LOSS_STREAK_PAUSE")
         self.assertIsNotNone(manager._loss_streak_pause_until)
@@ -194,8 +189,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
             loss_streak_3_pause_sec=600,
             paper_diagnostic_mode=True,
         )
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
         self.assertTrue(allowed)
         self.assertEqual(manager._loss_streak_count, 3)
         self.assertIsNone(manager._loss_streak_pause_until)
@@ -210,8 +204,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
             daily_loss_limit=0.015,
             paper_diagnostic_mode=True,
         )
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
         self.assertTrue(allowed)
         self.assertLess(manager._guardian_daily_pnl_rub, -200.0)
         self.assertFalse(manager.block_trading)
@@ -226,10 +219,9 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
             max_drawdown_pct=0.05,
             paper_diagnostic_mode=True,
         )
-        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
-            allowed = await manager.is_trading_allowed(
-                FakeDB({"OLD_LOSS": old_loss}), force_refresh=True
-            )
+        allowed = await manager.is_trading_allowed(
+            FakeDB({"OLD_LOSS": old_loss}), force_refresh=True
+        )
         self.assertTrue(allowed)
         self.assertGreaterEqual(manager.current_drawdown_pct, 0.05)
         self.assertFalse(manager.block_trading)
