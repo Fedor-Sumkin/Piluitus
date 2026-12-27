@@ -3258,6 +3258,20 @@ async def lifespan(app: FastAPI):
                     await asyncio.to_thread(append_guardian_events, event_path, diagnostic_events)
                     seen_signal_ids.update(new_signal_ids)
                     seen_trade_ids.update(new_trade_ids)
+                    # Only records still present in the bounded runtime histories
+                    # can be encountered again; prune dedupe state to prevent session growth.
+                    retained_signal_ids = {
+                        item.get("verdict_id")
+                        for item in last_signal_verdicts_cache[-MAX_CACHE_SIZE:]
+                        if isinstance(item, dict) and isinstance(item.get("verdict_id"), str)
+                    }
+                    retained_trade_ids = {
+                        str(item.get("trade_id") or item.get("id"))
+                        for item in closed_trades[-100:]
+                        if isinstance(item, dict) and (item.get("trade_id") or item.get("id"))
+                    }
+                    seen_signal_ids.intersection_update(retained_signal_ids)
+                    seen_trade_ids.intersection_update(retained_trade_ids)
                     if pending_balance_fingerprint is not None:
                         last_balance_fingerprint = pending_balance_fingerprint
                 snapshot = build_guardian_snapshot(
