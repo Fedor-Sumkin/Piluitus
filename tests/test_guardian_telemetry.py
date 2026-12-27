@@ -36,7 +36,7 @@ def _snapshot(**overrides):
     values = dict(
         pid=123, mode="PAPER", session_id="paper-1", session_started_at=None,
         trading_status={"status": "ACTIVE"}, broker=broker, screener=screener,
-        risk_manager=risk, queue_depth=3, queue_capacity=1000,
+        risk_manager=risk, maintenance_active=False, queue_depth=3, queue_capacity=1000,
         trade_flow_window={"signal_evaluated": 8, "signal_eligible": 2},
         active_positions=[{"ticker": "SBER", "status": "OPEN"}],
         closed_trades=[{"id": "PAPER_1", "status": "CLOSED"}],
