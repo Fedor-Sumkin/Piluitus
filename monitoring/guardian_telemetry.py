@@ -56,6 +56,7 @@ def build_guardian_snapshot(
     broker: object,
     screener: object,
     risk_manager: object,
+    maintenance_active: bool,
     queue_depth: int | None,
     queue_capacity: int | None,
     trade_flow_window: Mapping[str, int],
@@ -118,7 +119,7 @@ def build_guardian_snapshot(
             "session_id": str(session_id) if session_id is not None else None,
             "session_started_at": session_started,
             "status": _json_safe(dict(trading_status)),
-            "maintenance_active": bool(getattr(risk_manager, "_maintenance_active", False)),
+            "maintenance_active": bool(maintenance_active),
         },
         "market": {
             "feed_connected": broker_connected,
