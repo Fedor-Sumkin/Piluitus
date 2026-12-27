@@ -17,6 +17,7 @@ from uuid import uuid4
 from config import (
     ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, Settings, PAPER_TRADING,
     resolve_paper_book_size_unit,
+    get_parameter,
 )
 from strategy.signal_guard import validate_spread_to_atr
 from strategy.market_context import validate_entry_economics
@@ -52,7 +53,7 @@ def resolve_stop_loss_cooldown_seconds(
     raw = (
         configured_value
         if configured_value is not None
-        else os.getenv("PILUITUS_STOP_LOSS_COOLDOWN_SEC", str(default))
+        else str(get_parameter("STOP_LOSS_COOLDOWN_SEC", default))
     )
     try:
         value = float(raw)
@@ -150,7 +151,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         requested_gross_pct = (
             max_gross_exposure_pct
             if max_gross_exposure_pct is not None
-            else os.getenv("PILUITUS_MAX_GROSS_EXPOSURE_PCT", "0.10")
+            else str(get_parameter("MAX_GROSS_EXPOSURE_PCT", 0.10))
         )
         self.max_gross_exposure_pct = self._bounded_pct(
             requested_gross_pct,
@@ -160,7 +161,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         requested_single_pct = (
             max_single_position_pct
             if max_single_position_pct is not None
-            else os.getenv("PILUITUS_MAX_SINGLE_POSITION_PCT", "0.03")
+            else str(get_parameter("MAX_SINGLE_POSITION_PCT", 0.03))
         )
         self.max_single_position_pct = self._bounded_pct(
             requested_single_pct,
@@ -170,7 +171,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         requested_open_stop_risk_pct = (
             max_open_stop_risk_pct
             if max_open_stop_risk_pct is not None
-            else os.getenv("PILUITUS_MAX_OPEN_STOP_RISK_PCT", "0.01")
+            else str(get_parameter("MAX_OPEN_STOP_RISK_PCT", 0.01))
         )
         self.max_open_stop_risk_pct = self._bounded_pct(
             requested_open_stop_risk_pct, default=0.01, maximum=0.05
@@ -180,22 +181,22 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         )
         try:
             self.repeat_stop_window_sec = max(
-                60.0, _finite_or_default(os.getenv("PILUITUS_REPEAT_SL_WINDOW_SEC", "1800"), 1800.0)
+                60.0, _finite_or_default(str(get_parameter("REPEAT_SL_WINDOW_SEC", 1800)), 1800.0)
             )
-            self.repeat_stop_limit = max(2, int(os.getenv("PILUITUS_REPEAT_SL_LIMIT", "2")))
+            self.repeat_stop_limit = max(2, int(str(get_parameter("REPEAT_SL_LIMIT", 2))))
             self.repeat_stop_cooldown_sec = max(
-                60.0, _finite_or_default(os.getenv("PILUITUS_REPEAT_SL_COOLDOWN_SEC", "900"), 900.0)
+                60.0, _finite_or_default(str(get_parameter("REPEAT_SL_COOLDOWN_SEC", 900)), 900.0)
             )
             # PAPER-only ticker circuit: after repeated net losses on the same
             # instrument, pause both BUY and SELL re-entries for one full window.
             self.paper_ticker_loss_window_sec = max(
-                60.0, _finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_WINDOW_SEC", "1800"), 1800.0)
+                60.0, _finite_or_default(str(get_parameter("PAPER_TICKER_LOSS_WINDOW_SEC", 1800)), 1800.0)
             )
             self.paper_ticker_loss_limit = max(
-                2, int(_finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_LIMIT", "2"), 2.0))
+                2, int(_finite_or_default(str(get_parameter("PAPER_TICKER_LOSS_LIMIT", 2)), 2.0))
             )
             self.paper_ticker_loss_cooldown_sec = max(
-                60.0, _finite_or_default(os.getenv("PILUITUS_PAPER_TICKER_LOSS_COOLDOWN_SEC", "1800"), 1800.0)
+                60.0, _finite_or_default(str(get_parameter("PAPER_TICKER_LOSS_COOLDOWN_SEC", 1800)), 1800.0)
             )
         except (TypeError, ValueError):
             self.repeat_stop_window_sec = 1800.0
@@ -205,9 +206,9 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             self.paper_ticker_loss_limit = 2
             self.paper_ticker_loss_cooldown_sec = 1800.0
         try:
-            self.shadow_be_enabled = os.getenv("PILUITUS_SHADOW_BE_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
+            self.shadow_be_enabled = str(get_parameter("SHADOW_BE_ENABLED", True)).strip().lower() in {"1", "true", "yes", "on"}
             self.shadow_be_arm_r = min(
-                3.0, max(0.25, _finite_or_default(os.getenv("PILUITUS_SHADOW_BE_ARM_R", "1.0"), 1.0))
+                3.0, max(0.25, _finite_or_default(str(get_parameter("SHADOW_BE_ARM_R", 1.0)), 1.0))
             )
         except (TypeError, ValueError):
             self.shadow_be_enabled = True
@@ -262,12 +263,12 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         # additional adverse adjustment beyond the executable Bid/Ask price.
         self.paper_commission_pct = min(
             1.0, max(0.0, _finite_or_default(
-                os.getenv("PILUITUS_PAPER_COMMISSION_PCT", str(getattr(Settings, "PAPER_COMMISSION_PCT", 0.0354))),
+                str(get_parameter("PAPER_COMMISSION_PCT", getattr(Settings, "PAPER_COMMISSION_PCT", 0.0354))),
                 0.0354,
             ))
         )
         self.paper_slippage_bps = min(
-            100.0, max(0.0, _finite_or_default(os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"), 0.0))
+            100.0, max(0.0, _finite_or_default(str(get_parameter("PAPER_SLIPPAGE_BPS", 0.0)), 0.0))
         )
         # Depth-based PAPER fills require an allowlisted evidence source.
         # Finam support confirmed buy_size/sell_size are integer exchange lots;
@@ -336,7 +337,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
                 max(
                     60.0,
                     _finite_or_default(
-                        os.getenv("PILUITUS_PAPER_EXIT_STATUS_LOG_INTERVAL_SEC", "300"),
+                        str(get_parameter("PAPER_EXIT_STATUS_LOG_INTERVAL_SEC", 300)),
                         300.0,
                     ),
                 ),
@@ -437,7 +438,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
 
         period = 14
         try:
-            min_periods = max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5")))
+            min_periods = max(2, int(str(get_parameter("ATR_MIN_PERIODS", 5))))
         except (TypeError, ValueError):
             min_periods = 5
         min_periods = min(min_periods, period)
@@ -461,7 +462,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             return 0.0, 0.0
 
         try:
-            atr_multiplier = float(os.getenv("ATR_MULTIPLIER", "1.5"))
+            atr_multiplier = float(str(get_parameter("ATR_MULTIPLIER", 1.5)))
             if not math.isfinite(atr_multiplier) or atr_multiplier <= 0.0:
                 atr_multiplier = 1.5
         except (TypeError, ValueError):
@@ -469,7 +470,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
         atr_multiplier = min(max(atr_multiplier, 0.5), 5.0)
 
         try:
-            min_stop_pct = float(os.getenv("PILUITUS_MIN_STOP_PCT", "0.0025"))
+            min_stop_pct = float(str(get_parameter("MIN_STOP_PCT", 0.0025)))
             if not math.isfinite(min_stop_pct) or min_stop_pct <= 0.0:
                 min_stop_pct = 0.0025
         except (TypeError, ValueError):
@@ -495,7 +496,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             maximum_distance,
         )
         try:
-            reward_r = float(os.getenv("PILUITUS_TAKE_PROFIT_R_MULTIPLE", "2.0"))
+            reward_r = float(str(get_parameter("TAKE_PROFIT_R_MULTIPLE", 2.0)))
             if not math.isfinite(reward_r) or reward_r <= 0.0:
                 reward_r = 2.0
         except (TypeError, ValueError):
@@ -630,7 +631,7 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
             return None
         chosen = ask_quote if side == "BUY" else bid_quote
         max_spread_pct = _finite_or_default(
-            os.getenv("PILUITUS_MAX_ENTRY_SPREAD_PCT", "0.50"), 0.50
+            str(get_parameter("MAX_ENTRY_SPREAD_PCT", 0.50)), 0.50
         )
         if not math.isfinite(max_spread_pct) or max_spread_pct <= 0.0:
             max_spread_pct = 0.50
@@ -648,15 +649,13 @@ class BaseExecutionEngine(ExecutionEntryMixin, ExecutionPositionManagementMixin,
 
     @staticmethod
     def _entry_cutoff_minutes() -> float:
-        value = _finite_or_default(os.getenv("PILUITUS_ENTRY_CUTOFF_MINUTES", "5"), 5.0)
+        value = _finite_or_default(str(get_parameter("ENTRY_CUTOFF_MINUTES", 5)), 5.0)
         return min(30.0, max(0.0, value))
 
     @staticmethod
     def _entry_hard_cutoff_msk(now: datetime) -> datetime | None:
         """Return the configured hard cutoff for new entries on this Moscow date."""
-        raw = str(os.getenv("PILUITUS_ENTRY_HARD_CUTOFF_MSK", getattr(
-            Settings, "ENTRY_HARD_CUTOFF_MSK", "22:00"
-        )) or "22:00").strip()
+        raw = str(str(get_parameter("ENTRY_HARD_CUTOFF_MSK", getattr(Settings, "ENTRY_HARD_CUTOFF_MSK", "22:00"))) or "22:00").strip()
         try:
             clock = datetime_time.fromisoformat(raw)
         except (TypeError, ValueError):
