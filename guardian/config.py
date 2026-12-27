@@ -31,6 +31,7 @@ class SafetyConfig:
 class GuardianConfig:
     mode: str = "paper_diagnostic"
     database_path: str = "guardian_data/guardian.sqlite3"
+    telemetry_path: str = "guardian_data/telemetry.json"
     poll_interval_seconds: int = 5
     max_repair_attempts: int = 3
     triggers: TriggerConfig = TriggerConfig()
@@ -61,9 +62,10 @@ def load_config(path: str | Path) -> GuardianConfig:
 
     storage = raw.get("storage", {})
     runtime = raw.get("runtime", {})
+    telemetry = raw.get("telemetry", {})
     trigger_raw = raw.get("triggers", {})
     safety_raw = raw.get("safety", {})
-    if not all(isinstance(section, dict) for section in (storage, runtime, trigger_raw, safety_raw)):
+    if not all(isinstance(section, dict) for section in (storage, runtime, telemetry, trigger_raw, safety_raw)):
         raise ValueError("Guardian configuration sections must be TOML tables")
 
     triggers = TriggerConfig(
@@ -109,9 +111,13 @@ def load_config(path: str | Path) -> GuardianConfig:
     database_path = str(storage.get("database_path", "guardian_data/guardian.sqlite3")).strip()
     if not database_path:
         raise ValueError("storage.database_path must not be empty")
+    telemetry_path = str(telemetry.get("snapshot_path", "guardian_data/telemetry.json")).strip()
+    if not telemetry_path:
+        raise ValueError("telemetry.snapshot_path must not be empty")
     return GuardianConfig(
         mode=mode,
         database_path=database_path,
+        telemetry_path=telemetry_path,
         poll_interval_seconds=_positive_int(
             runtime.get("poll_interval_seconds", 5), "runtime.poll_interval_seconds"
         ),
