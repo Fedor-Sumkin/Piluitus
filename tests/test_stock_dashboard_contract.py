@@ -54,5 +54,6 @@ def test_missing_numeric_telemetry_is_not_coerced_to_zero():
     ) in source
     assert 'risk.current_drawdown_pct) * 100' in source
     assert "100000.0" not in source
+    assert 'typeof value !== "boolean"' in source
     assert ".verdict-item" not in source
     assert 'id="balance-margin" class="balance-value">—' in source
