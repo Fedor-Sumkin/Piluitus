@@ -102,25 +102,6 @@
         table { min-width: 720px; }
         button, a { touch-action: manipulation; }
         button { min-height: 40px; }
-        .verdict-item {
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 8px;
-            font-size: 13px;
-            border-left: 4px solid #64748b;
-            background: #1a2333;
-        }
-        .verdict-item.buy { border-left-color: var(--accent-green); }
-        .verdict-item.sell { border-left-color: var(--accent-red); }
-        .verdict-item.hold { border-left-color: #64748b; }
-        .verdict-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:7px; }
-        .verdict-chip { display:inline-block; padding:3px 7px; border-radius:5px; font-size:11px; font-weight:700; background:rgba(100,116,139,.18); color:#cbd5e1; }
-        .verdict-chip.good { background:rgba(16,185,129,.16); color:var(--accent-green); }
-        .verdict-chip.bad { background:rgba(239,68,68,.16); color:var(--accent-red); }
-        .verdict-chip.pending { background:rgba(59,130,246,.16); color:#93c5fd; }
-        .verdict-detail { margin-top:6px; line-height:1.45; overflow-wrap:anywhere; }
-        .verdict-detail.muted { color:#94a3b8; font-size:12px; }
-        .verdict-detail.reason { color:#cbd5e1; font-size:12px; }
         .badge {
             padding: 2px 6px;
             border-radius: 4px;
@@ -227,22 +208,22 @@
         <div class="balance-grid">
             <div class="balance-card">
                 <div>Свободные средства (депозит + реализованный PnL − активы по цене покупки)</div>
-                <div id="balance-margin" class="balance-value">0.00 ₽</div>
+                <div id="balance-margin" class="balance-value">—</div>
             </div>
             <div class="balance-card">
                 <div>Текущие активы (по цене покупки, без переоценки)</div>
-                <div id="balance-margin-used" class="balance-value" style="color: var(--accent-blue);">0.00 ₽</div>
+                <div id="balance-margin-used" class="balance-value" style="color: var(--accent-blue);">—</div>
             </div>
             <div class="balance-card">
                 <div>Прибыль / убыток от торговли</div>
                 <div class="balance-profit-row">
-                    <span id="balance-pnl-percent" class="balance-value" style="color: var(--accent-green);">0.00 %</span>
-                    <span id="balance-pnl-rub" class="balance-profit-rub" style="color: var(--accent-green);">0,00 ₽</span>
+                    <span id="balance-pnl-percent" class="balance-value">—</span>
+                    <span id="balance-pnl-rub" class="balance-profit-rub">—</span>
                 </div>
             </div>
         </div>
         <div id="balance-exposure-guard" class="exposure-guard" role="status">
-            Лимит задействования капитала: до 15% депозита; одна позиция — до 5%.
+            Лимиты экспозиции и состояние сверки: ожидаются данные runtime.
         </div>
     </div>
 
@@ -469,64 +450,64 @@
     }
 
     function updateBalanceUI(data) {
-        // Используем фактический депозит, переданный backend; fallback только для старого API.
-        const initialDepositValue = Number(data.initial_deposit);
-        const START_DEPOSIT = Number.isFinite(initialDepositValue) && initialDepositValue > 0
-            ? initialDepositValue : 100000.0;
+        const numeric = value => (
+            value !== null && value !== undefined && value !== ""
+            && Number.isFinite(Number(value)) ? Number(value) : null
+        );
+        const money = value => value === null
+            ? "—"
+            : value.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₽";
 
-        // Извлекаем чистые метрики из ОЗУ риск-менеджера
-        const equityValue = Number(data.equity);
-        const equity = Number.isFinite(equityValue) && equityValue > 0 ? equityValue : START_DEPOSIT;
-        const pnlValue = Number(data.pnl);
-        const pnlRub = Number.isFinite(pnlValue) ? pnlValue : 0;
-        const usedValue = Number(data.margin_used);
-        const moneyInAssets = Number.isFinite(usedValue) && usedValue >= 0
-            ? usedValue
-            : Math.max(0, equity - (Number.isFinite(Number(data.free_margin)) ? Number(data.free_margin) : equity));
-        const freeValue = Number(data.free_margin);
-        const freeMargin = Number.isFinite(freeValue)
-            ? freeValue
-            : (START_DEPOSIT - moneyInAssets);
+        const initialDeposit = numeric(data.initial_deposit);
+        const equity = numeric(data.equity);
+        const pnl = numeric(data.pnl);
+        const reportedUsed = numeric(data.margin_used);
+        const reportedFree = numeric(data.free_margin);
+        const used = reportedUsed !== null
+            ? reportedUsed
+            : (equity !== null && reportedFree !== null ? Math.max(0, equity - reportedFree) : null);
+        const free = reportedFree !== null
+            ? reportedFree
+            : (equity !== null && used !== null ? equity - used : null);
 
-        // Баланс и активы считаются по цене приобретения, а не по последней рыночной цене.
         const balanceEl = document.getElementById("balance-margin");
-        balanceEl.innerText = freeMargin.toLocaleString() + " ₽";
-        balanceEl.style.color = freeMargin < 0 ? "var(--accent-red)" : "";
+        balanceEl.textContent = money(free);
+        balanceEl.style.color = free !== null && free < 0 ? "var(--accent-red)" : "";
+        document.getElementById("balance-margin-used").textContent = money(used);
 
-        // Текущие активы = цена входа × количество открытых акций.
-        document.getElementById("balance-margin-used").innerText = moneyInAssets.toLocaleString() + " ₽";
-
-        // 3. Правый блок: Процент чистой прибыли с торгов активами
-        // Математика: (Текущий Финрез / Стартовый Депозит) * 100
-        const pnlPercent = (pnlRub / START_DEPOSIT) * 100.0;
-        
         const pnlPercentEl = document.getElementById("balance-pnl-percent");
-        pnlPercentEl.innerText = (pnlPercent >= 0 ? "+" : "") + pnlPercent.toFixed(2) + " %";
-        pnlPercentEl.style.color = pnlPercent >= 0 ? "var(--accent-green)" : "var(--accent-red)";
-
         const pnlRubEl = document.getElementById("balance-pnl-rub");
-        const pnlRubText = (pnlRub >= 0 ? "+" : "−")
-            + Math.abs(pnlRub).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-            + " ₽";
-        pnlRubEl.innerText = pnlRubText;
-        pnlRubEl.style.color = pnlRub >= 0 ? "var(--accent-green)" : "var(--accent-red)";
-
-        const capRaw = Number(data.exposure_cap);
-        const exposureCap = Number.isFinite(capRaw) && capRaw >= 0 ? capRaw : START_DEPOSIT * 0.15;
-        const singleRaw = Number(data.single_position_cap);
-        const singleCap = Number.isFinite(singleRaw) && singleRaw >= 0 ? singleRaw : START_DEPOSIT * 0.05;
-        const exposureGuard = document.getElementById("balance-exposure-guard");
-        const unresolvedCount = Number(data.unreconciled_positions_count) || 0;
-        const usedPct = START_DEPOSIT > 0 ? (moneyInAssets / START_DEPOSIT) * 100 : 0;
-        if (unresolvedCount > 0) {
-            exposureGuard.classList.add("warning");
-            exposureGuard.innerText = `ВНИМАНИЕ: ${unresolvedCount} старых PAPER-позиций требуют сверки. Их себестоимость учтена в активах; новые входы заблокированы.`;
-        } else if (moneyInAssets > exposureCap) {
-            exposureGuard.classList.add("warning");
-            exposureGuard.innerText = `Лимит задействования превышен: ${moneyInAssets.toLocaleString()} ₽ из ${exposureCap.toLocaleString()} ₽ (${usedPct.toFixed(1)}% депозита). Новые входы должны блокироваться до снижения экспозиции.`;
+        if (pnl !== null && initialDeposit !== null && initialDeposit > 0) {
+            const percent = pnl / initialDeposit * 100;
+            pnlPercentEl.textContent = (percent >= 0 ? "+" : "") + percent.toFixed(2) + " %";
+            pnlPercentEl.style.color = percent >= 0 ? "var(--accent-green)" : "var(--accent-red)";
         } else {
-            exposureGuard.classList.remove("warning");
-            exposureGuard.innerText = `Задействовано ${moneyInAssets.toLocaleString()} ₽ из лимита ${exposureCap.toLocaleString()} ₽ (${usedPct.toFixed(1)}% депозита); одна позиция — до ${singleCap.toLocaleString()} ₽.`;
+            pnlPercentEl.textContent = "—";
+            pnlPercentEl.style.color = "";
+        }
+        pnlRubEl.textContent = pnl === null ? "—" : (pnl >= 0 ? "+" : "−")
+            + Math.abs(pnl).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₽";
+        pnlRubEl.style.color = pnl === null ? "" : pnl >= 0 ? "var(--accent-green)" : "var(--accent-red)";
+
+        const exposureCap = numeric(data.exposure_cap);
+        const singleCap = numeric(data.single_position_cap);
+        const unresolved = numeric(data.unreconciled_positions_count);
+        const usedPct = initialDeposit !== null && initialDeposit > 0 && used !== null
+            ? used / initialDeposit * 100 : null;
+        const exposureGuard = document.getElementById("balance-exposure-guard");
+        exposureGuard.classList.remove("warning");
+        if (unresolved !== null && unresolved > 0) {
+            exposureGuard.classList.add("warning");
+            exposureGuard.textContent = `ВНИМАНИЕ: ${unresolved} PAPER-позиций требуют сверки; новые входы должны оставаться заблокированными.`;
+        } else if (used !== null && exposureCap !== null && used > exposureCap) {
+            exposureGuard.classList.add("warning");
+            exposureGuard.textContent = `Задействовано ${money(used)} при лимите ${money(exposureCap)}. Проверяйте блокировку новых входов средствами runtime.`;
+        } else if (used !== null && exposureCap !== null) {
+            const pctText = usedPct === null ? "" : ` (${usedPct.toFixed(1)}% депозита)`;
+            const singleText = singleCap === null ? "—" : money(singleCap);
+            exposureGuard.textContent = `Задействовано ${money(used)} из лимита ${money(exposureCap)}${pctText}; лимит одной позиции — ${singleText}.`;
+        } else {
+            exposureGuard.textContent = "Лимиты экспозиции и состояние сверки: нет данных runtime.";
         }
     }
 
