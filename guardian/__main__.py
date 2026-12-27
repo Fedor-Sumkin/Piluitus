@@ -7,7 +7,7 @@ import sys
 
 from .config import load_config
 from .state_store import GuardianStateStore
-from .telemetry import TelemetryError, read_snapshot
+from .telemetry import read_snapshot
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         GuardianStateStore(database_path)
         print(f"Guardian SQLite store initialized: {database_path}")
         return 0
-    except (OSError, ValueError, TelemetryError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"Guardian configuration/storage error: {exc}", file=sys.stderr)
         return 2
 
