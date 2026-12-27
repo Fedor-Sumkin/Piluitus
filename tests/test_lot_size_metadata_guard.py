@@ -55,7 +55,7 @@ class LotSizeMetadataGuardTests(unittest.TestCase):
         try:
             FINAM_TRADE_LOT_SIZES[ticker] = 10_000
             risk = SimpleNamespace(initial_deposit=40_000.0, max_risk_per_trade=0.005)
-            with patch.dict("os.environ", {"PILUITUS_MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
+            with patch.dict("config._PARAMETERS", {"MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
                 lots, reason = RiskManager.calculate_lot_size_with_reason(risk, ticker, 57.30, 56.80)
             self.assertEqual(lots, 0)
             self.assertIn("MIN_LOT_NOTIONAL_EXCEEDS_SINGLE_CAP", reason)
@@ -73,7 +73,7 @@ class LotSizeMetadataGuardTests(unittest.TestCase):
         try:
             FINAM_TRADE_LOT_SIZES[ticker] = 3
             risk = SimpleNamespace(initial_deposit=40_000.0, max_risk_per_trade=0.005)
-            with patch.dict("os.environ", {"PILUITUS_MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
+            with patch.dict("config._PARAMETERS", {"MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
                 lots, reason = RiskManager.calculate_lot_size_with_reason(risk, ticker, 100.0, 1.0)
             self.assertEqual(lots, 0)
             self.assertIn("MIN_LOT_RISK_EXCEEDS_TRADE_RISK", reason)
@@ -91,7 +91,7 @@ class LotSizeMetadataGuardTests(unittest.TestCase):
         try:
             FINAM_TRADE_LOT_SIZES[ticker] = 1
             risk = SimpleNamespace(initial_deposit=40_000.0, max_risk_per_trade=0.005)
-            with patch.dict("os.environ", {"PILUITUS_MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
+            with patch.dict("config._PARAMETERS", {"MAX_SINGLE_POSITION_PCT": "0.03"}, clear=False):
                 lots, reason = RiskManager.calculate_lot_size_with_reason(risk, ticker, 100.0, 99.0)
             self.assertEqual(lots, 12)
             self.assertIn("SIZE_OK", reason)
