@@ -166,5 +166,64 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(manager.current_equity, 20001.40, places=2)
 
 
+    async def test_diagnostic_mode_logs_three_loss_threshold_without_pause(self):
+        now = datetime.now(MSK)
+        trades = {
+            f"TODAY_{i}": closed_loss(f"TODAY_{i}", now - timedelta(minutes=5 - i))
+            for i in range(3)
+        }
+        manager = RiskManager(
+            initial_deposit=20000.0,
+            loss_streak_3_pause_sec=600,
+            paper_diagnostic_mode=True,
+        )
+        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        self.assertTrue(allowed)
+        self.assertEqual(manager._loss_streak_count, 3)
+        self.assertIsNone(manager._loss_streak_pause_until)
+        self.assertFalse(manager.block_trading)
+
+    async def test_diagnostic_mode_logs_daily_loss_limit_without_blocking(self):
+        now = datetime.now(MSK)
+        trades = {"LOSS": closed_loss("LOSS", now - timedelta(minutes=2))}
+        manager = RiskManager(
+            initial_deposit=20000.0,
+            daily_loss_limit=0.015,
+            paper_diagnostic_mode=True,
+        )
+        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        self.assertTrue(allowed)
+        self.assertLess(manager._guardian_daily_pnl_rub, -200.0)
+        self.assertFalse(manager.block_trading)
+        self.assertIsNone(manager._blocked_date)
+
+    async def test_diagnostic_mode_logs_drawdown_limit_without_blocking(self):
+        now = datetime.now(MSK)
+        old_loss = closed_loss("OLD_LOSS", now - timedelta(days=1))
+        old_loss["pnl"] = -1200.0
+        manager = RiskManager(
+            initial_deposit=20000.0,
+            max_drawdown_pct=0.05,
+            paper_diagnostic_mode=True,
+        )
+        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+            allowed = await manager.is_trading_allowed(
+                FakeDB({"OLD_LOSS": old_loss}), force_refresh=True
+            )
+        self.assertTrue(allowed)
+        self.assertGreaterEqual(manager.current_drawdown_pct, 0.05)
+        self.assertFalse(manager.block_trading)
+
+    async def test_diagnostic_mode_fails_closed_if_runtime_is_not_paper(self):
+        manager = RiskManager(initial_deposit=20000.0, paper_diagnostic_mode=True)
+        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
+            allowed = await manager.is_trading_allowed(FakeDB({}), force_refresh=True)
+        self.assertFalse(allowed)
+        self.assertTrue(manager.block_trading)
+        self.assertEqual(manager._trading_block_reason, "RISK_CHECK_ERROR")
+
+
 if __name__ == "__main__":
     unittest.main()
