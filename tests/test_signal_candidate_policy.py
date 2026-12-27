@@ -7,16 +7,11 @@ def test_defaults_preserve_existing_candidate_timing():
     assert resolve_signal_candidate_timing({}) == (8.0, 5.0)
 
 
-def test_canonical_signal_environment_keys_take_precedence():
+def test_canonical_settings_keys_control_candidate_timing():
     assert resolve_signal_candidate_timing({
         "SIGNAL_CANDIDATE_COOLDOWN_SEC": "3.5",
         "SIGNAL_CANDIDATE_TTL_SEC": "2.0",
-                    }) == (3.5, 2.0)
-
-
-def test_legacy_ai_environment_keys_remain_supported():
-    assert resolve_signal_candidate_timing({
-                    }) == (4.0, 6.0)
+    }) == (3.5, 2.0)
 
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-inf", "bad", None])
