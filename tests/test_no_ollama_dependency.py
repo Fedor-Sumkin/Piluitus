@@ -14,7 +14,7 @@ class NoOllamaDependencyTests(unittest.TestCase):
         self.assertNotIn("ollama", requirements)
         self.assertNotIn("vllm", requirements)
 
-    def test_llm_document_distiller_is_removed(self):
+    def test_retired_document_distiller_is_not_present(self):
         self.assertFalse((ROOT / "tools" / "knowledge" / "rag_ai_distiller.py").exists())
 
     def test_trading_runtime_uses_deterministic_signal_engine_without_model_client(self):
