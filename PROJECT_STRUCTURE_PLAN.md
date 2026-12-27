@@ -162,3 +162,17 @@ Piluitus/
 Промежуточная папка `piluitus/` удалена: она повторяла имя самого проекта и не обозначает отдельный архитектурный слой. Все предметные пакеты находятся непосредственно в корне репозитория: `ai/`, `exchange/`, `execution/`, `monitoring/`, `portfolio/`, `risk/`, `storage/` и `strategy/`. Это не меняет назначение модулей и торговую логику.
 
 Корневые файлы с историческими именами (`ai_engine.py`, `finam_client.py`, `risk_manager.py` и другие) остаются тонкими совместимыми импортами, чтобы существующие точки входа и внешние скрипты продолжали работать. В новых внутренних тестах и коде предметные пакеты импортируются напрямую по кратким путям, например `from strategy import signal_guard`.
+
+
+## Current architecture addendum — 27 December 2026
+
+The original plan above is a historical record of the initial migration and is superseded by the current runtime structure below.
+
+- Stock signal evaluation is deterministic and lives in `strategy.signal_engine` / `strategy.scalping_strategy`. It does not import, call, or require vLLM, Ollama, an external model server, or a local model client.
+- Candidate prechecks are named PRE-SIGNAL. Their separate analytical ceilings remain distinct from final PAPER execution gates; the parameter values and trading thresholds were not changed during the terminology migration.
+- The Telegram service monitor reports only real runtime components: Finam market-data feed and deterministic Signal Engine. It no longer reports a fictitious RSS news parser or an in-memory RAG service.
+- Redis DBManager no longer exposes unused RAG-rule read/write methods. The corresponding History-to-RAG, JSON merge, TXT-to-RAG, and RAG-cleaning scripts and their root compatibility launchers have been removed.
+- `data/knowledge/*.json` and `data/knowledge/sources/` are retained as archived reference material. The trading runtime does not load them. This preserves the source material without implying an active RAG subsystem.
+- Historical `llm_*` attribution fields in persisted shadow records are retained solely for backward compatibility with older journals; they do not represent an active model runtime or a decision dependency.
+- The terminal status line no longer includes vLLM latency. Signal-verdict compatibility fields remain isolated in `strategy.signal_verdict_compat` until downstream consumers finish migrating.
+
