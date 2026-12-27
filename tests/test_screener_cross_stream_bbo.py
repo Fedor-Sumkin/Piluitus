@@ -146,7 +146,7 @@ class ScreenerCrossStreamBboTests(unittest.TestCase):
         with patch("screener_funnel.time.monotonic", return_value=10.3), patch(
             "screener_funnel._event_timestamp_to_monotonic",
             side_effect=lambda value, received: float(value) if value is not None else received,
-        ), patch.dict("os.environ", {"PILUITUS_BBO_MAX_JUMP_PCT": "1.0"}):
+        ), patch.dict("config._PARAMETERS", {"BBO_MAX_JUMP_PCT": "1.0"}):
             baseline = asyncio.run(screener.push_order_book(
                 "TESTBBO", 100.0, 100.1, 10.0, 12.0,
                 order_book_timestamp=10.0, received_monotonic=10.3,
@@ -175,7 +175,7 @@ class ScreenerCrossStreamBboTests(unittest.TestCase):
         with patch("screener_funnel.time.monotonic", return_value=20.2), patch(
             "screener_funnel._event_timestamp_to_monotonic",
             side_effect=lambda value, received: float(value) if value is not None else received,
-        ), patch.dict("os.environ", {"PILUITUS_BBO_MAX_JUMP_PCT": "1.0"}):
+        ), patch.dict("config._PARAMETERS", {"BBO_MAX_JUMP_PCT": "1.0"}):
             asyncio.run(screener.push_order_book(
                 "TESTBBO", 100.0, 100.1, 10.0, 12.0,
                 order_book_timestamp=20.0, received_monotonic=20.2,
