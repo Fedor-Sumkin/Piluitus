@@ -57,6 +57,8 @@ def build_guardian_snapshot(
     screener: object,
     risk_manager: object,
     maintenance_active: bool,
+    run_id: str | None,
+    log_paths: Mapping[str, str],
     queue_depth: int | None,
     queue_capacity: int | None,
     trade_flow_window: Mapping[str, int],
@@ -110,10 +112,36 @@ def build_guardian_snapshot(
         if hasattr(session_started_at, "isoformat") else None
     )
 
+    latest_closed_at = None
+    latest_closed_epoch = float("-inf")
+    for trade in closed_trades:
+        raw_timestamp = trade.get("exit_timestamp") if isinstance(trade, Mapping) else None
+        if not isinstance(raw_timestamp, str):
+            continue
+        try:
+            parsed_timestamp = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+            if parsed_timestamp.tzinfo is None:
+                continue
+            epoch = parsed_timestamp.astimezone(timezone.utc).timestamp()
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if epoch > latest_closed_epoch:
+            latest_closed_epoch = epoch
+            latest_closed_at = parsed_timestamp.astimezone(timezone.utc).isoformat()
+
     return {
         "schema_version": SCHEMA_VERSION,
         "written_at_utc": datetime.now(timezone.utc).isoformat(),
-        "process": {"pid": int(pid), "state": "running"},
+        "process": {
+            "pid": int(pid),
+            "state": "running",
+            "run_id": str(run_id) if run_id else None,
+        },
+        "logs": {
+            str(kind): str(path)
+            for kind, path in log_paths.items()
+            if isinstance(kind, str) and isinstance(path, str) and path
+        },
         "trading": {
             "mode": str(mode).upper(),
             "session_id": str(session_id) if session_id is not None else None,
@@ -143,6 +171,7 @@ def build_guardian_snapshot(
         "execution": {
             "active_positions": _json_safe(active_positions[:200]),
             "closed_trades_recent": _json_safe(closed_trades[-30:]),
+            "last_closed_trade_at": latest_closed_at,
             "balance": _json_safe(dict(balance)),
         },
         "risk": {
