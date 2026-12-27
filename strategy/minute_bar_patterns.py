@@ -645,7 +645,7 @@ class MinuteBarPatternEngine:
         )
         # The first quote of the next minute is the earliest independent
         # confirmation available here. A breakout that has already fallen back
-        # inside the old range is rejected as a failed break, not passed to LLM.
+        # inside the old range is rejected as a failed break, not passed to the signal engine.
         breakout_retest_confirmed = (
             entry_price > prior_high if raw_breakout_up
             else entry_price < prior_low if raw_breakout_down else False
