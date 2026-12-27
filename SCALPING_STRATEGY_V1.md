@@ -1,5 +1,7 @@
 # PILUITUS Scalping Strategy v1 — Shadow & PAPER Gate Specification
 
+> **Implementation status — 27 December 2026:** This document preserves the historical design and research record. References below to an LLM approval, model confidence or pre-LLM validation describe an earlier interface and are not part of the current stock runtime. Current candidate evaluation is deterministic and is implemented in `strategy.signal_engine` / `strategy.scalping_strategy`; the analytical gate is `PRE_SIGNAL`. The Signal Engine is non-executable and cannot authorize an order. Independent PAPER evidence, economics, risk, sizing, session and execution guards remain mandatory. Historical `llm_*` attribution columns are retained only to read old shadow journals.
+
 **Status:** experimental; the shadow score and the versioned PAPER quality gate are separate tracks.  
 **Execution impact:** the shadow `score/eligible` result and OFI remain research-only. The separate `strategy_eligible` result is enforced after an LLM APPROVE when `PILUITUS_PAPER_STRATEGY_QUALITY_GATE=true` (enabled in `.env.example`). It can block a PAPER entry, but it does not place orders, size positions, alter stops, or affect LIVE execution.
 
