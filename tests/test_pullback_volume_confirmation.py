@@ -94,7 +94,7 @@ def test_sell_override_uses_mirrored_flow_queue_and_pattern_evidence():
     assert allowed, reason
 
 
-def test_paper_execution_revalidates_same_pullback_confluence_after_llm():
+def test_paper_execution_revalidates_same_pullback_confluence_after_signal_evaluation():
     metrics = pullback_metrics()
     with patch.dict("config._PARAMETERS", {
         "PAPER_TRADING": "true", "PAPER_BUY_STRICT_GATE": "true",
@@ -113,7 +113,7 @@ def test_paper_execution_revalidates_same_pullback_confluence_after_llm():
             metrics,
             paper_mode=True,
             require_complete_cost_model=True,
-            pre_llm_evaluation=False,
+            pre_signal_evaluation=False,
             require_strategy_quality=True,
         )
     assert valid, reason
@@ -142,16 +142,16 @@ def test_paper_entry_accepts_pullback_override_but_keeps_strategy_gate():
         "PAPER_COMMISSION_PCT": "0.0354",
         "PAPER_SLIPPAGE_BPS": "1.0",
         "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-        "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "0.50",
+        "PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO": "0.50",
         "MAX_SPREAD_TO_ATR_RATIO": "0.50",
-        "PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-        "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+        "PRE_SIGNAL_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
+        "PRE_SIGNAL_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
         "PAPER_MIN_KNOWN_TRADES_30S": "10",
         "PAPER_STRATEGY_QUALITY_GATE": "true",
     }, clear=False):
         valid, reason = validate_entry_evidence(
             "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
-            pre_llm_evaluation=True, require_strategy_quality=True,
+            pre_signal_evaluation=True, require_strategy_quality=True,
         )
     assert valid, reason
     assert metrics["entry_volume_confirmation_mode"] == "ANALYSIS_ONLY_VOLUME"
