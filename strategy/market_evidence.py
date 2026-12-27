@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import Any
 
 from config import get_parameter
 from strategy.numeric_metrics import finite_number as _metric_number
