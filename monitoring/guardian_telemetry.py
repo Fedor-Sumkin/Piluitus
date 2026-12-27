@@ -195,6 +195,43 @@ def build_guardian_snapshot(
     }
 
 
+def append_guardian_events(
+    path: str | Path,
+    events: list[Mapping[str, Any]],
+    *,
+    max_bytes: int = 10 * 1024 * 1024,
+) -> int:
+    """Append bounded diagnostic events and retain one rotated segment."""
+    if not events:
+        return 0
+    target = Path(path).expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for event in events[:500]:
+        if not isinstance(event, Mapping):
+            continue
+        safe = _json_safe(dict(event))
+        if not isinstance(safe, dict) or not safe.get("event_type"):
+            continue
+        lines.append(json.dumps(safe, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+    if not lines:
+        return 0
+    payload = "\n".join(lines) + "\n"
+    encoded_size = len(payload.encode("utf-8"))
+    limit = max(1024, int(max_bytes))
+    if encoded_size > limit:
+        raise ValueError("Guardian event batch exceeds configured size limit")
+    if target.exists() and target.stat().st_size + encoded_size > limit:
+        rotated = target.with_name(target.name + ".1")
+        rotated.unlink(missing_ok=True)
+        os.replace(target, rotated)
+    with target.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return len(lines)
+
+
 def write_guardian_snapshot(path: str | Path, snapshot: Mapping[str, Any]) -> Path:
     """Atomically publish one complete JSON snapshot for a local read-only consumer."""
     target = Path(path).expanduser().resolve()
