@@ -24,14 +24,14 @@ logger = logging.getLogger("Piluitus.Screener")
 _ORDER_BOOK_EVENT_REORDER_TOLERANCE_SEC = 0.020
 
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
+def _setting_int(name: str, default: int, minimum: int = 1) -> int:
     try:
         return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
         return default
 
 
-def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
+def _setting_float(name: str, default: float, minimum: float = 0.0) -> float:
     try:
         value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
         return value if math.isfinite(value) and value >= minimum else default
@@ -334,56 +334,56 @@ class HFTMemoryScreener:
         self.window_size = max(8, int(window_size))
         # Active execution-analysis cohort is intentionally bounded to 5–10
         # symbols in production; small explicit values remain available to tests.
-        configured_top_n = int(top_n if top_n is not None else _env_int("PILUITUS_FUNNEL_TOP_N", 8))
+        configured_top_n = int(top_n if top_n is not None else _setting_int("PILUITUS_FUNNEL_TOP_N", 8))
         self.top_n = min(10, max(1, configured_top_n))
-        configured_qualified_limit = _env_int("PILUITUS_FUNNEL_QUALIFIED_LIMIT", 20)
+        configured_qualified_limit = _setting_int("PILUITUS_FUNNEL_QUALIFIED_LIMIT", 20)
         self.qualified_limit = max(self.top_n, min(20, configured_qualified_limit))
         # This calibration phase deliberately caps score-only churn at one
         # replacement per refresh, even if an older .env still says 3 or more.
         self.max_replacements_per_refresh = max(
-            0, min(1, _env_int("PILUITUS_FUNNEL_MAX_REPLACEMENTS_PER_REFRESH", 1))
+            0, min(1, _setting_int("PILUITUS_FUNNEL_MAX_REPLACEMENTS_PER_REFRESH", 1))
         )
-        self.retention_score_gap = _env_float("PILUITUS_FUNNEL_RETENTION_SCORE_GAP", 5.0)
+        self.retention_score_gap = _setting_float("PILUITUS_FUNNEL_RETENTION_SCORE_GAP", 5.0)
         self.min_selected_hold_sec = max(
-            0.0, _env_float("PILUITUS_FUNNEL_MIN_HOLD_SEC", 60.0)
+            0.0, _setting_float("PILUITUS_FUNNEL_MIN_HOLD_SEC", 60.0)
         )
         self.replacement_confirmations = max(
-            1, _env_int("PILUITUS_FUNNEL_REPLACEMENT_CONFIRMATIONS", 2)
+            1, _setting_int("PILUITUS_FUNNEL_REPLACEMENT_CONFIRMATIONS", 2)
         )
         self.min_samples = max(
             3,
-            int(min_samples if min_samples is not None else _env_int("PILUITUS_FUNNEL_MIN_SAMPLES", 8)),
+            int(min_samples if min_samples is not None else _setting_int("PILUITUS_FUNNEL_MIN_SAMPLES", 8)),
         )
         self.selection_interval = max(
             15.0,
-            float(selection_interval if selection_interval is not None else _env_float("PILUITUS_FUNNEL_REFRESH_SEC", 15.0)),
+            float(selection_interval if selection_interval is not None else _setting_float("PILUITUS_FUNNEL_REFRESH_SEC", 15.0)),
         )
         self.warmup_timeout = max(
             5.0,
-            float(warmup_timeout if warmup_timeout is not None else _env_float("PILUITUS_FUNNEL_WARMUP_SEC", 90.0)),
+            float(warmup_timeout if warmup_timeout is not None else _setting_float("PILUITUS_FUNNEL_WARMUP_SEC", 90.0)),
         )
         self.minimum_coverage = min(
             1.0,
-            max(0.1, float(minimum_coverage if minimum_coverage is not None else _env_float("PILUITUS_FUNNEL_COVERAGE", 0.60))),
+            max(0.1, float(minimum_coverage if minimum_coverage is not None else _setting_float("PILUITUS_FUNNEL_COVERAGE", 0.60))),
         )
         self.stale_after = max(
             5.0,
-            float(stale_after if stale_after is not None else _env_float("PILUITUS_FUNNEL_STALE_SEC", 60.0)),
+            float(stale_after if stale_after is not None else _setting_float("PILUITUS_FUNNEL_STALE_SEC", 60.0)),
         )
         self.max_spread_pct = max(
             0.01,
-            float(max_spread_pct if max_spread_pct is not None else _env_float("PILUITUS_FUNNEL_MAX_SPREAD_PCT", 0.50)),
+            float(max_spread_pct if max_spread_pct is not None else _setting_float("PILUITUS_FUNNEL_MAX_SPREAD_PCT", 0.50)),
         )
         # A quote may omit unchanged fields. Retain the last explicitly observed
         # bid/ask only for a short TTL; never treat old prices as current forever.
-        self.size_signal_ttl_sec = _env_float("PILUITUS_SIZE_SIGNAL_MAX_AGE_SEC", 2.0, minimum=0.25)
+        self.size_signal_ttl_sec = _setting_float("PILUITUS_SIZE_SIGNAL_MAX_AGE_SEC", 2.0, minimum=0.25)
         configured_bbo_age = (
             float(bbo_max_age_sec) if bbo_max_age_sec is not None
-            else _env_float("PILUITUS_BBO_MAX_AGE_SEC", 2.0, minimum=0.25)
+            else _setting_float("PILUITUS_BBO_MAX_AGE_SEC", 2.0, minimum=0.25)
         )
         self.bbo_max_age_sec = min(5.0, max(0.25, configured_bbo_age))
         # Quote updates can remain fresh while the last traded price is stale.
-        self.price_event_max_age_sec = _env_float(
+        self.price_event_max_age_sec = _setting_float(
             "PILUITUS_FUNNEL_PRICE_EVENT_MAX_AGE_SEC", 10.0, minimum=1.0
         )
 
@@ -1989,11 +1989,11 @@ class HFTMemoryScreener:
         unknown_trade_count30 = max(0, len(recent30) - known_trade_count30)
         known_volume_share30 = known30 / total30 if total30 > 0.0 else 0.0
         imbalance30 = (buy30 - sell30) / known30 if known30 > 0 else 0.0
-        min_known_flow_trades = _env_int(
+        min_known_flow_trades = _setting_int(
             "PILUITUS_TRADE_FLOW_MIN_KNOWN_TRADES_30S", 3, minimum=1
         )
         min_known_flow_share = min(
-            1.0, _env_float("PILUITUS_TRADE_FLOW_MIN_KNOWN_VOLUME_SHARE", 0.50)
+            1.0, _setting_float("PILUITUS_TRADE_FLOW_MIN_KNOWN_VOLUME_SHARE", 0.50)
         )
         flow_ready = bool(
             known_trade_count30 >= min_known_flow_trades
@@ -2006,7 +2006,7 @@ class HFTMemoryScreener:
         # A valid comparison needs a complete 60s window, at least three prior
         # occupied buckets and three prior prints. Otherwise the ratio is unknown,
         # not an artificially huge anomaly caused by a tiny denominator.
-        min_baseline_buckets = _env_int(
+        min_baseline_buckets = _setting_int(
             "PILUITUS_VOLUME_BASELINE_MIN_BUCKETS", 4, minimum=3
         )
         ready = bool(
