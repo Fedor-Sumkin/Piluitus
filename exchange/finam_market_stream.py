@@ -1539,7 +1539,7 @@ class FinamMarketStreamMixin:
             self._order_book_http_backoff[symbol] = (time.monotonic() + delay, failures)
             logger.warning("Finam REST orderbook failed ticker=%s error_type=%s detail=%s retry_in=%.1fs sdk_error=%s",
                 symbol, type(exc).__name__, str(exc)[:300], delay, type(sdk_error).__name__ if sdk_error else "none")
-        except Exception as exc:
+        except Exception:
             failures += 1
             delay = min(60.0, 2.0 ** min(failures, 6))
             self._order_book_http_backoff[symbol] = (time.monotonic() + delay, failures)
