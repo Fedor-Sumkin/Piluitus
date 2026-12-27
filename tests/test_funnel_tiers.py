@@ -14,10 +14,10 @@ class FunnelTierTests(unittest.TestCase):
         self.assertEqual(screener.top_n, 8)
         self.assertEqual(screener.qualified_limit, 20)
 
-    def test_legacy_active_limit_is_capped_at_ten(self) -> None:
-        with patch.dict("os.environ", {
-            "PILUITUS_FUNNEL_TOP_N": "15",
-            "PILUITUS_FUNNEL_QUALIFIED_LIMIT": "25",
+    def test_configured_active_limit_is_capped_at_ten(self) -> None:
+        with patch.dict("config._PARAMETERS", {
+            "FUNNEL_TOP_N": 15,
+            "FUNNEL_QUALIFIED_LIMIT": 25,
         }):
             screener = HFTMemoryScreener()
         self.assertEqual(screener.top_n, 10)
