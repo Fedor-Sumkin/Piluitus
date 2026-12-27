@@ -118,7 +118,7 @@ def test_event_journal_appends_jsonl_and_rotates_bounded_history(tmp_path: Path)
     assert [row["event_type"] for row in rows] == ["signal_verdict", "closed_trade"]
 
     assert append_guardian_events(
-        target, [{"event_type": "balance_snapshot", "balance": {"equity": 1000}}],
+        target, [{"event_type": "balance_snapshot", "balance": {"equity": 1000}, "padding": "x" * 850}],
         max_bytes=1024,
     ) == 1
     rotated = target.with_name("events.jsonl.1")
