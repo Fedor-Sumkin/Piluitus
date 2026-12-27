@@ -13,12 +13,18 @@ import asyncio
 from uuid import uuid4
 
 # Единый справочник лотности хранится в config.py.
-from config import get_parameter
+from config import ASSET_METADATA, FINAM_TRADE_LOT_SIZES, get_parameter
+
+from strategy.signal_guard import validate_spread_to_atr
+from strategy.market_context import validate_entry_economics
+from strategy.paper_entry_diagnostics import build_entry_execution_diagnostics
+from strategy.paper_exit_adaptation import calculate_adaptive_trailing_gap
 
 from execution.economics import calculate_paper_round_trip_pnl, apply_adverse_slippage
 from execution.broker_order_identity import attach_broker_order_identity
 
 from execution.helpers import (
+    _decision_attribution_fields, _extract_order_id,
     _finite_or_default, _quote_side_freshness_seen,
 )
 
