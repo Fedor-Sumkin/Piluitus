@@ -109,7 +109,9 @@ from strategy.paper_startup_gate import (
     paper_session_resume_block_reasons,
 )
 from monitoring.trading_status import build_trading_status_snapshot
-from monitoring.guardian_telemetry import build_guardian_snapshot, write_guardian_snapshot
+from monitoring.guardian_telemetry import (
+    append_guardian_events, build_guardian_snapshot, write_guardian_snapshot,
+)
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
     finite_float,
@@ -3178,6 +3180,10 @@ async def lifespan(app: FastAPI):
             configured_path if configured_path.is_absolute()
             else PROJECT_ROOT / configured_path
         )
+        event_path = telemetry_path.with_name("events.jsonl")
+        seen_signal_ids: set[str] = set()
+        seen_trade_ids: set[str] = set()
+        last_balance_fingerprint: str | None = None
         last_error_log_at = 0.0
         while True:
             try:
@@ -3193,6 +3199,60 @@ async def lifespan(app: FastAPI):
                 )
                 closed_trades = raw_closed if isinstance(raw_closed, list) else []
                 queue = market_event_runtime.queue
+                diagnostic_events: list[dict[str, Any]] = []
+                for verdict in list(last_signal_verdicts_cache)[-MAX_CACHE_SIZE:]:
+                    if not isinstance(verdict, dict):
+                        continue
+                    verdict_id = verdict.get("verdict_id")
+                    if not isinstance(verdict_id, str) or not verdict_id or verdict_id in seen_signal_ids:
+                        continue
+                    seen_signal_ids.add(verdict_id)
+                    diagnostic_events.append({
+                        "event_type": "signal_verdict",
+                        "occurred_at": verdict.get("timestamp_iso") or verdict.get("timestamp"),
+                        "verdict_id": verdict_id,
+                        "ticker": verdict.get("ticker"),
+                        "decision": verdict.get("decision"),
+                        "candidate_decision": verdict.get("candidate_decision"),
+                        "signal_status": verdict.get("signal_status"),
+                        "execution_status": verdict.get("execution_status"),
+                        "signal_score": verdict.get("signal_score"),
+                        "block_reasons": verdict.get("signal_block_reasons", []),
+                        "reason_code": verdict.get("signal_reason_code"),
+                    })
+                for trade in closed_trades[-100:]:
+                    if not isinstance(trade, dict):
+                        continue
+                    trade_id = str(trade.get("trade_id") or trade.get("id") or "")
+                    if not trade_id or trade_id in seen_trade_ids:
+                        continue
+                    seen_trade_ids.add(trade_id)
+                    diagnostic_events.append({
+                        "event_type": "closed_trade",
+                        "trade_id": trade_id,
+                        "ticker": trade.get("ticker"),
+                        "side": trade.get("side") or trade.get("direction"),
+                        "entry_timestamp": trade.get("entry_timestamp"),
+                        "exit_timestamp": trade.get("exit_timestamp"),
+                        "entry_price": trade.get("entry_price"),
+                        "exit_price": trade.get("exit_price"),
+                        "quantity": trade.get("quantity") or trade.get("qty"),
+                        "gross_pnl": trade.get("gross_pnl"),
+                        "net_pnl": trade.get("net_pnl") or trade.get("pnl"),
+                        "commission": trade.get("commission") or trade.get("total_commission"),
+                        "slippage": trade.get("slippage"),
+                        "exit_reason": trade.get("exit_reason") or trade.get("close_reason"),
+                    })
+                balance_fingerprint = json.dumps(balance, sort_keys=True, ensure_ascii=False, default=str)
+                if balance_fingerprint != last_balance_fingerprint:
+                    diagnostic_events.append({
+                        "event_type": "balance_snapshot",
+                        "occurred_at": datetime.now().astimezone().isoformat(),
+                        "balance": balance,
+                    })
+                    last_balance_fingerprint = balance_fingerprint
+                if diagnostic_events:
+                    await asyncio.to_thread(append_guardian_events, event_path, diagnostic_events)
                 snapshot = build_guardian_snapshot(
                     pid=os.getpid(),
                     mode="PAPER",
