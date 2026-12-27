@@ -876,6 +876,20 @@ class ExecutionEntryMixin:
                 )
         return reason
 
+    async def _route_order_to_broker(
+        self,
+        ticker: str,
+        lots: int,
+        side: str,
+        client_id: str,
+    ) -> tuple[object | None, str | None]:
+        """The only broker-routing gate; PAPER always remains inside the simulator."""
+        if self.paper_mode:
+            return None, None
+        if self.broker is None:
+            return None, "Broker client is None"
+        return await self.broker.place_order(ticker, lots, side, 0.0, client_id), None
+
     # ------------------------------------------------------------------
     # 3️⃣  EXECUTE_ORDER (Единая точка входа исполнения)
     # ------------------------------------------------------------------
@@ -1200,17 +1214,17 @@ class ExecutionEntryMixin:
                 )
                 return {"status": "SKIPPED", "message": f"ENTRY_SESSION_BLOCK_RECHECK: {session_message}"}
 
-            trade_resp: object | None = None
-            if not self.paper_mode:
-                if self.broker is None:
-                    logger.error("🛑 Нативный брокер Finam не подключён.")
-                    return {"status": "FAILED", "message": "Broker client is None"}
-                trade_resp = await self.broker.place_order(ticker, lots, side, 0.0, client_id)
-                if not trade_resp:
-                    return {
-                        "status": "FAILED",
-                        "message": "Finam не подтвердил принятие заявки; позиция не зарегистрирована.",
-                    }
+            trade_resp, broker_error = await self._route_order_to_broker(
+                ticker, lots, side, client_id
+            )
+            if broker_error:
+                logger.error("🛑 Нативный брокер Finam не подключён.")
+                return {"status": "FAILED", "message": broker_error}
+            if not self.paper_mode and not trade_resp:
+                return {
+                    "status": "FAILED",
+                    "message": "Finam не подтвердил принятие заявки; позиция не зарегистрирована.",
+                }
 
             if self.paper_mode:
                 order_id = f"PAPER_{int(datetime.now().timestamp() * 1000)}_{uuid4().hex[:8]}"
