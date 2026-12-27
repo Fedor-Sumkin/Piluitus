@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import math
 import time
 from collections.abc import Iterable, Mapping
@@ -10,7 +9,7 @@ from collections.abc import Iterable, Mapping
 import numpy as np
 
 from db_manager import DBManager
-from config import FINAM_TRADE_LOT_SIZES
+from config import FINAM_TRADE_LOT_SIZES, get_parameter
 from execution.helpers import _as_string_mapping, _finite_or_default
 from execution.economics import calculate_stop_risk_with_costs
 
@@ -315,7 +314,7 @@ class ExecutionPortfolioRiskMixin:
                 if self.paper_mode:
                     try:
                         retry_cooldown_sec = float(
-                            os.getenv("PILUITUS_PAPER_CAPITAL_REJECT_COOLDOWN_SEC", "10")
+                            get_parameter("PAPER_CAPITAL_REJECT_COOLDOWN_SEC", 10.0)
                         )
                     except (TypeError, ValueError, OverflowError):
                         retry_cooldown_sec = 10.0
