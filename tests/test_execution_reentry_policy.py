@@ -209,7 +209,7 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.engine.screener = SimpleNamespace(
             quotes={"SBER": quote}, bbo_max_age_sec=2.0
         )
-        with patch.dict("os.environ", {"PILUITUS_MAX_ENTRY_SPREAD_PCT": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_ENTRY_SPREAD_PCT": "0.50"}):
             self.assertIsNone(self.engine._latest_fresh_entry_quote("SBER", "BUY"))
 
     def test_entry_bbo_accepts_fresh_spread_within_final_execution_limit(self) -> None:
@@ -225,7 +225,7 @@ class ExecutionReentryPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.engine.screener = SimpleNamespace(
             quotes={"SBER": quote}, bbo_max_age_sec=2.0
         )
-        with patch.dict("os.environ", {"PILUITUS_MAX_ENTRY_SPREAD_PCT": "0.50"}):
+        with patch.dict("config._PARAMETERS", {"MAX_ENTRY_SPREAD_PCT": "0.50"}):
             result = self.engine._latest_fresh_entry_quote("SBER", "BUY")
         self.assertIsNotNone(result)
         self.assertAlmostEqual(result["spread_pct"], (0.2 / 100.1) * 100.0)
