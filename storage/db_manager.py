@@ -814,7 +814,7 @@ class DBManager:
         return result
 
     async def clear_paper_session(self) -> dict:
-        """Clear PAPER test-session data without touching LIVE trades, RAG or news."""
+        """Clear PAPER test-session data without touching LIVE trades or archived reference data."""
         async with self._paper_session_lock:
             client = await self._get_client()
             snapshot = await self.get_paper_session_snapshot()
