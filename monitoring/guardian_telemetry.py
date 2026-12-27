@@ -195,6 +195,63 @@ def build_guardian_snapshot(
     }
 
 
+def build_guardian_protection_events(
+    risk: Mapping[str, Any],
+    trading_status: Mapping[str, Any],
+    *,
+    occurred_at: str | None = None,
+) -> list[dict[str, Any]]:
+    """Describe observed risk thresholds without changing the runtime entry gate."""
+    stamp = occurred_at or datetime.now(timezone.utc).isoformat()
+    events: list[dict[str, Any]] = []
+    try:
+        loss_streak = max(0, int(risk.get("loss_streak") or 0))
+    except (TypeError, ValueError, OverflowError):
+        loss_streak = 0
+    for threshold in (3, 5):
+        if loss_streak >= threshold:
+            events.append({
+                "event_type": "risk_protection_observed",
+                "protection": f"loss_streak_{threshold}",
+                "threshold": threshold,
+                "observed_value": loss_streak,
+                "occurred_at": stamp,
+                "guardian_enforcement": "log_only",
+                "runtime_entry_status": trading_status.get("status"),
+                "runtime_block_reason": trading_status.get("block_reason"),
+                "runtime_pause_remaining_seconds": trading_status.get("pause_remaining_seconds"),
+            })
+    reason = str(trading_status.get("block_reason") or "").upper()
+    if reason == "DAILY_LOSS_LIMIT":
+        events.append({
+            "event_type": "risk_protection_observed",
+            "protection": "daily_loss_limit",
+            "threshold": risk.get("daily_loss_limit"),
+            "observed_value": risk.get("daily_pnl"),
+            "occurred_at": stamp,
+            "guardian_enforcement": "log_only",
+            "runtime_entry_status": trading_status.get("status"),
+            "runtime_block_reason": reason,
+        })
+    try:
+        drawdown = float(risk.get("current_drawdown_pct"))
+        drawdown_limit = float(risk.get("max_drawdown_pct"))
+    except (TypeError, ValueError, OverflowError):
+        drawdown = drawdown_limit = float("nan")
+    if math.isfinite(drawdown) and math.isfinite(drawdown_limit) and drawdown >= drawdown_limit:
+        events.append({
+            "event_type": "risk_protection_observed",
+            "protection": "equity_drawdown",
+            "threshold": drawdown_limit,
+            "observed_value": drawdown,
+            "occurred_at": stamp,
+            "guardian_enforcement": "log_only",
+            "runtime_entry_status": trading_status.get("status"),
+            "runtime_block_reason": reason or None,
+        })
+    return events
+
+
 def append_guardian_events(
     path: str | Path,
     events: list[Mapping[str, Any]],
