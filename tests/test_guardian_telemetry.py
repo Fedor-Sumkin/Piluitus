@@ -36,7 +36,9 @@ def _snapshot(**overrides):
     values = dict(
         pid=123, mode="PAPER", session_id="paper-1", session_started_at=None,
         trading_status={"status": "ACTIVE"}, broker=broker, screener=screener,
-        risk_manager=risk, maintenance_active=False, queue_depth=3, queue_capacity=1000,
+        risk_manager=risk, maintenance_active=False, run_id="run-1",
+        log_paths={"diagnostic": "trading_logs/diagnostic.log"},
+        queue_depth=3, queue_capacity=1000,
         trade_flow_window={"signal_evaluated": 8, "signal_eligible": 2},
         active_positions=[{"ticker": "SBER", "status": "OPEN"}],
         closed_trades=[{"id": "PAPER_1", "status": "CLOSED"}],
@@ -57,12 +59,15 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["strategy"]["signal_evaluation_count"] == 8
     assert result["execution"]["active_positions"][0]["ticker"] == "SBER"
     assert result["risk"]["loss_streak"] == 2
+    assert result["process"]["run_id"] == "run-1"
+    assert result["logs"]["diagnostic"] == "trading_logs/diagnostic.log"
 
 
 def test_snapshot_is_json_safe_and_atomically_written(tmp_path: Path):
     target = write_guardian_snapshot(tmp_path / "nested" / "snapshot.json", _snapshot())
     payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
+    assert payload["execution"]["last_closed_trade_at"] is None
     assert not list(target.parent.glob("*.tmp"))
 
 
