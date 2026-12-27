@@ -166,6 +166,23 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(manager.current_equity, 20001.40, places=2)
 
 
+    async def test_normal_paper_mode_keeps_three_loss_cooldown(self):
+        now = datetime.now(MSK)
+        trades = {
+            f"TODAY_{i}": closed_loss(f"TODAY_{i}", now - timedelta(minutes=5 - i))
+            for i in range(3)
+        }
+        manager = RiskManager(
+            initial_deposit=20000.0,
+            loss_streak_3_pause_sec=600,
+            paper_diagnostic_mode=False,
+        )
+        with patch.dict(os.environ, {"PAPER_TRADING": "True"}):
+            allowed = await manager.is_trading_allowed(FakeDB(trades), force_refresh=True)
+        self.assertFalse(allowed)
+        self.assertEqual(manager._trading_block_reason, "LOSS_STREAK_PAUSE")
+        self.assertIsNotNone(manager._loss_streak_pause_until)
+
     async def test_diagnostic_mode_logs_three_loss_threshold_without_pause(self):
         now = datetime.now(MSK)
         trades = {
