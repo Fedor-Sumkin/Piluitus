@@ -277,7 +277,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
     def test_mfe_mae_capture_executable_extrema_times_and_quote_coverage(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
         with (
-            configured_settings(PAPER_COMMISSION_PCT: "0.05", PAPER_SLIPPAGE_BPS: "0"),
+            configured_settings(PAPER_COMMISSION_PCT= "0.05", PAPER_SLIPPAGE_BPS= "0"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 120.0, 140.0, 160.0]),
         ):
             tracker.record_candidate(
@@ -346,7 +346,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
     def test_configured_costs_reduce_net_executable_return(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
-        with configured_settings(PAPER_COMMISSION_PCT: "0.10", PAPER_SLIPPAGE_BPS: "1.0"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
+        with configured_settings(PAPER_COMMISSION_PCT= "0.10", PAPER_SLIPPAGE_BPS= "1.0"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
             tracker.record_candidate(
                 "SBER", "BUY", quote_metrics(100.0, 100.1),
                 {"score": 90.0, "eligible": True, "regime": "TREND_ALIGNED"},
@@ -365,7 +365,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
 
     def test_zero_cost_assumptions_are_marked_incomplete(self) -> None:
         tracker = ShadowForwardTracker(horizons_seconds=(60,))
-        with configured_settings(PAPER_COMMISSION_PCT: "0", PAPER_SLIPPAGE_BPS: "0"):
+        with configured_settings(PAPER_COMMISSION_PCT= "0", PAPER_SLIPPAGE_BPS= "0"):
             snapshot = tracker.statistics_snapshot()
         self.assertEqual(snapshot["cost_model"]["status"], "INCOMPLETE")
         self.assertIn("not fully calibrated", snapshot["cost_model"]["note"])
@@ -883,7 +883,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             "trade_data_ready": 1.0,
             "trade_metrics_age_sec": 0.2,
         })
-        with configured_settings(PAPER_COMMISSION_PCT: "0.05", PAPER_SLIPPAGE_BPS: "2"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
+        with configured_settings(PAPER_COMMISSION_PCT= "0.05", PAPER_SLIPPAGE_BPS= "2"), patch("strategy.shadow_outcomes.time.monotonic", side_effect=[100.0, 160.0]):
             tracker.record_candidate(
                 "SBER", "BUY", metrics,
                 {"score": 90.0, "eligible": True, "regime": "TREND_ALIGNED"},
@@ -982,7 +982,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
             "spread_atr_ratio": 0.46,
         }
         with (
-            configured_settings(PAPER_COMMISSION_PCT: "0.0354", PAPER_SLIPPAGE_BPS: "0", MAX_ENTRY_COST_TO_ATR_RATIO: "0.50", MAX_SPREAD_TO_ATR_RATIO: "0.50"),
+            configured_settings(PAPER_COMMISSION_PCT= "0.0354", PAPER_SLIPPAGE_BPS= "0", MAX_ENTRY_COST_TO_ATR_RATIO= "0.50", MAX_SPREAD_TO_ATR_RATIO= "0.50"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)),
         ):
             candidate_id = tracker.record_candidate("SBER", "BUY", metrics, shadow_result)
@@ -1005,7 +1005,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
         metrics = quote_metrics(100.0, 100.1)
         metrics["bar_atr_pct"] = 0.21
         with (
-            configured_settings(PAPER_COMMISSION_PCT: "0.0354", PAPER_SLIPPAGE_BPS: "0", MAX_ENTRY_COST_TO_ATR_RATIO: "0.50", MAX_SPREAD_TO_ATR_RATIO: "0.50"),
+            configured_settings(PAPER_COMMISSION_PCT= "0.0354", PAPER_SLIPPAGE_BPS= "0", MAX_ENTRY_COST_TO_ATR_RATIO= "0.50", MAX_SPREAD_TO_ATR_RATIO= "0.50"),
             patch("strategy.shadow_outcomes.time.monotonic", side_effect=(100.0, 160.0)),
         ):
             candidate_id = tracker.record_candidate(
