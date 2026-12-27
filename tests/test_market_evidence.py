@@ -51,7 +51,10 @@ class M1EvidenceStateTests(unittest.TestCase):
 
     def test_atr_age_setting_remains_configurable(self):
         metrics = {**self._base(), "bar_atr_age_sec": 30}
-        with patch.dict("os.environ", {"PILUITUS_ATR_MAX_AGE_SEC": "20"}):
+        with patch(
+            "strategy.market_evidence.get_parameter",
+            side_effect=lambda name, default=None: 20.0 if name == "ATR_MAX_AGE_SEC" else default,
+        ):
             self.assertEqual(classify_m1_evidence_state(metrics, "BUY"), "UNAVAILABLE")
 
     def test_shared_numeric_parser_preserves_scalar_and_fail_closed_semantics(self):
