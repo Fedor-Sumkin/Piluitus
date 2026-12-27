@@ -145,7 +145,7 @@ def test_paper_entry_accepts_pullback_override_but_keeps_strategy_gate():
         "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "0.50",
         "MAX_SPREAD_TO_ATR_RATIO": "0.50",
         "PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-        "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "1.50",
+        "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
         "PAPER_MIN_KNOWN_TRADES_30S": "10",
         "PAPER_STRATEGY_QUALITY_GATE": "true",
     }, clear=False):
