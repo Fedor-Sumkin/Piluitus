@@ -780,7 +780,7 @@ def validate_signal_evidence(
             return False, "Некорректен аналитический лимит PRE-SIGNAL Spread/ATR."
         if not math.isfinite(pre_signal_spread_limit) or pre_signal_spread_limit <= 0.0:
             return False, "Аналитический лимит PRE-SIGNAL Spread/ATR должен быть положительным."
-        # Analysis-only ceiling. Post-LLM execution independently applies the final limit.
+        # Analysis-only ceiling. Post-signal execution independently applies the final limit.
         pre_signal_spread_limit = min(2.0, max(0.05, pre_signal_spread_limit))
     spread_atr_ok, spread_atr_reason = validate_spread_to_atr(
         metrics, max_ratio=pre_signal_spread_limit
