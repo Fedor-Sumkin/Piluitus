@@ -67,7 +67,7 @@ class BBOReplayRecorderTests(unittest.IsolatedAsyncioTestCase):
                  "received_monotonic": 10.2,
                  "bid_confirmed_monotonic": 10.2, "ask_confirmed_monotonic": 10.1},
             ))
-        _ = recorder._queue.get_nowait()  # Discard the first queued event before checking the trigger.
+        first = recorder._queue.get_nowait()  # Discard the first queued event before checking the trigger.
         second = recorder._queue.get_nowait()
         self.assertEqual(first["source"], "FINAM_ORDER_BOOK")
         self.assertEqual(second["source"], "FINAM_QUOTES")
@@ -218,7 +218,7 @@ class BBOReplayRecorderTests(unittest.IsolatedAsyncioTestCase):
                  "max_age_sec": 0.5},
             ))
 
-        first = recorder._queue.get_nowait()
+        _ = recorder._queue.get_nowait()
         trigger = recorder._queue.get_nowait()
         recovered = recorder._queue.get_nowait()
         self.assertEqual(trigger["event_kind"], "EXIT_TRIGGER")
