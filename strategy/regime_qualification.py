@@ -6,7 +6,6 @@ authorizes orders and deliberately preserves the existing model-v3 criteria.
 from __future__ import annotations
 
 import math
-from typing import Any
 
 
 _REGIME_VARIANTS = {
