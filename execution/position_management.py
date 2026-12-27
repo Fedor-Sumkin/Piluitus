@@ -2,34 +2,26 @@ from __future__ import annotations
 
 import logging
 import os
-import inspect
-from collections import deque
 from collections.abc import Mapping
 from typing import Any, Protocol, TypedDict, cast
 import math
 import time
-from datetime import datetime, timezone, timedelta, time as datetime_time
+from datetime import datetime
 from db_manager import DBManager
 import asyncio
-from uuid import uuid4
 
 # Единый справочник лотности хранится в config.py.
 from config import (
-    ASSET_METADATA, FINAM_TRADE_LOT_SIZES, LOT_SIZES, Settings, PAPER_TRADING,
-    resolve_paper_book_size_unit, get_parameter,
+    LOT_SIZES, Settings, get_parameter,
 )
-from strategy.signal_guard import validate_spread_to_atr
-from strategy.market_context import validate_entry_economics
 from strategy.paper_performance import (
     PAPER_CLOSED_TRADES_STORAGE_KEY,
     PAPER_CLOSED_TRADES_STORAGE_LIMIT,
     paper_performance_tracker,
 )
-from strategy.paper_entry_diagnostics import build_entry_execution_diagnostics
 from strategy.paper_exit_diagnostics import build_exit_execution_diagnostics
 from strategy.paper_exit_signals import evaluate_paper_exit_signal
 from strategy.paper_mfe import build_paper_mfe_reconciliation
-from strategy.paper_exit_adaptation import calculate_adaptive_trailing_gap
 from strategy.paper_position_reconciliation import (
     audit_open_paper_position,
     audit_paper_restart_identity,
@@ -37,11 +29,9 @@ from strategy.paper_position_reconciliation import (
 
 from execution.economics_audit import audit_closed_trade_economics
 from execution.helpers import (
-    _MOSCOW_TZ, _as_string_mapping, _decision_attribution_fields,
-    _extract_order_id, _finite_or_default, _parse_schedule_datetime,
+    _as_string_mapping, _finite_or_default,
     _quote_side_freshness_seen, _timestamp_age_seconds,
 )
-from execution.portfolio_risk import ExecutionPortfolioRiskMixin
 
 logger = logging.getLogger("Piluitus.ExecutionLayer")
 
