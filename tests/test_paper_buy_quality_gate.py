@@ -45,12 +45,12 @@ class PaperBuyQualityGateTests(unittest.TestCase):
     def _validate(
         self, metrics: dict[str, float], *, enabled: str = "true", slippage: str = "1.0"
     ):
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": enabled,
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": slippage,
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": enabled,
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": slippage,
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             return validate_entry_evidence("BUY", metrics, paper_mode=True)
 
@@ -82,8 +82,8 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         metrics["price_change_pct"] = 0.0
         metrics["price_vs_vwap_pct"] = 0.01
 
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_M1_NEUTRAL_VWAP_ENABLED": "false",
         }, clear=False):
             valid, reason = self._validate(metrics)
 
@@ -100,8 +100,8 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "trade_flow_min_known_trades_30s": 3,
             "trade_flow_min_known_volume_share": 0.50,
         })
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_MIN_KNOWN_TRADES_30S": "10",
         }, clear=False):
             valid, reason = self._validate(metrics)
 
@@ -117,8 +117,8 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "trade_flow_min_known_trades_30s": 3,
             "trade_flow_min_known_volume_share": 0.50,
         })
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_MIN_KNOWN_TRADES_30S": "10",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_MIN_KNOWN_TRADES_30S": "10",
         }, clear=False):
             valid, reason = self._validate(metrics)
 
@@ -232,12 +232,12 @@ class PaperBuyQualityGateTests(unittest.TestCase):
 
     def test_zero_slippage_allows_pre_llm_analysis_but_keeps_cost_status_visible(self) -> None:
         metrics = buy_metrics()
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True,
@@ -255,7 +255,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
 
         self.assertFalse(valid)
         self.assertIn("модель издержек неполная", reason)
-        self.assertIn("PILUITUS_PAPER_SLIPPAGE_BPS", reason)
+        self.assertIn("PAPER_SLIPPAGE_BPS", reason)
 
     def test_buy_passes_with_aligned_direction_and_fresh_buyer_flow(self) -> None:
         valid, reason = self._validate(buy_metrics())
@@ -277,8 +277,8 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         metrics["price_vs_vwap_pct"] = 0.01
         metrics["trade_flow_imbalance_30s"] = -0.25
 
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
         }, clear=False):
             valid, reason = validate_entry_evidence("BUY", metrics, paper_mode=False)
 
@@ -288,13 +288,13 @@ class PaperBuyQualityGateTests(unittest.TestCase):
     def test_pre_llm_analysis_admits_candidate_below_analytical_cost_ceiling(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.20
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
@@ -313,14 +313,14 @@ class PaperBuyQualityGateTests(unittest.TestCase):
     def test_pre_llm_volume_analysis_does_not_bypass_final_execution_volume_gate(self) -> None:
         metrics = buy_metrics()
         metrics["volume_spike"] = 0.80
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_SPREAD_TO_ATR_RATIO": "0.50",
-            "PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "MAX_SPREAD_TO_ATR_RATIO": "0.50",
+            "PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE": "0.50",
         }, clear=False):
             pre_ok, pre_reason = validate_entry_evidence(
                 "BUY", metrics, paper_mode=True, require_complete_cost_model=False,
@@ -337,13 +337,13 @@ class PaperBuyQualityGateTests(unittest.TestCase):
     def test_post_llm_gate_still_blocks_same_candidate_over_execution_cost_limit(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.20
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_MAX_PRE_LLM_COST_TO_ATR_RATIO": "1.25",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
@@ -363,13 +363,13 @@ class PaperBuyQualityGateTests(unittest.TestCase):
             "bid": 99.99,
             "ask": 100.0,
         })
-        with patch.dict("os.environ", {
-            "PILUITUS_PAPER_BUY_STRICT_GATE": "true",
-            "PILUITUS_PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
-            "PILUITUS_PAPER_COMMISSION_PCT": "0.0354",
-            "PILUITUS_PAPER_SLIPPAGE_BPS": "1.0",
-            "PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
-            "PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
+        with patch.dict("config._PARAMETERS", {
+            "PAPER_BUY_STRICT_GATE": "true",
+            "PAPER_BUY_MIN_FLOW_IMBALANCE": "0.10",
+            "PAPER_COMMISSION_PCT": "0.0354",
+            "PAPER_SLIPPAGE_BPS": "1.0",
+            "MAX_ENTRY_COST_TO_ATR_RATIO": "0.50",
+            "PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO": "1.25",
         }, clear=False):
             valid, reason = validate_entry_evidence(
                 "BUY", metrics,
