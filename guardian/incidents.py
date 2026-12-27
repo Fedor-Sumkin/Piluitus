@@ -5,7 +5,6 @@ import base64
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import urllib.error
@@ -13,6 +12,8 @@ import urllib.request
 import uuid
 import zipfile
 from typing import Any, Mapping
+
+from config import get_secret
 
 _REDACT_PATTERNS = (
     (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"), r"\1[REDACTED]"),
@@ -169,7 +170,7 @@ def upload_incident_bundle(
         raise ValueError(f"Guardian uploads are restricted to {GITHUB_BRANCH}")
     if repository != GITHUB_REPOSITORY:
         raise ValueError(f"Guardian uploads are restricted to {GITHUB_REPOSITORY}")
-    credential = token or os.environ.get("PILUITUS_GITHUB_TOKEN")
+    credential = token or get_secret("PILUITUS_GITHUB_TOKEN")
     if not credential:
         raise ValueError("PILUITUS_GITHUB_TOKEN is not configured")
     path = Path(bundle_path).expanduser().resolve(strict=True)
