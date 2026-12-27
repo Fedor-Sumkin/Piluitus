@@ -6,10 +6,10 @@ orders, infer missing data, or authorize execution.
 from __future__ import annotations
 
 import math
-import os
 from collections.abc import Mapping
 from typing import Any
 
+from config import get_parameter
 from strategy.numeric_metrics import finite_number as _metric_number
 
 
@@ -23,7 +23,7 @@ def classify_m1_evidence_state(metrics: object, candidate_direction: str) -> str
     atr_periods = _metric_number(metrics, "bar_atr_periods", 0.0)
     atr_age = _metric_number(metrics, "bar_atr_age_sec", math.nan)
     try:
-        max_atr_age = max(1.0, float(os.getenv("PILUITUS_ATR_MAX_AGE_SEC", "120")))
+        max_atr_age = max(1.0, float(str(get_parameter("ATR_MAX_AGE_SEC", 120.0))))
     except (TypeError, ValueError, OverflowError):
         max_atr_age = 120.0
     if not math.isfinite(max_atr_age):
