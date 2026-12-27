@@ -428,8 +428,8 @@ _m1_history_warmup_task: asyncio.Task | None = None
 _M1_HISTORY_RETRY_SEC = 30.0
 _SIGNAL_CANDIDATE_COOLDOWN_SEC, _SIGNAL_CANDIDATE_TTL_SEC = (
     resolve_signal_candidate_timing({
-        "PILUITUS_SIGNAL_CANDIDATE_COOLDOWN_SEC": str(get_parameter("SIGNAL_CANDIDATE_COOLDOWN_SEC", 8.0)),
-        "PILUITUS_SIGNAL_CANDIDATE_TTL_SEC": str(get_parameter("SIGNAL_CANDIDATE_TTL_SEC", 5.0)),
+        "SIGNAL_CANDIDATE_COOLDOWN_SEC": str(get_parameter("SIGNAL_CANDIDATE_COOLDOWN_SEC", 8.0)),
+        "SIGNAL_CANDIDATE_TTL_SEC": str(get_parameter("SIGNAL_CANDIDATE_TTL_SEC", 5.0)),
     })
 )
 _candidate_runtime = CandidateRuntime(_SIGNAL_CANDIDATE_COOLDOWN_SEC)
