@@ -236,7 +236,7 @@ class SessionLossStreakTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diagnostic_mode_fails_closed_if_runtime_is_not_paper(self):
         manager = RiskManager(initial_deposit=20000.0, paper_diagnostic_mode=True)
-        with patch.dict(os.environ, {"PAPER_TRADING": "False"}):
+        with patch("risk.risk_manager.PAPER_TRADING", False):
             allowed = await manager.is_trading_allowed(FakeDB({}), force_refresh=True)
         self.assertFalse(allowed)
         self.assertTrue(manager.block_trading)
