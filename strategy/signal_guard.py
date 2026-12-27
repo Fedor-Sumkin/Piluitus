@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any
 
-from config import PAPER_TRADING, get_parameter
+from config import get_parameter
 from strategy.entry_confirmation import validate_m1_pullback_volume_override
 from strategy.market_context import estimate_planned_trade_risk_reward, validate_entry_economics
 from strategy.scalping_strategy import evaluate_scalping_candidate
