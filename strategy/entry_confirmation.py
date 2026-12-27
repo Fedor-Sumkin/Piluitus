@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import math
 import time
-
-from config import get_parameterfrom collections.abc import Mapping
+from collections.abc import Mapping
 from typing import Any
+
+from config import get_parameter
 
 
 def _number(metrics: Mapping[str, Any], key: str, default: float = math.nan) -> float:
@@ -43,7 +44,7 @@ def validate_m1_pullback_volume_override(
     side = str(direction or "").strip().upper()
     if side not in {"BUY", "SELL"} or not isinstance(metrics, Mapping):
         return False, "INVALID_SIDE_OR_METRICS"
-    enabled = str(get_parameter("M1_PULLBACK_VOLUME_OVERRIDE_ENABLED", True)).lower().strip().lower()
+    enabled = str(get_parameter("M1_PULLBACK_VOLUME_OVERRIDE_ENABLED", True)).lower().strip()
     if enabled in {"0", "false", "no", "off", "disabled"}:
         return False, "OVERRIDE_DISABLED"
 
