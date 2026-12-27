@@ -329,9 +329,7 @@ class RiskManager:
             async with semaphore:
                 asset_payload = None
                 params_payload = None
-                exchange_lot = 0.0
                 asset_market_ok = False
-                asset_mic = ""
                 # Never issue GetAsset without the required Finam account context.
                 if callable(asset_method) and metadata_request_account_id:
                     try:
@@ -419,7 +417,6 @@ class RiskManager:
                     min_step = int(min_step_raw) if min_step_raw is not None else 0
                     mic = str(scalar(field(asset_data, "mic", "exchange_mic")) or "").strip().upper()
                     symbol = str(scalar(field(asset_data, "symbol", "ticker")) or "")
-                    asset_mic = mic or ("MISX" if symbol.upper().endswith("@MISX") else "UNSPECIFIED")
                     asset_market_ok = (
                         mic == "MISX"
                         or symbol.upper().endswith("@MISX")
