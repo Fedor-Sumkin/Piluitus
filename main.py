@@ -14,7 +14,6 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from dotenv import load_dotenv
 from datetime import datetime, time
 from uuid import uuid4
 from fastapi.templating import Jinja2Templates
@@ -129,7 +128,6 @@ from interface import tg_bot
 # --------------------------------------------------------------
 #  ENVIRONMENT & INITIALIZATION
 # --------------------------------------------------------------
-load_dotenv()
 
 FINAM_TOKEN = os.getenv("FINAM_TOKEN", "")
 # PAPER orders are recorded against an internal simulator identity, never a Finam client/account ID.
