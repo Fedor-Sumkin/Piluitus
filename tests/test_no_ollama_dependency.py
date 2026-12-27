@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 def _run_isolated_python(script: str) -> subprocess.CompletedProcess[str]:
     """Run import-smoke checks without sharing Windows console control events.
 
-    On Windows, children normally inherit the parent's console process group.
-    A CTRL_C_EVENT emitted by a console child can therefore interrupt pytest
-    while it is waiting for captured stdout/stderr. A separate process group
-    keeps that test-only child from signalling the runner's process group.
+    On Windows, a console child can share the pytest runner's console.
+    A console control event raised while importing the application can then
+    interrupt pytest during subprocess pipe collection. CREATE_NO_WINDOW gives
+    this test-only child no shared console; captured stdout/stderr remain usable.
     """
     creationflags = (
-        subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+        subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     )
     return subprocess.run(
         [sys.executable, "-c", script],
