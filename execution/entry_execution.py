@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections import deque
 from collections.abc import Mapping
 from typing import Any, Protocol, TypedDict
@@ -126,7 +125,7 @@ class ExecutionEntryMixin:
             mid = (bid + ask) / 2.0 if bid > 0.0 and ask >= bid else 0.0
             spread_pct = ((ask - bid) / mid * 100.0) if mid > 0.0 else math.inf
             spread_limit = _finite_or_default(
-                os.getenv("PILUITUS_MAX_ENTRY_SPREAD_PCT", "0.50"), 0.50
+                get_parameter("MAX_ENTRY_SPREAD_PCT", 0.50), 0.50
             )
             return (
                 f"bid={bid:.6f} age={bid_label}; ask={ask:.6f} age={ask_label}; "
@@ -941,7 +940,7 @@ class ExecutionEntryMixin:
                 # LLM inference can consume the quote TTL. Wait briefly for the
                 # next coherent ORDER_BOOK confirmation; never relax freshness.
                 wait_sec = _finite_or_default(
-                    os.getenv("PILUITUS_PAPER_ENTRY_BBO_WAIT_SEC", "1.0"), 1.0
+                    get_parameter("PAPER_ENTRY_BBO_WAIT_SEC", 1.0), 1.0
                 )
                 wait_sec = min(2.0, max(0.0, wait_sec))
                 deadline = time.monotonic() + wait_sec
@@ -1007,7 +1006,7 @@ class ExecutionEntryMixin:
                     if entry_mid > 0.0 and atr_for_costs > 0.0 else 0.0
                 )
                 try:
-                    max_cost_to_atr = float(os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"))
+                    max_cost_to_atr = float(get_parameter("MAX_ENTRY_COST_TO_ATR_RATIO", 0.50))
                 except (TypeError, ValueError, OverflowError):
                     max_cost_to_atr = 0.50
                 entry_economics = validate_entry_economics(
@@ -1236,7 +1235,7 @@ class ExecutionEntryMixin:
             except (TypeError, ValueError, OverflowError):
                 atr_periods_at_entry = 0
             atr_multiplier_at_entry = _finite_or_default(
-                ai_analysis.get("atr_multiplier", os.getenv("ATR_MULTIPLIER", "1.5")), 1.5
+                ai_analysis.get("atr_multiplier", get_parameter("ATR_MULTIPLIER", 1.5)), 1.5
             )
             entry_bid = _finite_or_default(ai_analysis.get("entry_bid"), 0.0)
             entry_ask = _finite_or_default(ai_analysis.get("entry_ask"), 0.0)
