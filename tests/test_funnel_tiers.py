@@ -9,7 +9,7 @@ from screener_funnel import HFTMemoryScreener
 
 class FunnelTierTests(unittest.TestCase):
     def test_production_defaults_bound_active_and_qualified_cohorts(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict("config._PARAMETERS", {}, clear=True):
             screener = HFTMemoryScreener()
         self.assertEqual(screener.top_n, 8)
         self.assertEqual(screener.qualified_limit, 20)
