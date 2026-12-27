@@ -577,6 +577,7 @@ class RiskManager:
         pre-LLM risk decision.
         """
         risk_logger = logging.getLogger("Piluitus.RiskManager")
+        self._guardian_daily_pnl_rub = None
         now = datetime.now(_MOSCOW_TZ).replace(tzinfo=None)
         today = now.date()
         now_monotonic = time.monotonic()
