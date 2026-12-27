@@ -1,17 +1,10 @@
 import asyncio
 import logging
-import math
-from decimal import Decimal, InvalidOperation
-from datetime import datetime, timezone, timedelta
+from datetime import timezone, timedelta
 from urllib.parse import quote as url_quote
 from collections.abc import Callable, Iterable
 from typing import Any
-import json
-import inspect
 import os
-import re
-import time
-import websockets
 import httpx
 
 logger = logging.getLogger("Piluitus.FinamGateway")
@@ -24,13 +17,7 @@ _MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 
 from exchange.finam_market_stream import (
     FinamMarketStreamMixin,
-    _coalesce_queued_market_event,
-    _event_timestamp_to_monotonic,
-    _should_resync_position_order_book,
-    _websocket_close_code,
-    _websocket_disconnect_log_level,
-    _websocket_keepalive_settings,
-)
+    )
 from exchange.finam_order_book import FinamOrderBookMixin
 from exchange.finam_asset_metadata import FinamAssetMetadataMixin
 
