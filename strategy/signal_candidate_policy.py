@@ -1,7 +1,6 @@
 """Deterministic timing policy for stock signal candidate processing.
 
-The legacy AI-prefixed environment variables remain supported as fallbacks so
-existing deployments do not change behavior during the terminology migration.
+Candidate timing is supplied exclusively from the canonical TOML-backed settings.
 """
 from __future__ import annotations
 
@@ -16,10 +15,10 @@ def _positive_float(value: Any, default: float, minimum: float) -> float:
 
 
 def resolve_signal_candidate_timing(
-    environ: Mapping[str, Any] | None = None,
+    parameters: Mapping[str, Any] | None = None,
 ) -> tuple[float, float]:
-    """Return (cooldown_seconds, ttl_seconds) using canonical then legacy keys."""
-    source = environ or {}
+    """Return (cooldown_seconds, ttl_seconds) from canonical settings keys."""
+    source = parameters or {}
     cooldown = source.get("SIGNAL_CANDIDATE_COOLDOWN_SEC", 8.0)
     ttl = source.get("SIGNAL_CANDIDATE_TTL_SEC", 5.0)
     return (
