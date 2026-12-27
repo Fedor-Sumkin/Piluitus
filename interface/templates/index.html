@@ -160,6 +160,30 @@
         .trading-status-title { font-weight:800; font-size:15px; line-height:1.4; }
         .trading-status-message { margin-top:4px; color:#cbd5e1; font-size:13px; line-height:1.5; }
         .trading-status-meta { margin-top:7px; color:#94a3b8; font-size:11px; line-height:1.45; }
+        .guardian-panel {
+            margin: 0 0 20px; padding: 14px 16px;
+            border: 1px solid var(--border-color); border-radius: 10px;
+            background: #131a26;
+        }
+        .guardian-header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+        .guardian-title { font-size:15px; font-weight:800; }
+        .guardian-state { display:inline-flex; align-items:center; gap:7px; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:800; background:rgba(100,116,139,.16); color:#cbd5e1; }
+        .guardian-state::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+        .guardian-state.online { color:#10b981; background:rgba(16,185,129,.12); }
+        .guardian-state.stale, .guardian-state.invalid, .guardian-state.rejected, .guardian-state.unsupported { color:#f59e0b; background:rgba(245,158,11,.12); }
+        .guardian-state.error { color:#ef4444; background:rgba(239,68,68,.12); }
+        .guardian-message { margin-top:7px; color:#94a3b8; font-size:12px; line-height:1.45; }
+        .guardian-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:13px; }
+        .guardian-metric { min-width:0; padding:9px; border-radius:7px; background:#1e293b; }
+        .guardian-metric-label { color:#94a3b8; font-size:10px; }
+        .guardian-metric-value { margin-top:4px; font-size:15px; font-weight:750; overflow-wrap:anywhere; }
+        .guardian-events { margin-top:12px; border-top:1px solid var(--border-color); padding-top:10px; }
+        .guardian-events-title { color:#cbd5e1; font-size:12px; font-weight:700; margin-bottom:7px; }
+        .guardian-event { padding:6px 8px; margin-top:5px; border-radius:5px; background:#1a2333; font-size:11px; line-height:1.4; overflow-wrap:anywhere; }
+        @media (max-width: 600px) {
+            .guardian-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+            .guardian-panel { padding:12px; margin-bottom:12px; }
+        }
         @media (max-width: 900px) {
             body { padding: 12px; }
             .grid-container { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -224,6 +248,28 @@
             <div id="trading-status-message" class="trading-status-message">Получаем состояние рыночного потока и риск-ограничений.</div>
             <div id="trading-status-meta" class="trading-status-meta">Режим: — · Finam WS: — · Убыточная серия: —</div>
             <div id="trading-session-duration" class="trading-status-meta">Длительность текущей сессии: —</div>
+        </div>
+    </section>
+
+    <section id="guardian-panel" class="guardian-panel" aria-live="polite">
+        <div class="guardian-header">
+            <div class="guardian-title">GUARDIAN · НЕЗАВИСИМЫЙ МОНИТОРИНГ</div>
+            <span id="guardian-state" class="guardian-state">ОЖИДАНИЕ</span>
+        </div>
+        <div id="guardian-message" class="guardian-message">Ожидание актуальной телеметрии PAPER.</div>
+        <div class="guardian-metrics">
+            <div class="guardian-metric"><div class="guardian-metric-label">Процесс Piluitus</div><div id="guardian-pid" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Рыночный поток</div><div id="guardian-feed" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Свежий стакан</div><div id="guardian-bbo" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Сигналы / интервал</div><div id="guardian-signals" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Открытые позиции</div><div id="guardian-positions" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Убыточная серия</div><div id="guardian-loss-streak" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Просадка</div><div id="guardian-drawdown" class="guardian-metric-value">—</div></div>
+            <div class="guardian-metric"><div class="guardian-metric-label">Возраст снимка</div><div id="guardian-age" class="guardian-metric-value">—</div></div>
+        </div>
+        <div class="guardian-events">
+            <div class="guardian-events-title">Последние наблюдения Guardian</div>
+            <div id="guardian-events-list" class="guardian-message">Событий пока нет.</div>
         </div>
     </section>
 
@@ -648,6 +694,85 @@
             tbody.appendChild(tr);
         });
     }
+    let guardianRequestInFlight = false;
+    const guardianNumber = value => Number.isFinite(Number(value)) ? Number(value) : null;
+    const guardianSet = (id, value) => {
+        const node = document.getElementById(id);
+        if (node) node.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
+    };
+
+    function renderGuardianDashboard(data) {
+        const state = String(data.state || "unavailable").toLowerCase();
+        const stateNode = document.getElementById("guardian-state");
+        stateNode.className = "guardian-state " + state;
+        const labels = {
+            online: "ТЕЛЕМЕТРИЯ АКТУАЛЬНА",
+            unavailable: "НЕТ ТЕЛЕМЕТРИИ",
+            stale: "ДАННЫЕ УСТАРЕЛИ",
+            invalid: "ОШИБКА ДАННЫХ",
+            rejected: "РЕЖИМ ОТКЛОНЁН",
+            unsupported: "НЕСОВМЕСТИМАЯ ВЕРСИЯ",
+            error: "API НЕДОСТУПЕН"
+        };
+        stateNode.textContent = labels[state] || "НЕТ ДАННЫХ";
+        guardianSet("guardian-message", data.message || "Статус Guardian неизвестен.");
+        const snapshot = data.snapshot;
+        if (!snapshot) {
+            ["guardian-pid","guardian-feed","guardian-bbo","guardian-signals","guardian-positions",
+             "guardian-loss-streak","guardian-drawdown","guardian-age"].forEach(id => guardianSet(id, "—"));
+            renderGuardianEvents([]);
+            return;
+        }
+        const market = snapshot.market || {};
+        const strategy = snapshot.strategy || {};
+        const execution = snapshot.execution || {};
+        const risk = snapshot.risk || {};
+        guardianSet("guardian-pid", snapshot.process?.pid ?? "—");
+        guardianSet("guardian-feed", market.feed_connected === true ? "ПОДКЛЮЧЕН" : market.feed_connected === false ? "НЕТ СВЯЗИ" : "НЕИЗВЕСТНО");
+        guardianSet("guardian-bbo", Number.isFinite(Number(market.fresh_bbo_count)) ? market.fresh_bbo_count + " / " + (market.quote_count ?? "—") : "—");
+        guardianSet("guardian-signals", strategy.signal_evaluation_count ?? "—");
+        guardianSet("guardian-positions", Array.isArray(execution.active_positions) ? execution.active_positions.length : "—");
+        guardianSet("guardian-loss-streak", risk.loss_streak ?? "—");
+        const drawdown = guardianNumber(risk.current_drawdown_pct);
+        guardianSet("guardian-drawdown", drawdown === null ? "—" : (drawdown * 100).toFixed(2) + "%");
+        guardianSet("guardian-age", data.snapshot_age_seconds === null ? "—" : data.snapshot_age_seconds + " с");
+        renderGuardianEvents(data.events || []);
+    }
+
+    function renderGuardianEvents(events) {
+        const list = document.getElementById("guardian-events-list");
+        list.replaceChildren();
+        if (!Array.isArray(events) || events.length === 0) {
+            list.textContent = "Новых наблюдений нет.";
+            return;
+        }
+        events.slice(0, 8).forEach(event => {
+            const row = document.createElement("div");
+            row.className = "guardian-event";
+            const type = String(event.event_type || "guardian_event");
+            const detail = event.protection || event.decision || event.reason || event.exit_reason || "";
+            const stamp = event.occurred_at || event.timestamp || "";
+            row.textContent = [stamp, type, detail].filter(Boolean).join(" · ");
+            list.appendChild(row);
+        });
+    }
+
+    async function loadGuardianDashboard() {
+        if (guardianRequestInFlight) return;
+        guardianRequestInFlight = true;
+        try {
+            const response = await fetch("/api/v1/guardian/dashboard", { cache: "no-store" });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            renderGuardianDashboard(await response.json());
+        } catch (error) {
+            renderGuardianDashboard({state:"error", message:"Не удалось получить состояние Guardian. Проверяется повторно автоматически."});
+        } finally {
+            guardianRequestInFlight = false;
+        }
+    }
+    loadGuardianDashboard();
+    setInterval(loadGuardianDashboard, 5000);
+
 </script>
 </body>
 </html>
