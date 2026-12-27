@@ -146,6 +146,25 @@ def _env_flag(name: str, default: bool = True) -> bool:
 PAPER_TRADING = _env_flag("PAPER_TRADING", True)
 
 
+def _strict_env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be an explicit boolean (true/false)")
+
+
+# Research-only risk limits may be observed without enforcement in PAPER.
+# This flag never affects technical integrity or execution-safety gates.
+PAPER_DIAGNOSTIC_MODE = _strict_env_bool("PILUITUS_PAPER_DIAGNOSTIC_MODE", False)
+if PAPER_DIAGNOSTIC_MODE and not PAPER_TRADING:
+    raise ValueError("PILUITUS_PAPER_DIAGNOSTIC_MODE requires PAPER_TRADING=true")
+
+
 # Локальный корень проекта можно задать в .env. По умолчанию используется
 # папка config.py, поэтому настройка не обязательна и проект остаётся переносимым.
 _project_root_value = os.getenv("PILUITUS_PROJECT_ROOT", "").strip()
@@ -167,6 +186,7 @@ LOG_REDACT_PROJECT_PATH = _env_flag("PILUITUS_LOG_REDACT_PROJECT_PATH", True)
 # --------------------------------------------------------------
 class Settings:
     PAPER_TRADING: bool = PAPER_TRADING
+    PAPER_DIAGNOSTIC_MODE: bool = PAPER_DIAGNOSTIC_MODE
 
     # ---------- FastAPI / Uvicorn ----------
     APP_HOST: str = os.getenv("APP_HOST", "0.0.0.0")
