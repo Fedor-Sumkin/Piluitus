@@ -44,8 +44,8 @@ class PaperCapitalRetryCooldownTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("execution.portfolio_risk.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
             patch("execution.execution_layer.time.monotonic", return_value=100.0),
-            patch.dict("os.environ", {
-                "PILUITUS_PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
+            patch.dict("config._PARAMETERS", {
+                "PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
             }, clear=False),
         ):
             first_lots, first_reason = await BaseExecutionEngine._reserve_order_size(
@@ -67,8 +67,8 @@ class PaperCapitalRetryCooldownTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("execution.portfolio_risk.FINAM_TRADE_LOT_SIZES", {"TEST": 1}),
             patch("execution.execution_layer.time.monotonic", return_value=101.0),
-            patch.dict("os.environ", {
-                "PILUITUS_PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
+            patch.dict("config._PARAMETERS", {
+                "PAPER_CAPITAL_REJECT_COOLDOWN_SEC": "10",
             }, clear=False),
         ):
             sell_lots, sell_reason = await BaseExecutionEngine._reserve_order_size(
