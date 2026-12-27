@@ -664,7 +664,7 @@ class RiskManager:
 
             expected_mode = (
                 "PAPER"
-                if os.getenv("PAPER_TRADING", "True").strip().lower() in {"1", "true", "yes", "on"}
+                if PAPER_TRADING
                 else "LIVE"
             )
             if self.paper_diagnostic_mode and expected_mode != "PAPER":
@@ -1042,7 +1042,7 @@ class RiskManager:
             return 0, f"LOT_SIZE_METADATA_INVALID: Finam trade_lot_size для {symbol} не положителен."
 
         try:
-            max_single_pct = float(os.getenv("PILUITUS_MAX_SINGLE_POSITION_PCT", "0.03"))
+            max_single_pct = float(Settings.MAX_SINGLE_POSITION_PCT)
         except (TypeError, ValueError, OverflowError):
             max_single_pct = 0.03
         if not math.isfinite(max_single_pct) or max_single_pct <= 0.0:
