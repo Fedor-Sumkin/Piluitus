@@ -184,6 +184,10 @@ def build_guardian_snapshot(
             "loss_streak": max(0, _safe_int(getattr(risk_manager, "_loss_streak_count", 0))),
             "loss_streak_limit": _finite_number(getattr(risk_manager, "loss_streak_hard_stop", None)),
             "daily_loss_limit": _finite_number(getattr(risk_manager, "daily_loss_limit", None)),
+            "daily_loss_limit_rub": _finite_number(
+                float(getattr(risk_manager, "initial_deposit", 0.0) or 0.0)
+                * float(getattr(risk_manager, "daily_loss_limit", 0.0) or 0.0)
+            ),
             "daily_pnl": _finite_number(getattr(risk_manager, "_guardian_daily_pnl_rub", None)),
             "current_drawdown_pct": _finite_number(getattr(risk_manager, "current_drawdown_pct", None)),
             "max_drawdown_pct": _finite_number(getattr(risk_manager, "max_drawdown_pct", None)),
@@ -224,11 +228,20 @@ def build_guardian_protection_events(
                 "runtime_pause_remaining_seconds": trading_status.get("pause_remaining_seconds"),
             })
     reason = str(trading_status.get("block_reason") or "").upper()
-    if reason == "DAILY_LOSS_LIMIT":
+    try:
+        daily_pnl = float(risk.get("daily_pnl"))
+        daily_limit_rub = float(risk.get("daily_loss_limit_rub"))
+    except (TypeError, ValueError, OverflowError):
+        daily_pnl = daily_limit_rub = float("nan")
+    daily_limit_reached = (
+        math.isfinite(daily_pnl) and math.isfinite(daily_limit_rub)
+        and daily_limit_rub > 0.0 and daily_pnl <= -daily_limit_rub
+    )
+    if reason == "DAILY_LOSS_LIMIT" or daily_limit_reached:
         events.append({
             "event_type": "risk_protection_observed",
             "protection": "daily_loss_limit",
-            "threshold": risk.get("daily_loss_limit"),
+            "threshold": risk.get("daily_loss_limit_rub", risk.get("daily_loss_limit")),
             "observed_value": risk.get("daily_pnl"),
             "occurred_at": stamp,
             "guardian_enforcement": "log_only",
