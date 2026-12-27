@@ -334,7 +334,7 @@ class PaperBuyQualityGateTests(unittest.TestCase):
         self.assertFalse(final_ok)
         self.assertIn("при минимуме 1.50×", final_reason)
 
-    def test_post_llm_gate_still_blocks_same_candidate_over_execution_cost_limit(self) -> None:
+    def test_post_signal_gate_still_blocks_same_candidate_over_execution_cost_limit(self) -> None:
         metrics = buy_metrics()
         metrics["bar_atr_pct"] = 0.20
         with patch.dict("config._PARAMETERS", {
