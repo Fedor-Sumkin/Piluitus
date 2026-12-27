@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 import time
 from collections import deque
 from collections.abc import Mapping
@@ -16,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
-from config import Settings
+from config import Settings, get_parameter
 from strategy.market_context import classify_market_regime, estimate_entry_economics
 from strategy.shadow_label_quality import finite_number, positive_integer
 from strategy.execution_status import is_execution_status_transition_allowed
@@ -116,7 +115,7 @@ def _cost_settings() -> tuple[float, float]:
     """
     default_commission = float(getattr(Settings, "PAPER_COMMISSION_PCT", 0.0354))
     try:
-        raw_commission = os.getenv("PILUITUS_PAPER_COMMISSION_PCT")
+        raw_commission = get_parameter("PAPER_COMMISSION_PCT", default_commission)
         commission_pct = min(
             1.0,
             max(0.0, float(raw_commission)) if raw_commission is not None else default_commission,
@@ -124,7 +123,7 @@ def _cost_settings() -> tuple[float, float]:
     except (TypeError, ValueError, OverflowError):
         commission_pct = default_commission
     try:
-        raw_slippage = os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS")
+        raw_slippage = get_parameter("PAPER_SLIPPAGE_BPS", 0.0)
         slippage_bps = min(
             100.0,
             max(0.0, float(raw_slippage)) if raw_slippage is not None else 0.0,
@@ -141,7 +140,7 @@ def _cost_settings() -> tuple[float, float]:
 
 def _ratio_limit_env(name: str, default: float = 0.50) -> float:
     try:
-        value = float(os.getenv(name, str(default)))
+        value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
     except (TypeError, ValueError, OverflowError):
         value = default
     if not math.isfinite(value) or value <= 0.0:
