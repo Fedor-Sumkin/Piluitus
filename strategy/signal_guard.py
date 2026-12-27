@@ -839,7 +839,6 @@ def validate_signal_evidence(
             volume_confirmation = "M1_PULLBACK_CONFLUENCE"
     metrics["entry_volume_confirmation_mode"] = volume_confirmation
 
-    price_change = _num(metrics, "price_change_pct")
     pattern_direction = _fresh_bar_pattern_direction(metrics)
     if pattern_direction is not None:
         if pattern_direction != decision:
