@@ -7,21 +7,19 @@ import os
 import time as time_module
 import threading
 from contextlib import asynccontextmanager
-from typing import Any, List, Mapping, Union, cast
+from typing import Any, List, Mapping, cast
 from aiogram import Bot 
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from datetime import datetime, time
+from datetime import datetime
 from uuid import uuid4
 from fastapi.templating import Jinja2Templates
 from config import (
     Settings,
     PROJECT_ROOT,
-    LOG_REDACT_TELEGRAM_ID,
-    LOG_REDACT_PROJECT_PATH,
     TICKERS_TO_TRADE,
     FINAM_TRADE_LOT_SIZES,
     LOT_SIZES,
@@ -52,7 +50,7 @@ from strategy.candidate_recovery import (
     refresh_candidate_bbo_metrics,
     refresh_post_signal_evidence,
 )
-from strategy.scalping_strategy import evaluate_scalping_candidate, has_queue_trade_flow_conflict
+from strategy.scalping_strategy import has_queue_trade_flow_conflict
 from strategy.signal_runtime import build_signal_runtime_result
 from strategy.signal_engine import evaluate_stock_signal
 from strategy.market_event_runtime import MarketEventRuntime
@@ -120,7 +118,6 @@ from monitoring.dashboard_verdicts import (
 )
 from strategy.decision_diagnostics import (
     build_signal_snapshot,
-    classify_hold_reason_bucket,
 )
 from strategy.signal_diagnostics import classify_guard_reason
 from interface import tg_bot
@@ -138,22 +135,9 @@ DEPOSIT = float(Settings.TRADE_DEPOSIT)
 #  LOGGING REGIME
 # --------------------------------------------------------------
 from monitoring.logging_setup import (
-    _PrivacyFormatter,
     _parse_finite_float,
-    _log_fsync_interval_seconds,
-    _RunIdFilter,
-    _configure_run_file_logging,
-    _RUN_LOG_MAX_BYTES,
-    _THEMATIC_LOG_KINDS,
-    _DurableFileHandler,
-    _DiagnosticLogFilter,
-    _ErrorLogFilter,
-    _SessionLogFilter,
-    _ThematicLogFilter,
-    _VerdictLogFilter,
     RUN_ID,
     RUN_LOG_PATHS,
-    _LOG_KINDS_FOR_STARTUP,
     logger,
 )
 
