@@ -3285,6 +3285,7 @@ async def lifespan(app: FastAPI):
                     balance=balance,
                     monotonic_now=time_module.monotonic(),
                 )
+                snapshot["diagnostics"] = {"events_path": str(event_path)}
                 await asyncio.to_thread(
                     write_guardian_snapshot, telemetry_path, snapshot
                 )
