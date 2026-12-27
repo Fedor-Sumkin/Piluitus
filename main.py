@@ -3230,7 +3230,6 @@ async def lifespan(app: FastAPI):
                     current_protection_signatures[protection] = signature
                     if active_protection_signatures.get(protection) != signature:
                         diagnostic_events.append(protection_event)
-                active_protection_signatures = current_protection_signatures
                 for verdict in list(last_signal_verdicts_cache)[-MAX_CACHE_SIZE:]:
                     if not isinstance(verdict, dict):
                         continue
@@ -3302,6 +3301,9 @@ async def lifespan(app: FastAPI):
                     seen_trade_ids.intersection_update(retained_trade_ids)
                     if pending_balance_fingerprint is not None:
                         last_balance_fingerprint = pending_balance_fingerprint
+                    active_protection_signatures = current_protection_signatures
+                else:
+                    active_protection_signatures = current_protection_signatures
                 snapshot = build_guardian_snapshot(
                     pid=os.getpid(),
                     mode="PAPER",
