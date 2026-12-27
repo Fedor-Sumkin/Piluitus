@@ -3,7 +3,7 @@
 ## Sources of configuration
 
 - `settings.toml` is the single source of truth for all non-secret operational settings: PAPER/LIVE mode, diagnostic mode, strategy and execution thresholds, risk limits, market-data timing, fees/slippage assumptions, logging, Redis connection address, and web-server binding.
-- Local `.env` is reserved for credentials and secret/private identifiers: Finam token/account credentials, Telegram bot token, and Redis password.
+- Local `.env` is reserved for credentials and secrets only: Finam token/account credentials, Telegram bot token, Redis password, and the optional `PILUITUS_GITHUB_TOKEN` used by Guardian incident uploads. The Telegram destination ID (`TG_USER_ID`) is an operational identifier and belongs in `settings.toml`.
 - Environment variables no longer override values in `settings.toml`. This is intentional: changing an operational parameter requires editing the TOML file and restarting Piluitus.
 
 ## PAPER safety defaults
