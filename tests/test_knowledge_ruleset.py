@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-RULES_PATH = PROJECT_ROOT / "data" / "knowledge" / "ai_market_knowledge.json"
+RULES_PATH = PROJECT_ROOT / "data" / "knowledge" / "ai_market_knowledge.json"  # Archived reference; never loaded by runtime.
 SUPPORTED_OPERATORS = {"eq", "gt", "gte", "lt", "lte"}
 
 
@@ -17,7 +17,7 @@ class KnowledgeRulesetTests(unittest.TestCase):
         cls.rules = json.loads(RULES_PATH.read_text(encoding="utf-8"))
         cls.by_id = {item["rule_id"]: item for item in cls.rules}
 
-    def test_active_knowledge_contains_only_enabled_rules(self):
+    def test_archived_reference_ruleset_contains_only_enabled_rules(self):
         self.assertTrue(self.rules)
         self.assertTrue(all(item.get("enabled") is True for item in self.rules))
         self.assertEqual(len(self.rules), 11)
