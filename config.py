@@ -21,9 +21,30 @@ if not isinstance(_PARAMETERS, dict):
     raise ValueError("settings.toml [parameters] must be a TOML table")
 
 
+_SECRET_ENV_NAMES = frozenset({
+    "REDIS_PASSWORD",
+    "FINAM_TOKEN",
+    "FINAM_ACCOUNT_ID",
+    "FINAM_CLIENT_ID",
+    "FINAM_USER",
+    "FINAM_PASSWORD",
+    "TG_BOT_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
+    "PILUITUS_GITHUB_TOKEN",
+})
+
+
 def get_parameter(name: str, default: object = None) -> object:
     """Read a non-secret runtime parameter from settings.toml only."""
     return _PARAMETERS.get(name, default)
+
+
+def get_secret(name: str, default: str = "") -> str:
+    """Read one explicitly allowlisted credential from the local environment."""
+    if name not in _SECRET_ENV_NAMES:
+        raise ValueError(f"{name!r} is not an allowlisted secret environment key")
+    value = os.getenv(name)
+    return value if value is not None else default
 
 
 def _setting_bool(name: str, default: bool = False) -> bool:
@@ -201,7 +222,7 @@ class Settings:
     REDIS_HOST = str(get_parameter("REDIS_HOST", "localhost"))
     REDIS_PORT = _setting_int("REDIS_PORT", 6379)
     REDIS_DB = _setting_int("REDIS_DB", 0)
-    REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
+    REDIS_PASSWORD = get_secret("REDIS_PASSWORD")
     MAX_SPREAD_TO_ATR_RATIO = min(2.0, max(0.05, _setting_float("MAX_SPREAD_TO_ATR_RATIO", 0.50)))
     PAPER_BOOK_SIZE_UNIT_EVIDENCE = str(get_parameter("PAPER_BOOK_SIZE_UNIT_EVIDENCE", PAPER_BOOK_SIZE_UNIT_EVIDENCE_DEFAULT)).strip().upper()
     PAPER_BOOK_SIZE_UNIT = resolve_paper_book_size_unit(get_parameter("PAPER_BOOK_SIZE_UNIT", "lots"), PAPER_BOOK_SIZE_UNIT_EVIDENCE)
@@ -227,13 +248,13 @@ class Settings:
     PAPER_PARTIAL_PROFIT_ARM_R = min(5.0, max(0.5, _setting_float("PAPER_PARTIAL_PROFIT_ARM_R", 0.5)))
     PAPER_PARTIAL_PROFIT_FRACTION = min(0.9, max(0.1, _setting_float("PAPER_PARTIAL_PROFIT_FRACTION", 0.50)))
     ENTRY_HARD_CUTOFF_MSK = str(get_parameter("ENTRY_HARD_CUTOFF_MSK", "22:00")).strip()
-    FINAM_TOKEN = os.getenv("FINAM_TOKEN", "")
-    FINAM_ACCOUNT_ID = os.getenv("FINAM_ACCOUNT_ID", "")
-    FINAM_CLIENT_ID = os.getenv("FINAM_CLIENT_ID", "")
-    FINAM_USER = os.getenv("FINAM_USER", "")
-    FINAM_PASSWORD = os.getenv("FINAM_PASSWORD", "")
+    FINAM_TOKEN = get_secret("FINAM_TOKEN")
+    FINAM_ACCOUNT_ID = get_secret("FINAM_ACCOUNT_ID")
+    FINAM_CLIENT_ID = get_secret("FINAM_CLIENT_ID")
+    FINAM_USER = get_secret("FINAM_USER")
+    FINAM_PASSWORD = get_secret("FINAM_PASSWORD")
     FINAM_DEMO = _setting_bool("FINAM_DEMO", True)
-    TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+    TG_BOT_TOKEN = get_secret("TG_BOT_TOKEN") or get_secret("TELEGRAM_BOT_TOKEN")
     TG_USER_ID = _setting_int("TG_USER_ID", 0)
     DAILY_LOSS_LIMIT_PCT = _setting_float("DAILY_LOSS_LIMIT_PCT", 0.015)
     MAX_RISK_PCT = _setting_float("MAX_RISK_PCT", 0.005)
