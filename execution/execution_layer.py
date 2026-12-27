@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import inspect
 from collections import deque
 from collections.abc import Mapping
