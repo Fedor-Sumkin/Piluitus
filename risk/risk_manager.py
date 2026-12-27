@@ -716,9 +716,6 @@ class RiskManager:
                     if closed_at.date() == today:
                         total_daily_pnl_rub += trade_pnl
 
-            # Read-only diagnostic value consumed by Guardian telemetry.
-            self._guardian_daily_pnl_rub = total_daily_pnl_rub
-
             journal = await db.get_active_positions()
             total_open_pnl_rub = 0.0
             if self.open_pnl_provider is None and isinstance(journal, dict):
@@ -743,6 +740,8 @@ class RiskManager:
                 except Exception as provider_exc:
                     raise RuntimeError(f"Не удалось получить плавающий PnL: {provider_exc}") from provider_exc
 
+            # Match the exact realized-plus-open daily PnL used by the guard.
+            self._guardian_daily_pnl_rub = total_daily_pnl_rub
             self.realized_pnl = round(total_realized_pnl_rub, 2)
             self.open_pnl = round(total_open_pnl_rub, 2)
             self.total_session_pnl = round(total_realized_pnl_rub + total_open_pnl_rub, 2)
