@@ -26,6 +26,7 @@ from config import (
     TICKERS_TO_TRADE,
     FINAM_TRADE_LOT_SIZES,
     LOT_SIZES,
+    get_parameter,
 )
 from risk.risk_limits import validate_daily_loss_limit
 
@@ -452,7 +453,7 @@ _prefilter_log_lock = threading.Lock()
 _pending_bbo_candidates: dict[str, dict[str, Any]] = {}
 _pending_bbo_lock = threading.Lock()
 try:
-    _PENDING_BBO_CANDIDATE_TTL_SEC = min(5.0, max(0.25, float(os.getenv("PILUITUS_PENDING_BBO_TTL_SEC", "1.5"))))
+    _PENDING_BBO_CANDIDATE_TTL_SEC = min(5.0, max(0.25, float(get_parameter("PENDING_BBO_TTL_SEC", 1.5))))
 except (TypeError, ValueError):
     _PENDING_BBO_CANDIDATE_TTL_SEC = 1.5
 
@@ -826,7 +827,7 @@ def _log_prefilter_blocked(ticker: str, reason: str, *, interval_sec: float = 15
 def _paper_strategy_quality_gate_enabled() -> bool:
     if not bool(getattr(execution_engine, "paper_mode", False)):
         return False
-    return os.getenv("PILUITUS_PAPER_STRATEGY_QUALITY_GATE", "true").strip().lower() not in {
+    return str(get_parameter("PAPER_STRATEGY_QUALITY_GATE", True)).strip().lower() not in {
         "0", "false", "no", "off", "disabled",
     }
 
@@ -834,7 +835,7 @@ def _paper_strategy_quality_gate_enabled() -> bool:
 def _paper_strategy_edge_calibration_gate_enabled() -> bool:
     return strategy_edge_calibration_gate_enabled(
         paper_mode=bool(getattr(execution_engine, "paper_mode", False)),
-        configured_value=os.getenv("PILUITUS_PAPER_EDGE_CALIBRATION_GATE"),
+        configured_value=get_parameter("PAPER_EDGE_CALIBRATION_GATE", None),
     )
 
 
@@ -911,7 +912,7 @@ def _log_scalping_shadow(ticker: str, direction: str, metrics: dict[str, Any]) -
 
 def _paper_queue_flow_conflict_reason(direction: str, metrics: dict[str, Any]) -> str:
     """Apply the isolated PAPER queue/flow policy to current market evidence."""
-    enabled = str(os.getenv("PILUITUS_PAPER_QUEUE_FLOW_CONFLICT_GUARD", "1")).strip().lower()
+    enabled = str(str(get_parameter("PAPER_QUEUE_FLOW_CONFLICT_GUARD", True))).strip().lower()
     guard_enabled = enabled not in {"0", "false", "no", "off", "disabled"}
     return build_paper_queue_flow_conflict_reason(
         paper_mode=bool(Settings.PAPER_TRADING),
@@ -1016,7 +1017,7 @@ async def _warmup_selected_m1_history(tickers: tuple[str, ...] | list[str]) -> N
                 _m1_history_warmup_pending.discard(ticker)
         try:
             request_interval = max(
-                0.1, float(os.getenv("FINAM_METADATA_REQUEST_INTERVAL_SEC", "0.36"))
+                0.1, float(get_parameter("FINAM_METADATA_REQUEST_INTERVAL_SEC", 0.36))
             )
         except (TypeError, ValueError, OverflowError):
             request_interval = 0.36
@@ -2618,7 +2619,7 @@ class MarketWorker:
                     )
                     if stop_loss <= 0.0 or take_profit <= 0.0:
                         try:
-                            min_atr_periods = min(14, max(2, int(os.getenv("PILUITUS_ATR_MIN_PERIODS", "5"))))
+                            min_atr_periods = min(14, max(2, int(get_parameter("ATR_MIN_PERIODS", 5))))
                         except (TypeError, ValueError):
                             min_atr_periods = 5
                         execution_status = "BLOCKED"
@@ -2636,7 +2637,7 @@ class MarketWorker:
                         ai_analysis["atr_at_entry"] = atr_value
                         ai_analysis["atr_periods_at_entry"] = atr_periods
                         ai_analysis["atr_age_sec_at_entry"] = finite_float(metrics.get("bar_atr_age_sec")) if isinstance(metrics, dict) else None
-                        ai_analysis["atr_multiplier"] = finite_float(os.getenv("ATR_MULTIPLIER", "1.5")) or 1.5
+                        ai_analysis["atr_multiplier"] = finite_float(str(get_parameter("ATR_MULTIPLIER", 1.5))) or 1.5
                         ai_analysis["entry_bid"] = entry_bid
                         ai_analysis["entry_ask"] = entry_ask
                         ai_analysis["entry_spread_pct"] = entry_spread_pct
@@ -3014,13 +3015,13 @@ async def _finam_metadata_refresh_loop() -> None:
     """Refresh exchange lots for PAPER or account-specific lots for LIVE."""
 
     try:
-        refresh_sec = max(300.0, float(os.getenv("FINAM_METADATA_REFRESH_SEC", "900")))
+        refresh_sec = max(300.0, float(str(get_parameter("FINAM_METADATA_REFRESH_SEC", 900))))
     except (TypeError, ValueError, OverflowError):
         refresh_sec = 900.0
     try:
         account_retry_sec = min(
             300.0,
-            max(15.0, float(os.getenv("FINAM_ACCOUNT_DISCOVERY_RETRY_SEC", "60"))),
+            max(15.0, float(str(get_parameter("FINAM_ACCOUNT_DISCOVERY_RETRY_SEC", 60)))),
         )
     except (TypeError, ValueError, OverflowError):
         account_retry_sec = 60.0
@@ -3094,7 +3095,7 @@ async def _paper_exit_watchdog_loop() -> None:
 
     try:
         interval_sec = float(
-            os.getenv("PILUITUS_PAPER_EXIT_WATCHDOG_INTERVAL_SEC", "1.0")
+            str(get_parameter("PAPER_EXIT_WATCHDOG_INTERVAL_SEC", 1.0))
         )
     except (TypeError, ValueError, OverflowError):
         interval_sec = 1.0
@@ -3174,7 +3175,7 @@ async def lifespan(app: FastAPI):
     async def _guardian_telemetry_loop() -> None:
         """Publish a passive PAPER snapshot for the separate local Guardian process."""
         configured_path = Path(
-            os.getenv("PILUITUS_GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json")
+            str(get_parameter("GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json"))
         ).expanduser()
         telemetry_path = (
             configured_path if configured_path.is_absolute()
@@ -3356,15 +3357,15 @@ async def lifespan(app: FastAPI):
         "execution_spread_ATR_limit=%s pre_signal_analytical_spread_ATR_limit=%s "
         "pre_signal_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
         "strategy_gate=POST_SIGNAL; pre-signal limits qualify candidates and never authorize execution.",
-        os.getenv("PILUITUS_PAPER_COMMISSION_PCT", "0.0354"),
-        os.getenv("PILUITUS_PAPER_SLIPPAGE_BPS", "0"),
-        os.getenv("PILUITUS_MAX_ENTRY_COST_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", "1.25"),
-        os.getenv("PILUITUS_MAX_SPREAD_TO_ATR_RATIO", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", "1.00"),
-        os.getenv("PILUITUS_PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", "0.50"),
-        os.getenv("PILUITUS_PRE_LLM_MIN_KNOWN_TRADES_30S", "5"),
-        os.getenv("PILUITUS_PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", "0.15"),
+        str(get_parameter("PAPER_COMMISSION_PCT", 0.0354)),
+        str(get_parameter("PAPER_SLIPPAGE_BPS", 0.0)),
+        str(get_parameter("MAX_ENTRY_COST_TO_ATR_RATIO", 0.50)),
+        str(get_parameter("PRE_LLM_ANALYSIS_MAX_COST_TO_ATR_RATIO", 1.25)),
+        str(get_parameter("MAX_SPREAD_TO_ATR_RATIO", 0.50)),
+        str(get_parameter("PRE_LLM_ANALYSIS_MAX_SPREAD_TO_ATR_RATIO", 1.0)),
+        str(get_parameter("PRE_LLM_ANALYSIS_MIN_VOLUME_SPIKE", 0.50)),
+        str(get_parameter("PRE_LLM_MIN_KNOWN_TRADES_30S", 5)),
+        str(get_parameter("PRE_LLM_MAX_OPPOSING_FLOW_IMBALANCE", 0.15)),
     )
 
     try:
@@ -3562,7 +3563,7 @@ async def lifespan(app: FastAPI):
             logger.info("[PAPER STARTUP INTEGRITY GATE] READY; journal and session checks passed.")
 
     worker_count = effective_market_worker_count(
-        os.getenv("PILUITUS_MARKET_WORKERS", "3")
+        str(get_parameter("MARKET_WORKERS", 3))
     )
     logger.info(
         "[MARKET WORKER POOL] workers=%d queue_maxsize=%d; "
