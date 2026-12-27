@@ -13,7 +13,6 @@ observed tick of the next minute) and only if the new price has not gapped away.
 from __future__ import annotations
 
 import math
-import os
 import time
 from datetime import datetime, timezone
 from collections import deque
@@ -21,17 +20,19 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Mapping
 
+from config import get_parameter
+
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
     try:
-        return max(minimum, int(os.getenv(name, str(default))))
+        return max(minimum, int(get_parameter(name.removeprefix("PILUITUS_"), default)))
     except (TypeError, ValueError):
         return default
 
 
 def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
     try:
-        value = float(os.getenv(name, str(default)))
+        value = float(get_parameter(name.removeprefix("PILUITUS_"), default))
         return value if math.isfinite(value) and value >= minimum else default
     except (TypeError, ValueError):
         return default
