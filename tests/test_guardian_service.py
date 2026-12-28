@@ -1,0 +1,77 @@
+"""Configuration and automatic incident response integration tests."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+
+from guardian.config import AutomationConfig, GuardianConfig, SafetyConfig, load_config
+from guardian.models import ProcessObservation, ProcessState
+from guardian.service import run_service_cycle
+from guardian.state_store import GuardianStateStore
+
+
+def _write_snapshot(path: Path, *, connected: bool = False) -> None:
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "written_at_utc": datetime.now(timezone.utc).isoformat(),
+        "process": {"pid": 1234, "run_id": "paper-run"},
+        "trading": {"mode": "PAPER", "session_id": "paper-session"},
+        "market": {"feed_connected": connected, "stream_running": connected},
+        "logs": {},
+        "execution": {"active_positions": []},
+    }), encoding="utf-8")
+
+
+def test_config_parses_separate_automation_gates(tmp_path: Path):
+    config_file = tmp_path / "guardian.toml"
+    config_file.write_text('[automation]\nincident_bundles_enabled = true\nupload_incidents_enabled = false\nmarket_disconnect_grace_seconds = 45\n', encoding="utf-8")
+    config = load_config(config_file)
+    assert config.automation == AutomationConfig(True, False, 45)
+    assert config.safety.process_control_enabled is False
+
+
+def test_market_disconnect_opens_incident_only_after_grace_and_deduplicates(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    config = GuardianConfig(automation=AutomationConfig(True, False, 30))
+    start = datetime.now(timezone.utc)
+    first = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
+    assert first["state"] == "observing"
+    second = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=31))
+    assert second["state"] == "incident_open"
+    assert second["reason"] == "market_stream_disconnected"
+    third = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=36))
+    assert third["state"] == "incident_open"
+    assert len([event for event in store.list_events(limit=20) if event["event_type"] == "incident.opened"]) == 1
+
+
+def test_control_is_not_called_when_disabled(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    monkeypatch.setattr("guardian.service.request_graceful_paper_stop", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("control must remain disabled")))
+    config = GuardianConfig(automation=AutomationConfig(True, False, 1), safety=SafetyConfig())
+    start = datetime.now(timezone.utc)
+    run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
+    result = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=2))
+    assert result["state"] == "incident_open"
+    assert result["control"] is None
+
+
+def test_stale_telemetry_never_sends_process_control(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    raw = json.loads(telemetry.read_text(encoding="utf-8"))
+    raw["written_at_utc"] = (datetime.now(timezone.utc) - timedelta(seconds=90)).isoformat()
+    telemetry.write_text(json.dumps(raw), encoding="utf-8")
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr("guardian.service.request_graceful_paper_stop", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("stale telemetry cannot control")))
+    result = run_service_cycle(telemetry, store, GuardianConfig(safety=SafetyConfig(process_control_enabled=True)), config_root=tmp_path)
+    assert result["state"] == "incident_open"
+    assert result["control"]["state"] is None

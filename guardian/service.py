@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -124,7 +124,7 @@ def run_service_cycle(
         and snapshot is not None
     ):
         try:
-            token = __import__("os").environ.get("PILUITUS_GUARDIAN_CONTROL_TOKEN", "").strip()
+            token = os.environ.get("PILUITUS_GUARDIAN_CONTROL_TOKEN", "").strip()
             if not token:
                 raise ValueError("PILUITUS_GUARDIAN_CONTROL_TOKEN is not configured")
             control = request_graceful_paper_stop(snapshot, base_url=config.control_url, token=token)
