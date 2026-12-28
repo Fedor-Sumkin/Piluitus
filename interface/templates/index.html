@@ -707,7 +707,9 @@
         const startButton = document.getElementById("guardian-start-button");
         const stopButton = document.getElementById("guardian-stop-button");
         if (startButton) startButton.disabled = guardianRunning;
-        if (stopButton) stopButton.disabled = !guardianRunning;
+        // The web UI may stop only the exact child it created; external terminal
+        // processes are observed through the heartbeat but never signalled here.
+        if (stopButton) stopButton.disabled = !guardianOwnedRunning;
         const snapshot = data.snapshot;
         const metricIds = [
             "guardian-pid","guardian-feed","guardian-bbo","guardian-signals","guardian-positions",
