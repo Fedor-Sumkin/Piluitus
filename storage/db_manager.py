@@ -75,8 +75,9 @@ def _same_paper_trade_identity(existing: dict, incoming: dict) -> bool:
                 return False
         except (TypeError, ValueError, OverflowError):
             return False
-    # Compare whichever original-size fields are present in both versions.
-    for field in ("original_volume", "original_lots", "volume", "lots", "quantity", "shares"):
+    # Only immutable original-size fields are compared: live volume/lots may
+    # legitimately change after partial PAPER fills before the final close.
+    for field in ("original_volume", "original_lots"):
         left, right = existing.get(field), incoming.get(field)
         if left is None or right is None:
             continue
