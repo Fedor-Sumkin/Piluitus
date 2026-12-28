@@ -39,6 +39,8 @@ def test_supervisor_starts_and_stops_only_its_guardian_child(tmp_path: Path) -> 
     started = supervisor.start()
     assert started["state"] == "running"
     assert started["pid"] is not None
+    assert Path(started["log_path"]).parent == tmp_path / "logs"
+    assert Path(started["log_path"]).is_file()
     stopped = supervisor.stop()
     assert stopped["state"] == "stopped"
     assert stopped["pid"] is None
