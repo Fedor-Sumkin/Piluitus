@@ -199,5 +199,5 @@ def run_service_cycle(
         },
         "control": response_control,
     }
-    _publish_service_status(root, result)
+    _publish_service_status(Path(telemetry_path).expanduser().resolve().parent / "service_status.json", result)
     return result
