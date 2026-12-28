@@ -1,4 +1,4 @@
-""""Bounded Guardian incident orchestration for a user-started PAPER run."""
+"""Bounded Guardian incident orchestration for a user-started PAPER run."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -149,4 +149,3 @@ def run_service_cycle(
         },
         "control": response_control,
     }
-"
