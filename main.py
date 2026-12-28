@@ -1549,8 +1549,10 @@ async def process_market_event(event: Any):
     """Обновляет локальную воронку по каждой котировке и направляет в Signal Engine только top-N."""
     global tick_counter, _last_funnel_log_at, _last_funnel_log_key, _last_funnel_ready
     event_session_generation = _paper_session_generation
-    if getattr(execution_engine, "_maintenance_active", False):
-        return
+    # Keep consuming market events while maintenance is active: PAPER positions
+    # still need LAST_TRADE/ORDER_BOOK updates for their existing exit monitor.
+    # MarketWorker independently rejects every queued entry candidate under the
+    # maintenance lock, so this path cannot authorize new positions.
     _expire_pending_bbo_candidates()
     try:
         # Instrument trades update the trade-flow accumulator independently of QUOTES.
@@ -3807,13 +3809,16 @@ async def guardian_request_paper_stop(request: Request, payload: dict[str, Any] 
                 "message": "PAPER переведён в безопасную паузу. Открытые позиции и незавершённые операции должны завершиться до остановки процесса.",
             })
 
-        await _drain_tracked_operations()
-        if _tracked_operation_tasks:
-            return JSONResponse(status_code=409, content={
-                "state": "draining",
-                "maintenance_active": True,
-                "message": "Ожидается завершение фоновых операций; повторите запрос позже.",
-            })
+        pending_operations = tuple(_tracked_operation_tasks)
+        if pending_operations:
+            _done, pending = await asyncio.wait(pending_operations, timeout=5.0)
+            if pending:
+                return JSONResponse(status_code=409, content={
+                    "state": "draining",
+                    "maintenance_active": True,
+                    "pending_operations": len(pending),
+                    "message": "Ожидается завершение фоновых операций; повторите запрос позже.",
+                })
 
         uvicorn_server.should_exit = True
         logger.warning("[GUARDIAN] identity-checked graceful PAPER shutdown requested; pid=%s run_id=%s", os.getpid(), RUN_ID)
