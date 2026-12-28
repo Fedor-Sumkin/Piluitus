@@ -1,4 +1,4 @@
-"""Bounded Guardian incident orchestration for a user-started PAPER run."""
+""""Bounded Guardian incident orchestration for a user-started PAPER run."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -135,6 +135,9 @@ def run_service_cycle(
             store.append_event("incident.paper_control_failed", {"error": type(exc).__name__}, key)
 
     store.set_value("watchdog.active_incident", active)
+    response_control = control
+    if response_control is None and config.safety.process_control_enabled:
+        response_control = {"state": active.get("control_state")}
     return {
         **status,
         "state": "incident_open",
@@ -144,5 +147,6 @@ def run_service_cycle(
             "bundle_path": active.get("bundle_path"),
             "upload_url": active.get("upload_url"),
         },
-        "control": control or {"state": active.get("control_state")},
+        "control": response_control,
     }
+"
