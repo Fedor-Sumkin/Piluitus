@@ -114,6 +114,15 @@ class GuardianSupervisor:
                     stdin=subprocess.DEVNULL,
                     stdout=self._log_handle,
                     stderr=subprocess.STDOUT,
+                    env={
+                        **os.environ,
+                        "PYTHONPATH": os.pathsep.join(
+                            part for part in (
+                                str(Path(__file__).resolve().parent.parent),
+                                os.environ.get("PYTHONPATH", ""),
+                            ) if part
+                        ),
+                    },
                     close_fds=True,
                     creationflags=creationflags,
                 )
