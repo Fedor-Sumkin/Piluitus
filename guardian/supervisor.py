@@ -138,7 +138,7 @@ class GuardianSupervisor:
                 self._close_log()
                 self._last_error = (
                     f"Guardian завершился при запуске (код {self._last_exit_code}). "
-                    "Проверьте guardian_data/guardian-watchdog.log."
+                    "Проверьте logs/guardian-watchdog.log."
                 )
                 raise RuntimeError(self._last_error)
 
