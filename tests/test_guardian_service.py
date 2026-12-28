@@ -36,7 +36,7 @@ def test_market_disconnect_opens_incident_only_after_grace_and_deduplicates(tmp_
     _write_snapshot(telemetry)
     store = GuardianStateStore(tmp_path / "guardian.sqlite3")
     monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
-    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "guardian_incident_manifest.json")
     config = GuardianConfig(automation=AutomationConfig(True, False, 30))
     start = datetime.now(timezone.utc)
     first = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
@@ -91,7 +91,7 @@ def test_service_publishes_incident_status_without_local_paths_or_secrets(tmp_pa
     assert result["state"] == "incident_open"
     assert published["state"] == "incident_open"
     assert published["incident"]["reason"] == "market_stream_disconnected"
-    assert published["incident"]["bundle_name"] == "incident.zip"
+    assert published["incident"]["bundle_name"] == "guardian_incident_manifest.json"
     assert "bundle_path" not in json.dumps(published)
     assert "PILUITUS_GUARDIAN_CONTROL_TOKEN" not in json.dumps(published)
 

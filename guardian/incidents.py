@@ -184,8 +184,13 @@ def upload_incident_bundle(
     if not credential:
         raise ValueError("PILUITUS_GITHUB_TOKEN is not configured")
     manifest_file = Path(manifest_path).expanduser().resolve(strict=True)
-    if not manifest_file.is_file() or manifest_file.suffix.lower() != ".json":
-        raise ValueError("incident manifest must be an existing JSON file")
+    if (
+        not manifest_file.is_file()
+        or manifest_file.suffix.lower() != ".json"
+        or manifest_file.parent.name.lower() != "logs"
+        or not manifest_file.name.startswith("guardian_")
+    ):
+        raise ValueError("incident manifest must be a Guardian JSON file inside the project logs directory")
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
     files = manifest.get("included_files") if isinstance(manifest, dict) else None
     if not isinstance(files, list):
@@ -199,17 +204,22 @@ def upload_incident_bundle(
         source = (root / name).resolve(strict=True)
         if source.parent != root or not source.is_file():
             raise ValueError("incident file is missing or outside the logs directory")
-        upload_paths.append(source)
-    upload_paths.append(manifest_file)
+        content = source.read_bytes()
+        expected_hash = item.get("sha256")
+        if not isinstance(expected_hash, str) or hashlib.sha256(content).hexdigest() != expected_hash:
+            raise ValueError("incident file hash does not match its manifest")
+        upload_paths.append((source, content))
+    manifest_content = manifest_file.read_bytes()
+    upload_paths.append((manifest_file, manifest_content))
 
     manifest_url: str | None = None
-    for source in upload_paths:
+    for source, content in upload_paths:
         if source.stat().st_size > MAX_LOG_BYTES:
             raise ValueError("incident file exceeds upload size limit")
         url = f"https://api.github.com/repos/{repository}/contents/{GITHUB_UPLOAD_ROOT}/{source.name}"
         payload = json.dumps({
             "message": f"guardian: add PAPER incident file {source.name}",
-            "content": base64.b64encode(source.read_bytes()).decode("ascii"),
+            "content": base64.b64encode(content).decode("ascii"),
             "branch": branch,
         }).encode("utf-8")
         request = urllib.request.Request(
