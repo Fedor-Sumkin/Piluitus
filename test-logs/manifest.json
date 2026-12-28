@@ -1,0 +1,55 @@
+{
+  "incident_id": "20261228T084920Z-bdeec957",
+  "created_at_utc": "2026-12-28T08:49:20.728646+00:00",
+  "reason": "telemetry_unavailable",
+  "source_commit": null,
+  "run_id": "20261228_082200_23836_5b4f5ad6",
+  "included_files": [
+    {
+      "archive_path": "logs/trading_logs/diagnostic_28122026_08.22.log",
+      "size_bytes": 160581,
+      "sha256": "7d612bb79c4d9e0c61486d3212fcc15a974c051a96d7fa6f837d78a84eb83385"
+    },
+    {
+      "archive_path": "logs/trading_logs/errors_log_28122026_08.22.log",
+      "size_bytes": 13060892,
+      "sha256": "44c9e101705f2b510fc46c519a2ddb0919ec2d4c5b9f6594dbaccac5696c06a5"
+    },
+    {
+      "archive_path": "logs/trading_logs/execution_28122026_08.22.log",
+      "size_bytes": 12407247,
+      "sha256": "564f231708322f5d9fe7506b5bdfc3f2812d1a0461b4852e8b887d31166ff5aa"
+    },
+    {
+      "archive_path": "logs/trading_logs/market_28122026_08.22.log",
+      "size_bytes": 1749778,
+      "sha256": "66400d092c1c01863820d4477a3fee9c7c290f211dd59f2dbfaac2c10fc0c29f"
+    },
+    {
+      "archive_path": "logs/trading_logs/session_28122026_08.22.log",
+      "size_bytes": 217194,
+      "sha256": "358e7b20ebedded189f0f22be5e906cc59c000ed6ed770e7811f89838dfa5a36"
+    },
+    {
+      "archive_path": "logs/trading_logs/signal_28122026_08.22.log",
+      "size_bytes": 492295,
+      "sha256": "4cd45f3c289823b52d7cb74d2f56e112379c1bf2ffc0e0514756b5e4b05b9db4"
+    },
+    {
+      "archive_path": "logs/trading_logs/verdicts_28122026_08.22_20261228_082200_23836_5b4f5ad6.log",
+      "size_bytes": 140307,
+      "sha256": "d9a0c20ecf82445812c649dc429901cb24d5be5f7e9e68bae7536e366e9d4a5a"
+    }
+  ],
+  "omitted_files": [
+    {
+      "label": "shadow",
+      "reason": "bundle_size_limit"
+    }
+  ],
+  "safety": {
+    "mode_required": "PAPER",
+    "local_originals_deleted": false,
+    "database_dumps_included": false
+  }
+}
