@@ -53,6 +53,58 @@ def _strict_integer(value: Any) -> int | None:
     return value
 
 
+def _same_paper_trade_identity(existing: dict, incoming: dict) -> bool:
+    """Compare immutable identity fields while allowing mutable OPEN/CLOSED fields to differ."""
+    if str(existing.get("id") or "").strip() != str(incoming.get("id") or "").strip():
+        return False
+    if str(existing.get("ticker") or "").strip().upper() != str(incoming.get("ticker") or "").strip().upper():
+        return False
+    if str(existing.get("side") or "").strip().upper() != str(incoming.get("side") or "").strip().upper():
+        return False
+    for row in (existing, incoming):
+        mode = str(row.get("mode") or "").strip().upper()
+        if mode and mode != "PAPER":
+            return False
+    # Entry price is immutable. If both versions carry it, it must agree.
+    if existing.get("entry_price") is not None and incoming.get("entry_price") is not None:
+        try:
+            if not math.isclose(
+                float(existing["entry_price"]), float(incoming["entry_price"]),
+                rel_tol=1e-10, abs_tol=1e-10,
+            ):
+                return False
+        except (TypeError, ValueError, OverflowError):
+            return False
+    # Compare whichever original-size fields are present in both versions.
+    for field in ("original_volume", "original_lots", "volume", "lots", "quantity", "shares"):
+        left, right = existing.get(field), incoming.get(field)
+        if left is None or right is None:
+            continue
+        try:
+            if not math.isclose(float(left), float(right), rel_tol=1e-10, abs_tol=1e-10):
+                return False
+        except (TypeError, ValueError, OverflowError):
+            return False
+    return True
+
+
+def _validate_paper_close_transition(existing: Any, incoming: dict) -> str:
+    """Return transition kind or reject a different trade/close for the same ID."""
+    if not isinstance(existing, dict):
+        raise ValueError("Existing PAPER trade record is not a JSON object")
+    if existing == incoming:
+        return "already_closed"
+    existing_status = str(existing.get("status") or "").strip().upper()
+    incoming_status = str(incoming.get("status") or "").strip().upper()
+    if (
+        existing_status == "OPEN"
+        and incoming_status == "CLOSED"
+        and _same_paper_trade_identity(existing, incoming)
+    ):
+        return "open_to_closed"
+    raise ValueError("Conflicting PAPER close already exists for this trade ID")
+
+
 # ----------------------------------------------------------------------
 # 1️⃣  In‑memory fallback‑клиент с персистентным AOF-дисковым бэкапом
 # ----------------------------------------------------------------------
@@ -181,9 +233,9 @@ class _InMemory:
                                 incoming_row = json.loads(val)
                             except (TypeError, json.JSONDecodeError) as exc:
                                 raise ValueError("AOF idempotent PAPER close contains invalid JSON") from exc
-                            if not isinstance(existing_row, dict) or existing_row != incoming_row:
-                                raise ValueError("AOF contains conflicting repeated PAPER close")
-                            continue
+                            transition = _validate_paper_close_transition(existing_row, incoming_row)
+                            if transition == "already_closed":
+                                continue
                         self._store[key] = val
                         self._store.setdefault(list_key, [])
                         self._store[list_key].insert(0, list_val)
@@ -438,10 +490,10 @@ class _InMemory:
                     existing_row = json.loads(existing)
                     incoming_row = json.loads(value)
                 except (TypeError, json.JSONDecodeError) as exc:
-                    raise ValueError("Existing PAPER close record is not valid JSON") from exc
-                if not isinstance(existing_row, dict) or existing_row != incoming_row:
-                    raise ValueError("Conflicting PAPER close already exists for this trade ID")
-                return
+                    raise ValueError("Existing PAPER trade record is not valid JSON") from exc
+                transition = _validate_paper_close_transition(existing_row, incoming_row)
+                if transition == "already_closed":
+                    return
             await self._append_aof_locked({
                 "cmd": "paper_close_write", "key": key, "val": value,
                 "list_key": list_key, "history_key": history_key,
@@ -1294,12 +1346,10 @@ class DBManager:
                             existing_row = json.loads(existing_payload)
                         except (TypeError, json.JSONDecodeError) as exc:
                             raise ValueError("Existing PAPER close record is not valid JSON") from exc
-                        if not isinstance(existing_row, dict) or existing_row != trade_dict:
-                            raise ValueError(
-                                "Conflicting PAPER close already exists for this trade ID"
-                            )
-                        await pipeline.unwatch()
-                        break
+                        transition = _validate_paper_close_transition(existing_row, trade_dict)
+                        if transition == "already_closed":
+                            await pipeline.unwatch()
+                            break
                     pipeline.multi()
                     pipeline.set(trade_key, trade_payload)
                     pipeline.lpush(closed_list_key, trade_payload)
