@@ -11,6 +11,7 @@ from .config import load_config
 from .control import request_graceful_paper_stop
 from .incidents import build_incident_bundle, upload_incident_bundle
 from .state_store import GuardianStateStore
+from .service import run_service_cycle
 from .telemetry import read_snapshot
 from .watchdog import run_watch_cycle
 
@@ -102,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "watch":
             telemetry_path = _resolve_path(config.telemetry_path, config_root)
             while True:
-                status = run_watch_cycle(telemetry_path, store)
+                status = run_service_cycle(telemetry_path, store, config, config_root=config_root)
                 print(
                     f"Guardian watchdog: {status['state']} "
                     f"(reason={status['reason'] or 'none'}, pid={status['pid']})",

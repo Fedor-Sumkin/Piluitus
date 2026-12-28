@@ -31,6 +31,13 @@ class SafetyConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class AutomationConfig:
+    incident_bundles_enabled: bool = True
+    upload_incidents_enabled: bool = False
+    market_disconnect_grace_seconds: int = 30
+
+
+@dataclass(frozen=True, slots=True)
 class GuardianConfig:
     mode: str = "paper_diagnostic"
     database_path: str = "guardian_data/guardian.sqlite3"
@@ -40,6 +47,7 @@ class GuardianConfig:
     max_repair_attempts: int = 3
     triggers: TriggerConfig = TriggerConfig()
     safety: SafetyConfig = SafetyConfig()
+    automation: AutomationConfig = AutomationConfig()
 
 
 def _strict_bool(value: object, name: str) -> bool:
@@ -70,7 +78,8 @@ def load_config(path: str | Path) -> GuardianConfig:
     trigger_raw = raw.get("triggers", {})
     safety_raw = raw.get("safety", {})
     control_raw = raw.get("control", {})
-    if not all(isinstance(section, dict) for section in (storage, runtime, telemetry, trigger_raw, safety_raw, control_raw)):
+    automation_raw = raw.get("automation", {})
+    if not all(isinstance(section, dict) for section in (storage, runtime, telemetry, trigger_raw, safety_raw, control_raw, automation_raw)):
         raise ValueError("Guardian configuration sections must be TOML tables")
 
     triggers = TriggerConfig(
@@ -130,6 +139,14 @@ def load_config(path: str | Path) -> GuardianConfig:
         loopback = False
     if not loopback or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         raise ValueError("control.base_url must target localhost/loopback without a path")
+    automation = AutomationConfig(
+        incident_bundles_enabled=_strict_bool(automation_raw.get("incident_bundles_enabled", True), "automation.incident_bundles_enabled"),
+        upload_incidents_enabled=_strict_bool(automation_raw.get("upload_incidents_enabled", False), "automation.upload_incidents_enabled"),
+        market_disconnect_grace_seconds=_positive_int(
+            automation_raw.get("market_disconnect_grace_seconds", 30),
+            "automation.market_disconnect_grace_seconds",
+        ),
+    )
     return GuardianConfig(
         mode=mode,
         database_path=database_path,
@@ -143,4 +160,5 @@ def load_config(path: str | Path) -> GuardianConfig:
         ),
         triggers=triggers,
         safety=safety,
+        automation=automation,
     )
