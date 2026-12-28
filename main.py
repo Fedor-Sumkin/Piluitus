@@ -3644,7 +3644,8 @@ async def lifespan(app: FastAPI):
         logger.info("🛑 Фоновые задачи остановлены; торговый контур остановлен.")
 
 
-app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)\nguardian_supervisor = GuardianSupervisor(PROJECT_ROOT)
+app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)
+guardian_supervisor = GuardianSupervisor(PROJECT_ROOT)
 
 # 🔥 HTTP-ЭНДПОИНТ ДЛЯ ПЕРЕХВАТА ИНТЕРАКТИВНЫХ КОМАНД С ВЫСШИМ ПРИОРИТЕТОМ (Priority 0)
 @app.post("/api/v1/control/close_all")

@@ -22,7 +22,7 @@ def _write_snapshot(path, **overrides):
 
 def test_reads_fresh_paper_snapshot_and_recent_events(tmp_path):
     path = tmp_path / "telemetry.json"
-    payload = _write_snapshot(path)
+    _write_snapshot(path)
     (tmp_path / "events.jsonl").write_text(
         '{"event_type":"signal_verdict","verdict_id":"v1"}\n'
         '{"event_type":"closed_trade","trade_id":"t1"}\n',
