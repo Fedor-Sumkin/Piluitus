@@ -10,6 +10,54 @@ from typing import Any, Mapping
 MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 100
+MAX_SERVICE_STATUS_BYTES = 64 * 1024
+MAX_SERVICE_STATUS_AGE_SECONDS = 30.0
+
+
+def _read_service_status(snapshot_path: Path, current: datetime) -> dict[str, Any] | None:
+    """Read only allow-listed incident fields; stale status is never presented as live."""
+    target = snapshot_path.with_name("service_status.json")
+    try:
+        if target.stat().st_size > MAX_SERVICE_STATUS_BYTES:
+            return {"state": "invalid", "message": "Статус обработки инцидента превышает лимит размера."}
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        return {"state": "invalid", "message": "Файл статуса обработки инцидента повреждён."}
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        return {"state": "invalid", "message": "Неподдерживаемый формат статуса обработки инцидента."}
+    try:
+        stamp = datetime.fromisoformat(str(raw.get("updated_at_utc", "")).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError
+        age = (current - stamp.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return {"state": "invalid", "message": "Некорректная временная метка статуса инцидента."}
+    if age < -5:
+        return {"state": "invalid", "message": "Временная метка статуса инцидента находится в будущем."}
+    incident_raw = raw.get("incident")
+    incident = None
+    if isinstance(incident_raw, Mapping):
+        incident = {
+            "reason": str(incident_raw.get("reason") or "")[:160],
+            "opened_at_utc": str(incident_raw.get("opened_at_utc") or "")[:64],
+            "bundle_name": str(incident_raw.get("bundle_name") or "")[:255] or None,
+            "upload_url": str(incident_raw.get("upload_url") or "")[:1000] or None,
+        }
+    control_raw = raw.get("control")
+    control = {
+        "state": str(control_raw.get("state") or "")[:80]
+    } if isinstance(control_raw, Mapping) and control_raw.get("state") else None
+    return {
+        "state": "stale" if age > MAX_SERVICE_STATUS_AGE_SECONDS else "fresh",
+        "updated_at_utc": stamp.astimezone(timezone.utc).isoformat(),
+        "age_seconds": round(max(0.0, age), 1),
+        "watchdog_state": str(raw.get("state") or "unknown")[:40],
+        "reason": str(raw.get("reason") or "")[:160] or None,
+        "incident": incident,
+        "control": control,
+    }
 
 
 def read_guardian_dashboard(
@@ -20,12 +68,14 @@ def read_guardian_dashboard(
 ) -> dict[str, Any]:
     """Return a safe dashboard view; never opens Guardian's database or controls trading."""
     target = Path(snapshot_path).expanduser().resolve()
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     base: dict[str, Any] = {
         "state": "unavailable",
         "message": "Guardian ещё не опубликовал телеметрию.",
         "snapshot_age_seconds": None,
         "snapshot": None,
         "events": [],
+        "service_status": _read_service_status(target, current),
     }
     try:
         if target.stat().st_size > MAX_SNAPSHOT_BYTES:
@@ -61,8 +111,7 @@ def read_guardian_dashboard(
         parsed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
         if parsed.tzinfo is None:
             raise ValueError
-        current = now or datetime.now(timezone.utc)
-        age = (current.astimezone(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+        age = (current - parsed.astimezone(timezone.utc)).total_seconds()
     except (TypeError, ValueError, OverflowError):
         base["state"] = "invalid"
         base["message"] = "Некорректная временная метка телеметрии Guardian."
@@ -100,4 +149,5 @@ def read_guardian_dashboard(
         "snapshot_age_seconds": round(max(0.0, age), 1),
         "snapshot": raw,
         "events": list(reversed(events)),
+        "service_status": base["service_status"],
     }
