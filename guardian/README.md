@@ -96,19 +96,3 @@ python -m guardian stop-paper --config guardian.toml
 The runtime first persists a PAPER maintenance lock and discards queued non-emergency market candidates. If any PAPER position, unresolved position, or in-flight execution remains, it reports `draining` and leaves the process running so the existing PAPER exit monitor can finish its work. Repeat the command after positions are closed. Only when positions and tracked operations are clear does the app request Uvicorn graceful shutdown. This requires starting the app with `python main.py`; externally managed Uvicorn servers are not stopped.
 
 This is an explicit operator command in this stage. Automatic trigger-to-stop orchestration, forced termination, and automatic restart are not enabled. If the endpoint is unavailable or identity cannot be verified, Guardian fails closed and does not signal the process.
-
-
-## Automatic incident response (configurable)
-
-The watchdog now evaluates a bounded automatic response cycle. A persistent loss of the market stream is treated as a stop-level technical incident only after the configured grace period; transient disconnects do not immediately trigger a stop. A stale or missing telemetry heartbeat is recorded and packaged when possible, but it is never used to send a process-control request because the process identity is no longer fresh.
-
-Configuration:
-
-```toml
-[automation]
-incident_bundles_enabled = true
-upload_incidents_enabled = false
-market_disconnect_grace_seconds = 30
-```
-
-Local incident bundles are enabled by default. GitHub upload remains separately opt-in and requires `PILUITUS_GITHUB_TOKEN`. Graceful PAPER stop is separately controlled by `safety.process_control_enabled` and `PILUITUS_GUARDIAN_CONTROL_TOKEN`; it is attempted only with a fresh PAPER snapshot and the existing PID/run/session identity checks. If the runtime reports `draining`, Guardian retries the authenticated request on subsequent cycles while the snapshot remains fresh. It does not force-kill Piluitus and never restarts it. No-trade timers are intentionally not promoted to stop triggers while authoritative market-session and eligible-opportunity signals are unavailable.

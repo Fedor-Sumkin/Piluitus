@@ -117,7 +117,12 @@ def run_service_cycle(
             store.append_event("incident.upload_failed", {"error": type(exc).__name__}, key)
 
     control: dict[str, Any] | None = None
-    if config.safety.process_control_enabled and fresh and snapshot is not None:
+    if (
+        config.safety.process_control_enabled
+        and status.get("state") == "observing"
+        and fresh
+        and snapshot is not None
+    ):
         try:
             token = __import__("os").environ.get("PILUITUS_GUARDIAN_CONTROL_TOKEN", "").strip()
             if not token:

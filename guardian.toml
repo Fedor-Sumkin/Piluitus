@@ -1,4 +1,5 @@
 # Guardian runs independently from the Piluitus trading process.
+# Stage 1 is foundation-only: process control, GitHub and browser automation are not enabled.
 mode = "paper_diagnostic"
 
 [storage]
@@ -31,8 +32,3 @@ process_control_enabled = false
 
 [control]
 base_url = "http://127.0.0.1:8000"
-
-[automation]
-incident_bundles_enabled = true
-upload_incidents_enabled = false
-market_disconnect_grace_seconds = 30

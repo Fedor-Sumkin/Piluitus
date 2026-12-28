@@ -13,7 +13,6 @@ from .incidents import build_incident_bundle, upload_incident_bundle
 from .state_store import GuardianStateStore
 from .service import run_service_cycle
 from .telemetry import read_snapshot
-from .watchdog import run_watch_cycle
 
 
 def build_parser() -> argparse.ArgumentParser:
