@@ -98,9 +98,9 @@ class GuardianSupervisor:
             if str(snapshot.get("trading", {}).get("mode", "")).upper() != "PAPER":
                 raise ValueError("Guardian can start only with a fresh PAPER telemetry snapshot")
 
-            data_dir = self.project_root / "guardian_data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            self._log_path = data_dir / "guardian-watchdog.log"
+            log_dir = self.project_root / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            self._log_path = log_dir / "guardian-watchdog.log"
             self._log_handle = self._log_path.open("ab", buffering=0)
             command = [
                 self.python_executable, "-m", "guardian", "watch",
