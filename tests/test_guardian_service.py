@@ -87,7 +87,7 @@ def test_service_publishes_incident_status_without_local_paths_or_secrets(tmp_pa
     start = datetime.now(timezone.utc)
     run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
     result = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=2))
-    published = json.loads((tmp_path / "guardian_data" / "service_status.json").read_text(encoding="utf-8"))
+    published = json.loads((tmp_path / "service_status.json").read_text(encoding="utf-8"))
     assert result["state"] == "incident_open"
     assert published["state"] == "incident_open"
     assert published["incident"]["reason"] == "market_stream_disconnected"
@@ -108,7 +108,7 @@ def test_service_publishes_healthy_status_after_incident_recovers(tmp_path: Path
     assert disconnected["state"] == "incident_open"
     _write_snapshot(telemetry, connected=True)
     recovered = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=3))
-    published = json.loads((tmp_path / "guardian_data" / "service_status.json").read_text(encoding="utf-8"))
+    published = json.loads((tmp_path / "service_status.json").read_text(encoding="utf-8"))
     assert recovered["state"] == "observing"
     assert published["state"] == "observing"
     assert published["incident"] is None
