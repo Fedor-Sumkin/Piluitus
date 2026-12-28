@@ -67,3 +67,48 @@ def test_invalid_pid_and_malformed_json_fail_closed(tmp_path):
     assert read_guardian_dashboard(path)["state"] == "invalid"
     path.write_text("{", encoding="utf-8")
     assert read_guardian_dashboard(path)["state"] == "invalid"
+
+
+def test_reads_allowlisted_fresh_incident_status(tmp_path):
+    path = tmp_path / "telemetry.json"
+    now = datetime.now(timezone.utc)
+    _write_snapshot(path, written_at_utc=now.isoformat())
+    (tmp_path / "service_status.json").write_text(json.dumps({
+        "schema_version": 1,
+        "updated_at_utc": now.isoformat(),
+        "state": "incident_open",
+        "reason": "market_stream_disconnected",
+        "incident": {
+            "reason": "market_stream_disconnected",
+            "opened_at_utc": now.isoformat(),
+            "bundle_name": "incident.zip",
+            "upload_url": "https://github.com/Fedor-Sumkin/Piluitus/tree/refactor/project-structure/test-logs/guardian/incidents/incident.zip",
+            "bundle_path": "C:/private/secret/path/incident.zip",
+        },
+        "control": {"state": "draining", "token": "must-not-be-exposed"},
+        "secret": "must-not-be-exposed",
+    }), encoding="utf-8")
+    result = read_guardian_dashboard(path, now=now)
+    service = result["service_status"]
+    assert service["state"] == "fresh"
+    assert service["watchdog_state"] == "incident_open"
+    assert service["incident"]["bundle_name"] == "incident.zip"
+    assert service["control"]["state"] == "draining"
+    assert "bundle_path" not in service["incident"]
+    assert "token" not in service["control"]
+    assert "secret" not in service
+
+
+def test_stale_service_status_is_marked_stale_without_losing_incident(tmp_path):
+    path = tmp_path / "telemetry.json"
+    now = datetime.now(timezone.utc)
+    _write_snapshot(path, written_at_utc=now.isoformat())
+    (tmp_path / "service_status.json").write_text(json.dumps({
+        "schema_version": 1,
+        "updated_at_utc": (now - timedelta(seconds=60)).isoformat(),
+        "state": "incident_open",
+        "incident": {"reason": "market_stream_disconnected"},
+    }), encoding="utf-8")
+    result = read_guardian_dashboard(path, now=now)
+    assert result["service_status"]["state"] == "stale"
+    assert result["service_status"]["incident"]["reason"] == "market_stream_disconnected"
