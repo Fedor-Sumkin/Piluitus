@@ -36,9 +36,9 @@ def _incident_key(snapshot: dict[str, Any] | None, reason: str) -> str:
     return f"{identity}:{reason}"
 
 
-def _publish_service_status(root: Path, payload: dict[str, Any]) -> None:
+def _publish_service_status(status_path: Path, payload: dict[str, Any]) -> None:
     """Atomically publish a small, allow-listed status for the read-only UI."""
-    target = root / "guardian_data" / "service_status.json"
+    target = status_path.expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     incident = payload.get("incident")
     safe_incident = None
@@ -121,7 +121,7 @@ def run_service_cycle(
         if active is not None:
             store.set_value("watchdog.active_incident", None)
         result = {**status, "incident": None, "control": None}
-        _publish_service_status(root, result)
+        _publish_service_status(Path(telemetry_path).expanduser().resolve().parent / "service_status.json", result)
         return result
 
     key = _incident_key(snapshot, reason)
