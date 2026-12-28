@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from .config import GuardianConfig
@@ -34,6 +36,51 @@ def _incident_key(snapshot: dict[str, Any] | None, reason: str) -> str:
     return f"{identity}:{reason}"
 
 
+def _publish_service_status(root: Path, payload: dict[str, Any]) -> None:
+    """Atomically publish a small, allow-listed status for the read-only UI."""
+    target = root / "guardian_data" / "service_status.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    incident = payload.get("incident")
+    safe_incident = None
+    if isinstance(incident, dict):
+        bundle_path = incident.get("bundle_path")
+        safe_incident = {
+            "reason": str(incident.get("reason") or "")[:160],
+            "opened_at_utc": str(incident.get("opened_at_utc") or "")[:64],
+            "bundle_name": Path(bundle_path).name if isinstance(bundle_path, str) and bundle_path else None,
+            "upload_url": str(incident.get("upload_url"))[:1000] if incident.get("upload_url") else None,
+        }
+    control = payload.get("control")
+    control_state = control.get("state") if isinstance(control, dict) else None
+    safe = {
+        "schema_version": 1,
+        "updated_at_utc": _utc_now().isoformat(),
+        "state": str(payload.get("state") or "unknown")[:40],
+        "reason": str(payload.get("reason") or "")[:160] or None,
+        "incident": safe_incident,
+        "control": {"state": str(control_state)[:80]} if control_state else None,
+    }
+    encoded = json.dumps(safe, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    temporary_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent,
+            prefix=".service_status.", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary_path = stream.name
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, target)
+        temporary_path = None
+    finally:
+        if temporary_path:
+            try:
+                os.unlink(temporary_path)
+            except OSError:
+                pass
+
+
 def run_service_cycle(
     telemetry_path: str | Path,
     store: GuardianStateStore,
@@ -44,6 +91,7 @@ def run_service_cycle(
 ) -> dict[str, Any]:
     """Observe, package and optionally hand off/stop; every control is separately gated."""
     current = (now or _utc_now()).astimezone(timezone.utc)
+    root = Path(config_root).expanduser().resolve()
     status = run_watch_cycle(telemetry_path, store)
     snapshot: dict[str, Any] | None = None
     fresh = False
@@ -72,7 +120,9 @@ def run_service_cycle(
         active = store.get_value("watchdog.active_incident")
         if active is not None:
             store.set_value("watchdog.active_incident", None)
-        return {**status, "incident": None, "control": None}
+        result = {**status, "incident": None, "control": None}
+        _publish_service_status(root, result)
+        return result
 
     key = _incident_key(snapshot, reason)
     active = store.get_value("watchdog.active_incident")
@@ -88,7 +138,6 @@ def run_service_cycle(
         store.set_value("watchdog.active_incident", active)
         store.append_event("incident.opened", {"reason": reason, "key": key})
 
-    root = Path(config_root).expanduser().resolve()
     if config.automation.incident_bundles_enabled and not active.get("bundle_path"):
         snapshot_file = Path(telemetry_path).expanduser().resolve()
         if snapshot_file.is_file():
@@ -138,14 +187,17 @@ def run_service_cycle(
     response_control = control
     if response_control is None and config.safety.process_control_enabled:
         response_control = {"state": active.get("control_state")}
-    return {
+    result = {
         **status,
         "state": "incident_open",
         "reason": reason,
         "incident": {
             "reason": reason,
+            "opened_at_utc": active.get("opened_at_utc"),
             "bundle_path": active.get("bundle_path"),
             "upload_url": active.get("upload_url"),
         },
         "control": response_control,
     }
+    _publish_service_status(root, result)
+    return result
