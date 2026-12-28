@@ -138,6 +138,29 @@ def run_service_cycle(
         store.set_value("watchdog.active_incident", active)
         store.append_event("incident.opened", {"reason": reason, "key": key})
 
+    # Migrate state written by the former ZIP-based incident collector. Never
+    # upload a stale archive or let its persisted path suppress flat-file output.
+    previous_artifact = active.get("bundle_path")
+    if previous_artifact:
+        try:
+            previous_path = Path(str(previous_artifact)).expanduser().resolve(strict=True)
+            valid_manifest = (
+                previous_path.parent == (root / "logs").resolve()
+                and previous_path.suffix.lower() == ".json"
+                and previous_path.name.startswith("guardian_")
+                and previous_path.is_file()
+            )
+        except (OSError, RuntimeError):
+            valid_manifest = False
+        if not valid_manifest:
+            active["bundle_path"] = None
+            active["upload_url"] = None
+            store.append_event(
+                "incident.legacy_archive_ignored",
+                {"reason": "legacy_or_missing_incident_artifact"},
+                key,
+            )
+
     if config.automation.incident_bundles_enabled and not active.get("bundle_path"):
         snapshot_file = Path(telemetry_path).expanduser().resolve()
         if snapshot_file.is_file():

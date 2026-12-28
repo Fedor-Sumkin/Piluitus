@@ -54,7 +54,7 @@ def test_control_is_not_called_when_disabled(tmp_path: Path, monkeypatch):
     _write_snapshot(telemetry)
     store = GuardianStateStore(tmp_path / "guardian.sqlite3")
     monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
-    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "guardian_incident_manifest.json")
     monkeypatch.setattr("guardian.service.request_graceful_paper_stop", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("control must remain disabled")))
     config = GuardianConfig(automation=AutomationConfig(True, False, 1), safety=SafetyConfig())
     start = datetime.now(timezone.utc)
@@ -82,7 +82,7 @@ def test_service_publishes_incident_status_without_local_paths_or_secrets(tmp_pa
     _write_snapshot(telemetry)
     store = GuardianStateStore(tmp_path / "guardian.sqlite3")
     monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
-    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "guardian_incident_manifest.json")
     config = GuardianConfig(automation=AutomationConfig(True, False, 1))
     start = datetime.now(timezone.utc)
     run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
@@ -94,6 +94,53 @@ def test_service_publishes_incident_status_without_local_paths_or_secrets(tmp_pa
     assert published["incident"]["bundle_name"] == "guardian_incident_manifest.json"
     assert "bundle_path" not in json.dumps(published)
     assert "PILUITUS_GUARDIAN_CONTROL_TOKEN" not in json.dumps(published)
+
+
+def test_legacy_zip_state_is_replaced_by_flat_incident_files(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    legacy_dir = tmp_path / "guardian_data" / "incidents"
+    legacy_dir.mkdir(parents=True)
+    legacy_zip = legacy_dir / "old-incident.zip"
+    legacy_zip.write_bytes(b"legacy archive")
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    start = datetime.now(timezone.utc)
+    store.set_value("watchdog.market_unhealthy_since", (start - timedelta(seconds=10)).isoformat())
+    store.set_value("watchdog.active_incident", {
+        "key": "paper-run:market_stream_disconnected",
+        "reason": "market_stream_disconnected",
+        "opened_at_utc": start.isoformat(),
+        "bundle_path": str(legacy_zip),
+        "upload_url": "https://github.com/old-archive",
+        "control_state": None,
+    })
+    monkeypatch.setattr(
+        "guardian.watchdog.observe_process",
+        lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"),
+    )
+    created = {}
+
+    def build_flat_files(**kwargs):
+        created.update(kwargs)
+        return logs_dir / "guardian_new_manifest.json"
+
+    monkeypatch.setattr("guardian.service.build_incident_bundle", build_flat_files)
+    result = run_service_cycle(
+        telemetry,
+        store,
+        GuardianConfig(automation=AutomationConfig(True, False, 1)),
+        config_root=tmp_path,
+        now=start,
+    )
+
+    active = store.get_value("watchdog.active_incident")
+    assert result["state"] == "incident_open"
+    assert created["output_dir"] == logs_dir
+    assert active["bundle_path"] == str(logs_dir / "guardian_new_manifest.json")
+    assert active["upload_url"] is None
+    assert legacy_zip.exists()
 
 
 def test_service_publishes_healthy_status_after_incident_recovers(tmp_path: Path, monkeypatch):
