@@ -153,6 +153,9 @@
         .guardian-state.online { color:#10b981; background:rgba(16,185,129,.12); }
         .guardian-state.stale, .guardian-state.invalid, .guardian-state.rejected, .guardian-state.unsupported { color:#f59e0b; background:rgba(245,158,11,.12); }
         .guardian-state.error { color:#ef4444; background:rgba(239,68,68,.12); }
+        .guardian-state.running { color:#10b981; background:rgba(16,185,129,.12); }
+        .guardian-state.external { color:#60a5fa; background:rgba(96,165,250,.12); }
+        .guardian-state.stopped { color:#ef4444; background:rgba(239,68,68,.12); }
         .guardian-message { margin-top:7px; color:#94a3b8; font-size:12px; line-height:1.45; }
         .guardian-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:13px; }
         .guardian-metric { min-width:0; padding:9px; border-radius:7px; background:#1e293b; }
@@ -245,7 +248,8 @@
         <div class="guardian-header">
             <div class="guardian-title">GUARDIAN · НЕЗАВИСИМЫЙ НАБЛЮДАТЕЛЬ</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span id="guardian-state" class="guardian-state">ОЖИДАНИЕ</span>
+                <span id="guardian-process-state" class="guardian-state">ПРОЦЕСС: ПРОВЕРКА</span>
+                <span id="guardian-state" class="guardian-state">ТЕЛЕМЕТРИЯ: ОЖИДАНИЕ</span>
                 <button id="guardian-start-button" type="button" style="background:#065f46;color:#d1fae5;border:1px solid #047857;border-radius:6px;padding:7px 11px;cursor:pointer;">Запустить Guardian</button>
                 <button id="guardian-stop-button" type="button" style="background:#7f1d1d;color:#fee2e2;border:1px solid #991b1b;border-radius:6px;padding:7px 11px;cursor:pointer;" disabled>Остановить</button>
             </div>
@@ -667,18 +671,39 @@
             unsupported: "НЕСОВМЕСТИМАЯ ВЕРСИЯ",
             error: "API НЕДОСТУПЕН"
         };
-        stateNode.textContent = labels[state] || "НЕТ ДАННЫХ";
+        stateNode.textContent = "ТЕЛЕМЕТРИЯ: " + (labels[state] || "НЕТ ДАННЫХ");
         guardianSet("guardian-message", data.message || "Статус канала телеметрии неизвестен.");
         const supervisor = data.supervisor || {};
-        const guardianRunning = supervisor.state === "running";
+        const service = data.service_status || {};
+        const guardianOwnedRunning = supervisor.state === "running";
+        const guardianHeartbeatFresh = service.state === "fresh";
+        const processNode = document.getElementById("guardian-process-state");
+        if (processNode) {
+            processNode.className = "guardian-state " + (
+                guardianOwnedRunning ? "running" :
+                guardianHeartbeatFresh ? "external" :
+                supervisor.state === "error" ? "error" : "stopped"
+            );
+            processNode.textContent = guardianOwnedRunning
+                ? "ПРОЦЕСС: РАБОТАЕТ"
+                : guardianHeartbeatFresh
+                    ? "ПРОЦЕСС: РАБОТАЕТ ВНЕШНЕ"
+                    : supervisor.state === "error"
+                        ? "ПРОЦЕСС: ОШИБКА"
+                        : "ПРОЦЕСС: ОСТАНОВЛЕН";
+        }
+        const guardianRunning = guardianOwnedRunning || guardianHeartbeatFresh;
         guardianSet("guardian-supervisor-message",
-            guardianRunning
-                ? "Процесс Guardian работает · PID " + (supervisor.pid ?? "—")
+            guardianOwnedRunning
+                ? "Guardian запущен веб-интерфейсом · PID " + (supervisor.pid ?? "—")
                     + " · время работы " + (supervisor.uptime_seconds ?? 0) + " с"
                     + (supervisor.log_path ? " · журнал: " + supervisor.log_path : "")
-                : (supervisor.message || "Guardian остановлен.")
-                    + (supervisor.exit_code !== null && supervisor.exit_code !== undefined
-                        ? " · код завершения " + supervisor.exit_code : ""));
+                : guardianHeartbeatFresh
+                    ? "Guardian продолжает работать как отдельный процесс (например, запущенный из терминала). "
+                        + "Он не зависит от остановки PAPER-прогона. Для остановки внешнего процесса нажмите Ctrl+C в его терминале."
+                    : (supervisor.message || "Guardian остановлен.")
+                        + (supervisor.exit_code !== null && supervisor.exit_code !== undefined
+                            ? " · код завершения " + supervisor.exit_code : ""));
         const startButton = document.getElementById("guardian-start-button");
         const stopButton = document.getElementById("guardian-stop-button");
         if (startButton) startButton.disabled = guardianRunning;
