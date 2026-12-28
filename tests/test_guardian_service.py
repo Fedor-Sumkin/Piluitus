@@ -75,3 +75,40 @@ def test_stale_telemetry_never_sends_process_control(tmp_path: Path, monkeypatch
     result = run_service_cycle(telemetry, store, GuardianConfig(safety=SafetyConfig(process_control_enabled=True)), config_root=tmp_path)
     assert result["state"] == "incident_open"
     assert result["control"]["state"] is None
+
+
+def test_service_publishes_incident_status_without_local_paths_or_secrets(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
+    monkeypatch.setattr("guardian.service.build_incident_bundle", lambda **kwargs: tmp_path / "incident.zip")
+    config = GuardianConfig(automation=AutomationConfig(True, False, 1))
+    start = datetime.now(timezone.utc)
+    run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
+    result = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=2))
+    published = json.loads((tmp_path / "guardian_data" / "service_status.json").read_text(encoding="utf-8"))
+    assert result["state"] == "incident_open"
+    assert published["state"] == "incident_open"
+    assert published["incident"]["reason"] == "market_stream_disconnected"
+    assert published["incident"]["bundle_name"] == "incident.zip"
+    assert "bundle_path" not in json.dumps(published)
+    assert "PILUITUS_GUARDIAN_CONTROL_TOKEN" not in json.dumps(published)
+
+
+def test_service_publishes_healthy_status_after_incident_recovers(tmp_path: Path, monkeypatch):
+    telemetry = tmp_path / "telemetry.json"
+    _write_snapshot(telemetry)
+    store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr("guardian.watchdog.observe_process", lambda pid: ProcessObservation(pid, ProcessState.RUNNING, "test"))
+    config = GuardianConfig(automation=AutomationConfig(False, False, 1))
+    start = datetime.now(timezone.utc)
+    run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start)
+    disconnected = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=2))
+    assert disconnected["state"] == "incident_open"
+    _write_snapshot(telemetry, connected=True)
+    recovered = run_service_cycle(telemetry, store, config, config_root=tmp_path, now=start + timedelta(seconds=3))
+    published = json.loads((tmp_path / "guardian_data" / "service_status.json").read_text(encoding="utf-8"))
+    assert recovered["state"] == "observing"
+    assert published["state"] == "observing"
+    assert published["incident"] is None
