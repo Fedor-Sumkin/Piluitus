@@ -6,11 +6,12 @@ import re
 import os
 import time as time_module
 import threading
+import subprocess
 from contextlib import asynccontextmanager
 from typing import Any, List, Mapping, cast
 from aiogram import Bot 
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
@@ -108,6 +109,7 @@ from strategy.paper_startup_gate import (
 )
 from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.guardian_dashboard import read_guardian_dashboard
+from guardian.supervisor import GuardianSupervisor
 from monitoring.guardian_telemetry import (
     append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot,
 )
@@ -3642,7 +3644,7 @@ async def lifespan(app: FastAPI):
         logger.info("🛑 Фоновые задачи остановлены; торговый контур остановлен.")
 
 
-app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)
+app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)\nguardian_supervisor = GuardianSupervisor(PROJECT_ROOT)
 
 # 🔥 HTTP-ЭНДПОИНТ ДЛЯ ПЕРЕХВАТА ИНТЕРАКТИВНЫХ КОМАНД С ВЫСШИМ ПРИОРИТЕТОМ (Priority 0)
 @app.post("/api/v1/control/close_all")
@@ -3710,7 +3712,35 @@ async def get_guardian_dashboard():
         configured_path if configured_path.is_absolute()
         else PROJECT_ROOT / configured_path
     )
-    return read_guardian_dashboard(telemetry_path)
+    result = read_guardian_dashboard(telemetry_path)
+    result["supervisor"] = guardian_supervisor.status()
+    return result
+
+
+def _require_same_origin_control(request: Request) -> None:
+    """Reject cross-origin browser requests to local process-control endpoints."""
+    origin = request.headers.get("origin")
+    expected = f"{request.url.scheme}://{request.url.netloc}"
+    if not origin or origin.rstrip("/") != expected.rstrip("/"):
+        raise HTTPException(status_code=403, detail="Guardian control requires a same-origin browser request.")
+
+
+@app.post("/api/v1/guardian/start")
+async def start_guardian(request: Request):
+    _require_same_origin_control(request)
+    try:
+        return guardian_supervisor.start("guardian.toml")
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/guardian/stop")
+async def stop_guardian(request: Request):
+    _require_same_origin_control(request)
+    try:
+        return guardian_supervisor.stop()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(status_code=500, detail=f"Guardian stop failed: {exc}") from exc
 
 
 @app.get("/api/v1/paper/performance")

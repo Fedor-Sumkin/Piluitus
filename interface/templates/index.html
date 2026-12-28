@@ -239,10 +239,15 @@
 
     <section id="guardian-panel" class="guardian-panel" aria-live="polite">
         <div class="guardian-header">
-            <div class="guardian-title">GUARDIAN · КАНАЛ ТЕЛЕМЕТРИИ</div>
-            <span id="guardian-state" class="guardian-state">ОЖИДАНИЕ</span>
+            <div class="guardian-title">GUARDIAN · НЕЗАВИСИМЫЙ НАБЛЮДАТЕЛЬ</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="guardian-state" class="guardian-state">ОЖИДАНИЕ</span>
+                <button id="guardian-start-button" type="button" style="background:#065f46;color:#d1fae5;border:1px solid #047857;border-radius:6px;padding:7px 11px;cursor:pointer;">Запустить Guardian</button>
+                <button id="guardian-stop-button" type="button" style="background:#7f1d1d;color:#fee2e2;border:1px solid #991b1b;border-radius:6px;padding:7px 11px;cursor:pointer;" disabled>Остановить</button>
+            </div>
         </div>
         <div id="guardian-message" class="guardian-message">Ожидание актуальной телеметрии PAPER.</div>
+        <div id="guardian-supervisor-message" class="guardian-message">Guardian не запущен.</div>
         <div class="guardian-metrics">
             <div class="guardian-metric"><div class="guardian-metric-label">Процесс Piluitus</div><div id="guardian-pid" class="guardian-metric-value">—</div></div>
             <div class="guardian-metric"><div class="guardian-metric-label">Рыночный поток</div><div id="guardian-feed" class="guardian-metric-value">—</div></div>
@@ -595,6 +600,20 @@
         };
         stateNode.textContent = labels[state] || "НЕТ ДАННЫХ";
         guardianSet("guardian-message", data.message || "Статус канала телеметрии неизвестен.");
+        const supervisor = data.supervisor || {};
+        const guardianRunning = supervisor.state === "running";
+        guardianSet("guardian-supervisor-message",
+            guardianRunning
+                ? "Процесс Guardian работает · PID " + (supervisor.pid ?? "—")
+                    + " · время работы " + (supervisor.uptime_seconds ?? 0) + " с"
+                    + (supervisor.log_path ? " · журнал: " + supervisor.log_path : "")
+                : (supervisor.message || "Guardian остановлен.")
+                    + (supervisor.exit_code !== null && supervisor.exit_code !== undefined
+                        ? " · код завершения " + supervisor.exit_code : ""));
+        const startButton = document.getElementById("guardian-start-button");
+        const stopButton = document.getElementById("guardian-stop-button");
+        if (startButton) startButton.disabled = guardianRunning;
+        if (stopButton) stopButton.disabled = !guardianRunning;
         const snapshot = data.snapshot;
         const metricIds = [
             "guardian-pid","guardian-feed","guardian-bbo","guardian-signals","guardian-positions",
@@ -681,6 +700,30 @@
             guardianRequestInFlight = false;
         }
     }
+    async function guardianControl(action) {
+        const startButton = document.getElementById("guardian-start-button");
+        const stopButton = document.getElementById("guardian-stop-button");
+        if (startButton) startButton.disabled = true;
+        if (stopButton) stopButton.disabled = true;
+        guardianSet("guardian-supervisor-message", action === "start"
+            ? "Запускаем независимый процесс Guardian…" : "Останавливаем процесс Guardian…");
+        try {
+            const response = await fetch("/api/v1/guardian/" + action, {
+                method: "POST", cache: "no-store", headers: {"Content-Type":"application/json"}
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.detail || ("HTTP " + response.status));
+            guardianSet("guardian-supervisor-message", payload.message || (
+                payload.state === "running" ? "Guardian запущен." : "Guardian остановлен."
+            ));
+        } catch (error) {
+            guardianSet("guardian-supervisor-message", "Ошибка управления Guardian: " + error.message);
+        } finally {
+            await loadGuardianDashboard();
+        }
+    }
+    document.getElementById("guardian-start-button")?.addEventListener("click", () => guardianControl("start"));
+    document.getElementById("guardian-stop-button")?.addEventListener("click", () => guardianControl("stop"));
     loadGuardianDashboard();
     setInterval(loadGuardianDashboard, 5000);
 
