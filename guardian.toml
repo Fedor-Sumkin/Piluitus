@@ -28,3 +28,7 @@ live_trading_allowed = false
 state_integrity_checks = true
 process_watchdog = true
 emergency_shutdown = true
+process_control_enabled = false
+
+[control]
+base_url = "http://127.0.0.1:8000"

@@ -79,3 +79,20 @@ python -m guardian incident --config guardian.toml --reason "Finam feed stopped"
 ```
 
 The uploader is hard-restricted to `Fedor-Sumkin/Piluitus`, branch `refactor/project-structure`, and `test-logs/guardian/incidents/`. The token is read only from the process environment and is never written to the archive. Pushes that modify only `test-logs/**` are excluded from the stock code CI workflow. ChatGPT submission remains a separate authenticated handoff step; the bundle contains the exact request text but Guardian does not automate a browser session yet.
+
+
+## Identity-checked graceful PAPER stop (opt-in)
+
+The stop path is disabled by default. It never uses PID-only termination, OS terminate/kill calls, or forceful signals.
+
+To enable the local control channel, set a strong random `PILUITUS_GUARDIAN_CONTROL_TOKEN` in the local environment used by Piluitus and Guardian, then explicitly set `safety.process_control_enabled = true` in `guardian.toml`. Keep `[control].base_url` pointed at the local loopback address and actual Piluitus port. The endpoint rejects non-loopback clients, missing/invalid tokens, LIVE mode, and any mismatch in PID, run ID, or PAPER session ID.
+
+Run:
+
+```powershell
+python -m guardian stop-paper --config guardian.toml
+```
+
+The runtime first persists a PAPER maintenance lock and discards queued non-emergency market candidates. If any PAPER position, unresolved position, or in-flight execution remains, it reports `draining` and leaves the process running so the existing PAPER exit monitor can finish its work. Repeat the command after positions are closed. Only when positions and tracked operations are clear does the app request Uvicorn graceful shutdown. This requires starting the app with `python main.py`; externally managed Uvicorn servers are not stopped.
+
+This is an explicit operator command in this stage. Automatic trigger-to-stop orchestration, forced termination, and automatic restart are not enabled. If the endpoint is unavailable or identity cannot be verified, Guardian fails closed and does not signal the process.

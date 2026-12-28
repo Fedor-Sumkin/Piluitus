@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
+import ipaddress
 import tomllib
 
 
@@ -25,6 +27,7 @@ class SafetyConfig:
     state_integrity_checks: bool = True
     process_watchdog: bool = True
     emergency_shutdown: bool = True
+    process_control_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +35,7 @@ class GuardianConfig:
     mode: str = "paper_diagnostic"
     database_path: str = "guardian_data/guardian.sqlite3"
     telemetry_path: str = "guardian_data/telemetry.json"
+    control_url: str = "http://127.0.0.1:8000"
     poll_interval_seconds: int = 5
     max_repair_attempts: int = 3
     triggers: TriggerConfig = TriggerConfig()
@@ -65,7 +69,8 @@ def load_config(path: str | Path) -> GuardianConfig:
     telemetry = raw.get("telemetry", {})
     trigger_raw = raw.get("triggers", {})
     safety_raw = raw.get("safety", {})
-    if not all(isinstance(section, dict) for section in (storage, runtime, telemetry, trigger_raw, safety_raw)):
+    control_raw = raw.get("control", {})
+    if not all(isinstance(section, dict) for section in (storage, runtime, telemetry, trigger_raw, safety_raw, control_raw)):
         raise ValueError("Guardian configuration sections must be TOML tables")
 
     triggers = TriggerConfig(
@@ -102,6 +107,7 @@ def load_config(path: str | Path) -> GuardianConfig:
         state_integrity_checks=_strict_bool(safety_raw.get("state_integrity_checks", True), "safety.state_integrity_checks"),
         process_watchdog=_strict_bool(safety_raw.get("process_watchdog", True), "safety.process_watchdog"),
         emergency_shutdown=_strict_bool(safety_raw.get("emergency_shutdown", True), "safety.emergency_shutdown"),
+        process_control_enabled=_strict_bool(safety_raw.get("process_control_enabled", False), "safety.process_control_enabled"),
     )
     if safety.live_trading_allowed is not False:
         raise ValueError("Guardian must never enable LIVE trading")
@@ -114,10 +120,21 @@ def load_config(path: str | Path) -> GuardianConfig:
     telemetry_path = str(telemetry.get("snapshot_path", "guardian_data/telemetry.json")).strip()
     if not telemetry_path:
         raise ValueError("telemetry.snapshot_path must not be empty")
+    control_url = str(control_raw.get("base_url", "http://127.0.0.1:8000")).strip().rstrip("/")
+    parsed = urlsplit(control_url)
+    if parsed.scheme != "http" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("control.base_url must be a plain local HTTP URL")
+    try:
+        loopback = parsed.hostname.lower() == "localhost" or ipaddress.ip_address(parsed.hostname).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError("control.base_url must target localhost/loopback without a path")
     return GuardianConfig(
         mode=mode,
         database_path=database_path,
         telemetry_path=telemetry_path,
+        control_url=control_url,
         poll_interval_seconds=_positive_int(
             runtime.get("poll_interval_seconds", 5), "runtime.poll_interval_seconds"
         ),

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 import time
 
 from .config import load_config
+from .control import request_graceful_paper_stop
 from .incidents import build_incident_bundle, upload_incident_bundle
 from .state_store import GuardianStateStore
 from .telemetry import read_snapshot
@@ -29,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     incident.add_argument("--config", default="guardian.toml")
     incident.add_argument("--reason", required=True)
     incident.add_argument("--upload", action="store_true", help="upload bundle to the approved GitHub branch")
+    stop = subparsers.add_parser("stop-paper", help="request an identity-checked graceful stop of the local PAPER process")
+    stop.add_argument("--config", default="guardian.toml")
     return parser
 
 
@@ -49,6 +53,16 @@ def main(argv: list[str] | None = None) -> int:
                 f"(mode={config.mode}, no_trade_threshold={config.triggers.no_trades_threshold_minutes}m)"
             )
             return 0
+        if args.command == "stop-paper":
+            if not config.safety.process_control_enabled:
+                raise ValueError("PAPER process control is disabled; explicitly enable safety.process_control_enabled after reviewing the safety procedure")
+            token = os.environ.get("PILUITUS_GUARDIAN_CONTROL_TOKEN", "").strip()
+            if not token:
+                raise ValueError("PILUITUS_GUARDIAN_CONTROL_TOKEN is not configured in the environment")
+            snapshot = read_snapshot(_resolve_path(config.telemetry_path, config_root))
+            result = request_graceful_paper_stop(snapshot, base_url=config.control_url, token=token)
+            print(f"Guardian PAPER stop request: {result.get('state', 'unknown')} — {result.get('message', '')}")
+            return 0 if result.get("state") in {"draining", "stop_requested"} else 3
         if args.command == "incident":
             telemetry_path = _resolve_path(config.telemetry_path, config_root)
             bundle = build_incident_bundle(

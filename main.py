@@ -7,12 +7,14 @@ import os
 import time as time_module
 import threading
 import subprocess
+import hmac
+import ipaddress
 from contextlib import asynccontextmanager
 from typing import Any, List, Mapping, cast
 from aiogram import Bot 
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from datetime import datetime
@@ -3646,6 +3648,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="PILUITUS v35.2 — Deterministic Stock Trading Core", lifespan=lifespan)
 guardian_supervisor = GuardianSupervisor(PROJECT_ROOT)
+uvicorn_server: Any = None
 
 # 🔥 HTTP-ЭНДПОИНТ ДЛЯ ПЕРЕХВАТА ИНТЕРАКТИВНЫХ КОМАНД С ВЫСШИМ ПРИОРИТЕТОМ (Priority 0)
 @app.post("/api/v1/control/close_all")
@@ -3742,6 +3745,85 @@ async def stop_guardian(request: Request):
         return guardian_supervisor.stop()
     except (OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(status_code=500, detail=f"Guardian stop failed: {exc}") from exc
+
+
+@app.post("/api/v1/guardian/paper/stop")
+async def guardian_request_paper_stop(request: Request, payload: dict[str, Any] = Body(...)):
+    """Pause entries, then gracefully stop only this identity-matched PAPER server."""
+    client_host = request.client.host if request.client else ""
+    try:
+        if not ipaddress.ip_address(client_host).is_loopback:
+            raise HTTPException(status_code=403, detail="Guardian PAPER control is loopback-only.")
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Guardian PAPER control is loopback-only.") from exc
+
+    configured_token = os.environ.get("PILUITUS_GUARDIAN_CONTROL_TOKEN", "").strip()
+    supplied_token = request.headers.get("X-Guardian-Control-Token", "")
+    if not configured_token or not supplied_token or not hmac.compare_digest(configured_token, supplied_token):
+        raise HTTPException(status_code=403, detail="Guardian PAPER control token is missing or invalid.")
+    if not getattr(execution_engine, "paper_mode", False):
+        raise HTTPException(status_code=403, detail="Guardian can stop PAPER mode only.")
+
+    expected_pid = payload.get("pid")
+    expected_run_id = payload.get("run_id")
+    expected_session_id = payload.get("session_id")
+    if (
+        isinstance(expected_pid, bool) or expected_pid != os.getpid()
+        or not isinstance(expected_run_id, str) or expected_run_id != str(RUN_ID)
+        or not isinstance(expected_session_id, str)
+        or expected_session_id != str(getattr(execution_engine, "session_id", ""))
+    ):
+        raise HTTPException(status_code=409, detail="PAPER process identity does not match the telemetry snapshot.")
+    if uvicorn_server is None:
+        raise HTTPException(status_code=503, detail="Graceful shutdown requires starting Piluitus with python main.py.")
+
+    global _paper_session_generation
+    async with _paper_session_lock:
+        execution_engine._maintenance_active = True
+        execution_engine._maintenance_reason = "Guardian запросил безопасную остановку PAPER; новые входы заблокированы."
+        _paper_session_generation += 1
+        await db_manager.set_json("piluitus:paper:maintenance", {
+            "active": True,
+            "reason": execution_engine._maintenance_reason,
+            "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "source": "guardian",
+        })
+        market_event_runtime.discard_non_emergency()
+        _candidate_runtime.clear()
+
+        open_positions = len(getattr(execution_engine, "paper_positions", {}) or {})
+        unresolved_positions = len(getattr(execution_engine, "_unreconciled_paper_positions", {}) or {})
+        in_flight = bool(
+            getattr(execution_engine, "_opening_tickers", set())
+            or getattr(execution_engine, "_lock_closing", False)
+        )
+        if open_positions or unresolved_positions or in_flight:
+            return JSONResponse(status_code=409, content={
+                "state": "draining",
+                "maintenance_active": True,
+                "open_positions": open_positions,
+                "unresolved_positions": unresolved_positions,
+                "in_flight_execution": in_flight,
+                "message": "PAPER переведён в безопасную паузу. Открытые позиции и незавершённые операции должны завершиться до остановки процесса.",
+            })
+
+        await _drain_tracked_operations()
+        if _tracked_operation_tasks:
+            return JSONResponse(status_code=409, content={
+                "state": "draining",
+                "maintenance_active": True,
+                "message": "Ожидается завершение фоновых операций; повторите запрос позже.",
+            })
+
+        uvicorn_server.should_exit = True
+        logger.warning("[GUARDIAN] identity-checked graceful PAPER shutdown requested; pid=%s run_id=%s", os.getpid(), RUN_ID)
+        return JSONResponse(status_code=202, content={
+            "state": "stop_requested",
+            "maintenance_active": True,
+            "pid": os.getpid(),
+            "run_id": str(RUN_ID),
+            "message": "PAPER безопасно приостановлен; Uvicorn выполняет штатное завершение.",
+        })
 
 
 @app.get("/api/v1/paper/performance")
@@ -4597,7 +4679,7 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
     try:
-        uvicorn.run(
+        uvicorn_server = uvicorn.Server(uvicorn.Config(
             app,
             # Keep Uvicorn from reconfiguring/closing PILUITUS' durable file handlers.
             log_config=None,
@@ -4605,7 +4687,8 @@ if __name__ == "__main__":
             port=Settings.APP_PORT,
             reload=False,
             workers=1,
-        )
+        ))
+        uvicorn_server.run()
     except KeyboardInterrupt:
         # Ctrl+C is an expected operator shutdown, not an application failure.
         logger.info("🛑 PILUITUS остановлен оператором (Ctrl+C).")
