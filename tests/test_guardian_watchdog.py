@@ -6,6 +6,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from guardian.models import ProcessObservation, ProcessState
 from guardian.state_store import GuardianStateStore
 from guardian.watchdog import run_watch_cycle
 
@@ -43,10 +44,14 @@ def test_watchdog_fails_closed_for_stale_heartbeat(tmp_path: Path) -> None:
     assert store.list_events()[0]["event_type"] == "watchdog.incident"
 
 
-def test_watchdog_fails_closed_for_missing_process(tmp_path: Path) -> None:
+def test_watchdog_fails_closed_for_missing_process(tmp_path: Path, monkeypatch) -> None:
     telemetry = tmp_path / "telemetry.json"
-    _write_snapshot(telemetry, 2_000_000_000)
+    _write_snapshot(telemetry, 12345)
     store = GuardianStateStore(tmp_path / "guardian.sqlite3")
+    monkeypatch.setattr(
+        "guardian.watchdog.observe_process",
+        lambda pid: ProcessObservation(pid, ProcessState.STOPPED, "test", "process does not exist"),
+    )
 
     result = run_watch_cycle(telemetry, store)
     assert result["state"] == "safe_halt"
