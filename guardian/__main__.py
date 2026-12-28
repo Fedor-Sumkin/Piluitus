@@ -68,14 +68,14 @@ def main(argv: list[str] | None = None) -> int:
             bundle = build_incident_bundle(
                 snapshot_path=telemetry_path,
                 reason=args.reason,
-                output_dir=config_root / "guardian_data" / "incidents",
+                output_dir=config_root / "logs",
                 project_root=config_root,
             )
             if args.upload:
                 url = upload_incident_bundle(bundle)
-                print(f"Guardian incident uploaded: {url}")
+                print(f"Guardian incident files uploaded: {url}")
             else:
-                print(f"Guardian incident bundle created locally: {bundle}")
+                print(f"Guardian incident files created in logs/: {bundle}")
                 print("Original logs were not modified. Re-run with --upload to send it to the approved branch.")
             return 0
 

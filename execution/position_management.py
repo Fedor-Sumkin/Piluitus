@@ -1372,6 +1372,7 @@ class ExecutionPositionManagementMixin:
             # One durable transaction publishes the authoritative CLOSED record,
             # the full realized-PAPER journal row, and the dashboard history row.
             await atomic_close_writer(
+                db,
                 order_id,
                 closed_trade,
                 closed_list_key=PAPER_CLOSED_TRADES_STORAGE_KEY,

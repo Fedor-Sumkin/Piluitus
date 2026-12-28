@@ -10,6 +10,7 @@ on:
       - refactor/project-structure
     paths-ignore:
       - 'test-logs/**'
+      - 'logs/**'
   pull_request:
     branches:
       - master

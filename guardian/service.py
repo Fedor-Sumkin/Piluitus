@@ -145,7 +145,7 @@ def run_service_cycle(
                 bundle = build_incident_bundle(
                     snapshot_path=snapshot_file,
                     reason=reason,
-                    output_dir=root / "guardian_data" / "incidents",
+                    output_dir=root / "logs",
                     project_root=root,
                 )
                 active["bundle_path"] = str(bundle)

@@ -41,7 +41,7 @@ class AutomationConfig:
 class GuardianConfig:
     mode: str = "paper_diagnostic"
     database_path: str = "guardian_data/guardian.sqlite3"
-    telemetry_path: str = "guardian_data/telemetry.json"
+    telemetry_path: str = "logs/telemetry.json"
     control_url: str = "http://127.0.0.1:8000"
     poll_interval_seconds: int = 5
     max_repair_attempts: int = 3
@@ -132,7 +132,7 @@ def load_config(path: str | Path) -> GuardianConfig:
     database_path = str(storage.get("database_path", "guardian_data/guardian.sqlite3")).strip()
     if not database_path:
         raise ValueError("storage.database_path must not be empty")
-    telemetry_path = str(telemetry.get("snapshot_path", "guardian_data/telemetry.json")).strip()
+    telemetry_path = str(telemetry.get("snapshot_path", "logs/telemetry.json")).strip()
     if not telemetry_path:
         raise ValueError("telemetry.snapshot_path must not be empty")
     control_url = str(control_raw.get("base_url", "http://127.0.0.1:8000")).strip().rstrip("/")

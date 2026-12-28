@@ -6,7 +6,7 @@ mode = "paper_diagnostic"
 database_path = "guardian_data/guardian.sqlite3"
 
 [telemetry]
-snapshot_path = "guardian_data/telemetry.json"
+snapshot_path = "logs/telemetry.json"
 
 [runtime]
 poll_interval_seconds = 5

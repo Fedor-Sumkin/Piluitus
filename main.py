@@ -3167,13 +3167,13 @@ async def lifespan(app: FastAPI):
     async def _guardian_telemetry_loop() -> None:
         """Publish a passive PAPER snapshot for the separate local Guardian process."""
         configured_path = Path(
-            str(get_parameter("GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json"))
+            str(get_parameter("GUARDIAN_TELEMETRY_PATH", "logs/telemetry.json"))
         ).expanduser()
         telemetry_path = (
             configured_path if configured_path.is_absolute()
             else PROJECT_ROOT / configured_path
         )
-        event_path = telemetry_path.with_name("events.jsonl")
+        event_path = PROJECT_ROOT / "logs" / "events.jsonl"
         seen_signal_ids: set[str] = set()
         seen_trade_ids: set[str] = set()
         active_protection_signatures: dict[str, str] = {}

@@ -539,6 +539,30 @@ class PaperPartialExitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["status"], "OPEN")
         self.assertEqual(saved["volume"], 10)
 
+    async def test_atomic_paper_close_writer_receives_db_instance(self):
+        engine = self._engine()
+        trade = self._trade()
+        engine.paper_positions["SBER"] = trade
+
+        class AtomicDB:
+            def __init__(self):
+                self.saved = []
+
+            async def persist_paper_closed_trade(self, order_id, trade_dict, **kwargs):
+                self.saved.append((order_id, dict(trade_dict), kwargs))
+
+        db = AtomicDB()
+        result = await engine._finalize_paper_close(
+            "SBER", trade, db, self._bbo([[101.0, 20]]),
+            exit_reason="TAKE_PROFIT", trigger_price=102.0,
+        )
+        self.assertEqual(result["status"], "CLOSED")
+        self.assertEqual(len(db.saved), 1)
+        self.assertEqual(db.saved[0][0], "PAPER_PARTIAL_TEST")
+        self.assertEqual(db.saved[0][1]["status"], "CLOSED")
+        self.assertEqual(db.saved[0][2]["closed_list_key"], "piluitus:paper:closed_trades")
+        self.assertNotIn("SBER", engine.paper_positions)
+
     async def test_closed_trade_preserves_llm_and_shadow_candidate_attribution(self):
         engine = self._engine()
         trade = self._trade()

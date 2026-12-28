@@ -271,6 +271,6 @@ class Settings:
     TRADE_DEPOSIT = _setting_float("TRADE_DEPOSIT", 40000.0)
     TRADE_DEPOSIT_SOURCE = "settings.toml"
     LOG_LEVEL = str(get_parameter("LOG_LEVEL", "INFO")).upper()
-    LOG_DIR = str(get_parameter("LOG_DIR", "trading_logs"))
+    LOG_DIR = str(get_parameter("LOG_DIR", "logs"))
     LOG_FSYNC_INTERVAL_SECONDS = _setting_float("LOG_FSYNC_INTERVAL_SECONDS", 1.0)
 

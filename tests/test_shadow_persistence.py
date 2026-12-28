@@ -226,6 +226,19 @@ class ShadowOutcomeArchiveTests(unittest.IsolatedAsyncioTestCase):
         storage.push_many_to_list.assert_not_awaited()
         self.assertEqual(archive.labels, [])
 
+    async def test_persist_replaces_non_finite_nested_values_with_null(self):
+        archive, storage, _ = self.make_archive()
+        row = label("non-finite")
+        row["net_executable_return_pct"] = float("nan")
+        row["nested"] = {"positive_infinity": float("inf"), "values": [1.0, float("-inf")]}
+        saved = await archive.persist([row], session_id="paper-nan", source="tick")
+        self.assertEqual(saved, 1)
+        persisted = storage.push_many_to_list.await_args.args[1][0]
+        self.assertIsNone(persisted["net_executable_return_pct"])
+        self.assertIsNone(persisted["nested"]["positive_infinity"])
+        self.assertEqual(persisted["nested"]["values"], [1.0, None])
+        self.assertIsNone(archive.labels[0]["net_executable_return_pct"])
+
     async def test_late_execution_update_persists_and_updates_all_completed_horizons(self):
         archive, storage, _ = self.make_archive()
         first = {**label("candidate-1", 60), "signal_verdict_id": "verdict-1", "signal_execution_status": "NOT_REQUESTED"}

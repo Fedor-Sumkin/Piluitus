@@ -139,7 +139,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
     now = datetime.now().astimezone()
     run_id = f"{now.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}_{uuid4().hex[:8]}"
     filename_stamp = now.strftime("%d%m%Y_%H.%M")
-    log_dir_value = str(Settings.LOG_DIR).strip() or "trading_logs"
+    log_dir_value = str(Settings.LOG_DIR).strip() or "logs"
     log_dir = Path(log_dir_value).expanduser()
     if not log_dir.is_absolute():
         log_dir = PROJECT_ROOT / log_dir

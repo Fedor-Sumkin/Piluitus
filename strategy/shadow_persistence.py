@@ -8,10 +8,22 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 from collections.abc import Mapping
 from typing import Any
 
 from strategy.execution_status import is_execution_status_transition_allowed, normalize_execution_status
+
+
+def _json_safe(value: Any) -> Any:
+    """Replace non-finite floats recursively before strict JSON persistence."""
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 class ShadowOutcomeArchive:
@@ -71,7 +83,7 @@ class ShadowOutcomeArchive:
                 if identity in retained_identities:
                     continue
                 retained_identities.add(identity)
-                session_labels.append({**label, "paper_session_id": str(session_id)})
+                session_labels.append(_json_safe({**label, "paper_session_id": str(session_id)}))
             if not session_labels:
                 return 0
             try:
