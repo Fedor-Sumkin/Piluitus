@@ -158,6 +158,10 @@
         .guardian-metric { min-width:0; padding:9px; border-radius:7px; background:#1e293b; }
         .guardian-metric-label { color:#94a3b8; font-size:10px; }
         .guardian-metric-value { margin-top:4px; font-size:15px; font-weight:750; overflow-wrap:anywhere; }
+        .guardian-incident { margin-top:12px; padding:10px; border:1px solid var(--border-color); border-radius:7px; background:#101827; }
+        .guardian-incident.active { border-color:rgba(239,68,68,.55); }
+        .guardian-incident.stale { border-color:rgba(245,158,11,.5); }
+        .guardian-incident a { color:#93c5fd; overflow-wrap:anywhere; }
         .guardian-events { margin-top:12px; border-top:1px solid var(--border-color); padding-top:10px; }
         .guardian-events-title { color:#cbd5e1; font-size:12px; font-weight:700; margin-bottom:7px; }
         .guardian-event { padding:6px 8px; margin-top:5px; border-radius:5px; background:#1a2333; font-size:11px; line-height:1.4; overflow-wrap:anywhere; }
@@ -257,6 +261,12 @@
             <div class="guardian-metric"><div class="guardian-metric-label">Убыточная серия</div><div id="guardian-loss-streak" class="guardian-metric-value">—</div></div>
             <div class="guardian-metric"><div class="guardian-metric-label">Просадка</div><div id="guardian-drawdown" class="guardian-metric-value">—</div></div>
             <div class="guardian-metric"><div class="guardian-metric-label">Возраст снимка</div><div id="guardian-age" class="guardian-metric-value">—</div></div>
+        </div>
+        <div id="guardian-incident" class="guardian-incident" role="status">
+            <div class="guardian-events-title">ТЕКУЩИЙ ИНЦИДЕНТ И РЕАКЦИЯ</div>
+            <div id="guardian-incident-state" class="guardian-message">Инцидентов нет.</div>
+            <div id="guardian-incident-details" class="guardian-message"></div>
+            <div id="guardian-incident-upload" class="guardian-message"></div>
         </div>
         <div class="guardian-events">
             <div class="guardian-events-title">Последние наблюдения Guardian</div>
@@ -585,7 +595,66 @@
         if (node) node.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
     };
 
+    function renderGuardianIncident(serviceStatus) {
+        const panel = document.getElementById("guardian-incident");
+        const stateNode = document.getElementById("guardian-incident-state");
+        const detailsNode = document.getElementById("guardian-incident-details");
+        const uploadNode = document.getElementById("guardian-incident-upload");
+        panel.classList.remove("active", "stale");
+        detailsNode.textContent = "";
+        uploadNode.replaceChildren();
+        if (!serviceStatus) {
+            stateNode.textContent = "Guardian ещё не публиковал статус обработки инцидентов.";
+            return;
+        }
+        const freshness = String(serviceStatus.state || "invalid");
+        const incident = serviceStatus.incident;
+        const isIncident = Boolean(incident);
+        if (freshness === "stale") panel.classList.add("stale");
+        if (isIncident) panel.classList.add("active");
+        const stateLabels = {
+            fresh: isIncident ? "ОБНАРУЖЕН ИНЦИДЕНТ" : "ИНЦИДЕНТОВ НЕТ",
+            stale: "СТАТУС УСТАРЕЛ",
+            invalid: "ОШИБКА СТАТУСА"
+        };
+        stateNode.textContent = stateLabels[freshness] || "СТАТУС НЕДОСТУПЕН";
+        if (isIncident) {
+            const controlState = serviceStatus.control?.state || "не запрашивалась";
+            const opened = incident.opened_at_utc || "время неизвестно";
+            const bundle = incident.bundle_name || "архив не создан";
+            detailsNode.textContent = [
+                "Причина: " + (incident.reason || "не указана"),
+                "Обнаружен: " + opened,
+                "Архив: " + bundle,
+                "Остановка PAPER: " + controlState
+            ].join(" · ");
+            if (incident.upload_url) {
+                try {
+                    const url = new URL(incident.upload_url);
+                    if (url.protocol === "https:" && url.hostname === "github.com"
+                        && url.pathname.startsWith("/Fedor-Sumkin/Piluitus/")) {
+                        const link = document.createElement("a");
+                        link.href = url.href;
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+                        link.textContent = "Открыть архив инцидента в GitHub";
+                        uploadNode.appendChild(link);
+                    }
+                } catch (_) {
+                    uploadNode.textContent = "Ссылка на архив недействительна.";
+                }
+            } else {
+                uploadNode.textContent = "Отправка в GitHub: " + (incident.bundle_name ? "не включена или ещё не выполнена" : "архив пока недоступен");
+            }
+        } else {
+            detailsNode.textContent = freshness === "fresh"
+                ? "Последний статус: " + (serviceStatus.watchdog_state || "неизвестно")
+                : "Последний статус Guardian не обновлялся " + (serviceStatus.age_seconds ?? "—") + " с.";
+        }
+    }
+
     function renderGuardianDashboard(data) {
+        renderGuardianIncident(data.service_status);
         const state = String(data.state || "unavailable").toLowerCase();
         const stateNode = document.getElementById("guardian-state");
         stateNode.className = "guardian-state " + state;
