@@ -49,11 +49,21 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
                 json.dumps(closed_trade),
             )
 
-            result = await db.clear_paper_session()
+            result = await db.clear_paper_session(run_id="paper-run-001")
 
             self.assertEqual(result["archived_open_paper_positions"], 1)
             self.assertEqual(result["archived_stale_paper_positions"], 1)
             self.assertEqual(result["archived_unresolved_paper_positions"], 2)
+            self.assertEqual(result["archived_run_id"], "paper-run-001")
+            archived_raw = await client.get(
+                "piluitus:paper:archive:session:paper-run-001"
+            )
+            archived = json.loads(archived_raw)
+            self.assertEqual(archived["archive_type"], "PAPER_RUN")
+            self.assertEqual(archived["run_id"], "paper-run-001")
+            self.assertEqual(len(archived["paper_trades"]), 3)
+            self.assertEqual(len(archived["paper_closed_journal_raw"]), 1)
+            self.assertEqual(len(archived["paper_active_orders_raw"]), 2)
             self.assertIsNone(await client.get("piluitus:trade:PAPER_OPEN_1"))
             self.assertIsNone(await client.get("piluitus:trade:PAPER_STALE_1"))
             self.assertIsNone(await client.get("piluitus:trade:PAPER_CLOSED_1"))
@@ -81,6 +91,25 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
             snapshot = await db.get_paper_session_snapshot()
             self.assertEqual(snapshot["paper_trade_count"], 0)
             self.assertEqual(snapshot["paper_active_order_count"], 0)
+
+
+    async def test_duplicate_run_archive_id_fails_without_overwriting_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = _InMemory(aof_path=os.path.join(directory, "paper-test.aof"))
+            db = DBManager()
+            db._redis = client
+            await client.set(
+                "piluitus:paper:archive:session:paper-run-002",
+                json.dumps({"run_id": "paper-run-002", "marker": "original"}),
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "archive already exists"):
+                await db.clear_paper_session(run_id="paper-run-002")
+
+            preserved = json.loads(
+                await client.get("piluitus:paper:archive:session:paper-run-002")
+            )
+            self.assertEqual(preserved["marker"], "original")
 
 
 if __name__ == "__main__":
