@@ -32,6 +32,37 @@ def _safe_int(value: object, default: int = 0) -> int:
     return int(number) if number is not None else default
 
 
+def build_signal_verdict_event(verdict: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a bounded journal event with both engine and final guard outcomes."""
+    blocks = verdict.get("signal_block_reasons", [])
+    if not isinstance(blocks, (list, tuple)):
+        blocks = []
+    def _bounded_text(value: object, limit: int = 500) -> str | None:
+        if value is None:
+            return None
+        text = " ".join(str(value).replace("\\r", " ").replace("\\n", " ").split())
+        return text[:limit] or None
+
+    return {
+        "event_type": "signal_verdict",
+        "occurred_at": verdict.get("timestamp_iso") or verdict.get("timestamp"),
+        "verdict_id": _bounded_text(verdict.get("verdict_id"), 128),
+        "ticker": _bounded_text(verdict.get("ticker"), 32),
+        "decision": _bounded_text(verdict.get("decision"), 16),
+        "candidate_decision": _bounded_text(verdict.get("candidate_decision"), 16),
+        "signal_status": _bounded_text(verdict.get("signal_status"), 16),
+        "execution_status": _bounded_text(verdict.get("execution_status"), 32),
+        "signal_score": _finite_number(verdict.get("signal_score")),
+        "block_reasons": [_bounded_text(item, 160) for item in blocks[:12] if item is not None],
+        "reason_code": _bounded_text(verdict.get("signal_reason_code"), 100),
+        "signal_reason": _bounded_text(verdict.get("signal_reason"), 500),
+        "local_evidence_reason": _bounded_text(verdict.get("local_evidence_reason"), 500),
+        "post_signal_evidence_validation": _bounded_text(verdict.get("post_signal_evidence_validation"), 32),
+        "post_signal_evidence_reason": _bounded_text(verdict.get("post_signal_evidence_reason"), 500),
+        "execution_message": _bounded_text(verdict.get("execution_message"), 500),
+    }
+
+
 def _json_safe(value: Any, *, depth: int = 0) -> Any:
     """Bound and sanitize runtime objects before serialization."""
     if depth > 8:
