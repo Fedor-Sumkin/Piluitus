@@ -18,6 +18,7 @@ from monitoring.log_routing import (
     ThematicLogFilter as _ThematicLogFilter,
     VerdictLogFilter as _VerdictLogFilter,
     RepeatMessageFilter as _RepeatMessageFilter,
+    reusable_run_log_paths as _reusable_run_log_paths,
 )
 
 class _PrivacyFormatter(logging.Formatter):
@@ -102,41 +103,6 @@ def _log_fsync_interval_seconds() -> float:
     except (TypeError, ValueError, OverflowError):
         return 1.0
     return value if math.isfinite(value) and value >= 0.0 else 1.0
-
-
-def _reusable_run_log_paths(
-    existing_handlers: list[logging.Handler],
-    log_kinds: tuple[str, ...],
-) -> tuple[str, dict[str, str]] | None:
-    """Return a reusable run only when its handler set is complete and healthy."""
-    handlers_by_kind: dict[str, list[logging.Handler]] = {}
-    for handler in existing_handlers:
-        kind = str(getattr(handler, "_piluitus_log_kind", ""))
-        handlers_by_kind.setdefault(kind, []).append(handler)
-    run_ids = {
-        str(getattr(handler, "_piluitus_run_id", ""))
-        for handler in existing_handlers
-    }
-    reusable = (
-        len(existing_handlers) == len(log_kinds)
-        and set(handlers_by_kind) == set(log_kinds)
-        and all(len(items) == 1 for items in handlers_by_kind.values())
-        and len(run_ids) == 1
-        and bool(next(iter(run_ids), ""))
-        and all(
-            getattr(handler, "stream", None) is not None
-            and not getattr(handler.stream, "closed", True)
-            and Path(str(getattr(handler, "_piluitus_run_path", ""))).exists()
-            for handler in existing_handlers
-        )
-    )
-    if not reusable:
-        return None
-    paths = {
-        kind: str(getattr(handlers_by_kind[kind][0], "_piluitus_run_path"))
-        for kind in log_kinds
-    }
-    return next(iter(run_ids)), paths
 
 
 class _RunIdFilter(logging.Filter):
