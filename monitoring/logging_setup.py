@@ -146,15 +146,45 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
         handler for handler in root_logger.handlers
         if getattr(handler, "_piluitus_run_log", False)
     ]
-    if len(existing_handlers) >= len(log_kinds):
-        paths = {
-            str(getattr(handler, "_piluitus_log_kind", "")):
-                str(getattr(handler, "_piluitus_run_path", ""))
+    # Reuse only a complete, internally consistent handler set. A partial set
+    # can occur after interrupted initialization; duplicate kinds or mixed run
+    # IDs can silently split records and corrupt the run's log correlation.
+    handlers_by_kind: dict[str, list[logging.Handler]] = {}
+    for handler in existing_handlers:
+        kind = str(getattr(handler, "_piluitus_log_kind", ""))
+        handlers_by_kind.setdefault(kind, []).append(handler)
+    run_ids = {
+        str(getattr(handler, "_piluitus_run_id", ""))
+        for handler in existing_handlers
+    }
+    reusable = (
+        len(existing_handlers) == len(log_kinds)
+        and set(handlers_by_kind) == set(log_kinds)
+        and all(len(items) == 1 for items in handlers_by_kind.values())
+        and len(run_ids) == 1
+        and bool(next(iter(run_ids), ""))
+        and all(
+            getattr(handler, "stream", None) is not None
+            and not getattr(handler.stream, "closed", True)
+            and Path(str(getattr(handler, "_piluitus_run_path", ""))).exists()
             for handler in existing_handlers
+        )
+    )
+    if reusable:
+        paths = {
+            kind: str(getattr(handlers_by_kind[kind][0], "_piluitus_run_path"))
+            for kind in log_kinds
         }
-        run_id = str(getattr(existing_handlers[0], "_piluitus_run_id", "existing"))
-        if all(paths.get(kind) for kind in log_kinds):
-            return run_id, paths
+        return next(iter(run_ids)), paths
+
+    # Discard stale/partial handlers before creating a fresh, correlated set.
+    # Closing handlers flushes their buffers; their files are deliberately kept.
+    for handler in existing_handlers:
+        root_logger.removeHandler(handler)
+        try:
+            handler.close()
+        except Exception:
+            pass
 
     now = datetime.now().astimezone()
     run_id = f"{now.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}_{uuid4().hex[:8]}"
@@ -239,11 +269,16 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
             root_logger.addHandler(handler)
             paths[kind] = str(path)
         return run_id, paths
-    except OSError as exc:
+    except Exception as exc:
+        # Initialization is all-or-nothing: never leave a partial handler set
+        # attached, because the next setup call must start from a clean state.
         for handler in created_handlers:
             root_logger.removeHandler(handler)
-            handler.close()
-        root_logger.warning(
+            try:
+                handler.close()
+            except Exception:
+                pass
+        logger.warning(
             "Не удалось создать тематические журналы запуска (каталог=%s): %s",
             log_dir.name, type(exc).__name__,
         )
