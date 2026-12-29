@@ -230,6 +230,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
                 interval_seconds=_log_dedup_interval_seconds(),
                 error_interval_seconds=_log_interval_setting("LOG_ERROR_DEDUP_INTERVAL_SECONDS", 60.0),
                 status_interval_seconds=_log_interval_setting("LOG_STATUS_SAMPLE_INTERVAL_SECONDS", 60.0),
+                summary_interval_seconds=_log_interval_setting("LOG_MARKET_SUMMARY_INTERVAL_SECONDS", 300.0),
             ))
             setattr(handler, "_piluitus_run_log", True)
             setattr(handler, "_piluitus_log_kind", kind)
@@ -287,7 +288,7 @@ logger.info(
     _RUN_LOG_MAX_BYTES,
 )
 logger.info(
-    "[LOG DEDUP] identical INFO=%.1fs; repeated exceptions=%.1fs; Finam status snapshots=%.1fs; warnings and verdict blocks are preserved",
+    "[LOG DEDUP] identical INFO=%.1fs; repeated exceptions=%.1fs; Finam status snapshots=%.1fs; market/position summaries=%.1fs; warnings and verdict blocks are preserved",
     _log_dedup_interval_seconds(),
     _log_interval_setting("LOG_ERROR_DEDUP_INTERVAL_SECONDS", 60.0),
     _log_interval_setting("LOG_STATUS_SAMPLE_INTERVAL_SECONDS", 60.0),
