@@ -95,6 +95,41 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(snapshot["paper_active_order_count"], 0)
 
 
+    async def test_archive_uses_previous_active_run_id_and_records_next_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = _InMemory(aof_path=os.path.join(directory, "paper-test.aof"))
+            db = DBManager()
+            db._redis = client
+            await client.set(
+                "piluitus:paper:session:active",
+                json.dumps({"run_id": "previous-run-007", "status": "RUNNING"}),
+            )
+            await client.set(
+                "piluitus:trade:PAPER_OLD_1",
+                json.dumps({
+                    "id": "PAPER_OLD_1", "mode": "PAPER", "status": "CLOSED",
+                    "ticker": "SBER", "side": "BUY", "pnl": 10.0,
+                    "session_id": "previous-run-007",
+                }),
+            )
+
+            result = await db.clear_paper_session(run_id="next-run-008")
+            self.assertEqual(result["archived_run_id"], "previous-run-007")
+            archived = json.loads(
+                await client.get(
+                    "piluitus:paper:archive:session:previous-run-007"
+                )
+            )
+            self.assertEqual(archived["run_id"], "previous-run-007")
+            self.assertEqual(archived["next_run_id"], "next-run-008")
+            self.assertEqual(
+                archived["previous_active_session"]["status"], "RUNNING"
+            )
+            self.assertEqual(
+                archived["paper_trades"][0]["session_id"], "previous-run-007"
+            )
+
+
     async def test_existing_archive_is_reused_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:
             client = _InMemory(aof_path=os.path.join(directory, "paper-test.aof"))
