@@ -273,4 +273,5 @@ class Settings:
     LOG_LEVEL = str(get_parameter("LOG_LEVEL", "INFO")).upper()
     LOG_DIR = str(get_parameter("LOG_DIR", "logs"))
     LOG_FSYNC_INTERVAL_SECONDS = _setting_float("LOG_FSYNC_INTERVAL_SECONDS", 1.0)
+    LOG_DEDUP_INTERVAL_SECONDS = max(0.0, _setting_float("LOG_DEDUP_INTERVAL_SECONDS", 15.0))
 
