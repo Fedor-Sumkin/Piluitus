@@ -148,29 +148,59 @@ class VerdictLogFilter(logging.Filter):
 
 
 class RepeatMessageFilter(logging.Filter):
-    """Rate-limit byte-for-byte identical INFO records per output file.
+    """Rate-limit repeated operational noise without hiding distinct diagnostics."""
 
-    Distinct messages and all WARNING/ERROR records are always preserved.
-    The bounded cache prevents long-running processes from accumulating keys.
-    """
+    _STATUS_MARKERS = ("Поток Finam активен:",)
 
-    def __init__(self, interval_seconds: float = 15.0, max_entries: int = 4096) -> None:
+    def __init__(
+        self,
+        interval_seconds: float = 15.0,
+        error_interval_seconds: float = 60.0,
+        status_interval_seconds: float = 60.0,
+        max_entries: int = 4096,
+    ) -> None:
         super().__init__()
         self.interval_seconds = max(0.0, float(interval_seconds))
+        self.error_interval_seconds = max(0.0, float(error_interval_seconds))
+        self.status_interval_seconds = max(0.0, float(status_interval_seconds))
         self.max_entries = max(128, int(max_entries))
         self._seen: OrderedDict[tuple[object, ...], float] = OrderedDict()
         self._lock = Lock()
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if self.interval_seconds <= 0.0 or record.levelno != logging.INFO:
-            return True
         if record.name == "Piluitus.Verdicts":
             return True
-        key = (record.name, record.levelno, record.msg, repr(record.args))
+
+        interval = 0.0
+        message = str(record.msg)
+        status_marker = next(
+            (marker for marker in self._STATUS_MARKERS if marker in message), None
+        )
+        if status_marker is not None and record.levelno == logging.INFO:
+            interval = self.status_interval_seconds
+            key = ("status", record.name, status_marker)
+        elif record.levelno == logging.INFO:
+            interval = self.interval_seconds
+            key = ("info", record.name, record.levelno, message, repr(record.args))
+        elif record.levelno >= logging.ERROR and record.exc_info:
+            # Keep the first full traceback and a periodic recurrence marker;
+            # plain errors and all warnings remain untouched.
+            interval = self.error_interval_seconds
+            exc_type, exc_value, _ = record.exc_info
+            key = (
+                "exception", record.name, record.pathname, record.lineno,
+                message, repr(record.args),
+                getattr(exc_type, "__name__", str(exc_type)), str(exc_value),
+            )
+        else:
+            return True
+
+        if interval <= 0.0:
+            return True
         now = time.monotonic()
         with self._lock:
             previous = self._seen.get(key)
-            if previous is not None and now - previous < self.interval_seconds:
+            if previous is not None and now - previous < interval:
                 self._seen.move_to_end(key)
                 return False
             self._seen[key] = now
