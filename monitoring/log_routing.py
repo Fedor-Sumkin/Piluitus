@@ -108,15 +108,22 @@ class ThematicLogFilter(logging.Filter):
         message = _record_message(record)
         if message is None:
             return False
-        # A shadow break-even event may originate in ExecutionLayer, but belongs
-        # exclusively to shadow_*.log rather than execution_*.log.
-        if self.kind == "execution" and (
-            "[SHADOW BE ARMED]" in message or "[SHADOW BE TRIGGERED]" in message
-        ):
-            return False
+        # Explicit event markers take precedence over broad subsystem logger
+        # names. A subsystem can emit cross-cutting events, but each marked
+        # event must have one deterministic thematic owner.
+        marker_owners = {
+            marker: owner
+            for owner, rules in _THEMATIC_RULES.items()
+            for marker in rules["markers"]
+        }
+        matched_owners = {
+            owner for marker, owner in marker_owners.items() if marker in message
+        }
+        if matched_owners:
+            return self.kind in matched_owners
         if record.name.startswith(self.prefixes):
             return True
-        return any(marker in message for marker in self.markers)
+        return False
 
 
 class SessionLogFilter(logging.Filter):
