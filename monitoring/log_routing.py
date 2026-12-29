@@ -84,6 +84,20 @@ _THEMATIC_RULES = {
 }
 
 
+# Build the marker index once. Log filters run for every record and every
+# thematic handler, so rebuilding this mapping in the hot path adds avoidable
+# allocation overhead. Keep all owners if a marker is intentionally shared.
+_THEMATIC_MARKER_OWNERS: dict[str, frozenset[str]] = {}
+_marker_owner_lists: dict[str, set[str]] = {}
+for _owner, _rules in _THEMATIC_RULES.items():
+    for _marker in _rules["markers"]:
+        _marker_owner_lists.setdefault(_marker, set()).add(_owner)
+_THEMATIC_MARKER_OWNERS = {
+    marker: frozenset(owners)
+    for marker, owners in _marker_owner_lists.items()
+}
+
+
 class ThematicLogFilter(logging.Filter):
     """Select one subsystem while leaving diagnostic-only records in diagnostics."""
 
@@ -111,13 +125,11 @@ class ThematicLogFilter(logging.Filter):
         # Explicit event markers take precedence over broad subsystem logger
         # names. A subsystem can emit cross-cutting events, but each marked
         # event must have one deterministic thematic owner.
-        marker_owners = {
-            marker: owner
-            for owner, rules in _THEMATIC_RULES.items()
-            for marker in rules["markers"]
-        }
         matched_owners = {
-            owner for marker, owner in marker_owners.items() if marker in message
+            owner
+            for marker, owners in _THEMATIC_MARKER_OWNERS.items()
+            if marker in message
+            for owner in owners
         }
         if matched_owners:
             return self.kind in matched_owners
