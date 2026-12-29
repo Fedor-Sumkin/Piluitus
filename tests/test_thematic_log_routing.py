@@ -356,6 +356,11 @@ def test_run_log_handler_reuse_requires_one_complete_healthy_correlated_set(tmp_
     duplicate_kind._piluitus_run_path = str(tmp_path / "session.log")
     assert _reusable_run_log_paths(handlers[:-1] + [duplicate_kind], kinds) is None
 
+    # A missing backing file must not be mistaken for a healthy handler set.
+    handlers[-1]._piluitus_run_path = str(tmp_path / "missing.log")
+    assert _reusable_run_log_paths(handlers, kinds) is None
+    handlers[-1]._piluitus_run_path = str(tmp_path / "verdicts.log")
+
     # Mixed run IDs and closed streams are also unsafe to reuse.
     handlers[-1]._piluitus_run_id = "another-run"
     assert _reusable_run_log_paths(handlers, kinds) is None
