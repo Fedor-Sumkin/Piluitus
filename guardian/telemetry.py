@@ -7,11 +7,14 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
+DEFAULT_MAX_AGE_SECONDS = 30.0
+
+
 class TelemetryError(ValueError):
     """Raised when a snapshot is malformed, unsupported, or stale."""
 
 
-def read_snapshot(path: str | Path, *, max_age_seconds: float = 15.0) -> dict[str, Any]:
+def read_snapshot(path: str | Path, *, max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS) -> dict[str, Any]:
     target = Path(path).expanduser().resolve()
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
