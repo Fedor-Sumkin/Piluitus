@@ -145,7 +145,7 @@ class DurableFileHandler(logging.FileHandler):
             if self.max_bytes > 0 and self.stream is not None:
                 # TextIOWrapper translates newline characters to os.linesep
                 # on Windows, so estimate the bytes that will actually hit disk.
-                disk_payload = payload.replace("\\n", os.linesep)
+                disk_payload = payload.replace("\n", os.linesep)
                 encoded_size = len(
                     disk_payload.encode(
                         self.stream.encoding or "utf-8",
