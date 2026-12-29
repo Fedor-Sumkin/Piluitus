@@ -40,7 +40,7 @@ def build_signal_verdict_event(verdict: Mapping[str, Any]) -> dict[str, Any]:
     def _bounded_text(value: object, limit: int = 500) -> str | None:
         if value is None:
             return None
-        text = " ".join(str(value).replace("\\r", " ").replace("\\n", " ").split())
+        text = " ".join(str(value).replace("\r", " ").replace("\n", " ").split())
         return text[:limit] or None
 
     return {
