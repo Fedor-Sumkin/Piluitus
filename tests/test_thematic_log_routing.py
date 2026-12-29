@@ -14,6 +14,7 @@ from monitoring.log_routing import (
     _THEMATIC_MARKER_OWNERS,
     _THEMATIC_RULES,
 )
+from monitoring.logging_setup import _reusable_run_log_paths
 
 
 def _record(name: str, message: str, level: int = logging.INFO) -> logging.LogRecord:
@@ -324,3 +325,44 @@ def test_explicit_event_marker_overrides_broad_subsystem_logger_name():
     assert not execution.filter(signal_event)
     assert execution.filter(execution_event)
     assert not signal.filter(execution_event)
+
+
+
+def test_run_log_handler_reuse_requires_one_complete_healthy_correlated_set(tmp_path):
+    import io
+
+    kinds = ("session", "diagnostic", "errors", "shadow",
+             "signal", "market", "execution", "verdicts")
+    handlers = []
+    for kind in kinds:
+        path = tmp_path / f"{kind}.log"
+        path.touch()
+        handler = logging.StreamHandler(io.StringIO())
+        handler._piluitus_log_kind = kind
+        handler._piluitus_run_id = "run-123"
+        handler._piluitus_run_path = str(path)
+        handlers.append(handler)
+
+    reusable = _reusable_run_log_paths(handlers, kinds)
+    assert reusable == (
+        "run-123",
+        {kind: str(tmp_path / f"{kind}.log") for kind in kinds},
+    )
+
+    # A duplicate kind must not hide a missing stream.
+    duplicate_kind = logging.StreamHandler(io.StringIO())
+    duplicate_kind._piluitus_log_kind = "session"
+    duplicate_kind._piluitus_run_id = "run-123"
+    duplicate_kind._piluitus_run_path = str(tmp_path / "session.log")
+    assert _reusable_run_log_paths(handlers[:-1] + [duplicate_kind], kinds) is None
+
+    # Mixed run IDs and closed streams are also unsafe to reuse.
+    handlers[-1]._piluitus_run_id = "another-run"
+    assert _reusable_run_log_paths(handlers, kinds) is None
+    handlers[-1]._piluitus_run_id = "run-123"
+    handlers[0].close()
+    assert _reusable_run_log_paths(handlers, kinds) is None
+
+    for handler in handlers:
+        handler.close()
+    duplicate_kind.close()
