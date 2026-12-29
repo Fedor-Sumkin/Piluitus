@@ -2,11 +2,14 @@ import os
 import unittest
 from unittest.mock import patch
 
-from config import _resolve_trade_deposit
+from config import Settings, _resolve_trade_deposit
 from execution_layer import BaseExecutionEngine
 
 
 class TradeDepositConfigTests(unittest.TestCase):
+    def test_paper_stock_commission_uses_configured_finam_turnover_tariff(self):
+        self.assertAlmostEqual(Settings.PAPER_COMMISSION_PCT, 0.01)
+
     def test_canonical_and_legacy_values_must_match_when_both_are_set(self):
         with self.assertRaisesRegex(ValueError, "Конфликт стартового капитала"):
             _resolve_trade_deposit("40000", "50000")
