@@ -256,7 +256,7 @@ class ExecutionEntryMixin:
                 _finite_or_default(trade.get("entry_commission_rub"), 0.0),
                 _finite_or_default(
                     trade.get("commission_pct_per_side"),
-                    getattr(self, "paper_commission_pct", 0.0354),
+                    getattr(self, "paper_commission_pct", 0.01),
                 ),
                 _finite_or_default(getattr(self, "paper_slippage_bps", 0.0), 0.0),
             )
@@ -334,7 +334,7 @@ class ExecutionEntryMixin:
             _finite_or_default(trade.get("entry_commission_rub"), 0.0),
             _finite_or_default(
                 trade.get("commission_pct_per_side"),
-                getattr(self, "paper_commission_pct", 0.0354),
+                getattr(self, "paper_commission_pct", 0.01),
             ),
             _finite_or_default(getattr(self, "paper_slippage_bps", 0.0), 0.0),
         )
