@@ -13,8 +13,8 @@ from monitoring.log_routing import (
     RepeatMessageFilter,
     _THEMATIC_MARKER_OWNERS,
     _THEMATIC_RULES,
+    reusable_run_log_paths as _reusable_run_log_paths,
 )
-from monitoring.logging_setup import _reusable_run_log_paths
 
 
 def _record(name: str, message: str, level: int = logging.INFO) -> logging.LogRecord:
