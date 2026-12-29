@@ -19,6 +19,9 @@ def _snapshot(**overrides):
     broker = Dummy()
     broker._market_stream_connected = True
     broker.is_ws_running = True
+    broker._quote_subscription_symbols = ["SBER@MISX", "GAZP@MISX"]
+    broker._subscription_error_count = 1
+    broker._subscription_error_samples = [{"code": "4004", "type": "NOT_FOUND", "message": "Symbols are not found"}]
     screener = Dummy()
     screener.selected_tickers = ["SBER", "GAZP"]
     screener.quotes = {
@@ -43,6 +46,7 @@ def _snapshot(**overrides):
         queue_depth=3, queue_capacity=1000,
         trade_flow_window={"quotes_received": 20},
         trade_flow_totals={"signal_evaluated": 8, "signal_eligible": 2, "signal_blocked": 6},
+        storage_backend="fallback_aof",
         active_positions=[{"ticker": "SBER", "status": "OPEN"}],
         closed_trades=[{"id": "PAPER_1", "status": "CLOSED"}],
         balance={"realized_pnl": 12.5}, monotonic_now=100.0,
@@ -59,6 +63,11 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["market"]["feed_connected"] is True
     assert result["market"]["session_open"] is None
     assert result["market"]["fresh_bbo_count"] == 1
+    assert result["market"]["quote_subscription_symbol_count"] == 2
+    assert result["market"]["quote_subscription_symbols"] == ["SBER@MISX", "GAZP@MISX"]
+    assert result["market"]["subscription_error_count"] == 1
+    assert result["market"]["subscription_error_samples"][0]["code"] == "4004"
+    assert result["storage"] == {"backend": "fallback_aof", "degraded": True}
     assert result["strategy"]["trade_flow_counts"]["quotes_received"] == 20
     assert result["strategy"]["trade_flow_totals_kind"] == "since_paper_session_start"
     assert result["strategy"]["signal_evaluation_count"] == 8
