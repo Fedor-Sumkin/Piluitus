@@ -259,6 +259,7 @@ _last_funnel_ready = False
 # Счётчики диагностируют, на каком этапе останавливаются сигналы. Окно — 60 секунд.
 _trade_flow_lock = threading.Lock()
 _trade_flow_counts: dict[str, int] = {}
+_trade_flow_totals: dict[str, int] = {}
 _trade_flow_last_log_at = time_module.monotonic()
 # Forward labels are research-only and bounded in memory; all observations are logged.
 scalping_shadow_tracker = ShadowForwardTracker()
@@ -575,6 +576,7 @@ def _log_open_position_bbo_diagnostics() -> None:
 def _trade_flow_inc(key: str, amount: int = 1) -> None:
     with _trade_flow_lock:
         _trade_flow_counts[key] = _trade_flow_counts.get(key, 0) + amount
+        _trade_flow_totals[key] = _trade_flow_totals.get(key, 0) + amount
     _trade_flow_maybe_log()
 
 
@@ -3183,6 +3185,7 @@ async def lifespan(app: FastAPI):
                 balance = await _refresh_dashboard_balance_snapshot(positions)
                 with _trade_flow_lock:
                     trade_flow_window = dict(_trade_flow_counts)
+                    trade_flow_totals = dict(_trade_flow_totals)
                 raw_closed = getattr(
                     execution_engine, "closed_trades",
                     getattr(execution_engine, "_closed_trades", []),
@@ -3298,6 +3301,7 @@ async def lifespan(app: FastAPI):
                     queue_depth=queue.qsize(),
                     queue_capacity=getattr(queue, "maxsize", None),
                     trade_flow_window=trade_flow_window,
+                    trade_flow_totals=trade_flow_totals,
                     active_positions=positions,
                     closed_trades=closed_trades[-30:],
                     balance=balance,
@@ -4340,6 +4344,7 @@ async def clear_paper_session(payload: dict[str, object] = Body(...)):
         last_signal_verdicts_cache.clear()
         with _trade_flow_lock:
             _trade_flow_counts.clear()
+            _trade_flow_totals.clear()
             _trade_flow_last_log_at = time_module.monotonic()
         with _pending_bbo_lock:
             _pending_bbo_candidates.clear()
