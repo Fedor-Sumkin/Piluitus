@@ -56,6 +56,19 @@ def test_log_message_is_formatted_once_across_thematic_filters():
     assert record.get_message_calls == 1
 
 
+def test_paper_diagnostic_would_trigger_stays_out_of_execution_stream():
+    diagnostic = DiagnosticLogFilter()
+    execution = ThematicLogFilter("execution", diagnostic)
+    record = _record(
+        "Piluitus.RiskManager",
+        "[PAPER DIAGNOSTIC WOULD-TRIGGER] protection=EQUITY_DRAWDOWN",
+        logging.WARNING,
+    )
+
+    assert diagnostic.filter(record)
+    assert not execution.filter(record)
+
+
 def test_quality_diagnostics_remain_in_diagnostic_only():
     diagnostic = DiagnosticLogFilter()
     execution = ThematicLogFilter("execution", diagnostic)
