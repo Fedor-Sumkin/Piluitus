@@ -98,7 +98,10 @@ class ThematicLogFilter(logging.Filter):
         self.markers = _THEMATIC_RULES[kind]["markers"]
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.name == "Piluitus.Verdicts":
+        # Errors and critical records have a dedicated errors_*.log stream.
+        # Do not duplicate them into thematic files; warnings remain visible
+        # in their owning subsystem stream and are never rate-limited.
+        if record.levelno >= logging.ERROR or record.name == "Piluitus.Verdicts":
             return False
         if self.diagnostic_filter and self.diagnostic_filter.filter(record):
             return False
