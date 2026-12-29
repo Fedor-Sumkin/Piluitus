@@ -3302,6 +3302,13 @@ async def lifespan(app: FastAPI):
                     queue_capacity=getattr(queue, "maxsize", None),
                     trade_flow_window=trade_flow_window,
                     trade_flow_totals=trade_flow_totals,
+                    storage_backend=(
+                        "fallback_aof"
+                        if type(getattr(db_manager, "_redis", None)).__name__ == "_InMemory"
+                        else "redis"
+                        if getattr(db_manager, "_redis", None) is not None
+                        else "uninitialized"
+                    ),
                     active_positions=positions,
                     closed_trades=closed_trades[-30:],
                     balance=balance,
