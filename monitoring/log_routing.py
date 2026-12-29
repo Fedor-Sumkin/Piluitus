@@ -26,6 +26,7 @@ DIAGNOSTIC_MARKERS = (
     # Strategy quality diagnostics retained in diagnostic_*.log.
     "[CANDIDATE TTL]",
     "[POSITION SIZE]",
+    "[POSITION SIZE FINAL]",
     "[SIGNAL GUARD]",
     "[RISK FINAL GATE]",
     "[PAPER DIAGNOSTIC WOULD-TRIGGER]",
