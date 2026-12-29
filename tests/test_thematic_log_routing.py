@@ -198,6 +198,62 @@ def test_errors_are_written_only_to_dedicated_error_stream():
     assert not errors.filter(warning)
 
 
+def test_integrated_handlers_write_each_record_to_exactly_one_stream():
+    from io import StringIO
+
+    diagnostic = DiagnosticLogFilter()
+    themes = {
+        kind: ThematicLogFilter(kind, diagnostic)
+        for kind in ("shadow", "signal", "market", "execution")
+    }
+    streams = {
+        kind: StringIO()
+        for kind in ("session", "diagnostic", "shadow", "signal", "market", "execution", "errors")
+    }
+    handlers = {
+        "session": logging.StreamHandler(streams["session"]),
+        "diagnostic": logging.StreamHandler(streams["diagnostic"]),
+        "errors": logging.StreamHandler(streams["errors"]),
+        **{
+            kind: logging.StreamHandler(streams[kind])
+            for kind in themes
+        },
+    }
+    handlers["session"].addFilter(SessionLogFilter(diagnostic, tuple(themes.values())))
+    handlers["diagnostic"].addFilter(diagnostic)
+    handlers["errors"].addFilter(ErrorLogFilter())
+    for kind, handler in handlers.items():
+        if kind in themes:
+            handler.addFilter(themes[kind])
+
+    logger = logging.Logger("piluitus-routing-integration", level=logging.INFO)
+    logger.propagate = False
+    for handler in handlers.values():
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
+
+    try:
+        cases = (
+            ("ordinary startup", "session"),
+            ("[SIGNAL DECISION] ticker=SBER decision=REJECT", "signal"),
+            ("[PAPER FILL] ticker=SBER qty=1", "execution"),
+            ("[SIGNAL GUARD] evidence=weak", "diagnostic"),
+            ("fatal execution invariant", "errors"),
+        )
+        for message, expected_stream in cases:
+            logger.log(logging.ERROR if expected_stream == "errors" else logging.INFO, message)
+            for stream_name, stream in streams.items():
+                lines = stream.getvalue().splitlines()
+                expected = message in lines
+                assert expected == (stream_name == expected_stream), (
+                    f"{message!r} routed to {stream_name}, expected {expected_stream}"
+                )
+    finally:
+        for handler in handlers.values():
+            logger.removeHandler(handler)
+            handler.close()
+
+
 def test_precomputed_marker_index_preserves_all_declared_owners():
     expected = {}
     for owner, rules in _THEMATIC_RULES.items():
