@@ -3367,43 +3367,19 @@ async def lifespan(app: FastAPI):
             # PAPER execution/risk journals; DBManager refuses to proceed if LIVE
             # records are present in the shared store.
             try:
-                reset_result = await db_manager.clear_paper_session()
-                # Unresolved OPEN positions are archived by the reset, not discarded.
-                # Restore only complete, directionally valid PAPER journals before the
-                # execution layer reconciles them into its position monitor.
-                restore_result = await db_manager.restore_archived_paper_positions()
-                logger.warning(
-                    "[PAPER POSITION RESTORE] restored_open=%d review_required=%d "
-                    "malformed_archives=%d scanned=%d",
-                    int(restore_result.get("restored_open_positions", 0) or 0),
-                    int(restore_result.get("positions_requiring_review", 0) or 0),
-                    int(restore_result.get("malformed_archives", 0) or 0),
-                    int(restore_result.get("archive_keys_scanned", 0) or 0),
-                )
-                review_required = int(restore_result.get("positions_requiring_review", 0) or 0)
-                malformed_archives = int(restore_result.get("malformed_archives", 0) or 0)
-                if review_required:
-                    paper_startup_integrity_failures.append(
-                        f"Архив содержит {review_required} PAPER-позиций, требующих ручной проверки."
-                    )
-                if malformed_archives:
-                    paper_startup_integrity_failures.append(
-                        f"Архив содержит {malformed_archives} повреждённых или неидентифицируемых записей."
-                    )
-                if int(restore_result.get("malformed_archives", 0) or 0) > 0:
-                    execution_engine._maintenance_active = True
-                    execution_engine._maintenance_reason = (
-                        "Архив содержит повреждённые или неидентифицируемые PAPER-позиции. "
-                        "Новые входы заблокированы до ручной сверки журнала."
-                    )
-                    logger.critical(
-                        "[PAPER POSITION RESTORE] malformed archives detected; "
-                        "maintenance lock enabled; unresolved_ids=%s",
-                        restore_result.get("unresolved_position_ids", []),
-                    )
                 session_started_at = datetime.now().astimezone()
                 execution_engine.session_started_at = session_started_at
                 execution_engine.session_id = session_started_at.strftime("%Y%m%d-%H%M%S-%f")
+                reset_result = await db_manager.clear_paper_session(
+                    run_id=execution_engine.session_id,
+                )
+                await db_manager.set_json("piluitus:paper:session:active", {
+                    "schema_version": 1,
+                    "run_id": execution_engine.session_id,
+                    "started_at": session_started_at.isoformat(timespec="seconds"),
+                    "mode": "PAPER",
+                    "status": "RUNNING",
+                })
                 paper_performance_tracker.clear()
                 scalping_shadow_tracker.clear()
                 paper_shadow_labels.clear()
@@ -3423,7 +3399,7 @@ async def lifespan(app: FastAPI):
                 risk_manager._cached_trading_allowed = None
                 risk_manager._last_risk_snapshot_monotonic = 0.0
                 logger.warning(
-                    "🧹 [PAPER SESSION START] previous PAPER execution/risk data cleared; "
+                    "🧹 [PAPER SESSION START] previous PAPER run archived and active state cleared; "
                     "fresh session_id=%s; storage=%s",
                     getattr(execution_engine, "session_id", "unknown"),
                     reset_result,
@@ -4333,10 +4309,19 @@ async def clear_paper_session(payload: dict[str, object] = Body(...)):
         execution_engine._pending_monitor_prices.clear()
 
         try:
-            storage_result = await db_manager.clear_paper_session()
             session_started_at = datetime.now().astimezone()
             execution_engine.session_started_at = session_started_at
             execution_engine.session_id = session_started_at.strftime("%Y%m%d-%H%M%S-%f")
+            storage_result = await db_manager.clear_paper_session(
+                run_id=execution_engine.session_id,
+            )
+            await db_manager.set_json("piluitus:paper:session:active", {
+                "schema_version": 1,
+                "run_id": execution_engine.session_id,
+                "started_at": session_started_at.isoformat(timespec="seconds"),
+                "mode": "PAPER",
+                "status": "RESET_PAUSED",
+            })
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
