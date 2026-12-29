@@ -11,6 +11,8 @@ from monitoring.log_routing import (
     ThematicLogFilter,
     VerdictLogFilter,
     RepeatMessageFilter,
+    _THEMATIC_MARKER_OWNERS,
+    _THEMATIC_RULES,
 )
 
 
@@ -194,6 +196,18 @@ def test_errors_are_written_only_to_dedicated_error_stream():
     assert not execution.filter(error)
     assert execution.filter(warning)
     assert not errors.filter(warning)
+
+
+def test_precomputed_marker_index_preserves_all_declared_owners():
+    expected = {}
+    for owner, rules in _THEMATIC_RULES.items():
+        for marker in rules["markers"]:
+            expected.setdefault(marker, set()).add(owner)
+
+    assert _THEMATIC_MARKER_OWNERS == {
+        marker: frozenset(owners)
+        for marker, owners in expected.items()
+    }
 
 
 def test_explicit_event_marker_overrides_broad_subsystem_logger_name():
