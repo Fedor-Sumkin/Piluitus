@@ -36,6 +36,9 @@ def test_paper_startup_does_not_restore_positions_from_previous_run():
     assert "run_id=execution_engine.session_id" in startup
     assert "restore_archived_paper_positions" not in startup
     assert 'piluitus:paper:session:active' in startup
-    assert 'closed_journal_raw = await self._read_list_raw(' in source
-    assert '"piluitus:paper:closed_trades"' in source
-    assert 'deleted_paper_performance_keys = await client.delete(' in source
+
+    db_path = Path(__file__).resolve().parents[1] / "storage" / "db_manager.py"
+    db_source = db_path.read_text(encoding="utf-8")
+    assert 'closed_journal_raw = await self._read_list_raw(' in db_source
+    assert '"piluitus:paper:closed_trades"' in db_source
+    assert 'deleted_paper_performance_keys = await client.delete(' in db_source
