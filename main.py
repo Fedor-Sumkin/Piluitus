@@ -113,7 +113,7 @@ from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.guardian_dashboard import read_guardian_dashboard
 from guardian.supervisor import GuardianSupervisor
 from monitoring.guardian_telemetry import (
-    append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot,
+    append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, resolve_guardian_telemetry_path, write_guardian_snapshot,
 )
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
@@ -3166,12 +3166,8 @@ async def lifespan(app: FastAPI):
 
     async def _guardian_telemetry_loop() -> None:
         """Publish a passive PAPER snapshot for the separate local Guardian process."""
-        configured_path = Path(
-            str(get_parameter("GUARDIAN_TELEMETRY_PATH", "logs/telemetry.json"))
-        ).expanduser()
-        telemetry_path = (
-            configured_path if configured_path.is_absolute()
-            else PROJECT_ROOT / configured_path
+        telemetry_path = resolve_guardian_telemetry_path(
+            PROJECT_ROOT, get_parameter("GUARDIAN_TELEMETRY_PATH", "logs/telemetry.json")
         )
         event_path = PROJECT_ROOT / "logs" / "events.jsonl"
         seen_signal_ids: set[str] = set()
@@ -3687,12 +3683,8 @@ async def read_maintenance_page():
 @app.get("/api/v1/guardian/dashboard")
 async def get_guardian_dashboard():
     """Expose a bounded, read-only view of the separate Guardian telemetry."""
-    configured_path = Path(
-        str(get_parameter("GUARDIAN_TELEMETRY_PATH", "guardian_data/telemetry.json"))
-    ).expanduser()
-    telemetry_path = (
-        configured_path if configured_path.is_absolute()
-        else PROJECT_ROOT / configured_path
+    telemetry_path = resolve_guardian_telemetry_path(
+        PROJECT_ROOT, get_parameter("GUARDIAN_TELEMETRY_PATH", "logs/telemetry.json")
     )
     result = read_guardian_dashboard(telemetry_path)
     result["supervisor"] = guardian_supervisor.status()
