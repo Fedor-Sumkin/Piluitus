@@ -866,8 +866,8 @@ class DBManager:
         }
         return result
 
-    async def clear_paper_session(self) -> dict:
-        """Clear PAPER test-session data without touching LIVE trades or archived reference data."""
+    async def clear_paper_session(self, run_id: str | None = None) -> dict:
+        """Archive the previous PAPER run, then clear its active state without touching LIVE data."""
         async with self._paper_session_lock:
             client = await self._get_client()
             snapshot = await self.get_paper_session_snapshot()
@@ -876,6 +876,76 @@ class DBManager:
                     "Очистка отменена: в общем хранилище обнаружены LIVE-записи. "
                     "Сначала используйте отдельное хранилище/проверьте LIVE-журнал."
                 )
+
+            archive_run_id = str(run_id or datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")).strip()
+            if not archive_run_id or any(
+                not (char.isalnum() or char in "-_.") for char in archive_run_id
+            ):
+                raise ValueError("PAPER run_id must contain only letters, digits, dot, dash or underscore")
+            archive_key = f"piluitus:paper:archive:session:{archive_run_id}"
+            if await client.get(archive_key) is not None:
+                raise RuntimeError(f"PAPER run archive already exists: {archive_run_id}")
+
+            # Preserve a complete, read-only snapshot before deleting anything.
+            # The archive is deliberately separate from active journals and is
+            # never restored automatically into a later measurement run.
+            history_raw = await self._read_list_raw(client, "piluitus:trade_history")
+            paper_history_raw = [
+                raw for raw in history_raw
+                if self.is_paper_trade(self._decode_json_value(raw))
+            ]
+            active_orders_raw = await self._read_list_raw(client, "piluitus:active_orders")
+            paper_active_orders_raw = []
+            for raw in active_orders_raw:
+                item = self._decode_json_value(raw)
+                if isinstance(item, dict):
+                    nested = item.get("data") if isinstance(item.get("data"), dict) else item
+                    if self.is_paper_trade(nested, str(item.get("id") or "")):
+                        paper_active_orders_raw.append(raw)
+            closed_journal_raw = await self._read_list_raw(
+                client, "piluitus:paper:closed_trades"
+            )
+            verdict_history_raw = await self._read_list_raw(
+                client, "piluitus:verdicts:history"
+            )
+            verdict_keys = await self._scan_matching_keys(
+                client, "piluitus:verdict:execution:*"
+            )
+            verdict_execution = {
+                key: self._decode_json_value(await client.get(key))
+                for key in verdict_keys
+            }
+            risk_keys = [
+                "piluitus:risk:persistent_balance",
+                "piluitus:risk:balance_state",
+                "piluitus:risk:high_water_mark:PAPER",
+            ]
+            risk_state = {}
+            for key in risk_keys:
+                raw = await client.get(key)
+                if raw is not None:
+                    risk_state[key] = self._decode_json_value(raw)
+            archive_record = {
+                "schema_version": 1,
+                "archive_type": "PAPER_RUN",
+                "run_id": archive_run_id,
+                "archived_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "summary": {
+                    key: value for key, value in snapshot.items()
+                    if key != "paper_trades"
+                },
+                "paper_trades": snapshot["paper_trades"],
+                "paper_trade_history_raw": paper_history_raw,
+                "paper_active_orders_raw": paper_active_orders_raw,
+                "paper_closed_journal_raw": closed_journal_raw,
+                "verdict_history_raw": verdict_history_raw,
+                "verdict_execution": verdict_execution,
+                "risk_state": risk_state,
+            }
+            await client.set(
+                archive_key,
+                json.dumps(archive_record, ensure_ascii=False, separators=(",", ":")),
+            )
 
             # Every process start is a new PAPER measurement session. Unresolved
             # positions are archived with their complete original payload before
@@ -1001,8 +1071,13 @@ class DBManager:
                 "storage_backend": snapshot["storage_backend"],
                 "aof_path": snapshot["aof_path"],
                 "aof_compacted": aof_compacted,
+                "archived_run_id": archive_run_id,
+                "archive_key": archive_key,
+                "archived_paper_trades": len(snapshot["paper_trades"]),
+                "archived_paper_history_rows": len(paper_history_raw),
+                "archived_paper_closed_journal_rows": len(closed_journal_raw),
             }
-            log.warning("🧹 PAPER test session cleared: %s", result)
+            log.warning("🧹 PAPER test session cleared and previous run archived: %s", result)
             return result
 
     async def restore_archived_paper_positions(self) -> dict:
