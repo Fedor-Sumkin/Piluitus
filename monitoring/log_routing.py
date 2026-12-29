@@ -175,7 +175,7 @@ class RepeatMessageFilter(logging.Filter):
             return True
 
         interval = 0.0
-        message = str(record.msg)
+        message = _record_message(record) or str(record.msg)
         status_marker = next(
             (marker for marker in self._STATUS_MARKERS if marker in message), None
         )
