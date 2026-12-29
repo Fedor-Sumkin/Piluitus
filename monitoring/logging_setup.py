@@ -17,6 +17,7 @@ from monitoring.log_routing import (
     SessionLogFilter as _SessionLogFilter,
     ThematicLogFilter as _ThematicLogFilter,
     VerdictLogFilter as _VerdictLogFilter,
+    RepeatMessageFilter as _RepeatMessageFilter,
 )
 
 class _PrivacyFormatter(logging.Formatter):
@@ -115,6 +116,16 @@ class _RunIdFilter(logging.Filter):
         return True
 
 
+def _log_dedup_interval_seconds() -> float:
+    """Return the configured identical-message suppression interval."""
+    raw_value = str(Settings.LOG_DEDUP_INTERVAL_SECONDS)
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError, OverflowError):
+        return 15.0
+    return value if math.isfinite(value) and value >= 0.0 else 15.0
+
+
 def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
     """Create correlated, size-limited files for each logging theme in this run."""
     root_logger = logging.getLogger()
@@ -206,6 +217,7 @@ def _configure_run_file_logging() -> tuple[str, dict[str, str]]:
                 ))
             handler.addFilter(_RunIdFilter(run_id))
             handler.addFilter(filters[kind])
+            handler.addFilter(_RepeatMessageFilter(_log_dedup_interval_seconds()))
             setattr(handler, "_piluitus_run_log", True)
             setattr(handler, "_piluitus_log_kind", kind)
             setattr(handler, "_piluitus_run_id", run_id)
@@ -260,6 +272,10 @@ logger.info(
 logger.info(
     "[LOG ROTATION] max_bytes=%d (15 MiB) for every run log",
     _RUN_LOG_MAX_BYTES,
+)
+logger.info(
+    "[LOG DEDUP] identical INFO records suppressed for %.1fs per log file; warnings/errors and verdict blocks are preserved",
+    _log_dedup_interval_seconds(),
 )
 logger.info(
     "[DIAGNOSTIC LOGGER READY] path=%s",
