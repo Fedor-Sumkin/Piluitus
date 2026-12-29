@@ -365,7 +365,7 @@ def test_run_log_handler_reuse_requires_one_complete_healthy_correlated_set(tmp_
     handlers[-1]._piluitus_run_id = "another-run"
     assert _reusable_run_log_paths(handlers, kinds) is None
     handlers[-1]._piluitus_run_id = "run-123"
-    handlers[0].close()
+    handlers[0].stream.close()
     assert _reusable_run_log_paths(handlers, kinds) is None
 
     for handler in handlers:
