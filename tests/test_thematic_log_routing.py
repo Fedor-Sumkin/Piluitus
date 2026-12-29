@@ -160,3 +160,23 @@ def test_repeated_exception_tracebacks_are_rate_limited_but_plain_errors_are_kep
     plain_error = _record("Piluitus.ExecutionLayer", "new invariant violation", logging.ERROR)
     assert limiter.filter(plain_error)
     assert limiter.filter(plain_error)
+
+
+def test_periodic_market_summaries_are_sampled_per_position_and_subsystem():
+    limiter = RepeatMessageFilter(summary_interval_seconds=300.0)
+    first = _record("Piluitus.Main", "[OPEN POSITION BBO 60s] WUSH side=SELL bid=26.3")
+    same_position = _record("Piluitus.Main", "[OPEN POSITION BBO 60s] WUSH side=SELL bid=26.2")
+    other_position = _record("Piluitus.Main", "[OPEN POSITION BBO 60s] SBER side=BUY bid=300.0")
+    assert limiter.filter(first)
+    assert not limiter.filter(same_position)
+    assert limiter.filter(other_position)
+
+
+def test_periodic_order_book_summary_is_sampled_but_warnings_are_never_suppressed():
+    limiter = RepeatMessageFilter(summary_interval_seconds=300.0)
+    first = _record("Piluitus.FinamGateway", "[ORDER_BOOK 60s] messages=100 out_of_order=0")
+    second = _record("Piluitus.FinamGateway", "[ORDER_BOOK 60s] messages=200 out_of_order=2")
+    warning = _record("Piluitus.FinamGateway", "[ORDER_BOOK] invalid crossed book", logging.WARNING)
+    assert limiter.filter(first)
+    assert not limiter.filter(second)
+    assert limiter.filter(warning)
