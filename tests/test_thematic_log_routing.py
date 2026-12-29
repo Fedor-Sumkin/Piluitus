@@ -180,3 +180,17 @@ def test_periodic_order_book_summary_is_sampled_but_warnings_are_never_suppresse
     assert limiter.filter(first)
     assert not limiter.filter(second)
     assert limiter.filter(warning)
+
+
+def test_errors_are_written_only_to_dedicated_error_stream():
+    diagnostic = DiagnosticLogFilter()
+    execution = ThematicLogFilter("execution", diagnostic)
+    errors = ErrorLogFilter()
+
+    error = _record("Piluitus.ExecutionLayer", "position close failed", logging.ERROR)
+    warning = _record("Piluitus.ExecutionLayer", "position close delayed", logging.WARNING)
+
+    assert errors.filter(error)
+    assert not execution.filter(error)
+    assert execution.filter(warning)
+    assert not errors.filter(warning)
