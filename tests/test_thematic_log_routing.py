@@ -10,6 +10,7 @@ from monitoring.log_routing import (
     SessionLogFilter,
     ThematicLogFilter,
     VerdictLogFilter,
+    RepeatMessageFilter,
 )
 
 
@@ -112,3 +113,27 @@ def test_every_run_log_uses_the_shared_15_mib_rotation_limit():
     for kind in ("session", "diagnostic", "errors", "shadow", "signal",
                  "market", "execution", "verdicts"):
         assert f'"{kind}"' in source
+
+
+def test_repeat_info_messages_are_suppressed_but_distinct_records_are_kept():
+    limiter = RepeatMessageFilter(interval_seconds=15.0)
+    repeated = _record("Piluitus.Market", "websocket heartbeat ok")
+    assert limiter.filter(repeated)
+    assert not limiter.filter(repeated)
+    assert limiter.filter(_record("Piluitus.Market", "websocket heartbeat ok; symbols=2"))
+
+
+def test_repeat_filter_never_suppresses_warnings_errors_or_verdict_blocks():
+    limiter = RepeatMessageFilter(interval_seconds=15.0)
+    warning = _record("Piluitus.Market", "connection unstable", logging.WARNING)
+    error = _record("Piluitus.Market", "connection lost", logging.ERROR)
+    verdict = _record("Piluitus.Verdicts", "same verdict", logging.INFO)
+    assert limiter.filter(warning) and limiter.filter(warning)
+    assert limiter.filter(error) and limiter.filter(error)
+    assert limiter.filter(verdict) and limiter.filter(verdict)
+
+
+def test_repeat_filter_can_be_disabled():
+    limiter = RepeatMessageFilter(interval_seconds=0.0)
+    record = _record("Piluitus.Main", "same")
+    assert limiter.filter(record) and limiter.filter(record)
