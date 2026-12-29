@@ -1,1 +1,0 @@
-2026-12-29 14:27:18,671 [ERROR] [RUN=20261229_142718_5050_51d34efa] storage.db_manager: ❌ Не удалось подключиться к Redis: Error 111 connecting to localhost:6379. 111.
