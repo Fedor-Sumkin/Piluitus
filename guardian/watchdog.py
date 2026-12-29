@@ -6,14 +6,14 @@ from typing import Any
 
 from .process import observe_process
 from .state_store import GuardianStateStore
-from .telemetry import TelemetryError, read_snapshot
+from .telemetry import DEFAULT_MAX_AGE_SECONDS, TelemetryError, read_snapshot
 
 
 def run_watch_cycle(
     telemetry_path: str | Path,
     store: GuardianStateStore,
     *,
-    max_age_seconds: float = 15.0,
+    max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS,
 ) -> dict[str, Any]:
     """Observe one cycle and persist state; never signals or controls Piluitus."""
     try:
