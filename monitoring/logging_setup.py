@@ -292,6 +292,7 @@ logger.info(
     _log_dedup_interval_seconds(),
     _log_interval_setting("LOG_ERROR_DEDUP_INTERVAL_SECONDS", 60.0),
     _log_interval_setting("LOG_STATUS_SAMPLE_INTERVAL_SECONDS", 60.0),
+    _log_interval_setting("LOG_MARKET_SUMMARY_INTERVAL_SECONDS", 300.0),
 )
 logger.info(
     "[DIAGNOSTIC LOGGER READY] path=%s",
