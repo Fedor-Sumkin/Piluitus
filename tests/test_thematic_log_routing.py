@@ -379,13 +379,13 @@ def test_durable_log_rotation_counts_windows_newline_expansion(tmp_path, monkeyp
 
     path = tmp_path / "rotation.log"
     path.write_bytes(b"abc")
-    monkeypatch.setattr(durable_file_handler.os, "linesep", "\\r\\n")
+    monkeypatch.setattr(durable_file_handler.os, "linesep", "\r\n")
 
     handler = durable_file_handler.DurableFileHandler(
         path, mode="a", encoding="utf-8", max_bytes=7
     )
     try:
-        record = _record("Piluitus.Test", "x\\ny")
+        record = _record("Piluitus.Test", "x\ny")
         handler.emit(record)
         assert (tmp_path / "rotation_part02.log").is_file()
     finally:
