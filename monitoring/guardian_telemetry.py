@@ -108,6 +108,7 @@ def build_guardian_snapshot(
     queue_capacity: int | None,
     trade_flow_window: Mapping[str, int],
     trade_flow_totals: Mapping[str, int] | None = None,
+    storage_backend: str | None = None,
     active_positions: list[dict[str, Any]],
     closed_trades: list[dict[str, Any]],
     balance: Mapping[str, Any],
@@ -198,6 +199,21 @@ def build_guardian_snapshot(
         "market": {
             "feed_connected": broker_connected,
             "stream_running": stream_running,
+            "quote_subscription_symbol_count": len(
+                getattr(broker, "_quote_subscription_symbols", [])
+                if isinstance(getattr(broker, "_quote_subscription_symbols", []), (list, tuple, set))
+                else []
+            ),
+            "quote_subscription_symbols": _json_safe(
+                list(getattr(broker, "_quote_subscription_symbols", []) or [])[:200]
+            ),
+            "subscription_error_count": max(
+                0, _safe_int(getattr(broker, "_subscription_error_count", 0))
+            ),
+            "subscription_error_samples": _json_safe(
+                list(getattr(broker, "_subscription_error_samples", []) or [])[-10:]
+            ),
+
             # The exchange calendar/session-open flag is not yet exposed as an
             # authoritative runtime value; keep it explicitly unknown.
             "session_open": None,
@@ -205,6 +221,10 @@ def build_guardian_snapshot(
             "quote_count": len(quote_rows),
             "fresh_bbo_count": len(fresh_quotes),
             "quotes": quote_rows,
+        },
+        "storage": {
+            "backend": str(storage_backend or "unknown"),
+            "degraded": str(storage_backend or "").lower() == "fallback_aof",
         },
         "strategy": {
             "trade_flow_window_kind": "since_last_runtime_log_flush",
