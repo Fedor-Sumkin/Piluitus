@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from guardian.telemetry import TelemetryError, read_snapshot
-from monitoring.guardian_telemetry import (append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, write_guardian_snapshot)
+from monitoring.guardian_telemetry import (append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, build_signal_verdict_event, write_guardian_snapshot)
 
 
 class Dummy:
@@ -101,6 +101,42 @@ def test_reader_rejects_stale_snapshot(tmp_path: Path):
     target.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(TelemetryError, match="stale"):
         read_snapshot(target)
+
+
+def test_reader_default_freshness_window_accepts_short_scheduler_delays(tmp_path: Path):
+    target = tmp_path / "snapshot.json"
+    payload = _snapshot()
+    from datetime import timedelta
+    payload["written_at_utc"] = (datetime.now(timezone.utc) - timedelta(seconds=20)).isoformat()
+    target.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert read_snapshot(target)["process"]["pid"] == 123
+
+
+def test_signal_verdict_event_preserves_final_guard_reasons():
+    event = build_signal_verdict_event({
+        "verdict_id": "v-1",
+        "ticker": "SBER",
+        "decision": "HOLD",
+        "candidate_decision": "BUY",
+        "signal_status": "BLOCKED",
+        "execution_status": "NOT_REQUESTED",
+        "signal_score": 0.7,
+        "signal_block_reasons": [],
+        "signal_reason_code": "SIGNAL_ELIGIBLE",
+        "signal_reason": "Entry evidence failed.",
+        "local_evidence_reason": "BBO_STALE",
+        "post_signal_evidence_validation": "BLOCKED",
+        "post_signal_evidence_reason": "BBO_STALE",
+        "execution_message": "No order requested.",
+    })
+
+    assert event["reason_code"] == "SIGNAL_ELIGIBLE"
+    assert event["block_reasons"] == []
+    assert event["local_evidence_reason"] == "BBO_STALE"
+    assert event["post_signal_evidence_validation"] == "BLOCKED"
+    assert event["post_signal_evidence_reason"] == "BBO_STALE"
+    assert event["signal_reason"] == "Entry evidence failed."
 
 
 def test_reader_rejects_missing_or_malformed_file(tmp_path: Path):
