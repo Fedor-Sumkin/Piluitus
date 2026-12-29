@@ -3337,7 +3337,7 @@ async def lifespan(app: FastAPI):
         "execution_spread_ATR_limit=%s pre_signal_analytical_spread_ATR_limit=%s "
         "pre_signal_analysis_volume_min=%s known_trades_min=%s opposing_flow_veto=%s "
         "strategy_gate=POST_SIGNAL; pre-signal limits qualify candidates and never authorize execution.",
-        str(get_parameter("PAPER_COMMISSION_PCT", 0.0354)),
+        str(get_parameter("PAPER_COMMISSION_PCT", 0.01)),
         str(get_parameter("PAPER_SLIPPAGE_BPS", 0.0)),
         str(get_parameter("MAX_ENTRY_COST_TO_ATR_RATIO", 0.50)),
         str(get_parameter("PRE_SIGNAL_ANALYSIS_MAX_COST_TO_ATR_RATIO", 1.25)),
