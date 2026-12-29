@@ -228,7 +228,7 @@ class Settings:
     PAPER_BOOK_SIZE_UNIT = resolve_paper_book_size_unit(get_parameter("PAPER_BOOK_SIZE_UNIT", "lots"), PAPER_BOOK_SIZE_UNIT_EVIDENCE)
     PAPER_MAX_BOOK_PARTICIPATION_PCT = _setting_float("PAPER_MAX_BOOK_PARTICIPATION_PCT", 10.0)
     PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION = _setting_bool("PAPER_ALLOW_BBO_PARTIAL_EXIT_ASSUMPTION", False)
-    PAPER_COMMISSION_PCT = min(1.0, max(0.0, _setting_float("PAPER_COMMISSION_PCT", 0.0354)))
+    PAPER_COMMISSION_PCT = min(1.0, max(0.0, _setting_float("PAPER_COMMISSION_PCT", 0.01)))
     PAPER_SLIPPAGE_BPS = min(100.0, max(0.0, _setting_float("PAPER_SLIPPAGE_BPS", 0.0)))
     PAPER_BREAKEVEN_ENABLED = _setting_bool("PAPER_BREAKEVEN_ENABLED", True)
     PAPER_BREAKEVEN_ARM_R = min(3.0, max(0.75, _setting_float("PAPER_BREAKEVEN_ARM_R", 0.75)))
