@@ -1,0 +1,830 @@
+{
+  "schema_version": 1,
+  "written_at_utc": "2026-12-29T12:25:13.462780+00:00",
+  "process": {
+    "pid": 3054,
+    "state": "running",
+    "run_id": "20261229_115605_3054_b053f68b"
+  },
+  "logs": {
+    "session": "/workspaces/Piluitus/logs/session_29122026_11.56.log",
+    "diagnostic": "/workspaces/Piluitus/logs/diagnostic_29122026_11.56.log",
+    "errors": "/workspaces/Piluitus/logs/errors_log_29122026_11.56.log",
+    "shadow": "/workspaces/Piluitus/logs/shadow_29122026_11.56.log",
+    "signal": "/workspaces/Piluitus/logs/signal_29122026_11.56.log",
+    "market": "/workspaces/Piluitus/logs/market_29122026_11.56.log",
+    "execution": "/workspaces/Piluitus/logs/execution_29122026_11.56.log",
+    "verdicts": "/workspaces/Piluitus/logs/verdicts_29122026_11.56_20261229_115605_3054_b053f68b.log"
+  },
+  "trading": {
+    "mode": "PAPER",
+    "session_id": "20261229-115606-009310",
+    "session_started_at": "2026-12-29T11:56:06.009310+00:00",
+    "status": {
+      "status": "ACTIVE",
+      "session_started_at": "2026-12-29T11:56:06.009Z",
+      "title": "Система активна — новые входы разрешены",
+      "message": "Риск-ограничения разрешают новые входы в режиме PAPER. Скринер анализирует рынок; открытые позиции продолжают сопровождаться.",
+      "mode": "PAPER",
+      "market_connected": true,
+      "market_stream_running": true,
+      "trading_allowed": true,
+      "loss_streak": 0,
+      "loss_streak_limit": 5,
+      "block_reason": null,
+      "pause_until": null,
+      "pause_remaining_seconds": 0
+    },
+    "maintenance_active": false
+  },
+  "market": {
+    "feed_connected": true,
+    "stream_running": true,
+    "session_open": null,
+    "selected_tickers": [
+      "AFKS",
+      "GAZP",
+      "LKOH",
+      "NVTK",
+      "OZON",
+      "ROSN",
+      "SBER",
+      "VTBR"
+    ],
+    "quote_count": 88,
+    "fresh_bbo_count": 0,
+    "quotes": [
+      {
+        "ticker": "SBER",
+        "bid": 274.99,
+        "ask": 275.0,
+        "bid_age_seconds": 12.394,
+        "ask_age_seconds": 12.394,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "SBERP",
+        "bid": 275.72,
+        "ask": 275.74,
+        "bid_age_seconds": 23.287,
+        "ask_age_seconds": 23.271,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "GAZP",
+        "bid": 91.39,
+        "ask": 91.4,
+        "bid_age_seconds": 12.348,
+        "ask_age_seconds": 12.348,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "LKOH",
+        "bid": 5084.0,
+        "ask": 5084.5,
+        "bid_age_seconds": 12.396,
+        "ask_age_seconds": 12.396,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "NVTK",
+        "bid": 916.8,
+        "ask": 916.9,
+        "bid_age_seconds": 13.967,
+        "ask_age_seconds": 13.967,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "YDEX",
+        "bid": 3181.0,
+        "ask": 3181.5,
+        "bid_age_seconds": 20.337,
+        "ask_age_seconds": 20.337,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "ROSN",
+        "bid": 313.6,
+        "ask": 313.65,
+        "bid_age_seconds": 12.594,
+        "ask_age_seconds": 12.594,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "VTBR",
+        "bid": 52.55,
+        "ask": 52.555,
+        "bid_age_seconds": 12.355,
+        "ask_age_seconds": 12.355,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "AFLT",
+        "bid": 31.63,
+        "ask": 31.64,
+        "bid_age_seconds": 28.604,
+        "ask_age_seconds": 28.604,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "MAGN",
+        "bid": 18.18,
+        "ask": 18.19,
+        "bid_age_seconds": 13.68,
+        "ask_age_seconds": 13.692,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "CHMF",
+        "bid": 556.2,
+        "ask": 556.6,
+        "bid_age_seconds": 16.474,
+        "ask_age_seconds": 16.474,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "NLMK",
+        "bid": 59.48,
+        "ask": 59.5,
+        "bid_age_seconds": 19.951,
+        "ask_age_seconds": 19.951,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MOEX",
+        "bid": 160.44,
+        "ask": 160.46,
+        "bid_age_seconds": 27.588,
+        "ask_age_seconds": 27.588,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "ALRS",
+        "bid": 18.92,
+        "ask": 18.94,
+        "bid_age_seconds": 32.329,
+        "ask_age_seconds": 32.329,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "MTSS",
+        "bid": 166.0,
+        "ask": 166.1,
+        "bid_age_seconds": 20.567,
+        "ask_age_seconds": 20.567,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MGNT",
+        "bid": 1455.5,
+        "ask": 1456.5,
+        "bid_age_seconds": 15.796,
+        "ask_age_seconds": 15.796,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "TATN",
+        "bid": 549.8,
+        "ask": 549.9,
+        "bid_age_seconds": 18.378,
+        "ask_age_seconds": 18.378,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "SNGS",
+        "bid": 14.82,
+        "ask": 14.835,
+        "bid_age_seconds": 77.708,
+        "ask_age_seconds": 77.708,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "SNGSP",
+        "bid": 41.725,
+        "ask": 41.735,
+        "bid_age_seconds": 14.81,
+        "ask_age_seconds": 14.81,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "PLZL",
+        "bid": 803.4,
+        "ask": 803.6,
+        "bid_age_seconds": 25.304,
+        "ask_age_seconds": 25.304,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "HYDR",
+        "bid": 0.4834,
+        "ask": 0.4838,
+        "bid_age_seconds": 22.244,
+        "ask_age_seconds": 22.244,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "FEES",
+        "bid": 0.05884,
+        "ask": 0.05886,
+        "bid_age_seconds": 50.997,
+        "ask_age_seconds": 50.997,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "CBOM",
+        "bid": 10.065,
+        "ask": 10.078,
+        "bid_age_seconds": 189.725,
+        "ask_age_seconds": 189.725,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "IRAO",
+        "bid": 2.2745,
+        "ask": 2.275,
+        "bid_age_seconds": 19.083,
+        "ask_age_seconds": 19.083,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "PHOR",
+        "bid": 4691.0,
+        "ask": 4692.0,
+        "bid_age_seconds": 15.157,
+        "ask_age_seconds": 15.157,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "PIKK",
+        "bid": 0.0,
+        "ask": 0.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "TRNFP",
+        "bid": 935.6,
+        "ask": 935.8,
+        "bid_age_seconds": 17.304,
+        "ask_age_seconds": 17.304,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "TATNP",
+        "bid": 548.9,
+        "ask": 549.0,
+        "bid_age_seconds": 39.522,
+        "ask_age_seconds": 39.522,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "AFKS",
+        "bid": 6.525,
+        "ask": 6.526,
+        "bid_age_seconds": 12.306,
+        "ask_age_seconds": 12.306,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "RUAL",
+        "bid": 20.89,
+        "ask": 20.895,
+        "bid_age_seconds": 19.938,
+        "ask_age_seconds": 19.938,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "GCHE",
+        "bid": 3565.0,
+        "ask": 3570.0,
+        "bid_age_seconds": 35.119,
+        "ask_age_seconds": 35.119,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "LSRG",
+        "bid": 632.4,
+        "ask": 634.0,
+        "bid_age_seconds": 147.288,
+        "ask_age_seconds": 147.302,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "SMLT",
+        "bid": 198.5,
+        "ask": 198.6,
+        "bid_age_seconds": 15.633,
+        "ask_age_seconds": 15.633,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MSNG",
+        "bid": 1.156,
+        "ask": 1.157,
+        "bid_age_seconds": 16.757,
+        "ask_age_seconds": 16.757,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "BANEP",
+        "bid": 733.5,
+        "ask": 734.0,
+        "bid_age_seconds": 155.581,
+        "ask_age_seconds": 155.581,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "BSPB",
+        "bid": 234.36,
+        "ask": 234.5,
+        "bid_age_seconds": 26.644,
+        "ask_age_seconds": 26.644,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "RENI",
+        "bid": 63.94,
+        "ask": 64.0,
+        "bid_age_seconds": 26.364,
+        "ask_age_seconds": 26.364,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "UPRO",
+        "bid": 0.9175,
+        "ask": 0.9185,
+        "bid_age_seconds": 22.017,
+        "ask_age_seconds": 22.017,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "SOFL",
+        "bid": 65.42,
+        "ask": 65.48,
+        "bid_age_seconds": 88.901,
+        "ask_age_seconds": 88.901,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "POSI",
+        "bid": 1217.0,
+        "ask": 1217.2,
+        "bid_age_seconds": 22.81,
+        "ask_age_seconds": 22.81,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "RNFT",
+        "bid": 68.75,
+        "ask": 68.8,
+        "bid_age_seconds": 21.392,
+        "ask_age_seconds": 21.392,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "UWGN",
+        "bid": 18.16,
+        "ask": 18.18,
+        "bid_age_seconds": 40.726,
+        "ask_age_seconds": 40.726,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "VKCO",
+        "bid": 231.05,
+        "ask": 231.1,
+        "bid_age_seconds": 15.263,
+        "ask_age_seconds": 15.263,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "HEAD",
+        "bid": 2379.0,
+        "ask": 2381.0,
+        "bid_age_seconds": 14.946,
+        "ask_age_seconds": 14.946,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "OZON",
+        "bid": 3445.5,
+        "ask": 3446.0,
+        "bid_age_seconds": 12.516,
+        "ask_age_seconds": 12.516,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "APRI",
+        "bid": 11.45,
+        "ask": 11.56,
+        "bid_age_seconds": 1953.79,
+        "ask_age_seconds": 1953.79,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MVID",
+        "bid": 42.15,
+        "ask": 42.3,
+        "bid_age_seconds": 162.776,
+        "ask_age_seconds": 162.757,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "LENT",
+        "bid": 1856.0,
+        "ask": 1857.5,
+        "bid_age_seconds": 158.115,
+        "ask_age_seconds": 158.115,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "OKEY",
+        "bid": 62.24,
+        "ask": 62.54,
+        "bid_age_seconds": 103.356,
+        "ask_age_seconds": 103.356,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "AGRO",
+        "bid": 0.0,
+        "ask": 0.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MDMG",
+        "bid": 1236.7,
+        "ask": 1237.8,
+        "bid_age_seconds": 30.341,
+        "ask_age_seconds": 30.341,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "WUSH",
+        "bid": 25.18,
+        "ask": 25.21,
+        "bid_age_seconds": 34.218,
+        "ask_age_seconds": 34.218,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "CARM",
+        "bid": 0.573,
+        "ask": 0.5735,
+        "bid_age_seconds": 226.536,
+        "ask_age_seconds": 226.536,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "LEAS",
+        "bid": 692.5,
+        "ask": 692.9,
+        "bid_age_seconds": 103.074,
+        "ask_age_seconds": 103.074,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "DELI",
+        "bid": 23.7,
+        "ask": 23.75,
+        "bid_age_seconds": 28.714,
+        "ask_age_seconds": 28.714,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "SVCB",
+        "bid": 10.07,
+        "ask": 10.08,
+        "bid_age_seconds": 14.845,
+        "ask_age_seconds": 14.845,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "SFIN",
+        "bid": 540.0,
+        "ask": 540.6,
+        "bid_age_seconds": 20.029,
+        "ask_age_seconds": 20.029,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MTLR",
+        "bid": 35.04,
+        "ask": 35.06,
+        "bid_age_seconds": 27.878,
+        "ask_age_seconds": 27.878,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MTLRP",
+        "bid": 33.85,
+        "ask": 33.9,
+        "bid_age_seconds": 255.679,
+        "ask_age_seconds": 255.679,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "RASP",
+        "bid": 102.8,
+        "ask": 102.95,
+        "bid_age_seconds": 19.38,
+        "ask_age_seconds": 19.38,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "FESH",
+        "bid": 68.25,
+        "ask": 68.3,
+        "bid_age_seconds": 15.092,
+        "ask_age_seconds": 15.092,
+        "order_book_valid": true
+      },
+      {
+        "ticker": "NMTP",
+        "bid": 6.04,
+        "ask": 6.045,
+        "bid_age_seconds": 36.768,
+        "ask_age_seconds": 36.768,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "FLOT",
+        "bid": 69.61,
+        "ask": 69.65,
+        "bid_age_seconds": 14.82,
+        "ask_age_seconds": 14.791,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "GECO",
+        "bid": 12.72,
+        "ask": 12.76,
+        "bid_age_seconds": 142.479,
+        "ask_age_seconds": 142.479,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "ABIO",
+        "bid": 35.52,
+        "ask": 35.6,
+        "bid_age_seconds": 53.046,
+        "ask_age_seconds": 53.046,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "BLNG",
+        "bid": 6.64,
+        "ask": 6.67,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "DVEC",
+        "bid": 1.484,
+        "ask": 1.487,
+        "bid_age_seconds": 325.037,
+        "ask_age_seconds": 325.037,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "ELFV",
+        "bid": 0.3062,
+        "ask": 0.3066,
+        "bid_age_seconds": 34.37,
+        "ask_age_seconds": 34.37,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "ENPG",
+        "bid": 271.85,
+        "ask": 272.15,
+        "bid_age_seconds": 21.426,
+        "ask_age_seconds": 21.426,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "GTRK",
+        "bid": 34.1,
+        "ask": 34.3,
+        "bid_age_seconds": 353.101,
+        "ask_age_seconds": 353.101,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "IRKT",
+        "bid": 16.12,
+        "ask": 16.14,
+        "bid_age_seconds": 21.594,
+        "ask_age_seconds": 21.594,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "KAZT",
+        "bid": 317.0,
+        "ask": 317.8,
+        "bid_age_seconds": 1076.717,
+        "ask_age_seconds": 1076.717,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "KAZTP",
+        "bid": 317.5,
+        "ask": 319.5,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "KBSB",
+        "bid": 972.0,
+        "ask": 990.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "KROT",
+        "bid": 1035.0,
+        "ask": 1042.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MAGE",
+        "bid": 2.085,
+        "ask": 2.105,
+        "bid_age_seconds": 595.008,
+        "ask_age_seconds": 595.008,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MAGEP",
+        "bid": 1.925,
+        "ask": 1.935,
+        "bid_age_seconds": 2149.835,
+        "ask_age_seconds": 2149.835,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MGTS",
+        "bid": 1402.0,
+        "ask": 1414.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "MGTSP",
+        "bid": 1252.0,
+        "ask": 1264.0,
+        "bid_age_seconds": 1381.476,
+        "ask_age_seconds": 1381.476,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "NKHP",
+        "bid": 312.5,
+        "ask": 313.5,
+        "bid_age_seconds": 303.24,
+        "ask_age_seconds": 303.24,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "NKNC",
+        "bid": 36.1,
+        "ask": 36.2,
+        "bid_age_seconds": 128.156,
+        "ask_age_seconds": 128.156,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "NKNCP",
+        "bid": 32.92,
+        "ask": 32.94,
+        "bid_age_seconds": 198.713,
+        "ask_age_seconds": 198.713,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "TGKA",
+        "bid": 0.004244,
+        "ask": 0.004254,
+        "bid_age_seconds": 91.858,
+        "ask_age_seconds": 91.858,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "TGKB",
+        "bid": 0.00434,
+        "ask": 0.00437,
+        "bid_age_seconds": 382.99,
+        "ask_age_seconds": 382.972,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "TGKBP",
+        "bid": 0.00607,
+        "ask": 0.00611,
+        "bid_age_seconds": 23.239,
+        "ask_age_seconds": 23.239,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "TTLK",
+        "bid": 0.578,
+        "ask": 0.58,
+        "bid_age_seconds": 143.583,
+        "ask_age_seconds": 143.583,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "VJGZ",
+        "bid": 2030.0,
+        "ask": 2035.0,
+        "bid_age_seconds": 3373.786,
+        "ask_age_seconds": 3373.786,
+        "order_book_valid": false
+      },
+      {
+        "ticker": "VJGZP",
+        "bid": 1004.0,
+        "ask": 1008.0,
+        "bid_age_seconds": null,
+        "ask_age_seconds": null,
+        "order_book_valid": false
+      }
+    ]
+  },
+  "strategy": {
+    "trade_flow_window_kind": "since_last_runtime_log_flush",
+    "trade_flow_counts": {
+      "quotes_received": 840,
+      "selected_quotes": 486,
+      "orderbook_updates": 1727,
+      "orderbook_side_touches": 3437,
+      "instrument_trades_received": 563,
+      "instrument_trades_out_of_order_trade": 2,
+      "instrument_trades_duplicate_trade": 8,
+      "orderbook_heartbeats": 8,
+      "selected_anomalies": 2,
+      "m1_pattern_trigger_ticks": 2,
+      "local_candidate_buy": 2,
+      "strategy_shadow_evaluated": 2,
+      "strategy_shadow_reject": 2,
+      "anomalies_queued": 1,
+      "prefilter_pass_buy": 1,
+      "signal_evaluated": 1,
+      "signal_hold": 1,
+      "shadow_signal_not_evaluated": 1,
+      "shadow_signal_not_evaluated_other": 1,
+      "candidate_deduplicated": 1
+    },
+    "signal_evaluation_count": 1,
+    "eligible_signal_count": 0,
+    "blocked_signal_count": 0,
+    "risk_blocked_count": 0
+  },
+  "execution": {
+    "active_positions": [],
+    "closed_trades_recent": [],
+    "last_closed_trade_at": null,
+    "balance": {
+      "equity": 40000.0,
+      "initial_deposit": 40000.0,
+      "free_margin": 40000.0,
+      "margin_used": 0.0,
+      "exposure_cap": 4000.0,
+      "exposure_cap_pct": 0.1,
+      "single_position_cap": 1200.0,
+      "unreconciled_positions_count": 0,
+      "pnl": 0.0,
+      "realized_pnl": 0.0,
+      "open_pnl": 0.0,
+      "active_positions_count": 0
+    }
+  },
+  "risk": {
+    "diagnostic_mode": false,
+    "loss_streak": 0,
+    "loss_streak_limit": 5.0,
+    "daily_loss_limit": 0.015,
+    "daily_loss_limit_rub": 600.0,
+    "daily_pnl": null,
+    "current_drawdown_pct": 0.0,
+    "max_drawdown_pct": 0.05,
+    "trading_block_reason": null,
+    "trading_allowed": true
+  },
+  "workers": {
+    "market_queue_depth": 0,
+    "market_queue_capacity": 1000
+  },
+  "diagnostics": {
+    "events_path": "/workspaces/Piluitus/logs/events.jsonl"
+  }
+}
