@@ -56,11 +56,12 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["archived_unresolved_paper_positions"], 2)
             self.assertIsNone(result["archived_run_id"])
             archived_raw = await client.get(
-                "piluitus:paper:archive:session:paper-run-001"
+                "piluitus:paper:archive:session:legacy-pre-session"
             )
             archived = json.loads(archived_raw)
             self.assertEqual(archived["archive_type"], "PAPER_RUN")
             self.assertIsNone(archived["run_id"])
+            self.assertEqual(archived["archive_id"], "legacy-pre-session")
             self.assertEqual(archived["next_run_id"], "paper-run-001")
             self.assertEqual(len(archived["paper_trades"]), 3)
             self.assertEqual(len(archived["paper_closed_journal_raw"]), 1)
@@ -94,13 +95,13 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(snapshot["paper_active_order_count"], 0)
 
 
-    async def test_duplicate_run_archive_id_fails_without_overwriting_archive(self):
+    async def test_existing_archive_is_reused_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:
             client = _InMemory(aof_path=os.path.join(directory, "paper-test.aof"))
             db = DBManager()
             db._redis = client
             await client.set(
-                "piluitus:paper:archive:session:paper-run-002",
+                "piluitus:paper:archive:session:legacy-pre-session",
                 json.dumps({"run_id": "paper-run-002", "marker": "original"}),
             )
 
