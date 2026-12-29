@@ -136,11 +136,15 @@ class PaperSessionArchiveTests(unittest.IsolatedAsyncioTestCase):
             db = DBManager()
             db._redis = client
             await client.set(
-                "piluitus:paper:archive:session:legacy-pre-session",
+                "piluitus:paper:session:active",
+                json.dumps({"run_id": "paper-run-002", "status": "RUNNING"}),
+            )
+            await client.set(
+                "piluitus:paper:archive:session:paper-run-002",
                 json.dumps({"run_id": "paper-run-002", "marker": "original"}),
             )
 
-            result = await db.clear_paper_session(run_id="paper-run-002")
+            result = await db.clear_paper_session(run_id="paper-run-003")
             self.assertTrue(result["archive_reused"])
 
             preserved = json.loads(
