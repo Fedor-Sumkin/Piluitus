@@ -102,8 +102,12 @@ def test_verdict_and_error_streams_are_independent():
     errors = ErrorLogFilter()
 
     assert verdicts.filter(_record("Piluitus.Verdicts", "verdict block"))
+    assert not verdicts.filter(_record("Piluitus.Verdicts", "verdict persistence failed", logging.ERROR))
     assert not verdicts.filter(_record("Piluitus.Main", "ordinary message"))
     assert errors.filter(_record("Piluitus.SignalEngine", "request failed", logging.ERROR))
+    verdict_error = _record("Piluitus.Verdicts", "verdict persistence failed", logging.ERROR)
+    assert errors.filter(verdict_error)
+    assert not verdicts.filter(verdict_error)
     assert not errors.filter(_record("Piluitus.Main", "warning", logging.WARNING))
 
 def test_every_run_log_uses_the_shared_15_mib_rotation_limit():
@@ -208,12 +212,13 @@ def test_integrated_handlers_write_each_record_to_exactly_one_stream():
     }
     streams = {
         kind: StringIO()
-        for kind in ("session", "diagnostic", "shadow", "signal", "market", "execution", "errors")
+        for kind in ("session", "diagnostic", "shadow", "signal", "market", "execution", "errors", "verdicts")
     }
     handlers = {
         "session": logging.StreamHandler(streams["session"]),
         "diagnostic": logging.StreamHandler(streams["diagnostic"]),
         "errors": logging.StreamHandler(streams["errors"]),
+        "verdicts": logging.StreamHandler(streams["verdicts"]),
         **{
             kind: logging.StreamHandler(streams[kind])
             for kind in themes
@@ -222,6 +227,7 @@ def test_integrated_handlers_write_each_record_to_exactly_one_stream():
     handlers["session"].addFilter(SessionLogFilter(diagnostic, tuple(themes.values())))
     handlers["diagnostic"].addFilter(diagnostic)
     handlers["errors"].addFilter(ErrorLogFilter())
+    handlers["verdicts"].addFilter(VerdictLogFilter())
     for kind, handler in handlers.items():
         if kind in themes:
             handler.addFilter(themes[kind])
@@ -243,6 +249,8 @@ def test_integrated_handlers_write_each_record_to_exactly_one_stream():
             ("Piluitus.ExecutionLayer", "position monitor resumed", "execution", logging.INFO),
             ("Piluitus.Main", "[SIGNAL GUARD] evidence=weak", "diagnostic", logging.INFO),
             ("Piluitus.ExecutionLayer", "fatal execution invariant", "errors", logging.ERROR),
+            ("Piluitus.Verdicts", "verdict persisted", "verdicts", logging.INFO),
+            ("Piluitus.Verdicts", "verdict persistence failed", "errors", logging.ERROR),
         )
         for logger_name, message, expected_stream, level in cases:
             record = _record(logger_name, message, level)
