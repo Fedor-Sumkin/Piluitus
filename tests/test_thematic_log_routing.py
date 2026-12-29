@@ -234,19 +234,26 @@ def test_integrated_handlers_write_each_record_to_exactly_one_stream():
 
     try:
         cases = (
-            ("ordinary startup", "session"),
-            ("[SIGNAL DECISION] ticker=SBER decision=REJECT", "signal"),
-            ("[PAPER FILL] ticker=SBER qty=1", "execution"),
-            ("[SIGNAL GUARD] evidence=weak", "diagnostic"),
-            ("fatal execution invariant", "errors"),
+            ("Piluitus.Main", "ordinary startup", "session", logging.INFO),
+            ("Piluitus.ExecutionLayer", "[SIGNAL DECISION] ticker=SBER decision=REJECT", "signal", logging.INFO),
+            ("Piluitus.SignalEngine", "[PAPER FILL] ticker=SBER qty=1", "execution", logging.INFO),
+            ("Piluitus.ExecutionLayer", "[PAPER JOURNAL] trade=SBER net=+12.50", "execution", logging.WARNING),
+            ("Piluitus.ExecutionLayer", "[PAPER PROFIT SCALE-OUT] SBER filled=10", "execution", logging.WARNING),
+            ("Piluitus.ExecutionLayer", "[SHADOW BE ARMED] SBER BUY", "shadow", logging.INFO),
+            ("Piluitus.ExecutionLayer", "position monitor resumed", "execution", logging.INFO),
+            ("Piluitus.Main", "[SIGNAL GUARD] evidence=weak", "diagnostic", logging.INFO),
+            ("Piluitus.ExecutionLayer", "fatal execution invariant", "errors", logging.ERROR),
         )
-        for message, expected_stream in cases:
-            logger.log(logging.ERROR if expected_stream == "errors" else logging.INFO, message)
+        for logger_name, message, expected_stream, level in cases:
+            record = _record(logger_name, message, level)
+            for handler in handlers.values():
+                handler.handle(record)
             for stream_name, stream in streams.items():
                 lines = stream.getvalue().splitlines()
                 expected = message in lines
                 assert expected == (stream_name == expected_stream), (
-                    f"{message!r} routed to {stream_name}, expected {expected_stream}"
+                    f"{message!r} from {logger_name} routed to {stream_name}, "
+                    f"expected {expected_stream}"
                 )
     finally:
         for handler in handlers.values():
