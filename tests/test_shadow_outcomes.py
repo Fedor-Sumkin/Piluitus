@@ -107,7 +107,7 @@ class ShadowForwardTrackerTests(unittest.TestCase):
     def test_shadow_cost_defaults_match_paper_execution_commission(self) -> None:
         commission_pct, slippage_bps = _cost_settings()
         self.assertEqual(commission_pct, Settings.PAPER_COMMISSION_PCT)
-        self.assertEqual(commission_pct, 0.0354)
+        self.assertEqual(commission_pct, 0.01)
         self.assertEqual(slippage_bps, Settings.PAPER_SLIPPAGE_BPS)
 
     def test_buy_labels_use_ask_entry_and_bid_exit_after_one_minute(self) -> None:
