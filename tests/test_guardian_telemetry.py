@@ -201,3 +201,15 @@ def test_protection_events_do_not_emit_below_thresholds():
         {"loss_streak": 2, "current_drawdown_pct": 0.02, "max_drawdown_pct": 0.05},
         {"status": "ACTIVE", "block_reason": None},
     ) == []
+
+
+def test_guardian_telemetry_path_uses_one_shared_default_and_resolves_overrides(tmp_path: Path):
+    from monitoring.guardian_telemetry import resolve_guardian_telemetry_path
+
+    assert resolve_guardian_telemetry_path(tmp_path) == (tmp_path / "logs" / "telemetry.json").resolve()
+    assert resolve_guardian_telemetry_path(tmp_path, "guardian_data/telemetry.json") == (
+        tmp_path / "guardian_data" / "telemetry.json"
+    ).resolve()
+    absolute = tmp_path / "custom" / "telemetry.json"
+    assert resolve_guardian_telemetry_path(tmp_path, absolute) == absolute.resolve()
+    assert resolve_guardian_telemetry_path(tmp_path, "") == (tmp_path / "logs" / "telemetry.json").resolve()
