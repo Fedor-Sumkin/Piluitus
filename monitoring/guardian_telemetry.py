@@ -332,3 +332,18 @@ def write_guardian_snapshot(path: str | Path, snapshot: Mapping[str, Any]) -> Pa
             except OSError:
                 pass
     return target
+
+
+
+DEFAULT_GUARDIAN_TELEMETRY_PATH = "logs/telemetry.json"
+
+
+def resolve_guardian_telemetry_path(
+    project_root: str | Path,
+    configured_path: str | Path | None = None,
+) -> Path:
+    """Resolve the single shared default/configured snapshot path."""
+    root = Path(project_root).expanduser().resolve()
+    raw_path = str(configured_path or DEFAULT_GUARDIAN_TELEMETRY_PATH).strip()
+    candidate = Path(raw_path or DEFAULT_GUARDIAN_TELEMETRY_PATH).expanduser()
+    return candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
