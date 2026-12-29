@@ -40,9 +40,16 @@ def build_signal_verdict_event(verdict: Mapping[str, Any]) -> dict[str, Any]:
     def _bounded_text(value: object, limit: int = 500) -> str | None:
         if value is None:
             return None
-        text = " ".join(str(value).replace("\r", " ").replace("\n", " ").split())
+        text = " ".join(str(value).replace("\\r", " ").replace("\\n", " ").split())
         return text[:limit] or None
-
+    engine_blocks = [_bounded_text(item, 160) for item in blocks[:12] if item is not None]
+    final_validation = str(verdict.get("post_signal_evidence_validation") or "").strip().upper()
+    final_reason = _bounded_text(verdict.get("post_signal_evidence_reason"), 500)
+    final_guard_reasons = [final_reason] if final_validation in {"BLOCKED", "FALSE", "REJECTED"} and final_reason else []
+    combined_blocks = list(engine_blocks)
+    for reason in final_guard_reasons:
+        if reason not in combined_blocks:
+            combined_blocks.append(reason)
     return {
         "event_type": "signal_verdict",
         "occurred_at": verdict.get("timestamp_iso") or verdict.get("timestamp"),
@@ -53,12 +60,14 @@ def build_signal_verdict_event(verdict: Mapping[str, Any]) -> dict[str, Any]:
         "signal_status": _bounded_text(verdict.get("signal_status"), 16),
         "execution_status": _bounded_text(verdict.get("execution_status"), 32),
         "signal_score": _finite_number(verdict.get("signal_score")),
-        "block_reasons": [_bounded_text(item, 160) for item in blocks[:12] if item is not None],
+        "block_reasons": combined_blocks[:12],
+        "signal_block_reasons": engine_blocks[:12],
+        "final_guard_reasons": final_guard_reasons[:4],
         "reason_code": _bounded_text(verdict.get("signal_reason_code"), 100),
         "signal_reason": _bounded_text(verdict.get("signal_reason"), 500),
         "local_evidence_reason": _bounded_text(verdict.get("local_evidence_reason"), 500),
         "post_signal_evidence_validation": _bounded_text(verdict.get("post_signal_evidence_validation"), 32),
-        "post_signal_evidence_reason": _bounded_text(verdict.get("post_signal_evidence_reason"), 500),
+        "post_signal_evidence_reason": final_reason,
         "execution_message": _bounded_text(verdict.get("execution_message"), 500),
     }
 
@@ -98,6 +107,7 @@ def build_guardian_snapshot(
     queue_depth: int | None,
     queue_capacity: int | None,
     trade_flow_window: Mapping[str, int],
+    trade_flow_totals: Mapping[str, int] | None = None,
     active_positions: list[dict[str, Any]],
     closed_trades: list[dict[str, Any]],
     balance: Mapping[str, Any],
@@ -199,10 +209,12 @@ def build_guardian_snapshot(
         "strategy": {
             "trade_flow_window_kind": "since_last_runtime_log_flush",
             "trade_flow_counts": _json_safe(dict(trade_flow_window)),
-            "signal_evaluation_count": _safe_int(trade_flow_window.get("signal_evaluated")),
-            "eligible_signal_count": _safe_int(trade_flow_window.get("signal_eligible")),
-            "blocked_signal_count": _safe_int(trade_flow_window.get("signal_blocked")),
-            "risk_blocked_count": _safe_int(trade_flow_window.get("risk_blocked")),
+            "trade_flow_totals_kind": "since_paper_session_start",
+            "trade_flow_totals": _json_safe(dict(trade_flow_totals or {})),
+            "signal_evaluation_count": _safe_int((trade_flow_totals or {}).get("signal_evaluated")),
+            "eligible_signal_count": _safe_int((trade_flow_totals or {}).get("signal_eligible")),
+            "blocked_signal_count": _safe_int((trade_flow_totals or {}).get("signal_blocked")),
+            "risk_blocked_count": _safe_int((trade_flow_totals or {}).get("risk_blocked")),
         },
         "execution": {
             "active_positions": _json_safe(active_positions[:200]),
