@@ -241,6 +241,12 @@ class FinamMarketStreamMixin:
             raise ValueError("FINAM_WS_SYMBOL_BATCH_SIZE должен быть не меньше 1.")
 
         batches = [symbols[i:i + batch_size] for i in range(0, len(symbols), batch_size)]
+        # Keep the exact QUOTES universe and bounded provider errors available to
+        # passive Guardian telemetry. Finam's 4004 response does not identify the
+        # rejected symbol, so never guess which member of a batch failed.
+        self._quote_subscription_symbols = list(symbols)
+        self._subscription_error_count = 0
+        self._subscription_error_samples = []
         logger.info(
             "Подготовлено %d уникальных инструментов Finam; подписка будет отправлена "
             "%d запросами по не более %d символов.",
@@ -940,7 +946,30 @@ class FinamMarketStreamMixin:
                         message_type = str(envelope.get("type", "")).upper()
                         if message_type == "ERROR" or envelope.get("error_info"):
                             error_info = envelope.get("error_info", envelope)
-                            logger.error("Ошибка подписки/потока Finam: %s", error_info)
+                            self._subscription_error_count = int(
+                                getattr(self, "_subscription_error_count", 0) or 0
+                            ) + 1
+                            if isinstance(error_info, dict):
+                                sample = {
+                                    "code": str(error_info.get("code") or "")[:40] or None,
+                                    "type": str(error_info.get("type") or "")[:40] or None,
+                                    "message": str(error_info.get("message") or "")[:240] or None,
+                                }
+                            else:
+                                sample = {"code": None, "type": None, "message": str(error_info)[:240]}
+                            samples = getattr(self, "_subscription_error_samples", None)
+                            if not isinstance(samples, list):
+                                samples = []
+                                self._subscription_error_samples = samples
+                            samples.append(sample)
+                            del samples[:-10]
+                            logger.error(
+                                "Ошибка подписки/потока Finam: %s; QUOTES universe=%d symbols "
+                                "(полный список доступен в Guardian telemetry); error_count=%d.",
+                                sample,
+                                len(getattr(self, "_quote_subscription_symbols", [])),
+                                self._subscription_error_count,
+                            )
                             if "maximum number of symbols exceeded" in str(error_info).lower():
                                 raise RuntimeError(
                                     f"Finam отклонил размер пакета символов: {error_info}"
