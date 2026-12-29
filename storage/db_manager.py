@@ -877,14 +877,20 @@ class DBManager:
                     "Сначала используйте отдельное хранилище/проверьте LIVE-журнал."
                 )
 
-            archive_run_id = str(run_id or datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")).strip()
-            if not archive_run_id or any(
-                not (char.isalnum() or char in "-_.") for char in archive_run_id
+            next_run_id = str(run_id or datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")).strip()
+            if not next_run_id or any(
+                not (char.isalnum() or char in "-_.") for char in next_run_id
             ):
                 raise ValueError("PAPER run_id must contain only letters, digits, dot, dash or underscore")
+            previous_active_raw = await client.get("piluitus:paper:session:active")
+            previous_active_session = self._decode_json_value(previous_active_raw)
+            previous_run_id = (
+                str(previous_active_session.get("run_id") or "").strip()
+                if isinstance(previous_active_session, dict) else ""
+            )
+            archive_run_id = previous_run_id or next_run_id
             archive_key = f"piluitus:paper:archive:session:{archive_run_id}"
-            if await client.get(archive_key) is not None:
-                raise RuntimeError(f"PAPER run archive already exists: {archive_run_id}")
+            archive_already_exists = await client.get(archive_key) is not None
 
             # Preserve a complete, read-only snapshot before deleting anything.
             # The archive is deliberately separate from active journals and is
@@ -928,7 +934,10 @@ class DBManager:
             archive_record = {
                 "schema_version": 1,
                 "archive_type": "PAPER_RUN",
-                "run_id": archive_run_id,
+                "run_id": previous_run_id or None,
+                "archive_id": archive_run_id,
+                "next_run_id": next_run_id,
+                "previous_active_session": previous_active_session,
                 "archived_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                 "summary": {
                     key: value for key, value in snapshot.items()
@@ -942,10 +951,11 @@ class DBManager:
                 "verdict_execution": verdict_execution,
                 "risk_state": risk_state,
             }
-            await client.set(
-                archive_key,
-                json.dumps(archive_record, ensure_ascii=False, separators=(",", ":")),
-            )
+            if not archive_already_exists:
+                await client.set(
+                    archive_key,
+                    json.dumps(archive_record, ensure_ascii=False, separators=(",", ":")),
+                )
 
             # Every process start is a new PAPER measurement session. Unresolved
             # positions are archived with their complete original payload before
@@ -1071,8 +1081,11 @@ class DBManager:
                 "storage_backend": snapshot["storage_backend"],
                 "aof_path": snapshot["aof_path"],
                 "aof_compacted": aof_compacted,
-                "archived_run_id": archive_run_id,
+                "archived_run_id": previous_run_id or None,
+                "archive_id": archive_run_id,
+                "next_run_id": next_run_id,
                 "archive_key": archive_key,
+                "archive_reused": archive_already_exists,
                 "archived_paper_trades": len(snapshot["paper_trades"]),
                 "archived_paper_history_rows": len(paper_history_raw),
                 "archived_paper_closed_journal_rows": len(closed_journal_raw),
