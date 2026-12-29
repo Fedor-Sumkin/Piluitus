@@ -270,7 +270,8 @@ def reusable_run_log_paths(
         and all(
             getattr(handler, "stream", None) is not None
             and not getattr(handler.stream, "closed", True)
-            and Path(str(getattr(handler, "_piluitus_run_path", ""))).exists()
+            and bool(getattr(handler, "_piluitus_run_path", ""))
+            and Path(str(getattr(handler, "_piluitus_run_path"))).is_file()
             for handler in existing_handlers
         )
     )
