@@ -194,3 +194,22 @@ def test_errors_are_written_only_to_dedicated_error_stream():
     assert not execution.filter(error)
     assert execution.filter(warning)
     assert not errors.filter(warning)
+
+
+def test_explicit_event_marker_overrides_broad_subsystem_logger_name():
+    diagnostic = DiagnosticLogFilter()
+    signal = ThematicLogFilter("signal", diagnostic)
+    execution = ThematicLogFilter("execution", diagnostic)
+
+    # Cross-cutting events may be emitted by a generic or execution logger.
+    signal_event = _record(
+        "Piluitus.ExecutionLayer", "[SIGNAL DECISION] ticker=SBER decision=REJECT"
+    )
+    execution_event = _record(
+        "Piluitus.SignalEngine", "[PAPER FILL] ticker=SBER qty=1"
+    )
+
+    assert signal.filter(signal_event)
+    assert not execution.filter(signal_event)
+    assert execution.filter(execution_event)
+    assert not signal.filter(execution_event)
