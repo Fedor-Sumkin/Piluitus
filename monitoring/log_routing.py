@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import logging
+import time
+from collections import OrderedDict
+from threading import Lock
 
 
 def _record_message(record: logging.LogRecord) -> str | None:
@@ -142,3 +145,36 @@ class VerdictLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         return record.name == "Piluitus.Verdicts"
+
+
+class RepeatMessageFilter(logging.Filter):
+    """Rate-limit byte-for-byte identical INFO records per output file.
+
+    Distinct messages and all WARNING/ERROR records are always preserved.
+    The bounded cache prevents long-running processes from accumulating keys.
+    """
+
+    def __init__(self, interval_seconds: float = 15.0, max_entries: int = 4096) -> None:
+        super().__init__()
+        self.interval_seconds = max(0.0, float(interval_seconds))
+        self.max_entries = max(128, int(max_entries))
+        self._seen: OrderedDict[tuple[object, ...], float] = OrderedDict()
+        self._lock = Lock()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self.interval_seconds <= 0.0 or record.levelno != logging.INFO:
+            return True
+        if record.name == "Piluitus.Verdicts":
+            return True
+        key = (record.name, record.levelno, record.msg, repr(record.args))
+        now = time.monotonic()
+        with self._lock:
+            previous = self._seen.get(key)
+            if previous is not None and now - previous < self.interval_seconds:
+                self._seen.move_to_end(key)
+                return False
+            self._seen[key] = now
+            self._seen.move_to_end(key)
+            while len(self._seen) > self.max_entries:
+                self._seen.popitem(last=False)
+        return True
