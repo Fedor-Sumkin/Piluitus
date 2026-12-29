@@ -888,7 +888,7 @@ class DBManager:
                 str(previous_active_session.get("run_id") or "").strip()
                 if isinstance(previous_active_session, dict) else ""
             )
-            archive_run_id = previous_run_id or next_run_id
+            archive_run_id = previous_run_id or "legacy-pre-session"
             archive_key = f"piluitus:paper:archive:session:{archive_run_id}"
             archive_already_exists = await client.get(archive_key) is not None
 
@@ -938,6 +938,7 @@ class DBManager:
                 "archive_id": archive_run_id,
                 "next_run_id": next_run_id,
                 "previous_active_session": previous_active_session,
+                "final_status": "ARCHIVED",
                 "archived_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                 "summary": {
                     key: value for key, value in snapshot.items()
