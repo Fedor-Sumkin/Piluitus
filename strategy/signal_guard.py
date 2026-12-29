@@ -933,7 +933,7 @@ def validate_paper_market_quality(
     ask = _num(metrics, "ask", math.nan)
     atr_pct = _num(metrics, "bar_atr_pct", math.nan)
     try:
-        commission = float(str(get_parameter("PAPER_COMMISSION_PCT", "0.0354")))
+        commission = float(str(get_parameter("PAPER_COMMISSION_PCT", "0.01")))
         slippage = float(str(get_parameter("PAPER_SLIPPAGE_BPS", "0")))
         max_cost_ratio = float(str(get_parameter("MAX_ENTRY_COST_TO_ATR_RATIO", "0.50")))
     except (TypeError, ValueError, OverflowError):
