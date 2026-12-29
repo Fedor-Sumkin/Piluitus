@@ -166,7 +166,10 @@ class VerdictLogFilter(logging.Filter):
     """Keep the original human-readable verdict blocks in their own file."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.name == "Piluitus.Verdicts"
+        # ERROR+ records have one authoritative destination: errors_*.log.
+        # Keep normal verdict blocks in verdicts_*.log without duplicating
+        # failures emitted by the verdict subsystem.
+        return record.name == "Piluitus.Verdicts" and record.levelno < logging.ERROR
 
 
 class RepeatMessageFilter(logging.Filter):
