@@ -113,7 +113,7 @@ from monitoring.trading_status import build_trading_status_snapshot
 from monitoring.guardian_dashboard import read_guardian_dashboard
 from guardian.supervisor import GuardianSupervisor
 from monitoring.guardian_telemetry import (
-    append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, resolve_guardian_telemetry_path, write_guardian_snapshot,
+    append_guardian_events, build_guardian_protection_events, build_guardian_snapshot, build_signal_verdict_event, resolve_guardian_telemetry_path, write_guardian_snapshot,
 )
 from monitoring.dashboard_verdicts import (
     build_verdict_explanation,
@@ -3226,19 +3226,7 @@ async def lifespan(app: FastAPI):
                     if not isinstance(verdict_id, str) or not verdict_id or verdict_id in seen_signal_ids:
                         continue
                     new_signal_ids.append(verdict_id)
-                    diagnostic_events.append({
-                        "event_type": "signal_verdict",
-                        "occurred_at": verdict.get("timestamp_iso") or verdict.get("timestamp"),
-                        "verdict_id": verdict_id,
-                        "ticker": verdict.get("ticker"),
-                        "decision": verdict.get("decision"),
-                        "candidate_decision": verdict.get("candidate_decision"),
-                        "signal_status": verdict.get("signal_status"),
-                        "execution_status": verdict.get("execution_status"),
-                        "signal_score": verdict.get("signal_score"),
-                        "block_reasons": verdict.get("signal_block_reasons", []),
-                        "reason_code": verdict.get("signal_reason_code"),
-                    })
+                    diagnostic_events.append(build_signal_verdict_event(verdict))
                 for trade in closed_trades[-100:]:
                     if not isinstance(trade, dict):
                         continue
