@@ -137,3 +137,26 @@ def test_repeat_filter_can_be_disabled():
     limiter = RepeatMessageFilter(interval_seconds=0.0)
     record = _record("Piluitus.Main", "same")
     assert limiter.filter(record) and limiter.filter(record)
+
+
+def test_finam_status_snapshots_are_sampled_even_when_counters_change():
+    limiter = RepeatMessageFilter(status_interval_seconds=60.0)
+    first = _record("Piluitus.FinamGateway", "Поток Finam активен: DATA=100")
+    second = _record("Piluitus.FinamGateway", "Поток Finam активен: DATA=200")
+    assert limiter.filter(first)
+    assert not limiter.filter(second)
+
+
+def test_repeated_exception_tracebacks_are_rate_limited_but_plain_errors_are_kept():
+    limiter = RepeatMessageFilter(error_interval_seconds=60.0)
+    def exception_record():
+        record = _record("Piluitus.ExecutionLayer", "position close failed", logging.ERROR)
+        record.pathname = "execution/position_management.py"
+        record.lineno = 100
+        record.exc_info = (TypeError, TypeError("missing trade_dict"), None)
+        return record
+    assert limiter.filter(exception_record())
+    assert not limiter.filter(exception_record())
+    plain_error = _record("Piluitus.ExecutionLayer", "new invariant violation", logging.ERROR)
+    assert limiter.filter(plain_error)
+    assert limiter.filter(plain_error)
