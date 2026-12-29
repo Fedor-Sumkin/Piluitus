@@ -24,6 +24,18 @@ def test_paper_session_reset_archives_unresolved_positions_and_deletes_old_sessi
     assert "archived_unknown_paper_positions" in source
     assert "preserved_open_trade_ids" not in source
     assert "preserved_stale_trade_ids" not in source
+
+
+def test_paper_startup_does_not_restore_positions_from_previous_run():
+    main_path = Path(__file__).resolve().parents[1] / "main.py"
+    source = main_path.read_text(encoding="utf-8")
+    startup_start = source.index("reset_result = await db_manager.clear_paper_session(")
+    startup_end = source.index("paper_performance_tracker.clear()", startup_start)
+    startup = source[startup_start:startup_end]
+
+    assert "run_id=execution_engine.session_id" in startup
+    assert "restore_archived_paper_positions" not in startup
+    assert 'piluitus:paper:session:active' in startup
     assert 'closed_journal_raw = await self._read_list_raw(' in source
     assert '"piluitus:paper:closed_trades"' in source
     assert 'deleted_paper_performance_keys = await client.delete(' in source
