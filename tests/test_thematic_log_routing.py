@@ -371,3 +371,22 @@ def test_run_log_handler_reuse_requires_one_complete_healthy_correlated_set(tmp_
     for handler in handlers:
         handler.close()
     duplicate_kind.close()
+
+
+
+def test_durable_log_rotation_counts_windows_newline_expansion(tmp_path, monkeypatch):
+    from monitoring import durable_file_handler
+
+    path = tmp_path / "rotation.log"
+    path.write_bytes(b"abc")
+    monkeypatch.setattr(durable_file_handler.os, "linesep", "\\r\\n")
+
+    handler = durable_file_handler.DurableFileHandler(
+        path, mode="a", encoding="utf-8", max_bytes=7
+    )
+    try:
+        record = _record("Piluitus.Test", "x\\ny")
+        handler.emit(record)
+        assert (tmp_path / "rotation_part02.log").is_file()
+    finally:
+        handler.close()
