@@ -151,18 +151,21 @@ class RepeatMessageFilter(logging.Filter):
     """Rate-limit repeated operational noise without hiding distinct diagnostics."""
 
     _STATUS_MARKERS = ("Поток Finam активен:",)
+    _SUMMARY_MARKERS = ("[ORDER_BOOK 60s]", "[TRADE FLOW 60s]", "[OPEN POSITION BBO 60s]", "[FUNNEL TURNOVER]")
 
     def __init__(
         self,
         interval_seconds: float = 15.0,
         error_interval_seconds: float = 60.0,
         status_interval_seconds: float = 60.0,
+        summary_interval_seconds: float = 300.0,
         max_entries: int = 4096,
     ) -> None:
         super().__init__()
         self.interval_seconds = max(0.0, float(interval_seconds))
         self.error_interval_seconds = max(0.0, float(error_interval_seconds))
         self.status_interval_seconds = max(0.0, float(status_interval_seconds))
+        self.summary_interval_seconds = max(0.0, float(summary_interval_seconds))
         self.max_entries = max(128, int(max_entries))
         self._seen: OrderedDict[tuple[object, ...], float] = OrderedDict()
         self._lock = Lock()
@@ -179,6 +182,12 @@ class RepeatMessageFilter(logging.Filter):
         if status_marker is not None and record.levelno == logging.INFO:
             interval = self.status_interval_seconds
             key = ("status", record.name, status_marker)
+        elif record.levelno == logging.INFO and any(marker in message for marker in self._SUMMARY_MARKERS):
+            marker = next(marker for marker in self._SUMMARY_MARKERS if marker in message)
+            interval = self.summary_interval_seconds
+            suffix = message.split(marker, 1)[1].strip()
+            scope = suffix.split(None, 1)[0].strip(" ,;:") if marker == "[OPEN POSITION BBO 60s]" else "global"
+            key = ("summary", record.name, marker, scope)
         elif record.levelno == logging.INFO:
             interval = self.interval_seconds
             key = ("info", record.name, record.levelno, message, repr(record.args))
