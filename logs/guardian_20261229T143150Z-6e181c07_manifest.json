@@ -1,0 +1,66 @@
+{
+  "incident_id": "20261229T143150Z-6e181c07",
+  "created_at_utc": "2026-12-29T14:31:50.793917+00:00",
+  "reason": "telemetry_unavailable",
+  "source_commit": null,
+  "run_id": "20261229_142718_5050_51d34efa",
+  "included_files": [
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_telemetry.json",
+      "size_bytes": 20913,
+      "sha256": "a4687f4ea9fe5e80cca1b92ca30782460100a2357a7a61942e9fcf73bf68c474"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_diagnostic_diagnostic_29122026_14.27.log",
+      "size_bytes": 5410,
+      "sha256": "8e704fdb7bd5780a1390fa78af21565a418882ea6b7d50bf538608babf0a148b"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_errors_errors_log_29122026_14.27.log",
+      "size_bytes": 192,
+      "sha256": "f0fd4cebe53fa05fa7065fe9d90a5dbedde2932e5d0b0c2f9e872157cfe9f129"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_execution_execution_29122026_14.27.log",
+      "size_bytes": 4313,
+      "sha256": "82ec988c23f1e00f827c9638bc984f85809fcff4d751410ff505cdeefb7feb7c"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_market_market_29122026_14.27.log",
+      "size_bytes": 14122,
+      "sha256": "79ca1b9c13f1a256802b96f4a81b9809f3574a34c9731a4fde90aa8d923ff5bd"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_session_session_29122026_14.27.log",
+      "size_bytes": 11196,
+      "sha256": "2bb7901cc85a0f3042b16dbada5a99947c73f0795116bdfe174f568ac6462a5b"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_shadow_shadow_29122026_14.27.log",
+      "size_bytes": 117575,
+      "sha256": "05c0b531aec1e69b0828b03e0dcaadda09377b75d9d95912f7a83b92bed4daed"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_signal_signal_29122026_14.27.log",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file_name": "guardian_20261229T143150Z-6e181c07_verdicts_verdicts_29122026_14.27_20261229_142718_5050_51d34efa.log",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file_name": "CHATGPT_REQUEST_20261229T143150Z-6e181c07.md",
+      "size_bytes": 481,
+      "sha256": "fb322164faa8ae9c4f66b4d9fee01fb0e6d938fb4c5d3cc1ab1be87569c86a94"
+    }
+  ],
+  "omitted_files": [],
+  "safety": {
+    "mode_required": "PAPER",
+    "local_originals_deleted": false,
+    "archives_created": false,
+    "database_dumps_included": false
+  }
+}
