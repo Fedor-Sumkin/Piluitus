@@ -41,7 +41,8 @@ def _snapshot(**overrides):
         risk_manager=risk, maintenance_active=False, run_id="run-1",
         log_paths={"diagnostic": "trading_logs/diagnostic.log"},
         queue_depth=3, queue_capacity=1000,
-        trade_flow_window={"signal_evaluated": 8, "signal_eligible": 2},
+        trade_flow_window={"quotes_received": 20},
+        trade_flow_totals={"signal_evaluated": 8, "signal_eligible": 2, "signal_blocked": 6},
         active_positions=[{"ticker": "SBER", "status": "OPEN"}],
         closed_trades=[{"id": "PAPER_1", "status": "CLOSED"}],
         balance={"realized_pnl": 12.5}, monotonic_now=100.0,
@@ -58,7 +59,11 @@ def test_snapshot_contains_actual_operational_sections_and_null_session_flag():
     assert result["market"]["feed_connected"] is True
     assert result["market"]["session_open"] is None
     assert result["market"]["fresh_bbo_count"] == 1
+    assert result["strategy"]["trade_flow_counts"]["quotes_received"] == 20
+    assert result["strategy"]["trade_flow_totals_kind"] == "since_paper_session_start"
     assert result["strategy"]["signal_evaluation_count"] == 8
+    assert result["strategy"]["eligible_signal_count"] == 2
+    assert result["strategy"]["blocked_signal_count"] == 6
     assert result["execution"]["active_positions"][0]["ticker"] == "SBER"
     assert result["risk"]["diagnostic_mode"] is True
     assert result["risk"]["loss_streak"] == 2
@@ -132,7 +137,9 @@ def test_signal_verdict_event_preserves_final_guard_reasons():
     })
 
     assert event["reason_code"] == "SIGNAL_ELIGIBLE"
-    assert event["block_reasons"] == []
+    assert event["signal_block_reasons"] == []
+    assert event["final_guard_reasons"] == ["BBO_STALE"]
+    assert event["block_reasons"] == ["BBO_STALE"]
     assert event["local_evidence_reason"] == "BBO_STALE"
     assert event["post_signal_evidence_validation"] == "BLOCKED"
     assert event["post_signal_evidence_reason"] == "BBO_STALE"
