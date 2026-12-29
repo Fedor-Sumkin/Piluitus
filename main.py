@@ -4543,6 +4543,14 @@ async def resume_paper_session():
             "reason": "",
             "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         })
+        active_session = await db_manager.get_json("piluitus:paper:session:active")
+        if (
+            isinstance(active_session, dict)
+            and active_session.get("run_id") == str(getattr(execution_engine, "session_id", ""))
+        ):
+            active_session["status"] = "RUNNING"
+            active_session["resumed_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            await db_manager.set_json("piluitus:paper:session:active", active_session)
         execution_engine._maintenance_active = False
         execution_engine._maintenance_reason = ""
         logger.warning("▶️ PAPER-сессия вручную возобновлена оператором.")
